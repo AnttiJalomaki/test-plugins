@@ -1,13 +1,6 @@
 # Services, Data Stores, and Administration
 
-## Databases and data migration
-
-### Redis-to-Valkey migration guard
-Version boundary: Added in Ubuntu 24.10
-
-Installing `valkey-redis-compat` attempts to migrate Redis configuration and data and creates `/etc/valkey/REDIS_MIGRATION`, which prevents automatic service startup. Verify the migration before removing the file so the Valkey services can be started.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+## MySQL and PostgreSQL
 
 ### MySQL 8.4 server and backup packages
 Version boundary: Changed in Ubuntu 25.04
@@ -20,13 +13,6 @@ Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 Version boundary: Changed in Ubuntu 25.10 with PostgreSQL 17.6
 
 Upgrading from PostgreSQL 17.x does not require a dump and restore, but self-referential foreign keys on partitioned tables may need to be recreated for correct enforcement. Reindexing BRIN indexes using `numeric_minmax_multi_ops` after the update is advisable.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
-### Valkey migration from Redis
-Version boundary: Removed in Ubuntu 25.10
-
-Ubuntu removes `valkey-redis-compat` because Valkey is no longer a drop-in replacement for Redis 8.0. If you plan to switch from Redis to Valkey, make the switch before upgrading Ubuntu.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
@@ -48,7 +34,76 @@ Version boundary: Removed in Ubuntu 26.04 LTS
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Web servers, proxies, and PHP
+## Redis and Valkey
+
+### Redis-to-Valkey migration guard
+Version boundary: Added in Ubuntu 24.10
+
+Installing `valkey-redis-compat` attempts to migrate Redis configuration and data and creates `/etc/valkey/REDIS_MIGRATION`, which prevents automatic service startup. Verify the migration before removing the file so the Valkey services can be started.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Valkey migration from Redis
+Version boundary: Removed in Ubuntu 25.10
+
+Ubuntu removes `valkey-redis-compat` because Valkey is no longer a drop-in replacement for Redis 8.0. If you plan to switch from Redis to Valkey, make the switch before upgrading Ubuntu.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+## RabbitMQ
+
+### RabbitMQ package upgrade limits
+Version boundary: unversioned, documented as of 2026-12-21
+
+The Ubuntu 24.10 release notes report that some `rabbitmq-server` version hops may be unsupported because of RabbitMQ feature flags (LP #2074309).
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### RabbitMQ storage and partition settings
+Version boundary: Removed in Ubuntu 26.10 with RabbitMQ 4.3.2
+
+RabbitMQ removes Mnesia, partition handling strategies, and Classic Queues v1 (CQv1) storage.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Samba
+
+### Samba VFS package layout
+Version boundary: Changed in Ubuntu 24.10
+
+The `samba` package absorbs the standard VFS modules, while Ceph and GlusterFS move to `samba-vfs-ceph` and `samba-vfs-glusterfs`. The old `samba-vfs-modules` and `samba-vfs-modules-extra` packages are transitional and can be removed after the release upgrade.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Samba AD/DC upgrade prerequisite
+Version boundary: Changed in Ubuntu 25.04
+
+If a Samba Active Directory domain controller was deployed without `samba-ad-dc`, you should install it before upgrading. Upgrading without the package leaves required components missing and breaks domain controller functionality.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Samba administration on i386
+Version boundary: Removed in Ubuntu 25.04
+
+Ubuntu no longer builds `python3-samba` for i386 because Samba 4.21 adds a dependency on `python3-cryptography`, which is unavailable for that architecture. This removes `samba-tool` on i386.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Samba configuration removals
+Version boundary: Removed in Ubuntu 25.10 with Samba 4.22
+
+Samba removes the `nmbd proxy logon`, `cldap port`, and `fruit:posix_rename` settings.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Samba domain encryption and certificate logon
+Version boundary: Changed in Ubuntu 26.10 with Samba 4.24.7
+
+Domain encryption types default to AES. Samba supports Kerberos PKINIT KeyTrust logon and the Windows Strong and Flexible certificate key mappings described in KB5014754.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Web servers and proxies
 
 ### Apache experimental TLS module
 Version boundary: Removed in Ubuntu 25.04
@@ -113,7 +168,7 @@ Squid rejects HTTP/1.1 messages with `Transfer-Encoding: identity`. It also appl
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Mail and messaging
+## Mail services
 
 ### Dovecot 2.4 migration
 Version boundary: Changed in Ubuntu 25.10 with Dovecot 2.4
@@ -143,13 +198,6 @@ Use `dmarc_sqlite_to_mysql` to migrate a SQLite report store to MySQL. `dmarc_re
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### RabbitMQ storage and partition settings
-Version boundary: Removed in Ubuntu 26.10 with RabbitMQ 4.3.2
-
-RabbitMQ removes Mnesia, partition handling strategies, and Classic Queues v1 (CQv1) storage.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
 ### Dovecot authentication and protocol options
 Version boundary: Changed in Ubuntu 26.10 with Dovecot 2.4.4
 
@@ -157,51 +205,7 @@ Version boundary: Changed in Ubuntu 26.10 with Dovecot 2.4.4
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Samba
-
-### Samba VFS package layout
-Version boundary: Changed in Ubuntu 24.10
-
-The `samba` package absorbs the standard VFS modules, while Ceph and GlusterFS move to `samba-vfs-ceph` and `samba-vfs-glusterfs`. The old `samba-vfs-modules` and `samba-vfs-modules-extra` packages are transitional and can be removed after the release upgrade.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### Samba AD/DC upgrade prerequisite
-Version boundary: Changed in Ubuntu 25.04
-
-If a Samba Active Directory domain controller was deployed without `samba-ad-dc`, you should install it before upgrading. Upgrading without the package leaves required components missing and breaks domain controller functionality.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
-
-### Samba administration on i386
-Version boundary: Removed in Ubuntu 25.04
-
-Ubuntu no longer builds `python3-samba` for i386 because Samba 4.21 adds a dependency on `python3-cryptography`, which is unavailable for that architecture. This removes `samba-tool` on i386.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
-
-### Samba configuration removals
-Version boundary: Removed in Ubuntu 25.10 with Samba 4.22
-
-Samba removes the `nmbd proxy logon`, `cldap port`, and `fruit:posix_rename` settings.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
-### Samba domain encryption and certificate logon
-Version boundary: Changed in Ubuntu 26.10 with Samba 4.24.7
-
-Domain encryption types default to AES. Samba supports Kerberos PKINIT KeyTrust logon and the Windows Strong and Flexible certificate key mappings described in KB5014754.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
-## Backup, diagnostics, and administration
-
-### Fence agent package selection
-Version boundary: Removed in Ubuntu 24.10
-
-The transitional `fence-agents` package is removed. Install `fence-agents-base` for agents in Main or `fence-agents-extra` for agents in Universe, or both if needed.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+## System administration and diagnostics
 
 ### Legacy login accounting
 Version boundary: Removed in Ubuntu 25.04
@@ -210,10 +214,10 @@ Ubuntu builds systemd without utmp support, so its default tmpfiles configuratio
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### ClamAV archive support
-Version boundary: Added in ClamAV 1.4.0, shipped in Ubuntu 25.04
+### Timezone file creation
+Version boundary: Changed in tzdata 2024b-5 in Ubuntu 25.04
 
-ClamAV can extract ALZ and LHA/LZH archives, identified as `CL_TYPE_ALZ` and `CL_TYPE_LHA_LZH`. Dynamic Configuration via ClamAV `.cfg` signatures can enable or disable each archive format.
+`tzdata` stops creating `/etc/timezone` automatically but still updates it when it exists. Read the zone from the `/etc/localtime` symlink, which points into `/usr/share/zoneinfo`.
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
@@ -224,16 +228,32 @@ The package is now `sos`, and the transitional `sosreport` package temporarily c
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### Bacula 15 upgrade requirements
-Version boundary: Changed in Ubuntu 25.10 with Bacula 15.0.3
-
-You must upgrade the director and storage daemons together, while older file daemons and `BB02` volumes remain compatible. The catalog schema requires migration, which runs automatically when `dbconfig-common` is installed.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
 ### sos temporary storage
 Version boundary: Changed in Ubuntu 25.10 with sos 4.10.0
 
 `sos` now uses `/var/tmp` as its temporary directory.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### D-Bus implementation
+Version boundary: Changed in Ubuntu 26.10
+
+`dbus-broker` replaces `dbus-daemon` as the default implementation for both the system bus and each user’s session bus.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Backup and cluster administration
+
+### Fence agent package selection
+Version boundary: Removed in Ubuntu 24.10
+
+The transitional `fence-agents` package is removed. Install `fence-agents-base` for agents in Main or `fence-agents-extra` for agents in Universe, or both if needed.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Bacula 15 upgrade requirements
+Version boundary: Changed in Ubuntu 25.10 with Bacula 15.0.3
+
+You must upgrade the director and storage daemons together, while older file daemons and `BB02` volumes remain compatible. The catalog schema requires migration, which runs automatically when `dbconfig-common` is installed.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>

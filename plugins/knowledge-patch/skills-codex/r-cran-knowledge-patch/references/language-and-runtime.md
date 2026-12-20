@@ -1,6 +1,6 @@
 # Language and Runtime
 
-## Objects, namespaces, and Tcl/Tk
+## Objects, methods, and namespaces
 
 ### Attributes on `NULL` and primitive functions
 Version boundary: Changed in R 4.6.0
@@ -37,14 +37,14 @@ Version boundary: Changed in R 4.6.1
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Tcl/Tk child commands
-Version boundary: Deprecated in R 4.6.0
+## Strings, sequences, and summaries
 
-Three `tk*.slaves()` functions are deprecated in favor of their `tk*.child()` replacements, which require Tcl/Tk 8.6 or newer.
+### Non-ASCII abbreviations
+Version boundary: Changed in R 4.6.1
+
+`abbreviate()` now handles lowercase and uppercase non-ASCII characters more reliably in labels.
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-## Vectors, strings, and summaries
 
 ### Open-ended substring indices
 Version boundary: Added in R 4.6.0
@@ -99,20 +99,6 @@ as.table(ftable(Titanic), named.dim = TRUE)
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Non-ASCII abbreviations
-Version boundary: Changed in R 4.6.1
-
-`abbreviate()` now handles lowercase and uppercase non-ASCII characters more reliably in labels.
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-### Infinite precision in `zapsmall()`
-Version boundary: Changed in R 4.6.1
-
-When `x` contains an infinite value, `zapsmall(x, digits = Inf)` now returns `x` unchanged.
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
 ## Dates and times
 
 ### Time zones in `POSIXlt` subassignment
@@ -147,7 +133,7 @@ In the `C` locale, `strptime()` now accepts `0` for `%w` in valid inputs and ret
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## Files, downloads, and session options
+## Files and downloads
 
 ### Comments in DCF input
 Version boundary: Added in R 4.6.0
@@ -171,6 +157,17 @@ list.files(pattern = "[draft]", fixed = TRUE)
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
+### Libcurl basic authentication via netrc
+Version boundary: Added in R 4.6.0
+
+For downloads with `method = "libcurl"`, basic HTTP credentials can come from a netrc file whose path is set with `options(netrc = ...)`.
+
+```r
+options(netrc = path.expand("~/.netrc"))
+```
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
 ### Windows home expansion for non-ASCII user names
 Version boundary: Changed in R 4.6.2
 
@@ -185,14 +182,12 @@ On Windows, `file.copy()` now preserves the file time when requested, and concur
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Libcurl basic authentication via netrc
-Version boundary: Added in R 4.6.0
+## Session options and Tcl/Tk
 
-For downloads with `method = "libcurl"`, basic HTTP credentials can come from a netrc file whose path is set with `options(netrc = ...)`.
+### Tcl/Tk child commands
+Version boundary: Deprecated in R 4.6.0
 
-```r
-options(netrc = path.expand("~/.netrc"))
-```
+Three `tk*.slaves()` functions are deprecated in favor of their `tk*.child()` replacements, which require Tcl/Tk 8.6 or newer.
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 

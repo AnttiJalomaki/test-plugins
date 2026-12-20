@@ -1,98 +1,5 @@
 # Companion crates
 
-## tokio-stream compatibility
-
-### Minimum Rust versions
-Version boundary: Changed in 0.1.13, 0.1.15, and 0.1.16
-
-The minimum supported Rust version for `tokio-stream` rose to 1.56 in 0.1.13, 1.63 in 0.1.15, and 1.70 in 0.1.16.
-
-Source: tokio-tokio-stream-changelog.md
-
-### Minimum Tokio dependency
-Version boundary: Changed in 0.1.14
-
-`tokio-stream` requires Tokio 1.15 or newer as of 0.1.14. This dependency floor is necessary for `timeout_repeating` to compile.
-
-Source: tokio-tokio-stream-changelog.md
-
-## Stream adapters
-
-### Public stream adapter types
-Version boundary: Changed in 0.1.16
-
-The stream adapter types are public under `tokio_stream::adapters`, so they can be named in function signatures.
-
-Source: tokio-tokio-stream-changelog.md
-
-### Receiver stream size hints
-Version boundary: Added in 0.1.18
-
-`ReceiverStream` and `UnboundedReceiverStream` provide `Stream::size_hint()` estimates based on their underlying receivers.
-
-Source: tokio-tokio-stream-changelog.md
-
-### Repeating stream timeouts
-Version boundary: Added in 0.1.13
-
-`StreamExt::timeout_repeating(interval)` takes a `tokio::time::Interval` and can emit successive timeout errors while waiting for an item.
-
-Source: tokio-tokio-stream-changelog.md
-
-### Throttling streams that require pinning
-Version boundary: Changed in 0.1.12
-
-`Throttle` methods can be used with streams that require pinning. Throttling operates at millisecond granularity.
-
-Source: tokio-tokio-stream-changelog.md
-
-### Constructing timed chunks outside a runtime
-Version boundary: Changed in 0.1.11
-
-`StreamExt::chunks_timeout` can construct the adapter before entering a Tokio runtime, allowing setup to occur before the stream is polled.
-
-Source: tokio-tokio-stream-changelog.md
-
-### Recovering a partial timed chunk
-Version boundary: Added in 0.1.18
-
-`ChunksTimeout::into_remainder()` consumes the adapter and returns the items it buffered for an unfinished chunk.
-
-Source: tokio-tokio-stream-changelog.md
-
-## Managing multiple streams
-
-### Building a StreamMap from pairs
-Version boundary: Added in 0.1.8 (`FromIterator`) and 0.1.9 (`Extend`)
-
-An iterator of `(key, stream)` pairs can be collected into a `StreamMap` or used to extend an existing map.
-
-Source: tokio-tokio-stream-changelog.md
-
-### Batched StreamMap reads
-Version boundary: Added in 0.1.16
-
-`StreamMap::next_many` appends up to the requested limit of `(key, item)` pairs to a caller-provided vector and returns the number appended. `poll_next_many` provides the polling form.
-
-```rust
-async fn read_batch() -> Vec<(&'static str, i32)> {
-    let mut streams = tokio_stream::StreamMap::new();
-    streams.insert("input", tokio_stream::iter([1, 2]));
-    let mut batch = Vec::new();
-    streams.next_many(&mut batch, 2).await;
-    batch
-}
-```
-
-Source: tokio-tokio-stream-changelog.md
-
-### Explicit stream close notifications
-Version boundary: Added in 0.1.13
-
-`StreamNotifyClose::new(stream)` wraps items in `Some` and yields one `None` item before ending. A consumer of a `StreamMap` can use that item to identify a closed member stream by key.
-
-Source: tokio-tokio-stream-changelog.md
-
 ## tokio-util compatibility
 
 ### Minimum Rust versions
@@ -116,7 +23,14 @@ Version boundary: Changed in 0.7.20
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
 
-## Framing and codecs
+## Framing, codecs, and I/O adapters
+
+### Recovering one-sided framing buffers
+Version boundary: Added in 0.7.17
+
+`FramedRead::into_parts()` and `FramedWrite::into_parts()` let callers recover the transport, codec, and buffered data when they consume a one-sided framing adapter.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
 
 ### Framing constructor bounds
 Version boundary: Changed in 0.7.7 and 0.7.17
@@ -129,13 +43,6 @@ Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHAN
 Version boundary: Changed in 0.7.16
 
 `Framed::with_capacity()` applies the requested initial capacity to both the read and write buffers.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
-
-### Recovering one-sided framing buffers
-Version boundary: Added in 0.7.17
-
-`FramedRead::into_parts()` and `FramedWrite::into_parts()` let callers recover the transport, codec, and buffered data when they consume a one-sided framing adapter.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
 
@@ -179,29 +86,6 @@ Codec tracing is optional through the `tracing` Cargo feature.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
 
-## I/O adapters and helpers
-
-### Either as a sink or writer
-Version boundary: Added in 0.7.11 and 0.7.14
-
-`tokio_util::either::Either` implements `Sink` in 0.7.11 and `AsyncWrite` in 0.7.14 when both variants implement the corresponding trait.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
-
-### Borrowed items through PollSender
-Version boundary: Changed in 0.7.11
-
-`PollSender` implements `Sink` for items that can borrow non-`'static` data.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
-
-### Buffered and seekable synchronous I/O
-Version boundary: Added in 0.7.5 and 0.7.10
-
-`SyncIoBridge` implements `std::io::BufRead` starting in 0.7.5 and `std::io::Seek` starting in 0.7.10 when the wrapped async I/O supports the corresponding operation.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
-
 ### Interrupted reads and vectored writes
 Version boundary: Changed in 0.7.20
 
@@ -216,7 +100,21 @@ After reaching EOF, `StreamReader` returns EOF on later reads without polling th
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
 
-## Cancellation and task joins
+### Either as a sink or writer
+Version boundary: Added in 0.7.11 and 0.7.14
+
+`tokio_util::either::Either` implements `Sink` in 0.7.11 and `AsyncWrite` in 0.7.14 when both variants implement the corresponding trait.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
+
+### Buffered and seekable synchronous I/O
+Version boundary: Added in 0.7.5 and 0.7.10
+
+`SyncIoBridge` implements `std::io::BufRead` starting in 0.7.5 and `std::io::Seek` starting in 0.7.10 when the wrapped async I/O supports the corresponding operation.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
+
+## Cancellation, task joins, and sending
 
 ### Cancellation token equality
 Version boundary: Added in 0.7.19
@@ -246,19 +144,26 @@ Version boundary: Added in 0.7.17 and changed in 0.7.19
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
 
-## DelayQueue deadlines and wakeups
+### Borrowed items through PollSender
+Version boundary: Changed in 0.7.11
 
-### Deadline ordering in DelayQueue::peek
-Version boundary: Changed in 0.7.20
-
-`DelayQueue::peek()` returns the key for the entry with the earliest deadline.
+`PollSender` implements `Sink` for items that can borrow non-`'static` data.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
+
+## DelayQueue deadlines and wakeups
 
 ### DelayQueue wakeup after reset
 Version boundary: Changed in 0.7.19
 
 Resetting a `DelayQueue` entry to an already-expired deadline wakes a consumer waiting for expirations.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
+
+### Deadline ordering in DelayQueue::peek
+Version boundary: Changed in 0.7.20
+
+`DelayQueue::peek()` returns the key for the entry with the earliest deadline.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
 
@@ -268,3 +173,96 @@ Version boundary: Changed in 0.7.20
 `DelayQueue::clear()` wakes a pending consumer so it can observe that the queue is empty.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio-util/CHANGELOG.md>
+
+## tokio-stream compatibility
+
+### Minimum Rust versions
+Version boundary: Changed in 0.1.13, 0.1.15, and 0.1.16
+
+The minimum supported Rust version for `tokio-stream` rose to 1.56 in 0.1.13, 1.63 in 0.1.15, and 1.70 in 0.1.16.
+
+Source: tokio-tokio-stream-changelog.md
+
+### Minimum Tokio dependency
+Version boundary: Changed in 0.1.14
+
+`tokio-stream` requires Tokio 1.15 or newer as of 0.1.14. This dependency floor is necessary for `timeout_repeating` to compile.
+
+Source: tokio-tokio-stream-changelog.md
+
+## Stream adapters and timed chunks
+
+### Public stream adapter types
+Version boundary: Changed in 0.1.16
+
+The stream adapter types are public under `tokio_stream::adapters`, so they can be named in function signatures.
+
+Source: tokio-tokio-stream-changelog.md
+
+### Repeating stream timeouts
+Version boundary: Added in 0.1.13
+
+`StreamExt::timeout_repeating(interval)` takes a `tokio::time::Interval` and can emit successive timeout errors while waiting for an item.
+
+Source: tokio-tokio-stream-changelog.md
+
+### Throttling streams that require pinning
+Version boundary: Changed in 0.1.12
+
+`Throttle` methods can be used with streams that require pinning. Throttling operates at millisecond granularity.
+
+Source: tokio-tokio-stream-changelog.md
+
+### Constructing timed chunks outside a runtime
+Version boundary: Changed in 0.1.11
+
+`StreamExt::chunks_timeout` can construct the adapter before entering a Tokio runtime, allowing setup to occur before the stream is polled.
+
+Source: tokio-tokio-stream-changelog.md
+
+### Recovering a partial timed chunk
+Version boundary: Added in 0.1.18
+
+`ChunksTimeout::into_remainder()` consumes the adapter and returns the items it buffered for an unfinished chunk.
+
+Source: tokio-tokio-stream-changelog.md
+
+### Receiver stream size hints
+Version boundary: Added in 0.1.18
+
+`ReceiverStream` and `UnboundedReceiverStream` provide `Stream::size_hint()` estimates based on their underlying receivers.
+
+Source: tokio-tokio-stream-changelog.md
+
+## StreamMap batching and close notifications
+
+### Building a StreamMap from pairs
+Version boundary: Added in 0.1.8 (`FromIterator`) and 0.1.9 (`Extend`)
+
+An iterator of `(key, stream)` pairs can be collected into a `StreamMap` or used to extend an existing map.
+
+Source: tokio-tokio-stream-changelog.md
+
+### Batched StreamMap reads
+Version boundary: Added in 0.1.16
+
+`StreamMap::next_many` appends up to the requested limit of `(key, item)` pairs to a caller-provided vector and returns the number appended. `poll_next_many` provides the polling form.
+
+```rust
+async fn read_batch() -> Vec<(&'static str, i32)> {
+    let mut streams = tokio_stream::StreamMap::new();
+    streams.insert("input", tokio_stream::iter([1, 2]));
+    let mut batch = Vec::new();
+    streams.next_many(&mut batch, 2).await;
+    batch
+}
+```
+
+Source: tokio-tokio-stream-changelog.md
+
+### Explicit stream close notifications
+Version boundary: Added in 0.1.13
+
+`StreamNotifyClose::new(stream)` wraps items in `Some` and yields one `None` item before ending. A consumer of a `StreamMap` can use that item to identify a closed member stream by key.
+
+Source: tokio-tokio-stream-changelog.md

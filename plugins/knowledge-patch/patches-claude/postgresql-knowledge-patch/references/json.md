@@ -1,7 +1,5 @@
 # SQL/JSON and JSON Processing
 
-See [PostgreSQL 19 Beta 3 release availability](migration-and-compatibility.md#august-2026-release-availability) for prerelease information.
-
 ## JSON construction and record population
 
 ### Query-fed `json_array`
@@ -45,7 +43,7 @@ SELECT jsonb_populate_record_valid(NULL::label_pair, '{"label":"abc"}'); -- fals
 
 Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
-## Path evaluation and SQL/JSON queries
+## Path expressions and SQL/JSON queries
 
 ### Lax path unwrapping
 Version boundary: unversioned, documented as of 2024-09-26
@@ -70,6 +68,13 @@ SELECT jsonb_path_query('1234.5678', '$.decimal(6, 2)'); -- 1234.57
 
 Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
+### String methods in SQL/JSON paths
+Version boundary: unversioned, documented as of 2026-12-21
+
+SQL/JSON path expressions can call string methods on values selected by the path.
+
+Source: <https://www.postgresql.org/about/featurematrix/>
+
 ### SQL/JSON errors during parsing and evaluation
 Version boundary: unversioned, documented as of 2024-09-26
 
@@ -87,8 +92,6 @@ SELECT JSON_QUERY(jsonb '[1,2]', '$[*]' WITH CONDITIONAL WRAPPER); -- [1, 2]
 ```
 
 Source: <https://www.postgresql.org/docs/17/functions-json.html>
-
-## JSON_TABLE
 
 ### `JSON_TABLE` column semantics and error scope
 Version boundary: unversioned, documented as of 2024-09-26
@@ -112,7 +115,7 @@ SELECT * FROM JSON_TABLE(jsonb '{"a":[10,20],"b":[30]}', '$'
 
 Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
-## Index expressions
+## JSON functions in indexes
 
 ### JSON null-stripping functions in index expressions
 Version boundary: Changed in 18.3

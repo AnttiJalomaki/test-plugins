@@ -2,19 +2,6 @@
 
 ## JSON and JSONC
 
-### Parser inference for `tsconfig.json`
-Version boundary: Changed in 3.2.5
-
-Prettier infers `json` for `tsconfig.json`, reverting the `jsonc` inference introduced in 3.2.3. To keep using `jsonc`, which adds trailing commas by default, add this override to `.prettierrc`.
-
-```json
-{
-  "overrides": [{ "files": ["tsconfig.json", "jsconfig.json"], "options": { "parser": "jsonc" } }]
-}
-```
-
-Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
-
 ### Comment-only JSONC files
 Version boundary: Changed in 3.6.0
 

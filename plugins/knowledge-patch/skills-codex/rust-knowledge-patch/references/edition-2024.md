@@ -1,118 +1,6 @@
 # Rust 2024 Edition
 
-- [Never type and fallback across editions](language-and-macros.md#never-type-and-fallback)
-- [Cargo fix target selection](cargo.md#cargo-fix-target-selection)
-
-## Language and API migration
-
-### Never-type fallback into unsafe code
-Version boundary: Changed in 1.85.0
-
-The Rust 2024 edition sets `never_type_fallback_flowing_into_unsafe` to deny.
-
-Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#rust-2024>
-
-### `CommandExt::before_exec` requires unsafe in Rust 2024
-Version boundary: Changed in 1.85.0
-
-In Rust 2024, `std::os::unix::process::CommandExt::before_exec` is an unsafe function.
-
-Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#rust-2024>
-
-### Adjacent hashes are reserved in macro input
-Version boundary: Changed in Rust 2024
-
-Rust 2024 reserves one or more `#` characters immediately followed by a string literal, as well as runs of two or more adjacent `#` characters. Insert spaces where the macro needs separate tokens.
-
-```rust
-fn main() {
-    macro_rules! tokens {
-        ($a:tt $b:tt $c:tt) => {};
-    }
-    tokens!(# "text" #);
-    tokens!(# # #);
-}
-```
-
-Source: rust-2024-edition.md
-
-### Precise captures with argument-position impl Trait
-Version boundary: Changed in Rust 2024
-
-Without a `use<...>` bound, a return-position `impl Trait` implicitly captures all in-scope generic parameters in Rust 2024, including parameters from an outer `impl`, though capturing higher-ranked lifetimes in nested opaque types is still unsupported. To omit an input lifetime when the function takes an `impl Trait` argument, give the argument's type parameter a name so it can appear in `use<...>`, which also lets callers supply that type explicitly.
-
-```rust
-fn keep_value<T>(_: &(), value: T) -> impl Sized + use<T> {
-    value
-}
-```
-
-Source: rust-edition-2024-rpit-lifetime-capture.md
-
-### Never-type fallback in diverging branches
-Version boundary: Changed in Rust 2024
-
-When one branch diverges, Rust 2024 can infer `!` for an otherwise unconstrained branch that previously inferred `()`. Specify the type explicitly in code that relied on unit.
-
-```rust
-fn main() {
-    () = if true { Default::default() } else { return };
-}
-```
-
-Source: rust-edition-2024-never-type-fallback.md
-
-### Review if let rewrites that retain temporary lifetimes
-Version boundary: Changed in Rust 2024
-
-Rust 2024 drops `if let` scrutinee temporaries before entering `else`, and `cargo fix --edition` can apply the `if_let_rescope` rewrite to a `match` to retain the old drop scope. Review each rewrite to decide which scope you need, since a retained read guard can deadlock when the fallback arm acquires a write lock.
-
-Source: <https://doc.rust-lang.org/edition-guide/rust-2024/temporary-if-let-scope.html>
-
-### Tail-expression temporaries can drop at the end of a block
-Version boundary: Changed in Rust 2024
-
-Rust 2024 may drop tail-expression temporaries at the end of a block before its locals, so an expression such as `{ &String::from("1234") }.len()` can require lifting the block into a `let` initializer to extend the temporary's lifetime. The `tail_expr_drop_order` lint warns about tail-expression temporaries with custom, nontrivial destructors during `cargo fix --edition` and leaves the code for manual review.
-
-```rust
-fn main() {
-    let text = { &String::from("1234") };
-    let length = text.len();
-    assert_eq!(length, 4);
-}
-```
-
-Source: <https://doc.rust-lang.org/edition-guide/rust-2024/temporary-tail-expr-scope.html>
-
-### Rust 2024 if let temporaries from macros
-Version boundary: Changed in 1.91.0
-
-Rust 2024’s `if let` scrutinee scope now also covers temporaries created by `pin!`, `format_args!`, `write!`, and `writeln!`. Those temporaries previously could live past the `if` expression in any edition.
-
-Source: <https://releases.rs/docs/1.91.0/>
-
-### Explicit reference patterns after implicit dereferencing
-Version boundary: Changed in Rust 2024
-
-Within a pattern, `&` and `&mut` patterns and the binding modifiers `mut`, `ref`, and `ref mut` are allowed only while the default binding mode is still `move`. The `rust_2024_incompatible_pat` lint can make the skipped references explicit during `cargo fix --edition`.
-
-```rust
-fn main() {
-    let &[&x, ref y] = &[&(), &()];
-    let _: ((), &&()) = (x, y);
-}
-```
-
-Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
-
-## Cargo manifests and workspaces
-
-### Ignored `default-features = false` on inherited dependencies
-Version boundary: Changed in 1.85.0
-
-In Rust 2024, Cargo rejects `default-features = false` on an inherited workspace dependency when that setting would be ignored.
-
-Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#rust-2024>
+## Manifest, resolver, and target migration
 
 ### Cargo resolver 3 in virtual workspaces
 Version boundary: Changed in Rust 2024
@@ -151,7 +39,159 @@ edition = "2024"
 
 Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
 
-## Doctests
+### Ignored `default-features = false` on inherited dependencies
+Version boundary: Changed in 1.85.0
+
+In Rust 2024, Cargo rejects `default-features = false` on an inherited workspace dependency when that setting would be ignored.
+
+Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#rust-2024>
+
+### Overriding workspace dependency default features
+Version boundary: Changed in 1.99
+
+A Rust 2024 package can override an inherited dependency's `default-features` setting. When several workspace members are built together, Cargo still unifies their features, so another member can enable the defaults.
+
+For example, with `regex = "1"` under `[workspace.dependencies]`, set this in the Rust 2024 member's manifest:
+
+```toml
+[dependencies]
+regex = { workspace = true, default-features = false }
+```
+
+When migrating with `cargo fix --edition`, Cargo removes a previously ignored `default-features = false` in this situation. Add it back after changing editions if you want to disable the default features.
+
+Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
+
+## Temporary lifetimes
+
+### Review if let rewrites that retain temporary lifetimes
+Version boundary: Changed in Rust 2024
+
+Rust 2024 drops `if let` scrutinee temporaries before entering `else`, and `cargo fix --edition` can apply the `if_let_rescope` rewrite to a `match` to retain the old drop scope. Review each rewrite to decide which scope you need, since a retained read guard can deadlock when the fallback arm acquires a write lock.
+
+Source: <https://doc.rust-lang.org/edition-guide/rust-2024/temporary-if-let-scope.html>
+
+### Rust 2024 if let temporaries from macros
+Version boundary: Changed in 1.91.0
+
+Rust 2024’s `if let` scrutinee scope now also covers temporaries created by `pin!`, `format_args!`, `write!`, and `writeln!`. Those temporaries previously could live past the `if` expression in any edition.
+
+Source: <https://releases.rs/docs/1.91.0/>
+
+### Tail-expression temporaries can drop at the end of a block
+Version boundary: Changed in Rust 2024
+
+Rust 2024 may drop tail-expression temporaries at the end of a block before its locals, so an expression such as `{ &String::from("1234") }.len()` can require lifting the block into a `let` initializer to extend the temporary's lifetime. The `tail_expr_drop_order` lint warns about tail-expression temporaries with custom, nontrivial destructors during `cargo fix --edition` and leaves the code for manual review.
+
+```rust
+fn main() {
+    let text = { &String::from("1234") };
+    let length = text.len();
+    assert_eq!(length, 4);
+}
+```
+
+Source: <https://doc.rust-lang.org/edition-guide/rust-2024/temporary-tail-expr-scope.html>
+
+## Patterns, macro tokens, and lifetime captures
+
+### Explicit reference patterns after implicit dereferencing
+Version boundary: Changed in Rust 2024
+
+Within a pattern, `&` and `&mut` patterns and the binding modifiers `mut`, `ref`, and `ref mut` are allowed only while the default binding mode is still `move`. The `rust_2024_incompatible_pat` lint can make the skipped references explicit during `cargo fix --edition`.
+
+```rust
+fn main() {
+    let &[&x, ref y] = &[&(), &()];
+    let _: ((), &&()) = (x, y);
+}
+```
+
+Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
+
+### Adjacent hashes are reserved in macro input
+Version boundary: Changed in Rust 2024
+
+Rust 2024 reserves one or more `#` characters immediately followed by a string literal, as well as runs of two or more adjacent `#` characters. Insert spaces where the macro needs separate tokens.
+
+```rust
+fn main() {
+    macro_rules! tokens {
+        ($a:tt $b:tt $c:tt) => {};
+    }
+    tokens!(# "text" #);
+    tokens!(# # #);
+}
+```
+
+Source: rust-2024-edition.md
+
+### Precise captures with argument-position impl Trait
+Version boundary: Changed in Rust 2024
+
+Without a `use<...>` bound, a return-position `impl Trait` implicitly captures all in-scope generic parameters in Rust 2024, including parameters from an outer `impl`, though capturing higher-ranked lifetimes in nested opaque types is still unsupported. To omit an input lifetime when the function takes an `impl Trait` argument, give the argument's type parameter a name so it can appear in `use<...>`, which also lets callers supply that type explicitly.
+
+```rust
+fn keep_value<T>(_: &(), value: T) -> impl Sized + use<T> {
+    value
+}
+```
+
+Source: rust-edition-2024-rpit-lifetime-capture.md
+
+## Never-type fallback and migration lints
+
+### Never-type fallback in diverging branches
+Version boundary: Changed in Rust 2024
+
+When one branch diverges, Rust 2024 can infer `!` for an otherwise unconstrained branch that previously inferred `()`. Specify the type explicitly in code that relied on unit.
+
+```rust
+fn main() {
+    () = if true { Default::default() } else { return };
+}
+```
+
+Source: rust-edition-2024-never-type-fallback.md
+
+### Never-type fallback into unsafe code
+Version boundary: Changed in 1.85.0
+
+The Rust 2024 edition sets `never_type_fallback_flowing_into_unsafe` to deny.
+
+Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#rust-2024>
+
+### Never-type fallback lint defaults
+Version boundary: Changed in 1.92.0
+
+Rustc now denies `dependency_on_unit_never_type_fallback` by default and extends the `never_type_fallback_flowing_into_unsafe` deny default to earlier editions. You can still use `#[allow]` for either lint, and Cargo reports affected dependencies with a future-incompatibility warning.
+
+Source: <https://blog.rust-lang.org/2025/12/11/Rust-1.92.0/>
+
+### Never-type fallback in pre-2024 editions
+Version boundary: Changed in 1.100.0
+
+Rust 2015, 2018, and 2021 now fall back to `!` in places where never-type coercion previously fell back to `()`. This can affect inference when a generic return value is ignored and can make more code detectable as unreachable.
+
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
+
+### Never-type migration lint removed
+Version boundary: Removed in 1.100
+
+Rust removed the `dependency_on_unit_never_type_fallback` lint. When updating legacy code that relied on unit fallback, specify the type explicitly, for example `f::<()>()?` when an otherwise unconstrained generic return value must be unit.
+
+Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
+
+## Unsafe process hooks
+
+### `CommandExt::before_exec` requires unsafe in Rust 2024
+Version boundary: Changed in 1.85.0
+
+In Rust 2024, `std::os::unix::process::CommandExt::before_exec` is an unsafe function.
+
+Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#rust-2024>
+
+## Doctests and formatting
 
 ### Separate builds for doctests
 Version boundary: Changed in Rust 2024
@@ -172,8 +212,6 @@ Version boundary: Changed in Rust 2024
 In Markdown brought in by `#[doc = include_str!(...)]`, a doctest’s `include!`, `include_str!`, and `include_bytes!` paths resolve relative to the Markdown file. For example, with `src/lib.rs` including `../README.md`, update a doctest in `README.md` to use `include_bytes!("examples/data.bin")` for a file under the crate root’s `examples/` directory.
 
 Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
-
-## Rustfmt style
 
 ### Rustfmt style edition
 Version boundary: Added in Rust 2024

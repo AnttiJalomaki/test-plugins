@@ -1,6 +1,6 @@
 # Standard Library
 
-## Collections and iterators
+## Collections, iterators, and ranges
 
 ### Collecting and extending tuples of collections
 Version boundary: Changed in 1.85.0
@@ -51,15 +51,6 @@ Version boundary: Changed in 1.93.0
 
 Source: <https://releases.rs/docs/1.93.0/>
 
-### Default construction for `RepeatN`
-Version boundary: Added in 1.97.0
-
-`std::iter::RepeatN<T>` now implements `Default`, so a struct with a `RepeatN` field can derive `Default`.
-
-Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
-
-## Strings, slices, and ranges
-
 ### Exact-length array views of slices
 Version boundary: Added in 1.93.0
 
@@ -93,6 +84,13 @@ Ranges of `NonZero` integers can now be iterated directly, yielding `NonZero` it
 
 Source: <https://releases.rs/docs/1.96.0/>
 
+### Default construction for `RepeatN`
+Version boundary: Added in 1.97.0
+
+`std::iter::RepeatN<T>` now implements `Default`, so a struct with a `RepeatN` field can derive `Default`.
+
+Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
+
 ### Index ranges for borrowed substrings and subslices
 Version boundary: Added in 1.98.0
 
@@ -104,22 +102,6 @@ Source: <https://releases.rs/docs/1.98.0/>
 Version boundary: Added in 1.98.0
 
 `std::range::legacy` names the legacy range types alongside the new `std::range` types. The release also documents that `RangeInclusive::from(legacy::RangeInclusive)` can panic.
-
-Source: <https://releases.rs/docs/1.98.0/>
-
-## Equality and ordering
-
-### Deprecation of `Eq::assert_receiver_is_total_eq`
-Version boundary: Deprecated in 1.95.0
-
-Providing a manual implementation of `Eq::assert_receiver_is_total_eq` now triggers a future-compatibility warning.
-
-Source: <https://releases.rs/docs/1.95.0/>
-
-### Deriving `PartialOrd` and `Ord` together
-Version boundary: Changed in 1.98.0
-
-A `PartialOrd` derive can now use a fast path when `Ord` is also derived. This can break code that relies on inconsistent `PartialOrd` and `Ord` implementations.
 
 Source: <https://releases.rs/docs/1.98.0/>
 
@@ -195,14 +177,14 @@ Version boundary: Changed in 1.97.0
 
 Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
 
-## Numbers and formatting
+## Numeric APIs and comparisons
 
-### Formatting width and precision limits
-Version boundary: Changed in 1.87.0
+### Deprecation of `Eq::assert_receiver_is_total_eq`
+Version boundary: Deprecated in 1.95.0
 
-Formatting width and precision are now limited to 16 bits on all targets.
+Providing a manual implementation of `Eq::assert_receiver_is_total_eq` now triggers a future-compatibility warning.
 
-Source: <https://releases.rs/docs/1.87.0/>
+Source: <https://releases.rs/docs/1.95.0/>
 
 ### Set-bit queries on integers
 Version boundary: Added in 1.97.0
@@ -231,23 +213,28 @@ fn decimal(n: i32, buf: &mut core::fmt::NumBuffer<i32>) -> &str {
 
 Source: <https://blog.rust-lang.org/2026/08/20/Rust-1.98.0/>
 
-## C strings
+## Files, environment, processes, and networking
 
-### C string conversion errors
-Version boundary: Changed in 1.86.0
+### Windows home-directory lookup ignores HOME
+Version boundary: Changed in 1.85.0
 
-`CStr::from_bytes_with_nul` now uses an enum for `FromBytesWithNulError`, so callers can match on the reason the conversion failed.
+On Windows, `std::env::home_dir()` now ignores `HOME`. The function is still deprecated in this release.
 
-Source: <https://releases.rs/docs/1.86.0/>
+Source: <https://releases.rs/docs/1.85.0/#libraries>
 
-### `Copy` for `FromBytesUntilNulError`
-Version boundary: Added in 1.97.0
+### Home-directory lookup is no longer deprecated
+Version boundary: Changed in 1.87.0
 
-`std::ffi::FromBytesUntilNulError` now implements `Copy`, so passing the error by value leaves it available for reuse.
+`std::env::home_dir()` is no longer deprecated.
 
-Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
+Source: <https://releases.rs/docs/1.87.0/>
 
-## Files, I/O, and sockets
+### Empty HOME on Unix
+Version boundary: Changed in 1.90.0
+
+On Unix, `std::env::home_dir()` now uses its fallback when `HOME` is set to an empty string.
+
+Source: <https://releases.rs/docs/1.90.0/>
 
 ### Read-only file removal on Windows
 Version boundary: Changed in 1.86.0
@@ -255,6 +242,13 @@ Version boundary: Changed in 1.86.0
 On recent versions of Windows, `std::fs::remove_file` now removes read-only files.
 
 Source: <https://releases.rs/docs/1.86.0/>
+
+### Merging child output with an anonymous pipe
+Version boundary: Added in 1.87.0
+
+Create a reader and writer with `std::io::pipe()?` and route both child streams to the same pipe with `.stdout(writer.try_clone()?).stderr(writer)`. Drain the reader before waiting for the child so a full pipe cannot block it from exiting.
+
+Source: <https://blog.rust-lang.org/2025/05/15/Rust-1.87.0/>
 
 ### Seeking through a limited reader
 Version boundary: Added in 1.89.0
@@ -269,6 +263,20 @@ Version boundary: Changed in 1.90.0
 `UnixStream` now uses `MSG_NOSIGNAL` to suppress `SIGPIPE` on writes. Programs that relied on the signal to terminate should exit when a socket write returns an error.
 
 Source: <https://releases.rs/docs/1.90.0/>
+
+### Thread stack size errors
+Version boundary: Changed in 1.91.0
+
+`std::thread` now returns an error when setting the thread stack size fails. This failure previously panicked inside the standard library.
+
+Source: <https://releases.rs/docs/1.91.0/>
+
+### Checked system-time subtraction on Windows
+Version boundary: Changed in 1.94.0
+
+On Windows, checked subtraction from a `std::time::SystemTime` returns `None` if the resulting time would precede the Windows epoch of January 1, 1601.
+
+Source: <https://releases.rs/docs/1.94.0/>
 
 ### Sending files between threads on UEFI
 Version boundary: Added in 1.97.0
@@ -288,56 +296,5 @@ Source: <https://releases.rs/docs/1.97.0/>
 Version boundary: Changed in 1.98.0
 
 `std::fs::File::lock` now reports that the operation is unsupported on Solaris.
-
-Source: <https://releases.rs/docs/1.98.0/>
-
-## Environment, processes, threads, and time
-
-### Windows home-directory lookup ignores HOME
-Version boundary: Changed in 1.85.0
-
-On Windows, `std::env::home_dir()` now ignores `HOME`. The function is still deprecated in this release.
-
-Source: <https://releases.rs/docs/1.85.0/#libraries>
-
-### Merging child output with an anonymous pipe
-Version boundary: Added in 1.87.0
-
-Create a reader and writer with `std::io::pipe()?` and route both child streams to the same pipe with `.stdout(writer.try_clone()?).stderr(writer)`. Drain the reader before waiting for the child so a full pipe cannot block it from exiting.
-
-Source: <https://blog.rust-lang.org/2025/05/15/Rust-1.87.0/>
-
-### Home-directory lookup is no longer deprecated
-Version boundary: Changed in 1.87.0
-
-`std::env::home_dir()` is no longer deprecated.
-
-Source: <https://releases.rs/docs/1.87.0/>
-
-### Empty HOME on Unix
-Version boundary: Changed in 1.90.0
-
-On Unix, `std::env::home_dir()` now uses its fallback when `HOME` is set to an empty string.
-
-Source: <https://releases.rs/docs/1.90.0/>
-
-### Thread stack size errors
-Version boundary: Changed in 1.91.0
-
-`std::thread` now returns an error when setting the thread stack size fails. This failure previously panicked inside the standard library.
-
-Source: <https://releases.rs/docs/1.91.0/>
-
-### Checked system-time subtraction on Windows
-Version boundary: Changed in 1.94.0
-
-On Windows, checked subtraction from a `std::time::SystemTime` returns `None` if the resulting time would precede the Windows epoch of January 1, 1601.
-
-Source: <https://releases.rs/docs/1.94.0/>
-
-### Panic source locations
-Version boundary: Changed in 1.98.0
-
-The location returned by `PanicInfo::location()` or `PanicHookInfo::location()` is now a reference to `Location<'static>`. The lifetime of the outer reference is still tied to the borrow of the panic information.
 
 Source: <https://releases.rs/docs/1.98.0/>

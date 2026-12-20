@@ -1,6 +1,6 @@
 # Containers
 
-## Podman runtime, networking, and database migrations
+## Podman runtime and storage
 
 ### Podman runtime migration
 Version boundary: Removed in 10.0
@@ -8,6 +8,36 @@ Version boundary: Removed in 10.0
 `runc` was removed and `crun` is the default runtime. On an upgrade, run `podman system migrate --new-runtime=crun` to switch existing containers to the new OCI runtime.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### Container storage configuration and partial pulls
+Version boundary: Changed in 10.0
+
+The shipped `storage.conf` is now under `/usr/share/containers/`. To try partial pulls of `zstd:chunked` images, which are a Technology Preview, add `enable_partial_images = "true"` to `/etc/containers/storage.conf`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### Podman BoltDB migration
+Version boundary: Changed in 10.2
+
+Podman 5.8.2 attempts to migrate BoltDB databases to SQLite on reboot. If the automatic migration cannot run, use `podman system migrate --migrate-db`. Podman 6.0 removes BoltDB support.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### composefs support for container images
+Version boundary: Changed in 10.0
+
+The read-only `composefs` filesystem is fully supported. It is currently intended generally only for bootc/ostree and Podman, which can use it for read-only images with shared data and runtime validation.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### Podman test package repository
+Version boundary: Deprecated in 10.0
+
+`podman-tests` is deprecated in AppStream and is available from CodeReady Linux Builder (CRB).
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+## Podman networking
 
 ### Podman network backend
 Version boundary: Changed in 10.0
@@ -23,26 +53,12 @@ Version boundary: Added in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Podman BoltDB migration
-Version boundary: Changed in 10.2
-
-Podman 5.8.2 attempts to migrate BoltDB databases to SQLite on reboot. If the automatic migration cannot run, use `podman system migrate --migrate-db`. Podman 6.0 removes BoltDB support.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-## Podman connections, builds, and storage
+## Connections, farms, and pods
 
 ### Podman connections and farms
 Version boundary: Changed in 10.0
 
 Podman writes CLI-managed connections and farms to `podman.connections.json`. It still reads manually defined `[engine.service_destinations]` and `[farms]` entries in `containers.conf`, but `podman system connection rm` cannot delete entries from that file.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### VOLUME handling in container builds
-Version boundary: Changed in 10.0
-
-Builds now retain changes from `RUN` inside directories declared by `VOLUME`. For the previous behavior, use `podman build --compat-volumes .` or the same flag with `podman farm build` or `buildah build`. With that flag, `RUN` changes in those directories are discarded, and `ADD` and `COPY` changes are retained.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
@@ -53,28 +69,7 @@ Version boundary: Changed in 10.0
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Container storage configuration and partial pulls
-Version boundary: Changed in 10.0
-
-The shipped `storage.conf` is now under `/usr/share/containers/`. To try partial pulls of `zstd:chunked` images, which are a Technology Preview, add `enable_partial_images = "true"` to `/etc/containers/storage.conf`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### composefs support for container images
-Version boundary: Changed in 10.0
-
-The read-only `composefs` filesystem is fully supported. It is currently intended generally only for bootc/ostree and Podman, which can use it for read-only images with shared data and runtime validation.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### OCI artifacts in Podman
-Version boundary: Added in 10.1
-
-The `podman artifact` CLI is a Technology Preview. Podman 5.6 adds `podman artifact extract` and allows artifacts to be mounted with `--mount type=artifact`. The Libpod API can list artifacts at `GET /libpod/artifacts/json` and add or append to an artifact with a tar request body at `POST /libpod/artifacts/add`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## Quadlet units and deployment
+## Quadlet and systemd
 
 ### Quadlet keys and dependency names
 Version boundary: Added in 10.1
@@ -102,7 +97,21 @@ Exec=sleep infinity
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Image signatures, repositories, and base images
+## Container builds, images, and artifacts
+
+### VOLUME handling in container builds
+Version boundary: Changed in 10.0
+
+Builds now retain changes from `RUN` inside directories declared by `VOLUME`. For the previous behavior, use `podman build --compat-volumes .` or the same flag with `podman farm build` or `buildah build`. With that flag, `RUN` changes in those directories are discarded, and `ADD` and `COPY` changes are retained.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### OCI artifacts in Podman
+Version boundary: Added in 10.1
+
+The `podman artifact` CLI is a Technology Preview. Podman 5.6 adds `podman artifact extract` and allows artifacts to be mounted with `--mount type=artifact`. The Libpod API can list artifacts at `GET /libpod/artifacts/json` and add or append to an artifact with a tar request body at `POST /libpod/artifacts/add`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
 ### OpenPGP container image verification
 Version boundary: Changed in 10.2
@@ -110,13 +119,6 @@ Version boundary: Changed in 10.2
 Podman and Skopeo use Sequoia-PGP for OpenPGP signature verification. Existing GnuPG signing workflows remain supported, and `--sign-by-sq-fingerprint` selects a Sequoia key for signing. Podman with `podman-sequoia` can also create and verify signatures using ML-DSA-65+Ed25519 and ML-DSA-87+Ed448.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### Podman test package repository
-Version boundary: Deprecated in 10.0
-
-`podman-tests` is deprecated in AppStream and is available from CodeReady Linux Builder (CRB).
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
 ### MySQL 8.0 and Python 3.11 container images
 Version boundary: Deprecated in 10.2
@@ -131,7 +133,3 @@ Version boundary: Changed in 10.0
 `registry.access.redhat.com/ubi10-minimal` omits `tzdata` by default. In a migrated container build, use `microdnf install tzdata` in place of `microdnf reinstall tzdata`.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## Related tasks
-
-- [TOML formatter in the podman system role](clustering-and-system-roles.md#toml-formatter-in-the-podman-system-role), [Image-mode builds and updates](installation-and-image-mode.md#image-mode-builds-and-updates)

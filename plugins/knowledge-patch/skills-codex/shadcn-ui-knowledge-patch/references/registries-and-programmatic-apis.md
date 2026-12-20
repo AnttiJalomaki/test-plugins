@@ -1,6 +1,6 @@
 # Registries and Programmatic APIs
 
-## Registry configuration and authentication
+## Configure registry access
 
 ### Registry namespace names
 Version boundary: unversioned, documented as of 2026-12-20
@@ -8,6 +8,13 @@ Version boundary: unversioned, documented as of 2026-12-20
 A namespace must start with `@`, followed by only alphanumeric characters, hyphens, or underscores, as in `@acme-ui` or `@my_company`.
 
 Source: <https://ui.shadcn.com/docs/registry/namespace>
+
+### Registries in package.json
+Version boundary: Added in 4.18.0
+
+The CLI merges registry definitions from `package.json` and `components.json` and can add registries to `package.json` when `components.json` is absent. The `add`, `search`, `view`, and `init` commands resolve registries from `package.json` in memory without persisting those entries to `components.json`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.18.0>
 
 ### Style-aware registry URLs and query parameters
 Version boundary: unversioned, documented as of 2026-12-20
@@ -30,13 +37,6 @@ Registry URL templates require `{name}` for the item name and can use `{style}` 
 With the project style set to `new-york` and `REGISTRY_VERSION=v2`, `@acme-ui/card` resolves to `https://registry.example.com/new-york/card.json?version=v2`.
 
 Source: <https://ui.shadcn.com/docs/registry/namespace>
-
-### Registries in package.json
-Version boundary: Added in 4.18.0
-
-The CLI merges registry definitions from `package.json` and `components.json` and can add registries to `package.json` when `components.json` is absent. The `add`, `search`, `view`, and `init` commands resolve registries from `package.json` in memory without persisting those entries to `components.json`.
-
-Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.18.0>
 
 ### Private registry authentication
 Version boundary: Added in 3.0
@@ -70,6 +70,17 @@ pnpm dlx shadcn@latest add acme/internal-toolkit/auth-kit
 
 Source: <https://ui.shadcn.com/docs/changelog>
 
+### SOCKS proxies for registry requests
+Version boundary: Added in 4.17.0
+
+Registry requests support SOCKS4 and SOCKS5 URLs in `ALL_PROXY` or `all_proxy`. Proxy selection checks those variables for a SOCKS URL first and ignores their non-SOCKS values, with `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` still used for HTTP and HTTPS proxy configuration.
+
+```sh
+export ALL_PROXY=socks5://127.0.0.1:1080
+```
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.17.0>
+
 ### Custom registry errors
 Version boundary: Added in 3.0
 
@@ -91,18 +102,7 @@ Put the text the CLI should display in the `message` field of a JSON error respo
 
 Source: <https://ui.shadcn.com/docs/registry/authentication>
 
-### SOCKS proxies for registry requests
-Version boundary: Added in 4.17.0
-
-Registry requests support SOCKS4 and SOCKS5 URLs in `ALL_PROXY` or `all_proxy`. Proxy selection checks those variables for a SOCKS URL first and ignores their non-SOCKS values, with `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` still used for HTTP and HTTPS proxy configuration.
-
-```sh
-export ALL_PROXY=socks5://127.0.0.1:1080
-```
-
-Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.17.0>
-
-## Source registries and publishing
+## Compose and publish registries
 
 ### Compose a source registry with `include`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -185,75 +185,7 @@ pnpm dlx shadcn@latest search acme/toolkit --query conventions
 
 Source: <https://ui.shadcn.com/docs/changelog/2026-06-github-registries>
 
-## Registry items and install targets
-
-### Distribute a design system as a registry item
-Version boundary: Added in 4
-
-Use `registry:base` to distribute components, dependencies, CSS variables, fonts, and project configuration in one install.
-
-Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
-
-### Install and configure fonts from a registry
-Version boundary: Added in 4
-
-Define a `registry:font` item with a top-level `font` object. Install it with `add` the same way you install a component.
-
-```json
-{
-  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
-  "name": "font-inter",
-  "type": "registry:font",
-  "font": {
-    "family": "'Inter Variable', sans-serif",
-    "provider": "google",
-    "import": "Inter",
-    "variable": "--font-sans",
-    "subsets": ["latin"]
-  }
-}
-```
-
-```sh
-pnpm dlx shadcn@latest add font-inter
-```
-
-Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
-
-### Font options for different frameworks
-Version boundary: unversioned, documented as of 2026-12-20
-
-In a `registry:font` item, the optional `font.dependency` names the npm package for non-Next.js projects, for example `"dependency": "@fontsource-variable/inter"`. The only provider currently supported is `google`. The optional `weight` field takes an array of strings, and `selector` defaults to `html`.
-
-Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
-
-### Cross-registry dependencies
-Version boundary: Added in 3.0
-
-A registry item can use `@registry/name` in `registryDependencies` to pull items from multiple registries in one install. The CLI resolves and installs each dependency from its own registry.
-
-```json
-{
-  "name": "dashboard",
-  "type": "registry:block",
-  "registryDependencies": ["@shadcn/card", "@acme/data-table"]
-}
-```
-
-Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
-
-### GitHub and local dependency addresses
-Version boundary: unversioned, documented as of 2026-12-20
-
-In `registryDependencies`, use the full `owner/repo/item` address even for a dependency in the same GitHub repository. A bare name such as `button` resolves to the built-in item. GitHub refs do not carry over to dependencies, so prefer a tag or full commit SHA on each published GitHub dependency you want to pin. A local item can be referenced by file path.
-
-```json
-{
-  "registryDependencies": ["acme/ui/button#v1.2.0", "./editor.json"]
-}
-```
-
-Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
+## Define files and dependencies
 
 ### Resolve anywhere
 Version boundary: Added in 2.5.0
@@ -292,6 +224,34 @@ A GitHub registry can define a `registry:item` that installs project files. Use 
 
 Source: <https://ui.shadcn.com/docs/changelog/2026-06-github-registries>
 
+### Cross-registry dependencies
+Version boundary: Added in 3.0
+
+A registry item can use `@registry/name` in `registryDependencies` to pull items from multiple registries in one install. The CLI resolves and installs each dependency from its own registry.
+
+```json
+{
+  "name": "dashboard",
+  "type": "registry:block",
+  "registryDependencies": ["@shadcn/card", "@acme/data-table"]
+}
+```
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
+
+### GitHub and local dependency addresses
+Version boundary: unversioned, documented as of 2026-12-20
+
+In `registryDependencies`, use the full `owner/repo/item` address even for a dependency in the same GitHub repository. A bare name such as `button` resolves to the built-in item. GitHub refs do not carry over to dependencies, so prefer a tag or full commit SHA on each published GitHub dependency you want to pin. A local item can be referenced by file path.
+
+```json
+{
+  "registryDependencies": ["acme/ui/button#v1.2.0", "./editor.json"]
+}
+```
+
+Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
+
 ### Override files and configuration from registry dependencies
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -319,7 +279,65 @@ The installer adds `envVars` entries to `.env.local` or `.env` and preserves exi
 
 Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
 
-## Registry search protocol
+## Distribute design systems and styling
+
+### Distribute a design system as a registry item
+Version boundary: Added in 4
+
+Use `registry:base` to distribute components, dependencies, CSS variables, fonts, and project configuration in one install.
+
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
+
+### Tailwind v4 theme tokens and CSS rules
+Version boundary: unversioned, documented as of 2026-12-20
+
+For Tailwind v4 projects, the registry item's `tailwind` field is deprecated in favor of `cssVars.theme`. Use `css` to add rules to the project's stylesheet, with selectors and at-rules such as `@utility` as keys.
+
+```json
+{
+  "cssVars": { "theme": { "font-heading": "Poppins, sans-serif" } },
+  "css": {
+    "@utility text-magic": { "font-size": "var(--text-base)" }
+  }
+}
+```
+
+Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
+
+### Install and configure fonts from a registry
+Version boundary: Added in 4
+
+Define a `registry:font` item with a top-level `font` object. Install it with `add` the same way you install a component.
+
+```json
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "font-inter",
+  "type": "registry:font",
+  "font": {
+    "family": "'Inter Variable', sans-serif",
+    "provider": "google",
+    "import": "Inter",
+    "variable": "--font-sans",
+    "subsets": ["latin"]
+  }
+}
+```
+
+```sh
+pnpm dlx shadcn@latest add font-inter
+```
+
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
+
+### Font options for different frameworks
+Version boundary: unversioned, documented as of 2026-12-20
+
+In a `registry:font` item, the optional `font.dependency` names the npm package for non-Next.js projects, for example `"dependency": "@fontsource-variable/inter"`. The only provider currently supported is `google`. The optional `weight` field takes an array of strings, and `selector` defaults to `html`.
+
+Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
+
+## Serve registry search results
 
 ### Server-side registry search
 Version boundary: Added in 4.16.1
@@ -346,7 +364,25 @@ A registry can opt in to server-side search by handling requests such as `GET /r
 
 Source: <https://ui.shadcn.com/docs/changelog>
 
-## Programmatic registry access
+## Use registry APIs
+
+### Programmatic registry functions
+Version boundary: Deprecated in 3.0
+
+Use `getRegistry` in place of `fetchRegistry` and `resolveRegistryItems` in place of `resolveRegistryTree`.
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
+
+### Registry schema imports
+Version boundary: Changed in 3.0
+
+Import registry schemas from `shadcn/schema`.
+
+```ts
+import { registryItemSchema } from "shadcn/schema"
+```
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
 
 ### Standalone registry package
 Version boundary: Added in 4.21.1
@@ -354,6 +390,21 @@ Version boundary: Added in 4.21.1
 `@shadcn/registry` is available as a standalone dependency for programmatic registry access. The `shadcn` CLI depends on it, and `shadcn/registry` and `shadcn/schema` re-export its APIs.
 
 Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.1>
+
+### Zod 4 registry schemas
+Version boundary: Changed in 4.22.0
+
+`shadcn/schema` and `@shadcn/registry/schema` export Zod 4 schemas, so Zod 3 projects should use the exported `RegistryItem`, `RegistryItemFile`, and `Config` types in place of `z.infer` and the schema's own methods in place of `z.array`. Read validation errors from `error.issues` in place of `error.errors` and expect Zod 4 message wording.
+
+```ts
+import { registryItemSchema, type RegistryItem } from "shadcn/schema"
+
+export function parseRegistryItems(input: unknown): RegistryItem[] {
+  return registryItemSchema.array().parse(input)
+}
+```
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.22.0>
 
 ### Registry API configuration and caching
 Version boundary: unversioned, documented as of 2026-12-20
@@ -364,17 +415,17 @@ Responses are cached in memory by resolved URL for the lifetime of the process. 
 
 Source: <https://ui.shadcn.com/docs/registry/api-reference>
 
-### Fetching items and resolving an install tree
-Version boundary: unversioned, documented as of 2026-12-20
-
-`getRegistryItems(names, { config })` returns the requested items as an array. Use `resolveRegistryItems(names, { config })` to walk their `registryDependencies` and return one merged install tree containing files, package dependencies, and CSS variables.
-
-Source: <https://ui.shadcn.com/docs/registry/api-reference>
-
 ### Remote catalogs and includes
 Version boundary: unversioned, documented as of 2026-12-20
 
 `getRegistry` accepts a namespace, URL, or GitHub address and rejects served catalogs that still contain `include`. To read a local source manifest and resolve its includes, use `loadRegistry({ cwd: process.cwd(), registryFile: "registry.json" })`. The catalog it returns omits file contents.
+
+Source: <https://ui.shadcn.com/docs/registry/api-reference>
+
+### Fetching items and resolving an install tree
+Version boundary: unversioned, documented as of 2026-12-20
+
+`getRegistryItems(names, { config })` returns the requested items as an array. Use `resolveRegistryItems(names, { config })` to walk their `registryDependencies` and return one merged install tree containing files, package dependencies, and CSS variables.
 
 Source: <https://ui.shadcn.com/docs/registry/api-reference>
 
@@ -423,18 +474,5 @@ Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.16.2>
 Version boundary: unversioned, documented as of 2026-12-20
 
 Registry functions throw subclasses of `RegistryError`. Handle them using `RegistryErrorCode` or `instanceof` checks against exports from `shadcn/registry`, such as `RegistryNotConfiguredError`, `RegistryMissingEnvironmentVariablesError`, or `RegistryItemNotFoundError`.
-
-Source: <https://ui.shadcn.com/docs/registry/api-reference>
-
-### Programmatic preset codes
-Version boundary: unversioned, documented as of 2026-12-20
-
-`encodePreset` accepts a partial preset config and fills omitted fields from `DEFAULT_PRESET_CONFIG` before producing a version-prefixed, URL-safe code. `decodePreset` returns the full config or `null` for a missing or invalid code.
-
-```ts
-import { decodePreset, encodePreset } from "shadcn/preset"
-
-const preset = decodePreset(encodePreset({ style: "vega", theme: "blue" }))
-```
 
 Source: <https://ui.shadcn.com/docs/registry/api-reference>

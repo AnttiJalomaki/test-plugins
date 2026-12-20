@@ -1,14 +1,12 @@
 # Ecosystem SDK and Styled Components
 
-- [SDK crates and hooks](#sdk-crates-and-hooks)
-- [Styled component setup](#styled-component-setup)
-- [Selection, input, and calendar controls](#selection-input-and-calendar-controls)
-- [Menus, overlays, and sidebars](#menus-overlays-and-sidebars)
-- [Avatars and lists](#avatars-and-lists)
-- [Prerelease 0.8.0-alpha.3](#prerelease-080-alpha3)
-- [Prerelease 0.8.0-alpha.4](#prerelease-080-alpha4)
+- [SDK crates and platform services](#sdk-crates-and-platform-services)
+- [Timers and debounced actions](#timers-and-debounced-actions)
+- [Component installation and registry](#component-installation-and-registry)
+- [Composition, dialogs, and navigation](#composition-dialogs-and-navigation)
+- [Pickers, menus, and lists](#pickers-menus-and-lists)
 
-## SDK crates and hooks
+## SDK crates and platform services
 
 ### Selecting SDK crates
 Version boundary: unversioned, documented as of 2026-12-20
@@ -74,6 +72,8 @@ Notification::new()
 
 Source: dioxus-sdk-docs.md
 
+## Timers and debounced actions
+
 ### Scheduling intervals and debounced actions
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -98,7 +98,17 @@ fn Counter() -> Element {
 
 Source: dioxus-sdk-docs.md
 
-## Styled component setup
+### Timer crate and imports
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.4
+
+`use_interval`, `use_timeout`, `use_debounce`, and `sleep` move from `dioxus-sdk-time` to `dioxus-timers`, which uses browser timers on WASM and `tokio::time` elsewhere. Depend on `dioxus-timers` directly for this alpha because the published `dioxus` crate does not yet expose the `timers` re-export feature.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+## Component installation and registry
 
 ### Installing styled components and their theme
 Version boundary: unversioned, documented as of 2026-12-20
@@ -110,6 +120,48 @@ dx components add button
 ```
 
 Source: dioxus-components-docs.md
+
+### Component registry branches on the 0.7 CLI
+Version boundary: Changed in 0.7.11
+
+`dx components` defaults its built-in registry to the `v0.7` branch to keep components compatible with Dioxus 0.7. This release also fixes remote branch checkout, refspec fetching in `dx components update`, and cache cleanup after a failed clone.
+
+Only `dioxus-cli` is published at 0.7.11. The rest of Dioxus stays at 0.7.10. Use `cargo binstall dioxus-cli@0.7.11` for the prebuilt CLI, or install it from source.
+
+```sh
+cargo install dioxus-cli@0.7.11 --locked
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases>
+
+### Using components from the 0.8 branch
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.3
+
+`dx components list`, `add`, and `update` fail with `there is no TLS stream available` because the `git2` build used to clone the registry lacks HTTPS support. In both alpha.2 and alpha.3, `dx components add` also selects `dioxus-primitives` from the default branch, which targets Dioxus 0.7 and cannot resolve in a 0.8 project.
+
+Copy the needed components and theme stylesheet from the components repository's `0.8` branch, then add the matching primitives dependency. [Component sources](https://github.com/DioxusLabs/components/tree/0.8/preview/src/components) · [dx-components-theme.css](https://github.com/DioxusLabs/components/blob/0.8/preview/assets/dx-components-theme.css)
+
+```toml
+[dependencies]
+dioxus-primitives = { git = "https://github.com/DioxusLabs/components", branch = "0.8", default-features = false }
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+### Registry cloning in `dx components`
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.4
+
+Prebuilt CLI binaries can clone HTTPS and SSH component registries. The crates.io source used by `cargo install dioxus-cli@0.8.0-alpha.4` lacks the fix, so prefer `cargo binstall` or `install.sh` to get the prebuilt binary.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+## Composition, dialogs, and navigation
 
 ### Building spreadable attributes with `attributes!`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -131,148 +183,12 @@ fn Example() -> Element {
 
 Source: dioxus-components-docs.md
 
-## Selection, input, and calendar controls
-
 ### Indexes for accordions, tabs, and radio groups
 Version boundary: unversioned, documented as of 2026-12-20
 
 `AccordionItem` requires an `index` starting at zero for placement, and `RadioItem` uses `index` for order and a string `value` for selection. In `Tabs`, `TabTrigger` and `TabContent` use `index` for focus order, and each trigger needs a unique `value` that matches its content panel.
 
 Source: dioxus-components-docs.md
-
-### Calendar selection and displayed month
-Version boundary: unversioned, documented as of 2026-12-20
-
-`Calendar` separates `selected_date` and its `on_date_change` callback (`Option<CalendarDate>`) from `view_date` and `on_view_change` (`CalendarDate`). Styled `Calendar` and `RangeCalendar` render the full month UI by default, and `Calendar` accepts `month_count` to configure the number of views.
-
-```rust
-Calendar {
-    selected_date,
-    on_date_change: |_: Option<CalendarDate>| {},
-    view_date,
-    on_view_change: |_: CalendarDate| {},
-    month_count: 2,
-}
-```
-
-Source: dioxus-components-docs.md
-
-### Date picker input and calendar
-Version boundary: unversioned, documented as of 2026-12-20
-
-Styled `DatePicker` and `DateRangePicker` render the input, trigger, popover, and calendar by default. On `DatePicker`, `on_value_change` receives `Option<Date>` for keyboard entry or calendar selection, and the optional placeholder callbacks format the day, month, and year fields.
-
-```rust
-DatePicker {
-    selected_date,
-    on_value_change: |_: Option<Date>| {},
-    month_count: 1,
-    on_format_day_placeholder: || "D",
-    on_format_month_placeholder: || "M",
-    on_format_year_placeholder: || "Y",
-}
-```
-
-Source: dioxus-components-docs.md
-
-### Replacing a color picker popover
-Version boundary: unversioned, documented as of 2026-12-20
-
-Pass children to `ColorPicker` to append them after the default popover controls, or compose `ColorPickerRoot`, `ColorPickerTrigger`, and `ColorPickerPopover` to replace the popover UI. The color change callback receives `Hsv<encoding::Srgb, f64>`.
-
-```rust
-ColorPickerRoot {
-    color,
-    on_color_change: |_: Hsv<encoding::Srgb, f64>| {},
-    ColorPickerTrigger { label: "Pick" }
-    ColorPickerPopover { div { "Custom controls" } }
-}
-```
-
-Source: dioxus-components-docs.md
-
-### Combobox selection, query, and ranking
-Version boundary: unversioned, documented as of 2026-12-20
-
-`Combobox<T>` handles the selected `Option<T>` through `value` and `on_value_change`, and exposes the input separately through `query` and `on_query_change`. Filtering preserves option order, so for query-dependent ranking, control the query, sort the data before rendering, and assign each `ComboboxOption` an `index` from the sorted list.
-
-```rust
-let mut value = use_signal(|| None::<String>);
-let mut query = use_signal(String::new);
-rsx! {
-    Combobox::<String> {
-        value: Some(value.into()),
-        on_value_change: move |next: Option<String>| value.set(next),
-        query: Some(query()),
-        on_query_change: move |next| query.set(next),
-        ComboboxEmpty { "No matches" }
-        ComboboxOption::<String> {
-            index: 0usize,
-            value: "next".to_string(),
-            text_value: "Next.js",
-            "Next.js"
-        }
-    }
-}
-```
-
-Source: dioxus-components-docs.md
-
-### Typed select options
-Version boundary: unversioned, documented as of 2026-12-20
-
-Use the same value type for `Select` and `SelectOption`. Options take an `index` and pass their typed `value` to the root's `on_value_change`.
-
-```rust
-Select::<String> {
-    value: "daily",
-    on_value_change: |_: String| {},
-    SelectGroup {
-        SelectGroupLabel { "Frequency" }
-        SelectOption::<String> { index: 0, value: "daily", "Daily" }
-    }
-}
-```
-
-Source: dioxus-components-docs.md
-
-### Two-thumb range sliders
-Version boundary: unversioned, documented as of 2026-12-20
-
-Use `RangeSlider` for two thumbs. Its initial range and the range returned by `on_value_change` use `std::ops::Range<f64>`.
-
-```rust
-RangeSlider {
-    default_value: 20.0..80.0,
-    on_value_change: |range: std::ops::Range<f64>| {
-        println!("{} to {}", range.start, range.end);
-    },
-}
-```
-
-Source: dioxus-components-docs.md
-
-### Selectable and removable tags
-Version boundary: unversioned, documented as of 2026-12-20
-
-`TagGroup` provides keyboard navigation and optional selection and removal. For single selection, bind `value` and `on_value_change`, put indexed `Tag` entries inside `TagList`, and include `RemoveButton` inside removable entries.
-
-```rust
-TagGroup {
-    value: Some(value.into()),
-    on_value_change: move |next| value.set(next),
-    TagGroupLabel { "Labels" }
-    TagList {
-        TagGroupEmpty { "No tags" }
-        Tag { index: 0usize, value: "bug", "Bug" RemoveButton {} }
-        Tag { index: 1usize, value: "feature", disabled: true, "Feature" }
-    }
-}
-```
-
-Source: dioxus-components-docs.md
-
-## Menus, overlays, and sidebars
 
 ### Confirmation dialog actions
 Version boundary: unversioned, documented as of 2026-12-20
@@ -296,10 +212,19 @@ rsx! {
 
 Source: dioxus-components-docs.md
 
-### Menu ordering and action values
+### Replacing a color picker popover
 Version boundary: unversioned, documented as of 2026-12-20
 
-Set `index` on `ContextMenuItem` and `DropdownMenuItem` to order actions, or on `MenubarMenu` and `NavbarNav` to order the menus themselves. In all four families, the item-level `on_select` receives the item's string `value`.
+Pass children to `ColorPicker` to append them after the default popover controls, or compose `ColorPickerRoot`, `ColorPickerTrigger`, and `ColorPickerPopover` to replace the popover UI. The color change callback receives `Hsv<encoding::Srgb, f64>`.
+
+```rust
+ColorPickerRoot {
+    color,
+    on_color_change: |_: Hsv<encoding::Srgb, f64>| {},
+    ColorPickerTrigger { label: "Pick" }
+    ColorPickerPopover { div { "Custom controls" } }
+}
+```
 
 Source: dioxus-components-docs.md
 
@@ -391,7 +316,7 @@ ToastProvider {
 
 Source: dioxus-components-docs.md
 
-## Avatars and lists
+## Pickers, menus, and lists
 
 ### Observing avatar image state
 Version boundary: unversioned, documented as of 2026-12-20
@@ -400,10 +325,133 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: dioxus-components-docs.md
 
+### Calendar selection and displayed month
+Version boundary: unversioned, documented as of 2026-12-20
+
+`Calendar` separates `selected_date` and its `on_date_change` callback (`Option<CalendarDate>`) from `view_date` and `on_view_change` (`CalendarDate`). Styled `Calendar` and `RangeCalendar` render the full month UI by default, and `Calendar` accepts `month_count` to configure the number of views.
+
+```rust
+Calendar {
+    selected_date,
+    on_date_change: |_: Option<CalendarDate>| {},
+    view_date,
+    on_view_change: |_: CalendarDate| {},
+    month_count: 2,
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Date picker input and calendar
+Version boundary: unversioned, documented as of 2026-12-20
+
+Styled `DatePicker` and `DateRangePicker` render the input, trigger, popover, and calendar by default. On `DatePicker`, `on_value_change` receives `Option<Date>` for keyboard entry or calendar selection, and the optional placeholder callbacks format the day, month, and year fields.
+
+```rust
+DatePicker {
+    selected_date,
+    on_value_change: |_: Option<Date>| {},
+    month_count: 1,
+    on_format_day_placeholder: || "D",
+    on_format_month_placeholder: || "M",
+    on_format_year_placeholder: || "Y",
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Combobox selection, query, and ranking
+Version boundary: unversioned, documented as of 2026-12-20
+
+`Combobox<T>` handles the selected `Option<T>` through `value` and `on_value_change`, and exposes the input separately through `query` and `on_query_change`. Filtering preserves option order, so for query-dependent ranking, control the query, sort the data before rendering, and assign each `ComboboxOption` an `index` from the sorted list.
+
+```rust
+let mut value = use_signal(|| None::<String>);
+let mut query = use_signal(String::new);
+rsx! {
+    Combobox::<String> {
+        value: Some(value.into()),
+        on_value_change: move |next: Option<String>| value.set(next),
+        query: Some(query()),
+        on_query_change: move |next| query.set(next),
+        ComboboxEmpty { "No matches" }
+        ComboboxOption::<String> {
+            index: 0usize,
+            value: "next".to_string(),
+            text_value: "Next.js",
+            "Next.js"
+        }
+    }
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Menu ordering and action values
+Version boundary: unversioned, documented as of 2026-12-20
+
+Set `index` on `ContextMenuItem` and `DropdownMenuItem` to order actions, or on `MenubarMenu` and `NavbarNav` to order the menus themselves. In all four families, the item-level `on_select` receives the item's string `value`.
+
+Source: dioxus-components-docs.md
+
+### Typed select options
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use the same value type for `Select` and `SelectOption`. Options take an `index` and pass their typed `value` to the root's `on_value_change`.
+
+```rust
+Select::<String> {
+    value: "daily",
+    on_value_change: |_: String| {},
+    SelectGroup {
+        SelectGroupLabel { "Frequency" }
+        SelectOption::<String> { index: 0, value: "daily", "Daily" }
+    }
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Two-thumb range sliders
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `RangeSlider` for two thumbs. Its initial range and the range returned by `on_value_change` use `std::ops::Range<f64>`.
+
+```rust
+RangeSlider {
+    default_value: 20.0..80.0,
+    on_value_change: |range: std::ops::Range<f64>| {
+        println!("{} to {}", range.start, range.end);
+    },
+}
+```
+
+Source: dioxus-components-docs.md
+
 ### Sortable lists with touch and keyboard input
 Version boundary: unversioned, documented as of 2026-12-20
 
 `DragAndDropList` takes `items` for a vertically sortable list that supports drag and drop, touch, and keyboard input. Set `is_removable` to allow item removal.
+
+Source: dioxus-components-docs.md
+
+### Selectable and removable tags
+Version boundary: unversioned, documented as of 2026-12-20
+
+`TagGroup` provides keyboard navigation and optional selection and removal. For single selection, bind `value` and `on_value_change`, put indexed `Tag` entries inside `TagList`, and include `RemoveButton` inside removable entries.
+
+```rust
+TagGroup {
+    value: Some(value.into()),
+    on_value_change: move |next| value.set(next),
+    TagGroupLabel { "Labels" }
+    TagList {
+        TagGroupEmpty { "No tags" }
+        Tag { index: 0usize, value: "bug", "Bug" RemoveButton {} }
+        Tag { index: 1usize, value: "feature", disabled: true, "Feature" }
+    }
+}
+```
 
 Source: dioxus-components-docs.md
 
@@ -423,39 +471,3 @@ VirtualList {
 ```
 
 Source: dioxus-components-docs.md
-
-## Prerelease 0.8.0-alpha.3
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-### Using components from the 0.8 branch
-Version boundary: Changed in 0.8.0-alpha.3
-
-`dx components list`, `add`, and `update` fail with `there is no TLS stream available` because the `git2` build used to clone the registry lacks HTTPS support. In both alpha.2 and alpha.3, `dx components add` also selects `dioxus-primitives` from the default branch, which targets Dioxus 0.7 and cannot resolve in a 0.8 project.
-
-Copy the needed components and theme stylesheet from the components repository's `0.8` branch, then add the matching primitives dependency. [Component sources](https://github.com/DioxusLabs/components/tree/0.8/preview/src/components) · [dx-components-theme.css](https://github.com/DioxusLabs/components/blob/0.8/preview/assets/dx-components-theme.css)
-
-```toml
-[dependencies]
-dioxus-primitives = { git = "https://github.com/DioxusLabs/components", branch = "0.8", default-features = false }
-```
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
-
-## Prerelease 0.8.0-alpha.4
-
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-### Timer crate and imports
-Version boundary: Changed in 0.8.0-alpha.4
-
-`use_interval`, `use_timeout`, `use_debounce`, and `sleep` move from `dioxus-sdk-time` to `dioxus-timers`, which uses browser timers on WASM and `tokio::time` elsewhere. Depend on `dioxus-timers` directly for this alpha because the published `dioxus` crate does not yet expose the `timers` re-export feature.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
-
-### Registry cloning in `dx components`
-Version boundary: Changed in 0.8.0-alpha.4
-
-Prebuilt CLI binaries can clone HTTPS and SSH component registries. The crates.io source used by `cargo install dioxus-cli@0.8.0-alpha.4` lacks the fix, so prefer `cargo binstall` or `install.sh` to get the prebuilt binary.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>

@@ -1,36 +1,6 @@
 # Persistence and replication
 
-## AOF recovery and validation
-
-### AOF recovery of incomplete transactions
-Version boundary: Changed in 9.0.6 and 9.1.2
-
-When an AOF ends partway through a transaction, recovery truncates the file back to the start of the `MULTI` block. This lets a later restart replay writes appended after recovery.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
-
-### AOF replay with a disabled default user
-Version boundary: Changed in 9.0.6 and 9.1.2
-
-AOF replay skips ACL checks, so it can recover writes even when the default user is disabled.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
-
-### Multipart AOF validation
-Version boundary: Changed in 9.0.7 and 9.1.3
-
-`valkey-check-aof` accepts RDB base files with the `VALKEY` signature when checking a multipart AOF.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
-
-### AOF recovery from a torn annotation
-Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
-
-An incomplete annotation at the end of an AOF is handled as a short read. `aof-load-truncated` or `valkey-check-aof --fix` can truncate it so the AOF can load.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-## RDB loading and compatibility
+## Snapshots and payload validation
 
 ### Sorted-set validation on load
 Version boundary: Changed in 7.2.14
@@ -46,30 +16,12 @@ RDB loads and `RESTORE` always validate listpacks and reject stream payloads wit
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-### Slot import metadata in RDB snapshots
-Version boundary: Changed in 9.0.6 and 9.1.2
-
-RDB loading rejects slot import records with invalid slot ranges or invalid job name lengths.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
-
 ### Listpack compatibility between 9.0 and 9.1
 Version boundary: Changed in 9.1.3
 
 This release fixes a listpack encoding mismatch for entries of certain lengths that could break RDB loading and replication between 9.0 and 9.1.x.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
-
-## 7.2 backports
-
-### September fixes available on the 7.2 line
-Version boundary: Changed in 7.2.15
-
-The 7.2 line gains the earlier fixes for incomplete AOF transactions, AOF replay with a disabled default user, listpack and stream payload validation, module timers that stop themselves, cluster module message type `255`, and `GEORADIUS` destination ACL checks. In 7.2, `sanitize-dump-payload` and its ACL flags become no-ops with this release.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>
-
-## Snapshots and compression
 
 ### Forkless snapshots and replica full sync
 Version boundary: Added in 9.2.0
@@ -103,7 +55,67 @@ Active expiration of keys and hash fields increments the dirty counter, so confi
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Replication and replay
+## AOF recovery and validation
+
+### AOF recovery of incomplete transactions
+Version boundary: Changed in 9.0.6 and 9.1.2
+
+When an AOF ends partway through a transaction, recovery truncates the file back to the start of the `MULTI` block. This lets a later restart replay writes appended after recovery.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
+
+### AOF replay with a disabled default user
+Version boundary: Changed in 9.0.6 and 9.1.2
+
+AOF replay skips ACL checks, so it can recover writes even when the default user is disabled.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
+
+### September fixes available on the 7.2 line
+Version boundary: Changed in 7.2.15
+
+The 7.2 line gains the earlier fixes for incomplete AOF transactions, AOF replay with a disabled default user, listpack and stream payload validation, module timers that stop themselves, cluster module message type `255`, and `GEORADIUS` destination ACL checks. In 7.2, `sanitize-dump-payload` and its ACL flags become no-ops with this release.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>
+
+### Multipart AOF validation
+Version boundary: Changed in 9.0.7 and 9.1.3
+
+`valkey-check-aof` accepts RDB base files with the `VALKEY` signature when checking a multipart AOF.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+### AOF recovery from a torn annotation
+Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
+
+An incomplete annotation at the end of an AOF is handled as a short read. `aof-load-truncated` or `valkey-check-aof --fix` can truncate it so the AOF can load.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Replication and AOF replay
+
+### Expired hash fields in replication and AOF
+Version boundary: Changed in 9.0.7 and 9.1.3
+
+`HDEL`, `HGETDEL`, `HPERSIST`, and `HEXPIRE` omit fields they treat as expired when propagating the command. This keeps replica and AOF replay behavior in sync.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+### Copying hashes with expired fields
+Version boundary: Changed in 9.0.7 and 9.1.3
+
+`COPY` includes expired hash fields that still await cleanup so their subsequent deletion propagates to replicas.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+### Repeated expiration options in persistence and replication
+Version boundary: Changed in 9.0.8, 9.1.4, and 9.2.0
+
+`HSETEX` writes with repeated `EX`, `PX`, or `EXAT` options can be replayed by replicas and during AOF loading. The same fix applies to `MSETEX` in 9.1.4 and 9.2.0.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Replication connections and full sync
 
 ### Dual-channel replication metadata
 Version boundary: Changed in 9.0.5
@@ -125,13 +137,6 @@ Version boundary: Added in 9.2.0
 `INFO replication` reports the replica's most recent full-sync duration in `last_successful_sync_duration_ms`.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-### Repeated expiration options in persistence and replication
-Version boundary: Changed in 9.0.8, 9.1.4, and 9.2.0
-
-`HSETEX` writes with repeated `EX`, `PX`, or `EXAT` options can be replayed by replicas and during AOF loading. The same fix applies to `MSETEX` in 9.1.4 and 9.2.0.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### Dual-channel resynchronization
 Version boundary: Changed in 9.2.1

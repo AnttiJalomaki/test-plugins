@@ -1,6 +1,6 @@
 # Compiler and Hooks Lint
 
-## Configure the Hooks ESLint plugin
+## Hooks ESLint configuration
 
 ### React Hooks ESLint preset for legacy config
 Version boundary: Changed in eslint-plugin-react-hooks v6
@@ -22,7 +22,14 @@ If you use `eslint-plugin-react-compiler`, you can remove it and use `eslint-plu
 
 Source: <https://react.dev/blog/2025/10/07/react-compiler-1>
 
-## Adopt and upgrade React Compiler
+## Compiler behavior, setup, and upgrades
+
+### Optional chains and indexed array reads
+Version boundary: Added in React Compiler 1.0
+
+The compiler can use optional chains such as `item?.details?.name` and array reads such as `items[0]` as dependencies for automatic memoization.
+
+Source: <https://react.dev/blog/2025/10/07/react-compiler-1>
 
 ### Compiler defaults in new projects
 Version boundary: Changed in React Compiler 1.0
@@ -39,12 +46,5 @@ An upgrade can change memoization and cause Effects that depend on those values 
 ```sh
 npm install --save-dev --save-exact babel-plugin-react-compiler@1.0.0
 ```
-
-Source: <https://react.dev/blog/2025/10/07/react-compiler-1>
-
-### Optional chains and indexed array reads
-Version boundary: Added in React Compiler 1.0
-
-The compiler can use optional chains such as `item?.details?.name` and array reads such as `items[0]` as dependencies for automatic memoization.
 
 Source: <https://react.dev/blog/2025/10/07/react-compiler-1>

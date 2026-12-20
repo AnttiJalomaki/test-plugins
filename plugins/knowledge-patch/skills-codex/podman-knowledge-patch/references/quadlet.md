@@ -1,69 +1,11 @@
 # Quadlet
 
-## Discovery, drop-ins, and templates
-
-### Quadlet drop-in discovery
-Version boundary: Changed in 5.2.0
-
-Use `container.d/override.conf` or `pod.d/override.conf` for settings shared by all units of that type. For a unit named `app-web.container`, Quadlet also searches the truncated directory `app-.container.d/` for drop-ins.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.2.0>
-
-### Quadlet comment syntax
-Version boundary: Changed in 5.4.0
-
-Quadlet recognizes `#` and `;` as comment markers, matching systemd. Replace any existing `:` comment markers with one of those characters.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
-
-### Rootless Quadlet subdirectories
-Version boundary: Changed in 5.4.0
-
-Quadlet running as a non-root user can generate units from files in subdirectories of `/etc/containers/systemd/users/`.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
-
-### Templated Quadlet dependencies
-Version boundary: Added in 5.7.0
-
-Quadlet supports templated dependencies on volume and network units.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
-
-### Packaged user Quadlets
-Version boundary: Added in 6.0.0
-
-Quadlet searches `/usr/share/containers/systemd/users` and `/usr/share/containers/systemd/users/${UID}` for packaged user units.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
-
-### Quadlet instances from drop-ins
-Version boundary: Changed in 6.2.0
-
-With a template such as `worker@.container`, an instance-specific drop-in such as `worker@blue.container.d/override.conf` can create the `blue` instance. An explicit instance file or symlink is optional.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
-
-### Drop-ins for symlinked Quadlets
-Version boundary: Changed in 6.2.0
-
-Quadlet also searches the parent directory of the symlinked unit file for drop-ins. This lets rootless users pick up overrides for Quadlets defined by root.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
-
-## Installation and management
+## Install and manage units
 
 ### Quadlet management commands
 Version boundary: Added in 5.6.0
 
 Use `podman quadlet install` to install a Quadlet for the current user, `podman quadlet list` to list installed Quadlets, `podman quadlet print` to display a Quadlet file, and `podman quadlet rm` to remove one. The remote Podman client does not support these commands in 5.6.0.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
-
-### Quadlet service identity warnings
-Version boundary: Changed in 5.6.0
-
-Quadlet warns when generating units with potentially incompatible service settings, including `User=`, `Group=`, and `DynamicUser=` in `[Service]`.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
@@ -98,19 +40,19 @@ The fix for CVE-2026-19730 makes `podman quadlet install --replace` truncate the
 
 Source: <https://github.com/containers/podman/releases>
 
-### Quadlet list filtering and output
-Version boundary: Added in 6.0.0
-
-`podman quadlet list` supports the `status=` filter and shows a `Pod` field for container units that belong to a pod. `--noheading` suppresses the table header and is applied automatically with `--format`.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
-
 ### Quadlet replacement security fix on the 5.8 release line
 Version boundary: Changed in 5.8.6
 
 Podman 5.8 includes the fix for CVE-2026-19730 in `podman quadlet install --replace` starting with 5.8.6.
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.6>
+
+### Quadlet list filtering and output
+Version boundary: Added in 6.0.0
+
+`podman quadlet list` supports the `status=` filter and shows a `Pod` field for container units that belong to a pod. `--noheading` suppresses the table header and is applied automatically with `--format`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
 ### Managing uninstantiated Quadlet templates
 Version boundary: Changed in 6.1.0
@@ -126,14 +68,51 @@ Version boundary: Changed in 6.1.0
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
 
-### Quadlet generator errors on standard error
-Version boundary: Changed in 6.1.0
+## File discovery, drop-ins, and templates
 
-The Quadlet generator writes errors to standard error so `systemd-analyze --generators verify` and other tools that invoke the generator directly can report them.
+### Quadlet drop-in discovery
+Version boundary: Changed in 5.2.0
 
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+Use `container.d/override.conf` or `pod.d/override.conf` for settings shared by all units of that type. For a unit named `app-web.container`, Quadlet also searches the truncated directory `app-.container.d/` for drop-ins.
 
-## Services, dependencies, and pod lifecycle
+Source: <https://github.com/containers/podman/releases/tag/v5.2.0>
+
+### Quadlet comment syntax
+Version boundary: Changed in 5.4.0
+
+Quadlet recognizes `#` and `;` as comment markers, matching systemd. Replace any existing `:` comment markers with one of those characters.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Rootless Quadlet subdirectories
+Version boundary: Changed in 5.4.0
+
+Quadlet running as a non-root user can generate units from files in subdirectories of `/etc/containers/systemd/users/`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Packaged user Quadlets
+Version boundary: Added in 6.0.0
+
+Quadlet searches `/usr/share/containers/systemd/users` and `/usr/share/containers/systemd/users/${UID}` for packaged user units.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Quadlet instances from drop-ins
+Version boundary: Changed in 6.2.0
+
+With a template such as `worker@.container`, an instance-specific drop-in such as `worker@blue.container.d/override.conf` can create the `blue` instance. An explicit instance file or symlink is optional.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Drop-ins for symlinked Quadlets
+Version boundary: Changed in 6.2.0
+
+Quadlet also searches the parent directory of the symlinked unit file for drop-ins. This lets rootless users pick up overrides for Quadlets defined by root.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+## Systemd services and dependencies
 
 ### Quadlet image network dependency
 Version boundary: Changed in 5.2.0
@@ -170,13 +149,6 @@ Quadlet `.build` units no longer default to `RemainAfterExit=yes`. By default, t
 
 Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
 
-### Quadlet pod infrastructure container names
-Version boundary: Changed in 5.3.0
-
-Quadlet names a pod's infrastructure container by appending `-infra` to the pod name. A pod named `web` has an infrastructure container named `web-infra`.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
-
 ### Quadlet Kubernetes startup failure reporting
 Version boundary: Changed in 5.4.1
 
@@ -198,12 +170,19 @@ Quadlet translates Quadlet filenames in systemd dependency directives to their c
 
 Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
 
-### Network removal when stopping a Quadlet
-Version boundary: Changed in 5.5.0
+### Quadlet service identity warnings
+Version boundary: Changed in 5.6.0
 
-Stopping a Quadlet `.network` unit removes its network if no containers are actively using it.
+Quadlet warns when generating units with potentially incompatible service settings, including `User=`, `Group=`, and `DynamicUser=` in `[Service]`.
 
-Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
+
+### Templated Quadlet dependencies
+Version boundary: Added in 5.7.0
+
+Quadlet supports templated dependencies on volume and network units.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
 
 ### Quadlet dependencies on source mounts
 Version boundary: Added in 6.2.0
@@ -212,7 +191,14 @@ All Quadlet file types support `SetMountsDependency`. For required source paths,
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-## Container and pod settings
+### Quadlet generator errors on standard error
+Version boundary: Changed in 6.1.0
+
+The Quadlet generator writes errors to standard error so `systemd-analyze --generators verify` and other tools that invoke the generator directly can report them.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
+## Container, pod, and network settings
 
 ### Quadlet logging and stop signals
 Version boundary: Added in 5.2.0
@@ -242,12 +228,26 @@ Version boundary: Changed in 5.3.0
 
 Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
 
+### Quadlet pod infrastructure container names
+Version boundary: Changed in 5.3.0
+
+Quadlet names a pod's infrastructure container by appending `-infra` to the pod name. A pod named `web` has an infrastructure container named `web-infra`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
 ### Quadlet pod shared memory
 Version boundary: Added in 5.4.0
 
 Set `ShmSize=256m` in the `[Pod]` section of a `.pod` file to size the pod's shared memory.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Network removal when stopping a Quadlet
+Version boundary: Changed in 5.5.0
+
+Stopping a Quadlet `.network` unit removes its network if no containers are actively using it.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
 
 ### Host environment variables in Quadlet containers
 Version boundary: Added in 5.6.0
@@ -284,7 +284,7 @@ Set `Umask=0027` in the `[Container]` section of a Quadlet `.container` file to 
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-## Images, artifacts, and volumes
+## Images, builds, artifacts, and volumes
 
 ### Quadlet image mounts
 Version boundary: Added in 5.3.0

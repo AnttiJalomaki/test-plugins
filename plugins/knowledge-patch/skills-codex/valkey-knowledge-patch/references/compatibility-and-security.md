@@ -1,6 +1,6 @@
 # Compatibility and security fixes
 
-## Revoked releases and command deprecations
+## Release and command status
 
 ### Revoked 8.0.8 release
 Version boundary: Changed in 8.0.9
@@ -16,7 +16,7 @@ Valkey reversed the deprecation of 25 commands and restored their recommended st
 
 Source: <https://valkey.io/blog/introducing-valkey-9>
 
-## Protocol compatibility
+## RESP compatibility
 
 ### RESP request terminators
 Version boundary: Changed in 8.1.8
@@ -32,7 +32,30 @@ In RESP3, `COMMAND INFO` returns an empty array in the subcommands field for com
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
 
-## 7.2 security fixes
+## Build and startup compatibility
+
+### 32-bit ARM builds
+Version boundary: Changed in 9.0.1
+
+Valkey limits NEON use to AArch64, restoring builds on affected 32-bit ARM systems.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Startup on 32-bit systems with 64-bit time_t
+Version boundary: Changed in 9.0.5
+
+This release fixes startup on affected 32-bit systems with a 64-bit `time_t`, including Alpine 3.23.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### CMake minimum version
+Version boundary: Changed in 9.2.0
+
+Building with CMake requires CMake 3.24 or newer.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## 7.2 maintenance releases
 
 ### Security fix in 7.2.9
 Version boundary: Changed in 7.2.9
@@ -76,7 +99,14 @@ This release fixes CVE-2026-56684 and CVE-2026-63639 in the 7.2 line. The releas
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
 
-## 8.0 security fixes
+### September fixes available on the 7.2 line
+Version boundary: Changed in 7.2.15
+
+The 7.2 line gains the earlier fixes for incomplete AOF transactions, AOF replay with a disabled default user, listpack and stream payload validation, module timers that stop themselves, cluster module message type `255`, and `GEORADIUS` destination ACL checks. In 7.2, `sanitize-dump-payload` and its ACL flags become no-ops with this release.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>
+
+## 8.0 maintenance releases
 
 ### Security fix in 8.0.3
 Version boundary: Changed in 8.0.3
@@ -127,7 +157,7 @@ This release fixes CVE-2026-56684 and CVE-2026-63639 in the 8.0 line.
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
 
-## 8.1 security fixes
+## 8.1 maintenance releases
 
 ### Security fixes in 8.1.1
 Version boundary: Changed in 8.1.1
@@ -178,7 +208,7 @@ This update fixes CVE-2026-56684 and CVE-2026-63639.
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
 
-## 9.0 security fixes
+## 9.0 maintenance releases
 
 ### Security fixes in 9.0.3
 Version boundary: Changed in 9.0.3
@@ -201,7 +231,7 @@ This release fixes CVE-2026-56684 and CVE-2026-63639 in the 9.0 line. The releas
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
 
-## 9.1 security fixes
+## 9.1 releases
 
 ### Security fixes in 9.1.0
 Version boundary: Changed in 9.1.0
@@ -239,12 +269,3 @@ Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
 The maintenance releases fix CVE-2026-130822 in client eviction with `maxmemory-clients` enabled and recommend applying the updates as soon as possible. The first stable 9.2 release also includes the fix.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-## 7.2 maintenance fixes
-
-### September fixes available on the 7.2 line
-Version boundary: Changed in 7.2.15
-
-The 7.2 line gains the earlier fixes for incomplete AOF transactions, AOF replay with a disabled default user, listpack and stream payload validation, module timers that stop themselves, cluster module message type `255`, and `GEORADIUS` destination ACL checks. In 7.2, `sanitize-dump-payload` and its ACL flags become no-ops with this release.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>

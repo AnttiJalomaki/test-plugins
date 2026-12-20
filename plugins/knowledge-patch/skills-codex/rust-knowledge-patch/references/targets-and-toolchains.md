@@ -1,9 +1,6 @@
 # Targets, Linkers, and Toolchains
 
-- [FFI types, layouts, and calling conventions](safety-ffi-and-low-level.md#ffi-types-layouts-and-calling-conventions)
-- [Selecting Cargo’s host target](cargo.md#selecting-cargos-host-target)
-
-## Target selection and platform support
+## Target support and platform defaults
 
 ### LSX on LoongArch Linux
 Version boundary: Changed in 1.84.0
@@ -89,6 +86,13 @@ A custom AArch64 soft-float JSON target spec must set `"rustc_abi": "softfloat"`
 
 Source: <https://releases.rs/docs/1.96.0/>
 
+### Conditional compilation for atomic alignment
+Version boundary: Added in 1.97.0
+
+Stable code can use `#[cfg(target_has_atomic_primitive_alignment = "64")]` to select targets where 64-bit atomics and their corresponding primitive integers have the same alignment.
+
+Source: <https://releases.rs/docs/1.97.0/>
+
 ### Tier 2 support for bare-metal Arm targets
 Version boundary: Changed in 1.98.0
 
@@ -96,7 +100,7 @@ Version boundary: Changed in 1.98.0
 
 Source: <https://releases.rs/docs/1.98.0/>
 
-## Linking and platform libraries
+## Linking, musl, and platform SDKs
 
 ### Windows standard library link to advapi32
 Version boundary: Changed in 1.87.0
@@ -125,6 +129,13 @@ fn main() {
 
 Source: <https://releases.rs/docs/1.91.0/>
 
+### Unwind tables for aborting Linux builds
+Version boundary: Changed in 1.92.0
+
+On Linux, rustc emits unwind tables by default even with `-C panic=abort`, allowing backtraces to work. Use `-C force-unwind-tables=no` to omit the tables.
+
+Source: <https://blog.rust-lang.org/2025/12/11/Rust-1.92.0/>
+
 ### Dynamic linking on little-endian MIPS64 musl
 Version boundary: Changed in 1.92.0
 
@@ -139,6 +150,27 @@ All `*-linux-musl` targets now ship musl 1.2.5, primarily affecting static build
 
 Source: <https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/>
 
+### Emscripten unwinding ABI
+Version boundary: Changed in 1.93.0
+
+On Emscripten, `-C panic=unwind` now uses the WebAssembly exception handling ABI, so pass `-fwasm-exceptions` to the linker when linking C or C++ object files with Rust object files. Nightly can still select the previous JavaScript ABI with `-Zwasm-emscripten-eh=false -Zbuild-std` until that fallback is removed in a future release.
+
+Source: <https://releases.rs/docs/1.93.0/>
+
+### Emscripten exception handling
+Version boundary: Changed in 1.98.0
+
+Emscripten now always uses the WebAssembly exception handling ABI. The `-Zemscripten-wasm-eh=false` switch for JavaScript exceptions has been removed.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
+### Undefined WebAssembly symbols are link errors
+Version boundary: Changed in 1.96.0
+
+WebAssembly targets now fail to link on undefined symbols by default. To keep importing undefined symbols from `env`, pass `RUSTFLAGS=-Clink-arg=--allow-undefined` or mark an individual extern block with `#[link(wasm_import_module = "env")]`.
+
+Source: <https://blog.rust-lang.org/2026/05/28/Rust-1.96.0/>
+
 ### Linker output on successful builds
 Version boundary: Changed in 1.97.0
 
@@ -152,37 +184,7 @@ linker_messages = "allow"
 
 Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
 
-## WebAssembly and Emscripten
-
-### WebAssembly C ABI compatibility error
-Version boundary: Changed in 1.86.0
-
-The `wasm_c_abi` future-compatibility warning is now a hard error. Users of `wasm-bindgen` should upgrade to at least 0.2.89 to avoid a compilation failure.
-
-Source: <https://releases.rs/docs/1.86.0/>
-
-### Emscripten unwinding ABI
-Version boundary: Changed in 1.93.0
-
-On Emscripten, `-C panic=unwind` now uses the WebAssembly exception handling ABI, so pass `-fwasm-exceptions` to the linker when linking C or C++ object files with Rust object files. Nightly can still select the previous JavaScript ABI with `-Zwasm-emscripten-eh=false -Zbuild-std` until that fallback is removed in a future release.
-
-Source: <https://releases.rs/docs/1.93.0/>
-
-### Undefined WebAssembly symbols are link errors
-Version boundary: Changed in 1.96.0
-
-WebAssembly targets now fail to link on undefined symbols by default. To keep importing undefined symbols from `env`, pass `RUSTFLAGS=-Clink-arg=--allow-undefined` or mark an individual extern block with `#[link(wasm_import_module = "env")]`.
-
-Source: <https://blog.rust-lang.org/2026/05/28/Rust-1.96.0/>
-
-### Emscripten exception handling
-Version boundary: Changed in 1.98.0
-
-Emscripten now always uses the WebAssembly exception handling ABI. The `-Zemscripten-wasm-eh=false` switch for JavaScript exceptions has been removed.
-
-Source: <https://releases.rs/docs/1.98.0/>
-
-## Compiler flags and output
+## Compiler flags, LLVM, and path remapping
 
 ### Polymorphization flag
 Version boundary: Removed in 1.85.0
@@ -205,12 +207,26 @@ The stable `-C dwarf-version` flag selects which DWARF version rustc emits, as i
 
 Source: <https://releases.rs/docs/1.88.0/>
 
-### Unwind tables for aborting Linux builds
+### Minimum external LLVM version
+Version boundary: Changed in 1.88.0
+
+Building rustc against an external LLVM now requires LLVM 19 or newer.
+
+Source: <https://releases.rs/docs/1.88.0/>
+
+### Minimum external LLVM version
 Version boundary: Changed in 1.92.0
 
-On Linux, rustc emits unwind tables by default even with `-C panic=abort`, allowing backtraces to work. Use `-C force-unwind-tables=no` to omit the tables.
+Building rustc against an external LLVM now requires LLVM 20 or newer.
 
-Source: <https://blog.rust-lang.org/2025/12/11/Rust-1.92.0/>
+Source: <https://releases.rs/docs/1.92.0/>
+
+### Minimum external LLVM version
+Version boundary: Changed in 1.96.0
+
+Building rustc against an external LLVM now requires LLVM 21 or newer.
+
+Source: <https://releases.rs/docs/1.96.0/>
 
 ### Rustc jump table control
 Version boundary: Added in 1.93.0
@@ -247,29 +263,6 @@ Stable rustc now uses v0 symbol mangling by default. Backtrace formatting may ch
 
 Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
 
-## LLVM requirements and compiler fixes
-
-### Minimum external LLVM version
-Version boundary: Changed in 1.88.0
-
-Building rustc against an external LLVM now requires LLVM 19 or newer.
-
-Source: <https://releases.rs/docs/1.88.0/>
-
-### Minimum external LLVM version
-Version boundary: Changed in 1.92.0
-
-Building rustc against an external LLVM now requires LLVM 20 or newer.
-
-Source: <https://releases.rs/docs/1.92.0/>
-
-### Minimum external LLVM version
-Version boundary: Changed in 1.96.0
-
-Building rustc against an external LLVM now requires LLVM 21 or newer.
-
-Source: <https://releases.rs/docs/1.96.0/>
-
 ### LLVM optimization miscompilation
 Version boundary: Changed in 1.97.1
 
@@ -277,9 +270,39 @@ Rust 1.97.1 backports a fix for an LLVM optimization miscompilation that had bee
 
 Source: <https://blog.rust-lang.org/2026/07/16/Rust-1.97.1/>
 
-### Trait object vtable generation
-Version boundary: Changed in 1.98.1
+## Cargo host and platform configuration
 
-In Rust 1.98.0, `rustc` could generate a trait object vtable with a null pointer where a function pointer should be. Rust 1.98.1 fixes the miscompilation, which caused undefined behavior and could lead to segmentation faults.
+### Selecting Cargo’s host target
+Version boundary: Added in 1.91.0
 
-Source: <https://blog.rust-lang.org/2026/09/03/Rust-1.98.1/>
+Cargo substitutes the host machine’s target triple for the literal `host-tuple` in `cargo build --target host-tuple` or `build.target = "host-tuple"` in Cargo config.
+
+Source: <https://releases.rs/docs/1.91.0/>
+
+### Host runner configuration
+Version boundary: Added in 1.95.0
+
+With unstable `-Zhost-config`, `host.runner` configures a wrapper for executions of host build targets.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Target cfg configuration for host artifacts
+Version boundary: unversioned, documented as of 2026-12-21
+
+With unstable `-Zhost-config`, Cargo skips `[target.'cfg(...)']` settings for host artifacts.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Dynamic library search path on Haiku
+Version boundary: unversioned, documented as of 2026-12-21
+
+On Haiku, Cargo uses `LIBRARY_PATH` as the dynamic library search path environment variable.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Windows MSVC Cargo executable manifest
+Version boundary: unversioned, documented as of 2026-12-21
+
+For Windows MSVC, the built `cargo.exe` has an application manifest that sets its code page to UTF-8 and enables long path awareness.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

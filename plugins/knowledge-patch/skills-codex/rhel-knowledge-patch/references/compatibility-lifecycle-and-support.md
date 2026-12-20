@@ -1,6 +1,6 @@
 # Compatibility, Lifecycle, and Support
 
-## General availability and errata
+## Release dates, errata, and kernel builds
 
 ### RHEL 10 kernel builds at general availability
 Version boundary: Changed in 10.1
@@ -23,6 +23,22 @@ RHEL 9.8 became generally available on 2026-05-19 with kernel `5.14.0-687.5.1.el
 
 Source: <https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates>
 
+### RHEL 10.3 kernel and erratum at general availability
+Version boundary: Changed in 10.3
+
+RHEL 10.3 became generally available on 2026-11-10 with kernel `6.12.0-264.9.1.el10_3`. The `redhat-release` erratum `RHBA-2026:97036` is dated the same day.
+
+Source: <https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates>
+
+### RHEL 9.9 kernel and erratum at general availability
+Version boundary: Changed in 9.9
+
+RHEL 9.9 became generally available on 2026-11-10 with kernel `5.14.0-741.14.1.el9_9`. The `redhat-release` erratum `RHBA-2026:97422` is dated the same day.
+
+Source: <https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates>
+
+## Satellite channel cloning and Extended Update Support
+
 ### Errata dates for Satellite channel cloning
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -30,11 +46,18 @@ The `redhat-release` errata date can help when cloning a minor-version channel w
 
 Source: <https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates>
 
-## Extended Update Support
-
 ### EUS repository release selection
 Version boundary: unversioned, documented as of 2026-05-20
 
 For Extended Update Support, pin DNF's `releasever` by putting the required minor version, such as `10.2`, in `/etc/dnf/vars/releasever`. Disable the standard repositories and enable the EUS repositories with `dnf config-manager --set-disabled` and `--set-enabled`, respectively.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Registration and subscriptions
+
+### Feature selection during registration
+Version boundary: Added in 10.0
+
+Use `rhc connect --enable-feature` and `--disable-feature` to select registration features. Content, analytics, and remote management are enabled by default, their dependencies are enforced, and `--format json` reports feature enablement.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>

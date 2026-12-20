@@ -1,6 +1,20 @@
 # Go SDK and Docker CLI Integration
 
-## Go SDK migration
+## Go module and type migration
+
+### Go module migration
+Version boundary: Deprecated in 29.0.0
+
+Replace `github.com/docker/docker` with the supported public modules `github.com/moby/moby/client` and `github.com/moby/moby/api`. Engine release tags now use the `docker-` prefix, as in `docker-v29.0.0`.
+
+Source: <https://docs.docker.com/engine/release-notes/#2900>
+
+### Minimum Go version for the SDK
+Version boundary: Changed in 29.8.0
+
+The Go SDK now requires Go 1.26 or later.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
 ### Deprecated Go API type aliases
 Version boundary: Removed in 26.0.0
@@ -14,13 +28,6 @@ The aliases removed from `api/types` after their deprecation in 25.0.0 are
 `ContainerStartOptions`, `ContainerListOptions`, and `ContainerLogsOptions`.
 
 Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
-
-### Context arguments for Go SDK callbacks
-Version boundary: Changed in 27.0.1
-
-`client.RequestPrivilegeFunc`, the image search `AcceptPermissionsFunc`, and `image.ImportOptions.PrivilegeFunc` now require a `context.Context` parameter.
-
-Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
 ### Deprecated Go image option aliases
 Version boundary: Removed in 27.0.1
@@ -48,13 +55,6 @@ Use `client.ImageInspect` in place of `client.ImageInspectWithRaw`. The `ImageIn
 
 Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-### Go module migration
-Version boundary: Deprecated in 29.0.0
-
-Replace `github.com/docker/docker` with the supported public modules `github.com/moby/moby/client` and `github.com/moby/moby/api`. Engine release tags now use the `docker-` prefix, as in `docker-v29.0.0`.
-
-Source: <https://docs.docker.com/engine/release-notes/#2900>
-
 ### Go image transfer responses
 Version boundary: Changed in 29.0.0
 
@@ -76,19 +76,19 @@ Go API types represent IP addresses as `netip.Addr` and subnets as `netip.Prefix
 
 Source: <https://docs.docker.com/engine/release-notes/#2900>
 
-### Minimum Go version for the SDK
-Version boundary: Changed in 29.8.0
-
-The Go SDK now requires Go 1.26 or later.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
 ## Go client behavior
 
 ### Concurrent use of the Go client
 Version boundary: Changed in 27.0.1
 
 Multiple goroutines can safely share a `*client.Client`, including one created with `WithAPIVersionNegotiation()`, which could previously trigger a data race.
+
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
+
+### Context arguments for Go SDK callbacks
+Version boundary: Changed in 27.0.1
+
+`client.RequestPrivilegeFunc`, the image search `AcceptPermissionsFunc`, and `image.ImportOptions.PrivilegeFunc` now require a `context.Context` parameter.
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
@@ -99,18 +99,21 @@ The Go client returns an invalid-parameter error for an empty name or ID. This c
 
 Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-## CLI commands and plugins
+### Absolute symlinks in container copy destinations
+Version boundary: Changed in 29.7.1
 
-### Skipping the pause during container commit
-Version boundary: Deprecated in Docker CLI v29.0
+`CopyToContainer` accepts destination paths inside the container that traverse absolute symlinks.
 
-Use `--no-pause` in place of `--pause=false` to commit without pausing the container. `--pause` still works with a warning in v29.0 and will be removed in v30.0.
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-```sh
-docker commit --no-pause my-container my-image
-```
+## CLI plugins and completions
 
-Source: <https://docs.docker.com/engine/deprecated/>
+### Shell completion for Swarm filters
+Version boundary: Added in 29.7.0
+
+Shell completion suggests `--filter` names and known values for `docker service ls`, `docker service ps`, and `docker node ps`.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
 ### CLI plugin hooks on command failure
 Version boundary: Changed in 29.3.0
@@ -126,12 +129,7 @@ The Windows CLI drops the legacy `%PROGRAMDATA%\Docker\cli-plugins` search path.
 
 Source: <https://docs.docker.com/engine/release-notes/#2920>
 
-### Shell completion for Swarm filters
-Version boundary: Added in 29.7.0
-
-Shell completion suggests `--filter` names and known values for `docker service ls`, `docker service ps`, and `docker node ps`.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
+## Container copy and removal
 
 ### Trailing separators when copying from Windows containers
 Version boundary: Changed in 29.7.0

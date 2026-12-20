@@ -1,6 +1,6 @@
 # Images, CSS, and Assets
 
-## Image optimization
+## Image Optimization
 
 ### Image quality warnings
 Version boundary: Changed in 15.5.0
@@ -88,7 +88,21 @@ Opt into MozJPEG for JPEG image optimization with `export default { experimental
 
 Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
 
-## Metadata, generated images, and icons
+### Default image pixel limit
+Version boundary: Changed in 16.6.0-canary.27
+
+The default image pixel limit is 8,192 × 8,192 pixels. AVIF uses one quarter of that pixel budget.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+### TIFF image optimization
+Version boundary: Changed in 16.6.0-canary.21
+
+The Next.js Image Optimizer bypasses optimization for TIFF inputs.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+## Metadata images and icons
 
 ### Pinterest Rich Pins
 Version boundary: Added in 15.3.0
@@ -117,6 +131,13 @@ Version boundary: Added in 16.2.0
 Icon files with the same base name and different extensions, such as `app/icon.png` and `app/icon.svg`, produce separate `<link>` tags so browsers can use a supported format.
 
 Source: <https://nextjs.org/blog/next-16-2>
+
+### Default `ImageResponse` renderer
+Version boundary: Changed in 16.6.0-canary.21
+
+`ImageResponse` defaults to `resvg`.
+
+Source: <https://github.com/vercel/next.js/releases>
 
 ## CSS and PostCSS
 
@@ -151,32 +172,9 @@ With `export default { experimental: { turbopackLocalPostcssConfig: true } }` in
 
 Source: <https://nextjs.org/blog/next-16-3-turbopack>
 
-### Pages Router styles in adapter builds
-Version boundary: Changed in 16.3.1
-
-Adapter builds again include `styled-jsx` styles when server-rendering Pages Router pages.
-
-Source: <https://github.com/vercel/next.js/releases/tag/v16.3.1>
-
 ### Tailwind version in new projects
 Version boundary: Changed in 16.4.6
 
 `create-next-app` pins Tailwind CSS to `4.3.3` when scaffolding a project with Tailwind CSS.
 
 Source: <https://github.com/vercel/next.js/releases/tag/v16.4.6>
-
-## Immutable assets
-
-### Immutable static asset reuse
-Version boundary: Added in 16.3
-
-Reuse of immutable static assets across deployments is opt-in.
-
-Source: <https://nextjs.org/blog/next-16-3>
-
-### Immutable assets in static exports
-Version boundary: Added in 16.4.0
-
-Immutable static assets are supported when the app is built with `output: 'export'`.
-
-Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>

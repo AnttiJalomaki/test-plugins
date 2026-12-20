@@ -1,11 +1,51 @@
 # Networking and security
 
-## Network clients and addresses
+## URLs and IP addresses
+
+### Converting paths and complete file URLs
+Version boundary: Added in 3.14.0b1
+
+Use `add_scheme=True` with `urllib.request.pathname2url()` to produce a complete `file:` URL and `require_scheme=True` with `url2pathname()` to read it back.
+
+```python
+from urllib.request import pathname2url, url2pathname
+
+url = pathname2url("/etc/hosts", add_scheme=True)  # On POSIX, file:///etc/hosts
+assert url2pathname(url, require_scheme=True) == "/etc/hosts"
+```
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Empty and missing URI components
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+Version boundary: Added in 3.15.0a6
+
+Pass `missing_as_none=True` to `urlparse()`, `urlsplit()`, or `urldefrag()` to distinguish a missing component from an explicitly empty one. Pass `keep_empty=True` to `urlunparse()` or `urlunsplit()` to preserve empty components when rebuilding the URI.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Scope IDs in expanded IPv6 addresses
+Version boundary: Changed in 3.15.1
+
+`IPv6Address.exploded` and `IPv6Interface.exploded` now support addresses with a scope ID and preserve it in the returned string.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+## HTTP credentials, tunnels, and cookies
 
 ### URL schemes in HTTP password lookups
 Version boundary: Changed in 3.15.0rc2
 
 `urllib.request.HTTPPasswordMgr` matches credentials by URL scheme as well as URI. Credentials stored for an HTTPS URL no longer match HTTP, while entries registered without a scheme still match any scheme.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### HTTP Digest proxy authentication
+Version boundary: Changed in 3.15.3
+
+`urllib.request.ProxyDigestAuthHandler` looks up credentials by the proxy’s authority and raises `HTTPError` with status `407` if proxy authentication fails. Both it and `HTTPDigestAuthHandler` use the first Digest challenge across all corresponding authentication headers, including headers with multiple challenges.
 
 Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
@@ -23,21 +63,14 @@ Version boundary: Changed in 3.15.1
 
 Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### IMAP capabilities after authentication
-Version boundary: Changed in 3.15.0b4
+## TLS configuration and certificates
 
-`imaplib` refreshes its cached capabilities after a successful `login()` or `authenticate()`, using the server’s `CAPABILITY` response or querying the server when it sends none. It also uses capabilities advertised in the greeting.
+### TLS key agreement groups
+Version boundary: Added in 3.15
 
-Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+`ssl.SSLContext.set_groups()` accepts multiple key agreement groups, including finite-field and post-quantum groups as well as ECDH curves. It can also control which key shares the context sends in the TLS handshake.
 
-### Scope IDs in expanded IPv6 addresses
-Version boundary: Changed in 3.15.1
-
-`IPv6Address.exploded` and `IPv6Interface.exploded` now support addresses with a scope ID and preserve it in the returned string.
-
-Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
-
-## TLS certificate chains
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
 ### Distrusted intermediate CA keys
 Version boundary: Changed in 3.15.2
@@ -53,13 +86,27 @@ On the server side, `ssl.SSLSocket.get_unverified_chain()` returns the client’
 
 Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-## 3.15.0b3 (2026-06-23)
+## IMAP
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+### IMAP capabilities after authentication
+Version boundary: Changed in 3.15.0b4
 
-### Empty and missing URI components
-Version boundary: Added in 3.15.0a6
-
-Pass `missing_as_none=True` to `urlparse()`, `urlsplit()`, or `urldefrag()` to distinguish a missing component from an explicitly empty one. Pass `keep_empty=True` to `urlunparse()` or `urlunsplit()` to preserve empty components when rebuilding the URI.
+`imaplib` refreshes its cached capabilities after a successful `login()` or `authenticate()`, using the server’s `CAPABILITY` response or querying the server when it sends none. It also uses capabilities advertised in the greeting.
 
 Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Assignments to IMAP4.file
+Version boundary: Deprecated in 3.15
+
+Changing `imaplib.IMAP4.file` leaves the current file open and is deprecated, with removal scheduled for 3.19. `read()` and `readline()` stopped using the property in 3.14.
+
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
+
+## Hash constructors
+
+### Initial data in hashlib constructors
+Version boundary: Deprecated in 3.15
+
+The `string=` keyword for initial data in `hashlib` constructors is deprecated and scheduled for removal in 3.19. Pass the initial data positionally for compatibility with backends that handled `string=` inconsistently before 3.13.
+
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>

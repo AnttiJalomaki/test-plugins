@@ -9,12 +9,12 @@ The `@tailwindcss/vite` plugin supports Vite's Environment API.
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
 
-### Vite 8 support
-Version boundary: Added in 4.2.2
+### Vite reloads for external sources
+Version boundary: Changed in 4.2.0
 
-The `@tailwindcss/vite` plugin supports Vite 8.
+With `@tailwindcss/vite`, changes to external files registered via `@source` trigger a full page reload.
 
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.2>
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
 
 ### Astro v5 import aliases
 Version boundary: Changed in 4.2.0
@@ -22,6 +22,20 @@ Version boundary: Changed in 4.2.0
 `@tailwindcss/vite` supports import aliases in Astro v5.
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
+### Vite 8 support
+Version boundary: Added in 4.2.2
+
+The `@tailwindcss/vite` plugin supports Vite 8.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.2>
+
+### Vite reloads for server-only modules
+Version boundary: Changed in 4.2.2
+
+With `@tailwindcss/vite`, changes to server-only modules scanned by client CSS no longer trigger a full page reload.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.2>
 
 ### Vite aliases in CSS directives
 Version boundary: Changed in 4.2.4
@@ -44,20 +58,6 @@ Version boundary: Changed in 4.3.0
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases>
 
-### Vite reloads for external sources
-Version boundary: Changed in 4.2.0
-
-With `@tailwindcss/vite`, changes to external files registered via `@source` trigger a full page reload.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
-
-### Vite reloads for server-only modules
-Version boundary: Changed in 4.2.2
-
-With `@tailwindcss/vite`, changes to server-only modules scanned by client CSS no longer trigger a full page reload.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.2>
-
 ### Vite reloads for files awaiting module loading
 Version boundary: Changed in 4.3.3
 
@@ -72,9 +72,7 @@ Version boundary: Changed in 4.3.4
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 
-## webpack, Rspack, and Turbopack
-
-See [Turbopack setup with CSS modules](../SKILL.md#turbopack-setup-with-css-modules).
+## webpack and Rspack
 
 ### webpack integration
 Version boundary: Added in 4.2.0
@@ -118,6 +116,10 @@ Rspack projects can install `@tailwindcss/webpack` without installing `webpack` 
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
 
+## Turbopack
+
+See also [Turbopack setup with CSS modules](../SKILL.md#turbopack-setup-with-css-modules).
+
 ### Turbopack loader for Next.js
 Version boundary: Added in 4.3.4
 
@@ -141,6 +143,13 @@ Version boundary: Changed in 4.3.1
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
 
+### Compatibility with newer PostCSS patch releases
+Version boundary: Changed in 4.3.2
+
+This update fixes type errors when `@tailwindcss/postcss` is used with newer PostCSS patch releases.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
 ### PostCSS rebuilds after preprocessor changes
 Version boundary: Changed in 4.3.3
 
@@ -156,17 +165,6 @@ In optimized builds, `@tailwindcss/postcss` rewrites relative `url(…)` referen
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 
 ## CLI
-
-### Silent CLI builds
-Version boundary: Added in 4.3.1
-
-Pass `--silent` to `@tailwindcss/cli` to suppress its output.
-
-```sh
-npx @tailwindcss/cli -i ./input.css -o ./output.css --silent
-```
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
 
 ### CLI output to standard output
 Version boundary: Changed in 4.1.18
@@ -190,16 +188,16 @@ NODE_PATH="$PWD/shared/node_modules" ./tailwindcss -i ./input.css -o ./output.cs
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.3>
 
-### Polling in CLI watch mode
-Version boundary: Added in 4.3.3
+### Silent CLI builds
+Version boundary: Added in 4.3.1
 
-Use `--watch --poll` with `@tailwindcss/cli` when filesystem events are unreliable or unavailable. Pass `--poll=<ms>` to set the interval in milliseconds. One-off builds and polling watch mode work even if `@parcel/watcher` can't load.
+Pass `--silent` to `@tailwindcss/cli` to suppress its output.
 
 ```sh
-npx @tailwindcss/cli -i ./input.css -o ./output.css --watch --poll=500
+npx @tailwindcss/cli -i ./input.css -o ./output.css --silent
 ```
 
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
 
 ### Missing source directories in Windows watch mode
 Version boundary: Changed in 4.3.2
@@ -214,6 +212,17 @@ Version boundary: Changed in 4.3.2
 `@tailwindcss/cli` in `--watch` mode rebuilds when the input CSS file changes, even when it is in an ignored directory.
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
+
+### Polling in CLI watch mode
+Version boundary: Added in 4.3.3
+
+Use `--watch --poll` with `@tailwindcss/cli` when filesystem events are unreliable or unavailable. Pass `--poll=<ms>` to set the interval in milliseconds. One-off builds and polling watch mode work even if `@parcel/watcher` can't load.
+
+```sh
+npx @tailwindcss/cli -i ./input.css -o ./output.css --watch --poll=500
+```
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
 
 ### Standalone CLI on macOS 27
 Version boundary: Changed in 4.3.4

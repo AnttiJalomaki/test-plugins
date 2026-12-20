@@ -2,13 +2,6 @@
 
 ## In-place upgrades
 
-### IBM Power minimum for RHEL 10.0
-Version boundary: unversioned, documented as of 2026-12-20
-
-The current hardware requirements list little-endian POWER10 and later. The supported IBM Power path for an in-place upgrade from RHEL 9.6 to 10.0 lists POWER10, correcting the earlier POWER9 entry in this stream.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
 ### In-place upgrade and legacy cloud network profiles
 Version boundary: Added in 10.0
 
@@ -25,17 +18,24 @@ nmcli connection reload
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### IBM Power minimum for RHEL 10.1
+### IBM Power minimum for RHEL 10.0
 Version boundary: unversioned, documented as of 2026-12-20
 
-The 10.1 release notes list little-endian POWER10 and later as supported hardware. The supported IBM Power path from RHEL 9.7 to 10.1 lists POWER10, correcting the earlier POWER9 entry in this stream.
+The current hardware requirements list little-endian POWER10 and later. The supported IBM Power path for an in-place upgrade from RHEL 9.6 to 10.0 lists POWER10, correcting the earlier POWER9 entry in this stream.
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
 ### In-place upgrade to 10.1
 Version boundary: Added in 10.1
 
 Leapp supports upgrading RHEL 9.7 to 10.1 on x86-64-v3, ARMv8.0-A, little-endian POWER9, and IBM z15 or IBM LinuxONE III and later. On ARM, the source system must be running the 4 KiB page-size kernel. Pay-as-you-go systems using RHUI can upgrade on AWS, Azure, and Google Cloud, and Leapp inhibits upgrades on systems using the deprecated `network-legacy` dracut module.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### IBM Power minimum for RHEL 10.1
+Version boundary: unversioned, documented as of 2026-12-20
+
+The 10.1 release notes list little-endian POWER10 and later as supported hardware. The supported IBM Power path from RHEL 9.7 to 10.1 lists POWER10, correcting the earlier POWER9 entry in this stream.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
@@ -53,7 +53,7 @@ LiveMode is a Technology Preview that lets Leapp use the standard boot process f
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Anaconda and Kickstart
+## Graphical installation
 
 ### Graphical Anaconda installation over RDP
 Version boundary: Changed in 10.0
@@ -68,6 +68,15 @@ Version boundary: Added in 10.2
 Use `rdp` in Kickstart to configure remote graphical installation, for example `rdp --username installer --password example-password`. You can omit either option.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### Graphical installer account privileges
+Version boundary: Changed in 10.0
+
+Anaconda selects **Add administrative privileges to this user account** by default. Clear it when creating a local account that should have standard privileges.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+## Kickstart syntax and package selection
 
 ### Kickstart syntax removals
 Version boundary: Removed in 10.0
@@ -90,12 +99,22 @@ The installation environment now includes the `rpm` command, so Kickstart `%post
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Graphical installer account privileges
-Version boundary: Changed in 10.0
+### Anaconda Flatpak defaults
+Version boundary: Changed in 10.2
 
-Anaconda selects **Add administrative privileges to this user account** by default. Clear it when creating a local account that should have standard privileges.
+Anaconda preinstalls Firefox and Thunderbird as Flatpaks in environments that select them, including installs from Satellite and offline media. The RPMs remain supported in AppStream for the RHEL 10 lifetime, and this Kickstart excerpt selects the Firefox RPM for Server with GUI.
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+```text
+%packages
+@^graphical-server-environment
+-redhat-flatpak-preinstall-firefox
+firefox
+%end
+```
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Installer partitioning
 
 ### Anaconda disk label boot option
 Version boundary: Deprecated in 10.1
@@ -139,22 +158,21 @@ Anaconda sizes a default separate `/boot` at 2 GiB. You can still reuse a smalle
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Anaconda Flatpak defaults
-Version boundary: Changed in 10.2
+## Image Builder packages and images
 
-Anaconda preinstalls Firefox and Thunderbird as Flatpaks in environments that select them, including installs from Satellite and offline media. The RPMs remain supported in AppStream for the RHEL 10 lifetime, and this Kickstart excerpt selects the Firefox RPM for Server with GUI.
+### Image Builder web console package
+Version boundary: Removed in 10.1
 
-```text
-%packages
-@^graphical-server-environment
--redhat-flatpak-preinstall-firefox
-firefox
-%end
-```
+Install `cockpit-image-builder` for the Image Builder web interface. The old `cockpit-composer` package was removed.
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Image Builder and disk images
+### Image Builder command-line preview
+Version boundary: Added in 10.1
+
+The `image-builder-cli` package is a Technology Preview alternative to `osbuild-composer` and `composer-cli`. It can build an image with one command and supports building container images for use in subsequent image builds.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
 ### Public disk image defaults
 Version boundary: Changed in 10.0
@@ -170,20 +188,6 @@ Choose the `wsl` image type to build a RHEL image for WSL2. Double-click the gen
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Image Builder command-line preview
-Version boundary: Added in 10.1
-
-The `image-builder-cli` package is a Technology Preview alternative to `osbuild-composer` and `composer-cli`. It can build an image with one command and supports building container images for use in subsequent image builds.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Image Builder web console package
-Version boundary: Removed in 10.1
-
-Install `cockpit-image-builder` for the Image Builder web interface. The old `cockpit-composer` package was removed.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
 ### External files in Image Builder blueprints
 Version boundary: Added in 10.1
 
@@ -191,28 +195,7 @@ Set the `URI` field in a blueprint file customization to source a file from an e
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Local image storage for bootc-image-builder
-Version boundary: Changed in 10.1
-
-`bootc-image-builder` defaults to local mode. Load or pull the base bootc image into local container storage before building a disk image. The build will no longer fetch a missing base from a remote registry by default.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Bootc disk image builder
-Version boundary: Deprecated in 10.2
-
-`bootc-image-builder` remains supported for the RHEL 10 lifetime. Use RHEL Image Builder to create bootable containers and disk images. The `image-builder` command is available as an RPM in AppStream, with a container image planned for a future update.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### Stateless PXE images
-Version boundary: Added in 10.2
-
-`image-builder-cli` can create stateless PXE images for nodes that run entirely in RAM. Container builds in image mode can produce the `kernel`, `initrd`, and `squashfs` artifacts for this deployment.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-## Bootable containers and image-mode administration
+## Bootable container installation
 
 ### Kickstart boot partition for bootable containers
 Version boundary: unversioned, documented as of 2025-05-20
@@ -239,6 +222,15 @@ bootc --source-imgref=<transport>:<registry>/<namespace>/<name>:<tag> --target-i
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
+### Bootc integrity image sealing
+Version boundary: Added in 10.2
+
+As a Technology Preview, an organization can sign its boot loader and unified kernel image with its Secure Boot keys. The unified kernel image embeds the digest of the target container root filesystem, extending verification to the bootc image.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Bootc images and updates
+
 ### Updates for custom bootc base images
 Version boundary: Added in 10.0
 
@@ -246,10 +238,24 @@ Version boundary: Added in 10.0
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Bootc integrity image sealing
+### Local image storage for bootc-image-builder
+Version boundary: Changed in 10.1
+
+`bootc-image-builder` defaults to local mode. Load or pull the base bootc image into local container storage before building a disk image. The build will no longer fetch a missing base from a remote registry by default.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Bootc disk image builder
+Version boundary: Deprecated in 10.2
+
+`bootc-image-builder` remains supported for the RHEL 10 lifetime. Use RHEL Image Builder to create bootable containers and disk images. The `image-builder` command is available as an RPM in AppStream, with a container image planned for a future update.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### Stateless PXE images
 Version boundary: Added in 10.2
 
-As a Technology Preview, an organization can sign its boot loader and unified kernel image with its Secure Boot keys. The unified kernel image embeds the digest of the target container root filesystem, extending verification to the bootc image.
+`image-builder-cli` can create stateless PXE images for nodes that run entirely in RAM. Container builds in image mode can produce the `kernel`, `initrd`, and `squashfs` artifacts for this deployment.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
@@ -260,19 +266,7 @@ Run `bootc upgrade --download-only` to stage an update without activating it on 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Root-level paths on running image-mode systems
-Version boundary: Added in 10.1
-
-An image-mode system can create directories and symlinks directly under `/` after deployment and return the filesystem to read-only mode afterward.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Crash-dump configuration for image mode
-Version boundary: unversioned, documented as of 2025-11-11
-
-Default image-mode installations omit `crashkernel=` and therefore do not produce crash dumps. Set the `crashkernel=` kernel argument when building or installing the image to enable dumps.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+## Image-mode systems and edge devices
 
 ### Transient DNF on image-mode hosts
 Version boundary: Added in 10.0
@@ -281,14 +275,19 @@ Use `dnf install --transient make` or set `persistence=transient` in `dnf.conf` 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
+### Root-level paths on running image-mode systems
+Version boundary: Added in 10.1
+
+An image-mode system can create directories and symlinks directly under `/` after deployment and return the filesystem to read-only mode afterward.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
 ### Database initialization in image mode
 Version boundary: unversioned, documented as of 2026-12-20
 
 PostgreSQL, MariaDB, and MySQL cannot initialize in image mode when the required database user or working directory is missing. The release notes list no workaround.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## Device onboarding and edge health checks
 
 ### Go-based FIDO Device Onboarding
 Version boundary: Added in 10.2

@@ -1,7 +1,5 @@
 # Terminal, Issuing, Tax, and Risk
 
-- [Node SDK Terminal, Issuing, Tax, and Risk changes](node-sdk.md#terminal-issuing-tax-and-risk)
-
 ## Terminal readers and card-present payments
 
 ### Terminal card-saving consent
@@ -46,7 +44,7 @@ A server-driven reader action failure can identify whether the error originated 
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-## Issuing cards and authorizations
+## Issuing cards, spending controls, and authorizations
 
 ### Physical Issuing card address validation
 Version boundary: Changed in 2024-09-30.acacia
@@ -83,13 +81,6 @@ Issuing Card objects can indicate that they were reported as compromised. Issuin
 
 Source: <https://docs.stripe.com/changelog/clover>
 
-### Card-presence spending controls
-Version boundary: Added in 2026-04-22.dahlia
-
-Issuing can allow or block authorizations based on whether the card was physically present.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
 ### Optional Visa Issuing card reference
 Version boundary: Changed in 2026-03-25.dahlia
 
@@ -101,6 +92,13 @@ Source: <https://docs.stripe.com/changelog/dahlia>
 Version boundary: Added in 2026-03-25.dahlia
 
 A virtual Issuing card can automatically cancel after a specified number of payments.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Card-presence spending controls
+Version boundary: Added in 2026-04-22.dahlia
+
+Issuing can allow or block authorizations based on whether the card was physically present.
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
@@ -118,7 +116,58 @@ Issuing Card creation and update requests accept `shipping.business_name`, which
 
 Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-## Tax and tax IDs
+## Disputes, authentication, and Radar
+
+### Dispute details and notifications
+Version boundary: Added in 2024-09-30.acacia
+
+Disputes can expose a case type for card disputes or a dispute type for Amazon Pay. Issuing sends a webhook event when funds are deducted as part of a dispute.
+
+Source: <https://docs.stripe.com/changelog/acacia>
+
+### Smart Disputes evidence groups
+Version boundary: Changed in 2025-09-30.preview
+
+In public preview, Smart Disputes groups related fields within `recommended_evidence` so you can identify the evidence fields you have to provide together.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Data share only for 3D Secure
+Version boundary: Added in 2026-07-29.dahlia
+
+A 3D Secure authentication result can now report “data share only.”
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Smart Disputes in account sessions
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
+
+Account Session creation parameters and responses support `smart_disputes_management` under `components.<component>.features` for `disputes_list`, `payment_details`, `payment_disputes`, and `payments`.
+
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
+
+### Card network on disputes
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
+
+Disputes expose the card network at `payment_method_details.card.network`.
+
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
+
+### Radar referrer on PaymentIntents
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
+
+PaymentIntent creation and confirmation requests accept `radar_options.referrer`.
+
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
+
+### Account Signals APIs
+Version boundary: Added in 2026-08-26.dahlia
+
+The Account Activity, Account Evaluation, and Account Signal APIs are in public preview. You can submit login and registration activity for account-sharing and multi-accounting risk evaluation, report decision outcomes, and retrieve the resulting risk signals.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+## Tax IDs, transactions, and registrations
 
 ### Customer tax IDs
 Version boundary: Added in 2024-09-30.acacia
@@ -152,35 +201,5 @@ Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>,
 Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
 `mass_transit_parking_tax` and `parking_tax` are supported in tax breakdowns, Tax Rate types, and manual invoice line tax amounts. In Node, both values are also accepted at `country_options.us.type` in Tax Registration creation requests.
-
-Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
-
-## Disputes and Radar
-
-### Dispute details and notifications
-Version boundary: Added in 2024-09-30.acacia
-
-Disputes can expose a case type for card disputes or a dispute type for Amazon Pay. Issuing sends a webhook event when funds are deducted as part of a dispute.
-
-Source: <https://docs.stripe.com/changelog/acacia>
-
-### Smart Disputes evidence groups
-Version boundary: Changed in 2025-09-30.preview
-
-In public preview, Smart Disputes groups related fields within `recommended_evidence` so you can identify the evidence fields you have to provide together.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### Card network on disputes
-Version boundary: Added in Node v22.4.0 and Python v15.4.0
-
-Disputes expose the card network at `payment_method_details.card.network`.
-
-Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
-
-### Radar referrer on PaymentIntents
-Version boundary: Added in Node v22.4.0 and Python v15.4.0
-
-PaymentIntent creation and confirmation requests accept `radar_options.referrer`.
 
 Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>

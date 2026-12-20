@@ -1,6 +1,6 @@
 # Cloud Images, Provisioning, and Containers
 
-## Cloud images and guest provisioning
+## Cloud images and access
 
 ### Cloud image package diffs
 Version boundary: unversioned, documented as of 2024-10-10
@@ -23,6 +23,13 @@ Ubuntu images supporting Intel TDX Confidential VMs advertise `TDX_CAPABLE` in t
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
+### DHCP search domains on cloud images
+Version boundary: Changed in Ubuntu 25.04
+
+Cloud images set `UseDomains=true` in `/etc/systemd/networkd.conf.d/50-cloudimg-settings.conf`, so DHCP-provided search domains are again added to `/etc/resolv.conf`.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
 ### Azure VM utilities
 Version boundary: Added in Ubuntu 25.10
 
@@ -30,10 +37,10 @@ Azure images include `azure-vm-utils`, which supplies consistent disk names acro
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### Nova Compute on the release archive
-Version boundary: unversioned, documented as of 2025-10-09
+### Google Compute Engine browser SSH
+Version boundary: Changed in Ubuntu 25.10
 
-At release, Nova Compute in Ubuntu 25.10 was non-functional due to a Python 3.13 incompatibility. The Ubuntu Cloud Archive was unaffected.
+The Google Cloud console’s browser SSH fails on 25.10 because it relies on `diffie-hellman-group-exchange-sha256` and `diffie-hellman-group14-sha1`, which the release deprecates.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
@@ -44,7 +51,7 @@ Google Compute Engine minimal images omit recommended packages. The `server-clou
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## cloud-init
+## cloud-init provisioning and boot
 
 ### cloud-init provisioning support
 Version boundary: Added in Ubuntu 24.10 with cloud-init 24.3.1
@@ -88,7 +95,23 @@ The NetworkManager renderer supports `route-metric`. Azure can disable network `
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## LXD and container runtimes
+## Raspberry Pi Server first-boot networking
+
+### Netplan wait-online and Raspberry Pi provisioning
+Version boundary: Changed in Netplan 1.1
+
+Netplan’s new `systemd-networkd-wait-online` logic waits for link-local addresses and one routable interface. On Raspberry Pi Server images whose first-boot cloud-init tasks require networking, at least one interface must have `optional: false` in `network-config` on the boot partition.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Raspberry Pi Server first-boot Wi-Fi
+Version boundary: unversioned, documented as of 2026-12-20
+
+On the Server image, `wlan0` may fail to activate on the first boot, causing cloud-init tasks that require it to fail. You can run `sudo netplan apply` after boot to bring up the interface.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## LXD, runc, and Docker
 
 ### LXD host requirements for Oracular containers
 Version boundary: Changed in Ubuntu 24.10
@@ -96,6 +119,13 @@ Version boundary: Changed in Ubuntu 24.10
 Oracular containers require a cgroup v2 host (any Ubuntu 22.04 or 24.04 kernel, or the Ubuntu 20.04 HWE kernel with cgroup v2 enabled). LXD ships support for systemd credentials in `latest/stable`, `5.21/stable`, and `5.0/edge`. On `5.0/stable`, you can boot an Oracular container on a cgroup v2 host by passing `-c security.nesting=true` when launching it. An Oracular host cannot launch LXD guests that lack cgroup v2 support, including Ubuntu 18.04 and older.
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### AppArmor confinement in LXD containers
+Version boundary: unversioned, documented as of 2026-12-21
+
+Inside Ubuntu 25.10 LXD containers, AppArmor confinement may unexpectedly appear to apply to another process, preventing operations such as redirecting a tool’s output to a file (LP #2121552).
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
 ### runc bind-mount options
 Version boundary: Changed in Ubuntu 25.04 with runc 1.2.5
@@ -124,3 +154,19 @@ Version boundary: Changed in Ubuntu 25.04 with Docker 27.5.1
 `ip6tables` is enabled by default for Linux bridge networks. It no longer requires experimental mode, so you may remove the `experimental` setting if no other feature uses it.
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+## WSL images and Ubuntu Pro
+
+### WSL image downloads
+Version boundary: Changed in Ubuntu 25.04
+
+WSL images are now published at <https://cdimage.ubuntu.com/ubuntu-wsl/>.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Ubuntu Pro for WSL on ARM64
+Version boundary: Added in Ubuntu 26.10
+
+The Ubuntu Pro for WSL app is published for ARM64 as well as AMD64.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>

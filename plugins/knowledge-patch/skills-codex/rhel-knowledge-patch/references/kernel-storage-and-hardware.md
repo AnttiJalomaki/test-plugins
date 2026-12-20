@@ -1,20 +1,6 @@
 # Kernel, Storage, and Hardware
 
-## Kernel interfaces, parameters, and drivers
-
-### io_uring availability and default
-Version boundary: Changed in 10.0
-
-`io_uring` is a Technology Preview and `kernel.io_uring_disabled=2` blocks new instances for every process by default. Set it to `1` to permit processes with `CAP_SYS_ADMIN` or membership in the group configured by `kernel.io_uring_group`, or to `0` to permit all processes. Existing instances remain usable.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### io_uring support
-Version boundary: Changed in 10.2
-
-The asynchronous I/O interface `io_uring` graduates from Technology Preview to supported status.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+## Kernel boot and memory
 
 ### x86 microcode minimum revision parameter
 Version boundary: Removed in 10.2
@@ -22,48 +8,6 @@ Version boundary: Removed in 10.2
 Use `microcode=force_minrev` in place of `microcode.force_minrev=` to set minimum revision enforcement for the x86 runtime microcode loader.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### AF_VSOCK network namespace modes
-Version boundary: Added in 10.2
-
-The read-only `net.vsock.ns_mode` reports a namespace's mode. `global` shares CID allocation and connectivity with other global namespaces, and `local` confines both to the namespace. Set `net.vsock.child_ns_mode=local` before creating children to isolate them. The first successful write locks the setting, changes then fail with `EBUSY`, and selecting `global` from a local namespace fails with `EPERM`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### Watchdog for fanotify permission events
-Version boundary: Added in 10.2
-
-Write a timeout to `/proc/sys/fs/fanotify/watchdog_timeout` to enable the watchdog, which is disabled by default. It records the task name and PID in the system log when a permission event causes a hang.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### Per-size shared-memory huge pages
-Version boundary: Added in 10.1
-
-`thp_shmem=2M:within_size` selects the `within_size` huge page policy for 2 MiB pages on the kernel’s internal shared-memory mount. The argument accepts individual sizes and ranges, and it can be repeated to set policies for multiple sizes.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Realtime kernel packaging for KVM
-Version boundary: Changed in 10.1
-
-The realtime kernel package includes the KVM modules. The separate `kernel-rt-kvm` package is no longer built.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Accelerator drivers through AppStream
-Version boundary: Added in 10.1
-
-The `rhel-drivers` installer in AppStream can install partner GPU and AI accelerator stacks such as NVIDIA CUDA and AMD ROCm from the Extensions and Supplementary channels. Kernel drivers are signed and work with Secure Boot, and regular updates use DNF.
-
-```sh
-dnf install rhel-drivers
-rhel-drivers install --auto-detect
-```
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## Kernel images, boot entries, and crash dumps
 
 ### Unified kernel images in BLS entries
 Version boundary: Added in 10.2
@@ -85,21 +29,51 @@ Uninstalling `kernel-uki-virt` while the system runs a conventional kernel can a
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Kernel argument values in the bootloader role
-Version boundary: Changed in 10.1
+### Per-size shared-memory huge pages
+Version boundary: Added in 10.1
 
-The `bootloader` system role rejects Boolean and null values for kernel arguments. Quote a literal value such as `value: "on"` so YAML passes it as a string.
+`thp_shmem=2M:within_size` selects the `within_size` huge page policy for 2 MiB pages on the kernel’s internal shared-memory mount. The argument accepts individual sizes and ranges, and it can be repeated to set policies for multiple sizes.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Kdump to encrypted storage
-Version boundary: Added in 10.2
+## Kernel I/O and permission events
 
-On x86_64, run `kdumpctl setup-crypttab` to opt in to passing the LUKS volume key to the crash kernel so it can write `vmcore` to a LUKS-encrypted volume.
+### io_uring availability and default
+Version boundary: Changed in 10.0
+
+`io_uring` is a Technology Preview and `kernel.io_uring_disabled=2` blocks new instances for every process by default. Set it to `1` to permit processes with `CAP_SYS_ADMIN` or membership in the group configured by `kernel.io_uring_group`, or to `0` to permit all processes. Existing instances remain usable.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### io_uring support
+Version boundary: Changed in 10.2
+
+The asynchronous I/O interface `io_uring` graduates from Technology Preview to supported status.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Multipathing, NVMe, and SCSI
+### Watchdog for fanotify permission events
+Version boundary: Added in 10.2
+
+Write a timeout to `/proc/sys/fs/fanotify/watchdog_timeout` to enable the watchdog, which is disabled by default. It records the task name and PID in the system log when a permission event causes a hang.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Accelerator drivers
+
+### Accelerator drivers through AppStream
+Version boundary: Added in 10.1
+
+The `rhel-drivers` installer in AppStream can install partner GPU and AI accelerator stacks such as NVIDIA CUDA and AMD ROCm from the Extensions and Supplementary channels. Kernel drivers are signed and work with Secure Boot, and regular updates use DNF.
+
+```sh
+dnf install rhel-drivers
+rhel-drivers install --auto-detect
+```
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## Multipathing and NVMe
 
 ### Device-mapper multipath reload and socket activation
 Version boundary: Changed in 10.0
@@ -161,7 +135,7 @@ NVMe/TLS remains a Technology Preview, but standard PSK derivation changes what 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## VDO, LVM, and RAID
+## LVM, RAID, and shared storage
 
 ### VDO statistics and control
 Version boundary: Changed in 10.0
@@ -191,7 +165,7 @@ LVM can manage persistent reservations at the volume-group level to control acce
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## XFS maintenance and compatibility
+## XFS checking and format compatibility
 
 ### XFS V4 mounts
 Version boundary: Removed in 10.0

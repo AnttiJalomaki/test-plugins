@@ -1,6 +1,6 @@
 # Search, JSON, and Time Series
 
-## Search indexes and queries
+## Search schemas and indexes
 
 ### Empty Search field names
 Version boundary: Changed in 8.10.0
@@ -9,19 +9,28 @@ Version boundary: Changed in 8.10.0
 
 Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-### Search timeout default
-Version boundary: Changed in 8.0.1
-
-`search-on-timeout` defaults to `RETURN` again, allowing a query to return the results collected before timing out.
-
-Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes>
-
 ### Compressed vector indexes
 Version boundary: Added in 8.2
 
 Search supports vector compression with the `SVS-VAMANA` index type. Starting in 8.2.2, builds can use `BUILD_INTEL_SVS_OPT` for Intel optimizations and `INFO SEARCH` reports `SVS-VAMANA` metrics.
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes>
+
+### Listing Search index aliases
+Version boundary: Added in 8.10.0
+
+Use `FT.ALIASLIST` to list all aliases for a Search index.
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
+
+## Search queries
+
+### Search timeout default
+Version boundary: Changed in 8.0.1
+
+`search-on-timeout` defaults to `RETURN` again, allowing a query to return the results collected before timing out.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes>
 
 ### Configurable default Search scorer
 Version boundary: Added in 8.2.4 and 8.4.1
@@ -36,13 +45,6 @@ Version boundary: Added in 8.2.4 and 8.4.1
 Use `WITHCOUNT` in `FT.AGGREGATE` when you need the total result count.
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes>
-
-### Listing Search index aliases
-Version boundary: Added in 8.10.0
-
-Use `FT.ALIASLIST` to list all aliases for a Search index.
-
-Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
 ### Malay and Tagalog stemming
 Version boundary: Added in 8.10.0
@@ -73,6 +75,15 @@ Version boundary: Added in 8.8.0
 Use the `HYBRID` mode of `FT.PROFILE` to profile an `FT.HYBRID` query.
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
+
+## Vector sets
+
+### Vector-set result options
+Version boundary: Added in 8.0.3, 8.0.4, and 8.2.2
+
+In 8.0.3, `VSIM WITHATTRIBS` can return each result's associated JSON attribute. The `EPSILON` argument sets a maximum distance starting in 8.0.4 and 8.2.2.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes>
 
 ## JSON
 

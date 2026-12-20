@@ -1,6 +1,6 @@
 # Virtualization and Cloud
 
-## Guest boot and shutdown
+## VM boot, host support, and shutdown
 
 ### IBM Z guest boot order
 Version boundary: Added in 10.0
@@ -9,10 +9,10 @@ KVM guests on IBM Z can try up to eight boot devices. Set `order` in each device
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### VM actions when the host shuts down
-Version boundary: Added in 10.1
+### Realtime kernel packaging for KVM
+Version boundary: Changed in 10.1
 
-Use the `auto_shutdown` options in `/etc/libvirt/virtqemud.conf` to control how VMs are handled when the host shuts down, including saving their memory and restoring it on boot. These options cannot be used together with `libvirt-guests.service`. For new deployments the release notes recommend the `auto_shutdown` options.
+The realtime kernel package includes the KVM modules. The separate `kernel-rt-kvm` package is no longer built.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
@@ -23,7 +23,21 @@ For a VM configured to boot a kernel directly with Secure Boot enabled, specify 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Live snapshots, migration, and dumps
+### VM actions when the host shuts down
+Version boundary: Added in 10.1
+
+Use the `auto_shutdown` options in `/etc/libvirt/virtqemud.conf` to control how VMs are handled when the host shuts down, including saving their memory and restoring it on boot. These options cannot be used together with `libvirt-guests.service`. For new deployments the release notes recommend the `auto_shutdown` options.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### SEV-SNP on RHEL virtualization hosts
+Version boundary: Added in 10.2
+
+As a Technology Preview, RHEL hosts with AMD CPUs can use SEV-SNP to protect guest memory. You must use the `snphost` package to configure it on the host.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## VM migration, storage, and dumps
 
 ### Live snapshots and migration on 64-bit ARM hosts
 Version boundary: Added in 10.1
@@ -39,28 +53,12 @@ Version boundary: Removed in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### i440fx machine type and live migration
-Version boundary: Deprecated in 10
+### qcow2-v2 image compatibility
+Version boundary: Deprecated in 10.1
 
-`i440fx` machine types are scheduled for removal in a future major release. `i440fx-rhel10.0` replaces `i440fx-rhel7.6`. Restart a VM using `i440fx-rhel7.6` after live migration to a RHEL 10 host to work around the boot issue.
+Image Builder can no longer create qcow2-v2 disk images, and support for the format is deprecated. Use `qemu-img amend` to convert existing images to qcow2-v3.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## Guest networking, storage, and secrets
-
-### DHCP hostnames with libvirt passt
-Version boundary: Added in 10.2
-
-For a VM NIC using `passt`, specify either or both optional attributes on the backend, for example `<backend type="passt" hostname="vm1" fqdn="vm1.example.com."/>`. These options integrate with passt's DHCP and DHCPv6 support.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### Encryption of libvirt secrets
-Version boundary: Added in 10.2
-
-The `virt-secrets-init-encryption` service defaults to systemd credential sealing for libvirt secrets such as vTPM keys. Set a custom encryption key or disable automatic encryption through `/etc/libvirt/secret.conf`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
 ### SCSI passthrough and reservations for guests
 Version boundary: Added in 10.1
@@ -76,19 +74,42 @@ As a Technology Preview, `<reservations managed="no" migration="yes"/>` preserve
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### SEV-SNP on RHEL virtualization hosts
+### i440fx machine type and live migration
+Version boundary: Deprecated in 10
+
+`i440fx` machine types are scheduled for removal in a future major release. `i440fx-rhel10.0` replaces `i440fx-rhel7.6`. Restart a VM using `i440fx-rhel7.6` after live migration to a RHEL 10 host to work around the boot issue.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## Virtual networking and libvirt secrets
+
+### DHCP hostnames with libvirt passt
 Version boundary: Added in 10.2
 
-As a Technology Preview, RHEL hosts with AMD CPUs can use SEV-SNP to protect guest memory. You must use the `snphost` package to configure it on the host.
+For a VM NIC using `passt`, specify either or both optional attributes on the backend, for example `<backend type="passt" hostname="vm1" fqdn="vm1.example.com."/>`. These options integrate with passt's DHCP and DHCPv6 support.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Virtual machine images and cloud repositories
+### AF_VSOCK network namespace modes
+Version boundary: Added in 10.2
 
-### qcow2-v2 image compatibility
-Version boundary: Deprecated in 10.1
+The read-only `net.vsock.ns_mode` reports a namespace's mode. `global` shares CID allocation and connectivity with other global namespaces, and `local` confines both to the namespace. Set `net.vsock.child_ns_mode=local` before creating children to isolate them. The first successful write locks the setting, changes then fail with `EBUSY`, and selecting `global` from a local namespace fails with `EPERM`.
 
-Image Builder can no longer create qcow2-v2 disk images, and support for the format is deprecated. Use `qemu-img amend` to convert existing images to qcow2-v3.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### Encryption of libvirt secrets
+Version boundary: Added in 10.2
+
+The `virt-secrets-init-encryption` service defaults to systemd credential sealing for libvirt secrets such as vTPM keys. Set a custom encryption key or disable automatic encryption through `/etc/libvirt/secret.conf`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Cloud and Vagrant images
+
+### Cloud image repository selection
+Version boundary: Changed in 10.1
+
+Instances launched from eligible marketplace images automatically receive content and updates from the Red Hat CDN. RHUI repositories are disabled by default for these instances.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
@@ -96,12 +117,5 @@ Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/ht
 Version boundary: Added in 10.1
 
 Choose the `vagrant-libvirt` image type in Image Builder to run RHEL virtual machines through Vagrant with libvirt. The preconfigured `vagrant` user has sudo privileges.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Cloud image repository selection
-Version boundary: Changed in 10.1
-
-Instances launched from eligible marketplace images automatically receive content and updates from the Red Hat CDN. RHUI repositories are disabled by default for these instances.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>

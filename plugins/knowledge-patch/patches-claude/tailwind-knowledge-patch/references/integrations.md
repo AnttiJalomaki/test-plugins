@@ -67,7 +67,116 @@ The standalone macOS CLI binaries have a valid code signature so macOS 27 can la
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 
-## webpack and Rspack
+## Vite
+
+### Vite Environment API
+Version boundary: Added in 4.1.18
+
+The `@tailwindcss/vite` plugin supports Vite's Environment API.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
+
+### Vite reloads for external sources
+Version boundary: Changed in 4.2.0
+
+With `@tailwindcss/vite`, changes to external files registered via `@source` trigger a full page reload.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
+### Astro v5 import aliases
+Version boundary: Changed in 4.2.0
+
+`@tailwindcss/vite` supports import aliases in Astro v5.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
+### Vite 8 support
+Version boundary: Added in 4.2.2
+
+The `@tailwindcss/vite` plugin supports Vite 8.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.2>
+
+### Vite reloads for server-only modules
+Version boundary: Changed in 4.2.2
+
+With `@tailwindcss/vite`, changes to server-only modules scanned by client CSS no longer trigger a full page reload.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.2>
+
+### Vite aliases in CSS directives
+Version boundary: Changed in 4.2.4
+
+With `@tailwindcss/vite`, paths in both `@import` and `@plugin` resolve using aliases configured in Vite. For example, with `@` mapped to the source directory, `@import "@/styles/theme.css";` loads a stylesheet and `@plugin "@/plugins/tailwind.js";` loads a plugin.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.4>
+
+### Vite directive resolution
+Version boundary: Changed in 4.3.0
+
+With `@tailwindcss/vite`, relative `@import` and `@plugin` paths resolve from the stylesheet containing the directive. For packages that expose JavaScript and browser CSS entries, `@plugin` resolves the JavaScript entry.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
+### Vite processing for stylesheets using variants
+Version boundary: Changed in 4.3.0
+
+`@tailwindcss/vite` processes stylesheets whose only Tailwind directive is `@variant`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
+### Vite reloads for files awaiting module loading
+Version boundary: Changed in 4.3.3
+
+Changes to scanned files processed by Vite no longer trigger a full page reload if Vite has yet to load those files as modules.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
+
+### Vite reloads for scanned files outside its module graph
+Version boundary: Changed in 4.3.4
+
+`@tailwindcss/vite` no longer forces full-page reloads for changes to scanned files Vite does not handle as modules, such as `.php` files.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+
+## PostCSS
+
+### PostCSS import resolution without `from`
+Version boundary: Changed in 4.3.0
+
+When `result.opts.from` is absent, `@tailwindcss/postcss` resolves imports relative to `base`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
+### PostCSS type declarations for ESM
+Version boundary: Changed in 4.3.1
+
+`@tailwindcss/postcss` provides ESM type declarations to ESM importers.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
+
+### Compatibility with newer PostCSS patch releases
+Version boundary: Changed in 4.3.2
+
+This update fixes type errors when `@tailwindcss/postcss` is used with newer PostCSS patch releases.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
+### PostCSS rebuilds after preprocessor changes
+Version boundary: Changed in 4.3.3
+
+`@tailwindcss/postcss` rebuilds when a preprocessor such as Sass changes the input CSS while the input file on disk stays unchanged.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
+
+### PostCSS asset URLs after import inlining
+Version boundary: Changed in 4.3.4
+
+In optimized builds, `@tailwindcss/postcss` rewrites relative `url(…)` references from stylesheets inlined before the plugin runs, such as `@import`s inlined by Vite.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+
+## webpack, Rspack, and Turbopack
 
 ### webpack integration
 Version boundary: Added in 4.2.0
@@ -111,8 +220,6 @@ Rspack projects can install `@tailwindcss/webpack` without installing `webpack` 
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
 
-## Turbopack
-
 ### Turbopack loader for Next.js
 Version boundary: Added in 4.3.4
 
@@ -120,116 +227,7 @@ Use `@tailwindcss/turbopack` to run Tailwind CSS as a Turbopack loader in Next.j
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 
-### Turbopack setup with CSS modules
-Version boundary: Changed in 4.3.5
-
-Omit `as: '*.css'` from the `@tailwindcss/turbopack` setup. That setting breaks CSS modules.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.5>
-
-## Vite
-
-### Vite Environment API
-Version boundary: Added in 4.1.18
-
-The `@tailwindcss/vite` plugin supports Vite's Environment API.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
-
-### Vite 8 support
-Version boundary: Added in 4.2.2
-
-The `@tailwindcss/vite` plugin supports Vite 8.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.2>
-
-### Astro v5 import aliases
-Version boundary: Changed in 4.2.0
-
-`@tailwindcss/vite` supports import aliases in Astro v5.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
-
-### Vite aliases in CSS directives
-Version boundary: Changed in 4.2.4
-
-With `@tailwindcss/vite`, paths in both `@import` and `@plugin` resolve using aliases configured in Vite. For example, with `@` mapped to the source directory, `@import "@/styles/theme.css";` loads a stylesheet and `@plugin "@/plugins/tailwind.js";` loads a plugin.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.4>
-
-### Vite directive resolution
-Version boundary: Changed in 4.3.0
-
-With `@tailwindcss/vite`, relative `@import` and `@plugin` paths resolve from the stylesheet containing the directive. For packages that expose JavaScript and browser CSS entries, `@plugin` resolves the JavaScript entry.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases>
-
-### Vite processing for stylesheets using variants
-Version boundary: Changed in 4.3.0
-
-`@tailwindcss/vite` processes stylesheets whose only Tailwind directive is `@variant`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases>
-
-### Vite reloads for external sources
-Version boundary: Changed in 4.2.0
-
-With `@tailwindcss/vite`, changes to external files registered via `@source` trigger a full page reload.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
-
-### Vite reloads for server-only modules
-Version boundary: Changed in 4.2.2
-
-With `@tailwindcss/vite`, changes to server-only modules scanned by client CSS no longer trigger a full page reload.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.2>
-
-### Vite reloads for files awaiting module loading
-Version boundary: Changed in 4.3.3
-
-Changes to scanned files processed by Vite no longer trigger a full page reload if Vite has yet to load those files as modules.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
-
-### Vite reloads for scanned files outside its module graph
-Version boundary: Changed in 4.3.4
-
-`@tailwindcss/vite` no longer forces full-page reloads for changes to scanned files Vite does not handle as modules, such as `.php` files.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
-## PostCSS
-
-### PostCSS import resolution without `from`
-Version boundary: Changed in 4.3.0
-
-When `result.opts.from` is absent, `@tailwindcss/postcss` resolves imports relative to `base`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases>
-
-### PostCSS type declarations for ESM
-Version boundary: Changed in 4.3.1
-
-`@tailwindcss/postcss` provides ESM type declarations to ESM importers.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
-
-### PostCSS rebuilds after preprocessor changes
-Version boundary: Changed in 4.3.3
-
-`@tailwindcss/postcss` rebuilds when a preprocessor such as Sass changes the input CSS while the input file on disk stays unchanged.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
-
-### PostCSS asset URLs after import inlining
-Version boundary: Changed in 4.3.4
-
-In optimized builds, `@tailwindcss/postcss` rewrites relative `url(…)` references from stylesheets inlined before the plugin runs, such as `@import`s inlined by Vite.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
-## WASM source scanning
+## Source scanner runtime
 
 ### WASM fallback for source scanning
 Version boundary: Changed in 4.3.4

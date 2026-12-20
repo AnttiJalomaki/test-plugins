@@ -1,6 +1,128 @@
 # Standard Library
 
-## Const library operations
+- [Collections, slices, and strings](#collections-slices-and-strings)
+- [Iterators and ranges](#iterators-and-ranges)
+- [Const library APIs](#const-library-apis)
+- [Numbers and formatting](#numbers-and-formatting)
+- [Errors, panic locations, and cleanup](#errors-panic-locations-and-cleanup)
+- [Files, processes, streams, and networking](#files-processes-streams-and-networking)
+- [Home directory and system time](#home-directory-and-system-time)
+
+## Collections, slices, and strings
+
+### Collecting and extending tuples of collections
+Version boundary: Changed in 1.85.0
+
+`FromIterator` and `Extend` now support tuples of collections with one through twelve elements. Each field of an input tuple goes into the corresponding collection.
+
+```rust
+fn main() {
+    let columns: (Vec<_>, Vec<_>, Vec<_>) = std::iter::once((1, 2, 3)).collect();
+    assert_eq!(columns, (vec![1], vec![2], vec![3]));
+}
+```
+
+Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#fromiterator-and-extend-for-tuples>
+
+### Allocation size requested by Vec::with_capacity
+Version boundary: Changed in 1.87.0
+
+When `Vec::with_capacity(n)` allocates, it is guaranteed to request space for exactly `n` elements. The value reported by `Vec::capacity()` can still differ from `n`.
+
+Source: <https://releases.rs/docs/1.87.0/>
+
+### B-tree key identity during append
+Version boundary: Changed in 1.93.0
+
+When two keys compare equal, `BTreeMap::append` now retains the key already in the destination map and takes the value from the appended map.
+
+Source: <https://releases.rs/docs/1.93.0/>
+
+### Unwind safety of vector iterators
+Version boundary: Changed in 1.93.0
+
+`std::vec::IntoIter<T>` no longer requires `T: RefUnwindSafe` to implement `UnwindSafe`.
+
+Source: <https://releases.rs/docs/1.93.0/>
+
+### Exact-length array views of slices
+Version boundary: Added in 1.93.0
+
+`as_array::<N>()` and `as_mut_array::<N>()` give an array view when the slice length is exactly `N` and return `None` otherwise. The methods are also available on `*const [T]` and `*mut [T]`, respectively, and return raw array pointers in those cases.
+
+Source: <https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/>
+
+### Index ranges for borrowed substrings and subslices
+Version boundary: Added in 1.98.0
+
+Use `text.substr_range(part)` to get the byte range of an existing substring in `text`, or `slice.subslice_range(part)` to get the element range of an existing subslice in `slice`.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
+### Comparing vectors and slices with `Cow` slices
+Version boundary: Added in 1.100.0
+
+`Vec<T, A>`, `&[T]`, and `&mut [T]` now implement `PartialEq<Cow<'_, [U]>>` for direct comparison with a `Cow` slice on the right-hand side.
+
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
+
+## Iterators and ranges
+
+### Default value of a fused iterator
+Version boundary: Changed in 1.90.0
+
+`Default` for `core::iter::Fuse<I>` now wraps `I::default()`. The fused iterator can yield items if the default underlying iterator does.
+
+Source: <https://releases.rs/docs/1.90.0/>
+
+### Terminal operations on `repeat`
+Version boundary: Changed in 1.92.0
+
+`last()` and `count()` now panic on iterators from `std::iter::repeat`.
+
+Source: <https://releases.rs/docs/1.92.0/>
+
+### Copyable ranges in `core::range`
+Version boundary: Added in 1.96.0
+
+The new `Range`, `RangeFrom`, `RangeInclusive`, and `RangeToInclusive` can be `Copy` when their bounds are `Copy`. They use `IntoIterator` to produce separate iterators, and `RangeInclusive` exposes its bounds as public fields.
+
+Range expressions such as `0..2` still produce `core::ops` types. An `impl RangeBounds<T>` parameter can accept either family.
+
+```rust
+use core::range::Range;
+
+fn main() {
+    let span = Range { start: 0_usize, end: 2 };
+    let copy = span;
+    assert_eq!(&"rust"[span], &"rust"[copy]);
+}
+```
+
+Source: <https://blog.rust-lang.org/2026/05/28/Rust-1.96.0/>
+
+### Iterating over `NonZero` ranges
+Version boundary: Added in 1.96.0
+
+Ranges of `NonZero` integers can now be iterated directly, yielding `NonZero` items.
+
+Source: <https://releases.rs/docs/1.96.0/>
+
+### Default construction for `RepeatN`
+Version boundary: Added in 1.97.0
+
+`std::iter::RepeatN<T>` now implements `Default`, so a struct with a `RepeatN` field can derive `Default`.
+
+Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
+
+### Legacy range types
+Version boundary: Added in 1.98.0
+
+`std::range::legacy` names the legacy range types alongside the new `std::range` types. The release also documents that `RangeInclusive::from(legacy::RangeInclusive)` can panic.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
+## Const library APIs
 
 ### Layout, memory, and collection operations in const code
 Version boundary: Changed in 1.85.0
@@ -65,128 +187,7 @@ Version boundary: Changed in 1.97.0
 
 Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
 
-## Collections, strings, and slices
-
-### Collecting and extending tuples of collections
-Version boundary: Changed in 1.85.0
-
-`FromIterator` and `Extend` now support tuples of collections with one through twelve elements. Each field of an input tuple goes into the corresponding collection.
-
-```rust
-fn main() {
-    let columns: (Vec<_>, Vec<_>, Vec<_>) = std::iter::once((1, 2, 3)).collect();
-    assert_eq!(columns, (vec![1], vec![2], vec![3]));
-}
-```
-
-Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#fromiterator-and-extend-for-tuples>
-
-### Allocation size requested by Vec::with_capacity
-Version boundary: Changed in 1.87.0
-
-When `Vec::with_capacity(n)` allocates, it is guaranteed to request space for exactly `n` elements. The value reported by `Vec::capacity()` can still differ from `n`.
-
-Source: <https://releases.rs/docs/1.87.0/>
-
-### B-tree key identity during append
-Version boundary: Changed in 1.93.0
-
-When two keys compare equal, `BTreeMap::append` now retains the key already in the destination map and takes the value from the appended map.
-
-Source: <https://releases.rs/docs/1.93.0/>
-
-### Exact-length array views of slices
-Version boundary: Added in 1.93.0
-
-`as_array::<N>()` and `as_mut_array::<N>()` give an array view when the slice length is exactly `N` and return `None` otherwise. The methods are also available on `*const [T]` and `*mut [T]`, respectively, and return raw array pointers in those cases.
-
-Source: <https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/>
-
-### Index ranges for borrowed substrings and subslices
-Version boundary: Added in 1.98.0
-
-Use `text.substr_range(part)` to get the byte range of an existing substring in `text`, or `slice.subslice_range(part)` to get the element range of an existing subslice in `slice`.
-
-Source: <https://releases.rs/docs/1.98.0/>
-
-### Comparing vectors and slices with `Cow` slices
-Version boundary: Added in 1.100.0
-
-`Vec<T, A>`, `&[T]`, and `&mut [T]` now implement `PartialEq<Cow<'_, [U]>>` for direct comparison with a `Cow` slice on the right-hand side.
-
-Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
-
-## Iterators, ranges, and comparison
-
-### Default value of a fused iterator
-Version boundary: Changed in 1.90.0
-
-`Default` for `core::iter::Fuse<I>` now wraps `I::default()`. The fused iterator can yield items if the default underlying iterator does.
-
-Source: <https://releases.rs/docs/1.90.0/>
-
-### Terminal operations on `repeat`
-Version boundary: Changed in 1.92.0
-
-`last()` and `count()` now panic on iterators from `std::iter::repeat`.
-
-Source: <https://releases.rs/docs/1.92.0/>
-
-### Unwind safety of vector iterators
-Version boundary: Changed in 1.93.0
-
-`std::vec::IntoIter<T>` no longer requires `T: RefUnwindSafe` to implement `UnwindSafe`.
-
-Source: <https://releases.rs/docs/1.93.0/>
-
-### Deprecation of `Eq::assert_receiver_is_total_eq`
-Version boundary: Deprecated in 1.95.0
-
-Providing a manual implementation of `Eq::assert_receiver_is_total_eq` now triggers a future-compatibility warning.
-
-Source: <https://releases.rs/docs/1.95.0/>
-
-### Copyable ranges in `core::range`
-Version boundary: Added in 1.96.0
-
-The new `Range`, `RangeFrom`, `RangeInclusive`, and `RangeToInclusive` can be `Copy` when their bounds are `Copy`. They use `IntoIterator` to produce separate iterators, and `RangeInclusive` exposes its bounds as public fields.
-
-Range expressions such as `0..2` still produce `core::ops` types. An `impl RangeBounds<T>` parameter can accept either family.
-
-```rust
-use core::range::Range;
-
-fn main() {
-    let span = Range { start: 0_usize, end: 2 };
-    let copy = span;
-    assert_eq!(&"rust"[span], &"rust"[copy]);
-}
-```
-
-Source: <https://blog.rust-lang.org/2026/05/28/Rust-1.96.0/>
-
-### Iterating over `NonZero` ranges
-Version boundary: Added in 1.96.0
-
-Ranges of `NonZero` integers can now be iterated directly, yielding `NonZero` items.
-
-Source: <https://releases.rs/docs/1.96.0/>
-
-### Default construction for `RepeatN`
-Version boundary: Added in 1.97.0
-
-`std::iter::RepeatN<T>` now implements `Default`, so a struct with a `RepeatN` field can derive `Default`.
-
-Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
-
-### Legacy range types
-Version boundary: Added in 1.98.0
-
-`std::range::legacy` names the legacy range types alongside the new `std::range` types. The release also documents that `RangeInclusive::from(legacy::RangeInclusive)` can panic.
-
-Source: <https://releases.rs/docs/1.98.0/>
-
-## Integers, floating-point operations, and formatting
+## Numbers and formatting
 
 ### Formatting width and precision limits
 Version boundary: Changed in 1.87.0
@@ -222,14 +223,21 @@ fn decimal(n: i32, buf: &mut core::fmt::NumBuffer<i32>) -> &str {
 
 Source: <https://blog.rust-lang.org/2026/08/20/Rust-1.98.0/>
 
-## Allocation, cleanup, and panic information
+## Errors, panic locations, and cleanup
 
-### Thread-local state in global allocators
-Version boundary: Changed in 1.93.0
+### C string conversion errors
+Version boundary: Changed in 1.86.0
 
-A Rust global allocator can now use `std::thread_local!` and `std::thread::current()` without those APIs re-entering the global allocator.
+`CStr::from_bytes_with_nul` now uses an enum for `FromBytesWithNulError`, so callers can match on the reason the conversion failed.
 
-Source: <https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/>
+Source: <https://releases.rs/docs/1.86.0/>
+
+### `Copy` for `FromBytesUntilNulError`
+Version boundary: Added in 1.97.0
+
+`std::ffi::FromBytesUntilNulError` now implements `Copy`, so passing the error by value leaves it available for reuse.
+
+Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
 
 ### Panic source locations
 Version boundary: Changed in 1.98.0
@@ -237,21 +245,6 @@ Version boundary: Changed in 1.98.0
 The location returned by `PanicInfo::location()` or `PanicHookInfo::location()` is now a reference to `Location<'static>`. The lifetime of the outer reference is still tied to the borrow of the panic information.
 
 Source: <https://releases.rs/docs/1.98.0/>
-
-### Custom allocators for `Box` and `Vec`
-Version boundary: Added in 1.100.0
-
-The core `std::alloc::Allocator` API is stable, including the `Global` and `System` implementations. `Box::new_in`, `Vec::new_in`, and `Vec::with_capacity_in` let you choose the allocator for these types.
-
-```rust
-use std::alloc::System;
-
-fn boxed() -> Box<u32, System> {
-    Box::new_in(42, System)
-}
-```
-
-Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
 
 ### Scope cleanup with `DropGuard`
 Version boundary: Added in 1.100.0
@@ -274,7 +267,7 @@ fn push_all(out: &mut Vec<u32>, items: &[Option<u32>]) -> Option<()> {
 
 Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
 
-## Files, streams, and processes
+## Files, processes, streams, and networking
 
 ### Read-only file removal on Windows
 Version boundary: Changed in 1.86.0
@@ -304,6 +297,13 @@ Version boundary: Changed in 1.90.0
 
 Source: <https://releases.rs/docs/1.90.0/>
 
+### Thread stack size errors
+Version boundary: Changed in 1.91.0
+
+`std::thread` now returns an error when setting the thread stack size fails. This failure previously panicked inside the standard library.
+
+Source: <https://releases.rs/docs/1.91.0/>
+
 ### Sending files between threads on UEFI
 Version boundary: Added in 1.97.0
 
@@ -325,7 +325,7 @@ Version boundary: Changed in 1.98.0
 
 Source: <https://releases.rs/docs/1.98.0/>
 
-## Environment, threads, and time
+## Home directory and system time
 
 ### Windows home-directory lookup ignores HOME
 Version boundary: Changed in 1.85.0
@@ -347,13 +347,6 @@ Version boundary: Changed in 1.90.0
 On Unix, `std::env::home_dir()` now uses its fallback when `HOME` is set to an empty string.
 
 Source: <https://releases.rs/docs/1.90.0/>
-
-### Thread stack size errors
-Version boundary: Changed in 1.91.0
-
-`std::thread` now returns an error when setting the thread stack size fails. This failure previously panicked inside the standard library.
-
-Source: <https://releases.rs/docs/1.91.0/>
 
 ### Checked system-time subtraction on Windows
 Version boundary: Changed in 1.94.0

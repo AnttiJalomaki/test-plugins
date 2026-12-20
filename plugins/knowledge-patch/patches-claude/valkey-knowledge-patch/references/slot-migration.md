@@ -1,6 +1,6 @@
 # Atomic slot migration
 
-## Start, cancel, and handle cutover
+## Starting, monitoring, and cancelling a migration
 
 ### Start an atomic slot migration
 Version boundary: Added in 9.0.0
@@ -12,6 +12,13 @@ CLUSTER MIGRATESLOTS SLOTSRANGE 0 10 NODE 4b4f12fdfb58d5e30fef7b9ad3f1651dacbbab
 ```
 
 Source: <https://valkey.io/blog/atomic-slot-migration>
+
+### Authenticated atomic slot migration
+Version boundary: Added in 9.2.0
+
+`CLUSTER MIGRATESLOTS` accepts an optional `AUTH username password` per target. The server redacts these credentials from the slow log and `MONITOR`.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### Client routing during cutover
 Version boundary: Added in 9.0.0
@@ -26,33 +33,6 @@ Version boundary: Added in 9.0.0
 `CLUSTER CANCELSLOTMIGRATIONS` cancels all ongoing migrations originating on the node where it runs. Cancellation clears the staged data on the target, and Valkey can automatically roll back failures such as out-of-memory conditions, failover, or a network partition.
 
 Source: <https://valkey.io/blog/atomic-slot-migration>
-
-### Atomic slot migration in the CLI
-Version boundary: Added in 9.1.0
-
-Pass `--cluster-use-atomic-slot-migration` to `valkey-cli --cluster rebalance` or `valkey-cli --cluster reshard` to select atomic slot migration.
-
-```sh
-valkey-cli --cluster rebalance 127.0.0.1:6379 --cluster-use-atomic-slot-migration
-```
-
-Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
-
-### Authenticated atomic slot migration
-Version boundary: Added in 9.2.0
-
-`CLUSTER MIGRATESLOTS` accepts an optional `AUTH username password` per target. The server redacts these credentials from the slow log and `MONITOR`.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-### Cluster CLI migration failures
-Version boundary: Changed in 9.1.4 and 9.2.0
-
-`valkey-cli --cluster reshard` and `valkey-cli --cluster rebalance` exit with a failure status when slot migration fails.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-## Inspect migration jobs
 
 ### Query migration status
 Version boundary: Added in 9.0.0
@@ -89,7 +69,27 @@ In `CLUSTER GETSLOTMIGRATIONS`, `remaining_repl_size` reports the number of byte
 
 Source: <https://valkey.io/commands/cluster-getslotmigrations/>
 
-## Failover, imports, and forwarding
+## Resharding and rebalancing with the CLI
+
+### Atomic slot migration in the CLI
+Version boundary: Added in 9.1.0
+
+Pass `--cluster-use-atomic-slot-migration` to `valkey-cli --cluster rebalance` or `valkey-cli --cluster reshard` to select atomic slot migration.
+
+```sh
+valkey-cli --cluster rebalance 127.0.0.1:6379 --cluster-use-atomic-slot-migration
+```
+
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
+
+### Cluster CLI migration failures
+Version boundary: Changed in 9.1.4 and 9.2.0
+
+`valkey-cli --cluster reshard` and `valkey-cli --cluster rebalance` exit with a failure status when slot migration fails.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Import state, data, and failover
 
 ### Disabling the slot-migration failover byte limit
 Version boundary: Changed in 9.0.5
@@ -106,6 +106,13 @@ Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTE
 Version boundary: Changed in 9.0.6 and 9.1.2
 
 `RESET` clears `CLIENT IMPORT-SOURCE` state, restoring normal key expiration on a connection when the pool reuses it.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
+
+### Slot import metadata in RDB snapshots
+Version boundary: Changed in 9.0.6 and 9.1.2
+
+RDB loading rejects slot import records with invalid slot ranges or invalid job name lengths.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 

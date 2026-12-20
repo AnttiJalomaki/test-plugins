@@ -1,19 +1,6 @@
 # SQL/JSON and JSON Processing
 
-For PostgreSQL 19 entries, see [PostgreSQL 19 Beta 3 prerelease availability](../SKILL.md#august-2026-release-availability).
-
-## JSON construction
-
-### Query-fed `json_array`
-Version boundary: unversioned, documented as of 2024-09-26
-
-`json_array(SELECT ...)` requires a single-column query and always skips SQL NULLs.
-
-```sql
-SELECT json_array(SELECT x FROM (VALUES (1), (NULL)) AS v(x)); -- [1]
-```
-
-Source: <https://www.postgresql.org/docs/17/functions-json.html>
+## Constructors and records
 
 ### Empty query results in JSON arrays
 Version boundary: Changed in 19.0
@@ -26,14 +13,23 @@ SELECT json_array(SELECT 1 WHERE false);
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
+### Query-fed `json_array`
+Version boundary: unversioned, documented as of 2024-09-26
+
+`json_array(SELECT ...)` requires a single-column query and always skips SQL NULLs.
+
+```sql
+SELECT json_array(SELECT x FROM (VALUES (1), (NULL)) AS v(x)); -- [1]
+```
+
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
+
 ### Key types in `json_object`
 Version boundary: unversioned, documented as of 2024-09-26
 
 `json_object` converts keys to `text`, rejects SQL NULL keys, and rejects key expressions of types that have a cast to `json`. To use a string from a JSON field as a key, extract it as text with `->>`.
 
 Source: <https://www.postgresql.org/docs/17/functions-json.html>
-
-## Record conversion
 
 ### Preflight for `jsonb_populate_record`
 Version boundary: unversioned, documented as of 2024-09-26
@@ -47,7 +43,7 @@ SELECT jsonb_populate_record_valid(NULL::label_pair, '{"label":"abc"}'); -- fals
 
 Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
-## JSON paths
+## Path evaluation and methods
 
 ### Lax path unwrapping
 Version boundary: unversioned, documented as of 2024-09-26
@@ -72,7 +68,14 @@ SELECT jsonb_path_query('1234.5678', '$.decimal(6, 2)'); -- 1234.57
 
 Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
-## SQL/JSON queries and tables
+### String methods in SQL/JSON paths
+Version boundary: unversioned, documented as of 2026-12-21
+
+SQL/JSON path expressions can call string methods on values selected by the path.
+
+Source: <https://www.postgresql.org/about/featurematrix/>
+
+## SQL/JSON query and table functions
 
 ### SQL/JSON errors during parsing and evaluation
 Version boundary: unversioned, documented as of 2024-09-26
@@ -113,16 +116,3 @@ SELECT * FROM JSON_TABLE(jsonb '{"a":[10,20],"b":[30]}', '$'
 ```
 
 Source: <https://www.postgresql.org/docs/17/functions-json.html>
-
-## Index expressions
-
-### JSON null-stripping functions in index expressions
-Version boundary: Changed in 18.3
-
-New clusters and clusters upgraded with `pg_upgrade` to 18.3 or later mark `json_strip_nulls()` and `jsonb_strip_nulls()` immutable again. On an existing cluster created with 18.0 through 18.2, if the volatility marking affects your use of these functions, run this catalog update as superuser in each affected database and in `template0` and `template1`.
-
-```sql
-UPDATE pg_catalog.pg_proc SET provolatile = 'i' WHERE oid IN ('3261','3262');
-```
-
-Source: <https://www.postgresql.org/docs/18/release-18-3.html>

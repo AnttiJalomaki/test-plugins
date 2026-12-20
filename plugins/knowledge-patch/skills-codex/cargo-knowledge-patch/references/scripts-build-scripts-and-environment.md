@@ -1,12 +1,5 @@
 # Scripts, Build Scripts, and Environment
 
-- [Cargo script manifests and commands](#cargo-script-manifests-and-commands)
-- [Cargo script configuration and build paths](#cargo-script-configuration-and-build-paths)
-- [Build script inputs and metadata](#build-script-inputs-and-metadata)
-- [Multiple build scripts](#multiple-build-scripts)
-- [Build script linkage](#build-script-linkage)
-- [Cargo and compiler environment](#cargo-and-compiler-environment)
-
 ## Cargo script manifests and commands
 
 ### Cargo script manifest editing
@@ -65,7 +58,7 @@ With unstable `-Zscript`, Cargo emits script edition warnings even in quiet mode
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Cargo script configuration and build paths
+## Cargo script configuration and output paths
 
 ### Workspace lookup for Cargo scripts
 Version boundary: Changed in 1.89.0
@@ -102,7 +95,7 @@ With unstable `-Zscript`, each script's lockfile is specific to the script and i
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Build script inputs and metadata
+## Build script directives and environment
 
 ### Activated features in build scripts
 Version boundary: Added in 1.85.0
@@ -115,6 +108,41 @@ Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 Version boundary: Changed in 1.86.0
 
 `rerun-if-env-changed` now detects changes to the watched variable from Cargo's `[env]` configuration table.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### `cdylib` linker arguments in tests
+Version boundary: Changed in 1.87.0
+
+Cargo now omits linker arguments from the `cargo::rustc-link-arg-cdylib` build script directive when linking tests.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Library search precedence for `OUT_DIR`
+Version boundary: Changed in 1.88.0
+
+Cargo orders library search paths under `OUT_DIR` ahead of external library search paths.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Multiple build scripts in one package
+Version boundary: Added in 1.90.0
+
+The unstable `multiple-build-scripts` feature allows a package to use more than one build script.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Output directories for multiple build scripts
+Version boundary: Changed in 1.91.0
+
+With the unstable `multiple-build-scripts` feature, Cargo makes each build script’s `OUT_DIR` accessible in build-script order.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Per-script `OUT_DIR` variables
+Version boundary: Added in 1.92.0
+
+With the unstable `multiple-build-scripts` feature, each build script's `OUT_DIR` is available via `<script-name>_OUT_DIR`, such as `prepare_OUT_DIR` for a script named `prepare`.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -138,31 +166,6 @@ fn main() {
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Multiple build scripts
-
-### Multiple build scripts in one package
-Version boundary: Added in 1.90.0
-
-The unstable `multiple-build-scripts` feature allows a package to use more than one build script.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Output directories for multiple build scripts
-Version boundary: Changed in 1.91.0
-
-With the unstable `multiple-build-scripts` feature, Cargo makes each build script’s `OUT_DIR` accessible in build-script order.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Per-script `OUT_DIR` variables
-Version boundary: Added in 1.92.0
-
-With the unstable `multiple-build-scripts` feature, each build script's `OUT_DIR` is available via `<script-name>_OUT_DIR`, such as `prepare_OUT_DIR` for a script named `prepare`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-## Build script linkage
-
 ### Build script overrides for native libraries
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -178,42 +181,7 @@ include_dir = "/opt/foo/include"
 
 Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-### `cdylib` linker arguments in tests
-Version boundary: Changed in 1.87.0
-
-Cargo now omits linker arguments from the `cargo::rustc-link-arg-cdylib` build script directive when linking tests.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Library search precedence for `OUT_DIR`
-Version boundary: Changed in 1.88.0
-
-Cargo orders library search paths under `OUT_DIR` ahead of external library search paths.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-## Cargo and compiler environment
-
-### Cargo home in configured environment variables
-Version boundary: Changed in 1.69.0
-
-Cargo rejects `CARGO_HOME` in the configuration file’s `[env]` table. Previously, a value there affected recursive Cargo calls while the original invocation ignored it.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Rustup variables in Cargo configuration
-Version boundary: Changed in 1.71.0
-
-Cargo rejects `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` in the configuration file’s `[env]` table.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Compiler wrappers during version probing
-Version boundary: Changed in 1.79.0
-
-The initial `rustc -vV` probe now honors `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, and variables set in Cargo’s `[env]` configuration.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+## Cargo and Rustup environment
 
 ### Cargo environment for `cargo rustc --print`
 Version boundary: Changed in 1.86.0
@@ -236,16 +204,37 @@ Cargo sets `CARGO` without canonicalizing the executable path, so the path can r
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Binary paths at test runtime
-Version boundary: Changed in 1.94.0
-
-Cargo now provides `CARGO_BIN_EXE_<name>` at runtime as well as at compile time. An integration test for a binary named `my-tool` can read its path with `std::env::var_os("CARGO_BIN_EXE_my-tool")`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
 ### Cargo executable during target discovery
 Version boundary: Changed in 1.96.0
 
 Cargo sets the `CARGO` environment variable when it invokes `rustc -vV` to discover the target, making the Cargo executable path available during that probe.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Compiler wrappers during version probing
+Version boundary: Changed in 1.79.0
+
+The initial `rustc -vV` probe now honors `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, and variables set in Cargo’s `[env]` configuration.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Rustup variables in Cargo configuration
+Version boundary: Changed in 1.71.0
+
+Cargo rejects `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` in the configuration file’s `[env]` table.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo home in configured environment variables
+Version boundary: Changed in 1.69.0
+
+Cargo rejects `CARGO_HOME` in the configuration file’s `[env]` table. Previously, a value there affected recursive Cargo calls while the original invocation ignored it.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Dynamic library search path on Haiku
+Version boundary: unversioned, documented as of 2026-12-21
+
+On Haiku, Cargo uses `LIBRARY_PATH` as the environment variable for the dynamic library search path.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

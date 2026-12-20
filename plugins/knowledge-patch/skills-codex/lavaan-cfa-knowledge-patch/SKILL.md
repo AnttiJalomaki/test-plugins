@@ -3,7 +3,7 @@ name: lavaan-cfa-knowledge-patch
 description: "lavaan and Confirmatory Factor Analysis"
 ---
 
-# lavaan and Confirmatory Factor Analysis
+# lavaan and confirmatory factor analysis
 
 ## References
 
@@ -13,17 +13,50 @@ description: "lavaan and Confirmatory Factor Analysis"
 
 ## Breaking changes and deprecations
 
-- [Deprecated dotted argument and option names](references/model-syntax-and-estimation.md#snake-case-arguments-and-options) and [list option names and selectors](references/model-syntax-and-estimation.md#list-option-names-and-selectors)
-- [Default model parser](references/model-syntax-and-estimation.md#default-model-parser) and [default estimator for correlation structures](references/model-syntax-and-estimation.md#ml-by-default-for-correlation-structures)
-- [Goodness-of-fit index names](references/inference-effects-and-diagnostics.md#goodness-of-fit-index-names) and [Browne's residual-based test with ML](references/inference-effects-and-diagnostics.md#brownes-residual-based-test-with-ml)
-- [Sampling-weight semantics](references/groups-multilevel-and-weights.md#sampling-weight-semantics) and [optimizer default for incomplete two-level data](references/groups-multilevel-and-weights.md#optimizer-default-for-incomplete-two-level-data)
-- [Robust standard errors for ordered and mixed data](references/inference-effects-and-diagnostics.md#robust-standard-errors-for-ordered-and-mixed-data) and [pairwise missing data with robust ML or GLS](references/model-syntax-and-estimation.md#pairwise-missing-data-with-robust-ml-or-gls)
-- [Poor marker indicators](references/model-syntax-and-estimation.md#poor-marker-indicators) and [exogenous covariates under EQS and LISREL emulation](references/model-syntax-and-estimation.md#exogenous-covariates-under-eqs-and-lisrel-emulation)
+### Snake-case arguments and options
+Version boundary: Changed in 0.7-2
+
+Nearly all user-facing formal arguments now use snake case, for example `sampling_weights`, `sample_cov`, and `int_ov_free`, and lavaan options may be written in snake case or uppercase. Dotted names still work, are deprecated, and may be removed in a future release.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### List option names and selectors
+Version boundary: Changed in 0.7-3
+
+Elements of list-valued options such as `estimator_args`, `rotation_args`, and `fm_args` now also use snake case. Selectors such as `lavInspect()`'s `what`, fit measure names, `type`, and `method` accept dots or underscores and lower or upper case, and the old dotted names still work.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Default model parser
+Version boundary: Changed in 0.7-2
+
+The `open` syntax parser is now the default for lavaan models.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Open parser input handling
+Version boundary: Changed in 0.7-4
+
+The default open parser accepts look-alike characters such as smart quotes and en dashes. It now errors on previously misread input such as `1f =~ x1` and `y ~ 2`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Minimum R version
+Version boundary: unversioned, documented as of 2026-07-16
+
+The CRAN package for lavaan 0.7-2 requires R 3.4 or later.
+
+Source: <https://cran.r-project.org/package=lavaan>
+
+## Other changes to check when upgrading
+
+- Estimator and fitting defaults. [ML by default for correlation structures](references/model-syntax-and-estimation.md#ml-by-default-for-correlation-structures), [poor marker indicators](references/model-syntax-and-estimation.md#poor-marker-indicators), and [SAM standard-error default](references/inference-effects-and-diagnostics.md#sam-standard-error-default).
+- Covariates and random slopes. [Exogenous covariates under EQS and LISREL emulation](references/model-syntax-and-estimation.md#exogenous-covariates-under-eqs-and-lisrel-emulation), [covariates in random-slope models](references/groups-multilevel-and-weights.md#covariates-in-random-slope-models), and [random-slope covariances and missing data](references/groups-multilevel-and-weights.md#random-slope-covariances-and-missing-data).
+- Inference and reporting. [Goodness-of-fit index names](references/inference-effects-and-diagnostics.md#goodness-of-fit-index-names), [robust standard errors for ordered and mixed data](references/inference-effects-and-diagnostics.md#robust-standard-errors-for-ordered-and-mixed-data), [pairwise missing data with robust ML or GLS](references/model-syntax-and-estimation.md#pairwise-missing-data-with-robust-ml-or-gls), and [robust fit measures with restricted thresholds](references/inference-effects-and-diagnostics.md#robust-fit-measures-with-restricted-thresholds).
 
 ## Common workflows
 
-- Specify [CFA model syntax](references/model-syntax-and-estimation.md#composing-a-cfa-model-from-separate-strings) and choose [indicator and model structure options](references/model-syntax-and-estimation.md#indicators-and-model-structures).
-- Choose [estimators](references/model-syntax-and-estimation.md#estimators) and handle [missing data and sample statistics](references/model-syntax-and-estimation.md#missing-data-and-sample-statistics).
-- Fit [multiple-group CFA](references/groups-multilevel-and-weights.md#multiple-group-cfa) or [two-level models](references/groups-multilevel-and-weights.md#two-level-models), and work with [sampling weights](references/groups-multilevel-and-weights.md#sampling-weights).
-- Review [model tests and fit measures](references/inference-effects-and-diagnostics.md#model-tests-and-fit-measures), [residuals and fit inspection](references/inference-effects-and-diagnostics.md#residuals-and-fit-inspection), and [factor scores and casewise distances](references/inference-effects-and-diagnostics.md#factor-scores-and-casewise-distances).
-- Estimate [standard errors and effects](references/inference-effects-and-diagnostics.md#standard-errors-and-effects) and review [SAM inference and diagnostics](references/inference-effects-and-diagnostics.md#sam-inference-and-diagnostics).
+- Specify and fit a CFA model. [Model specification](references/model-syntax-and-estimation.md#model-specification) and [estimation with ordered and continuous data](references/model-syntax-and-estimation.md#estimation-with-ordered-and-continuous-data).
+- Fit models with incomplete data. [Missing data](references/model-syntax-and-estimation.md#missing-data) and [fit indices with full-information ML](references/inference-effects-and-diagnostics.md#fit-indices-with-full-information-ml).
+- Fit models across groups or levels. [Multigroup CFA and ESEM](references/groups-multilevel-and-weights.md#multigroup-cfa-and-esem), [two-level estimation and fit](references/groups-multilevel-and-weights.md#two-level-estimation-and-fit), [panel data and random slopes](references/groups-multilevel-and-weights.md#panel-data-and-random-slopes), and [sampling weights](references/groups-multilevel-and-weights.md#sampling-weights).
+- Evaluate and interpret a fitted model. [Model tests and comparisons](references/inference-effects-and-diagnostics.md#model-tests-and-comparisons), [fit measures and residuals](references/inference-effects-and-diagnostics.md#fit-measures-and-residuals), [factor scores and casewise distances](references/inference-effects-and-diagnostics.md#factor-scores-and-casewise-distances), and [model inspection and standardized results](references/inference-effects-and-diagnostics.md#model-inspection-and-standardized-results).

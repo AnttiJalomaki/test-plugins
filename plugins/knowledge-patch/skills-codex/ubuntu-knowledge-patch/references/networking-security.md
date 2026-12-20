@@ -1,25 +1,11 @@
 # Networking, Identity, Time, and Security
 
-## Netplan, DHCP, and online readiness
+## Netplan, systemd-networkd, and DHCP
 
 ### DHCP search domains with systemd-networkd
 Version boundary: Changed in Ubuntu 24.10
 
 `systemd-networkd` stops enabling `UseDomains=true` by default, so DHCP search domains are omitted from `/etc/resolv.conf` unless the default is overridden. Administrators can override it globally or per interface.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### Netplan wait-online and Raspberry Pi provisioning
-Version boundary: Changed in Netplan 1.1
-
-Netplan’s new `systemd-networkd-wait-online` logic waits for link-local addresses and one routable interface. On Raspberry Pi Server images whose first-boot cloud-init tasks require networking, at least one interface must have `optional: false` in `network-config` on the boot partition.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### Unconfigured interfaces delay server boot
-Version boundary: unversioned, documented as of 2024-10-10
-
-The server installer assumes `dhcp4` for interfaces left unconfigured, so boot can wait several minutes if they fail to get a lease. Remove unused interfaces from `/etc/netplan/50-cloud-init.conf` or mark them `optional: true`, which persists on ISO-installed systems because cloud-init is disabled there.
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
@@ -30,13 +16,6 @@ Netplan supports WPA-PSK-SHA256 Wi-Fi networks and accepts `routing-policy` with
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### DHCP search domains on cloud images
-Version boundary: Changed in Ubuntu 25.04
-
-Cloud images set `UseDomains=true` in `/etc/systemd/networkd.conf.d/50-cloudimg-settings.conf`, so DHCP-provided search domains are again added to `/etc/resolv.conf`.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
-
 ### Netplan with nonstandard Open vSwitch setups
 Version boundary: Added in Ubuntu 25.10 with Netplan 1.1.2ubuntu3
 
@@ -44,7 +23,7 @@ Netplan supports Open vSwitch in nonstandard environments, such as inside snaps.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-## SSH
+## OpenSSH
 
 ### Local socket activation for SSH in systemd
 Version boundary: Added in Ubuntu 24.10
@@ -74,13 +53,6 @@ Version boundary: Changed in Ubuntu 25.10 with OpenSSH 10.0
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### Google Compute Engine browser SSH
-Version boundary: Changed in Ubuntu 25.10
-
-The Google Cloud console’s browser SSH fails on 25.10 because it relies on `diffie-hellman-group-exchange-sha256` and `diffie-hellman-group14-sha1`, which the release deprecates.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
 ### OpenSSH packages for Kerberos
 Version boundary: Changed in Ubuntu 26.10
 
@@ -103,13 +75,6 @@ Version boundary: Added in SSSD 2.9.5
 Set `failover_primary_timeout` to control how often SSSD retries a primary server after connecting to a backup. The default is 31 seconds.
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### AppArmor profiles for user namespaces
-Version boundary: Changed in Ubuntu 25.04
-
-The `bwrap-userns-restrict` profile lets Bubblewrap create a user namespace and set up its sandbox, then denies capabilities to processes inside the sandbox. The profile can also restrict privileged invocations. BusyBox and Nautilus lose their direct user-namespace allowances, so BusyBox `unshare` can no longer create unprivileged user namespaces and Nautilus should continue to work through Bubblewrap.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
 ### SSSD LDAP and cache settings
 Version boundary: Changed in Ubuntu 25.04 with SSSD 2.10.1
@@ -167,7 +132,23 @@ GPO values can use `${USER}`, `${HOSTNAME}`, and `${DOMAIN}`, which ADSys expand
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Time synchronization and time zones
+## Application confinement and scanning
+
+### AppArmor profiles for user namespaces
+Version boundary: Changed in Ubuntu 25.04
+
+The `bwrap-userns-restrict` profile lets Bubblewrap create a user namespace and set up its sandbox, then denies capabilities to processes inside the sandbox. The profile can also restrict privileged invocations. BusyBox and Nautilus lose their direct user-namespace allowances, so BusyBox `unshare` can no longer create unprivileged user namespaces and Nautilus should continue to work through Bubblewrap.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### ClamAV archive support
+Version boundary: Added in ClamAV 1.4.0, shipped in Ubuntu 25.04
+
+ClamAV can extract ALZ and LHA/LZH archives, identified as `CL_TYPE_ALZ` and `CL_TYPE_LHA_LZH`. Dynamic Configuration via ClamAV `.cfg` signatures can enable or disable each archive format.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+## Time synchronization
 
 ### Chrony default pool configuration
 Version boundary: Changed in Ubuntu 24.10
@@ -175,13 +156,6 @@ Version boundary: Changed in Ubuntu 24.10
 The default Ubuntu NTP pools move from `/etc/chrony/chrony.conf` into `/etc/chrony/sources.d/ubuntu-ntp-pools.sources`. An upgrade with a modified `chrony.conf` prompts for a configuration choice, and keeping the old file still enables the pools from the new snippet.
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### Timezone file creation
-Version boundary: Changed in tzdata 2024b-5 in Ubuntu 25.04
-
-`tzdata` stops creating `/etc/timezone` automatically but still updates it when it exists. Read the zone from the `/etc/localtime` symlink, which points into `/usr/share/zoneinfo`.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
 ### Chrony uses Network Time Security by default
 Version boundary: Changed in chrony 4.5-3ubuntu4 in Ubuntu 25.04
@@ -201,7 +175,7 @@ apt-mark auto systemd-timesyncd && apt install chrony
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-## TLS, certificates, and VPNs
+## Cryptography and TLS
 
 ### OpenSSL configuration drop-ins
 Version boundary: Added in Ubuntu 24.10
@@ -242,5 +216,12 @@ Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 Version boundary: Changed in Ubuntu 26.10 with strongSwan 6.0.7
 
 strongSwan now enforces validity for pre-trusted self-signed certificates and the last certificate in an incomplete trust chain. The `list-conn` event includes IKE/IPsec proposals, and `swanctl --list-conns` accepts the `--ike` filter.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+### Sequoia OpenPGP in Main
+Version boundary: Added in Ubuntu 26.10
+
+Ubuntu Main includes Sequoia PGP. Its `sq` and `sqv` tools are intended to become the default counterparts to `gpg` and `gpgv`, both of which remain in Main in 26.10.
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>

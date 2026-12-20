@@ -1,6 +1,43 @@
 # Security, Upgrades, and Access Control
 
-## Upgrade paths
+## Security updates
+
+### Redis 8.10 security update
+Version boundary: Changed in 8.10.1
+
+Redis 8.10.1 fixes a TLS client certificate authentication bypass and memory corruption during RDB loading, including an issue that may lead to remote code execution.
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.1>
+
+### Redis 8.8 security update
+Version boundary: Changed in 8.8.2
+
+Redis Open Source 8.8.2 is a `SECURITY` update for the 8.8 series. It fixes a TLS client certificate authentication bypass, an ACL key permission bypass affecting `SORT`, `GEORADIUS`, `GEORADIUSBYMEMBER`, `XREAD`, and `XREADGROUP`, and memory-safety issues including CVE-2026-62356 in `CMSketch` RDB loading and a separate RDB loading issue that may lead to remote code execution.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
+
+### `RESTORE` security update
+Version boundary: Changed in 8.8.1
+
+This release fixes a `RESTORE` vulnerability in RedisBloom and t-digest that could lead to remote code execution.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
+
+### RESTORE security updates
+Version boundary: Changed in 8.2.8, 8.4.5, and 8.6.5
+
+These releases fix potential remote code execution when restoring affected stream, Bloom, or t-digest data.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
+
+### Error reply security updates
+Version boundary: Changed in 8.0.6, 8.2.5, 8.4.2, and 8.6.1
+
+These releases fix an error-reply injection issue that can let a user manipulate data read by a connection.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
+
+## Startup and upgrades
 
 ### Full-component startup and upgrade paths
 Version boundary: Changed in 8.0.0
@@ -9,7 +46,7 @@ Start with `redis-server redis-full.conf` to load all components and use the con
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes>
 
-## Access control and authentication
+## ACLs and TLS authentication
 
 ### ACL categories for integrated commands
 Version boundary: Changed in 8.0.0
@@ -38,40 +75,3 @@ Version boundary: Added in 8.10.0
 Redis servers can authenticate one another using TLS peer certificates.
 
 Source: <https://github.com/redis/redis/releases/tag/8.10.0>
-
-## Security updates
-
-### Error reply security updates
-Version boundary: Changed in 8.0.6, 8.2.5, 8.4.2, and 8.6.1
-
-These releases fix an error-reply injection issue that can let a user manipulate data read by a connection.
-
-Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
-
-### RESTORE security updates
-Version boundary: Changed in 8.2.8, 8.4.5, and 8.6.5
-
-These releases fix potential remote code execution when restoring affected stream, Bloom, or t-digest data.
-
-Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
-
-### `RESTORE` security update
-Version boundary: Changed in 8.8.1
-
-This release fixes a `RESTORE` vulnerability in RedisBloom and t-digest that could lead to remote code execution.
-
-Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
-
-### Redis 8.8 security update
-Version boundary: Changed in 8.8.2
-
-Redis Open Source 8.8.2 is a `SECURITY` update for the 8.8 series. It fixes a TLS client certificate authentication bypass, an ACL key permission bypass affecting `SORT`, `GEORADIUS`, `GEORADIUSBYMEMBER`, `XREAD`, and `XREADGROUP`, and memory-safety issues including CVE-2026-62356 in `CMSketch` RDB loading and a separate RDB loading issue that may lead to remote code execution.
-
-Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
-
-### Redis 8.10 security update
-Version boundary: Changed in 8.10.1
-
-Redis 8.10.1 fixes a TLS client certificate authentication bypass and memory corruption during RDB loading, including an issue that may lead to remote code execution.
-
-Source: <https://github.com/redis/redis/releases/tag/8.10.1>

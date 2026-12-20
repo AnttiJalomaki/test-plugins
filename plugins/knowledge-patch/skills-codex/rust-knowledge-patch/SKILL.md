@@ -5,51 +5,32 @@ description: "Rust"
 
 # Rust knowledge patch
 
-## References
+## Reference index
 
-- [Cargo](references/cargo.md)
-- [Documentation, Tests, and Formatting](references/docs-tests-and-formatting.md)
-- [Rust 2024 Edition](references/edition-2024.md)
-- [Language, Traits, Macros, and Diagnostics](references/language-and-macros.md)
-- [Safety, FFI, and Low-Level Programming](references/safety-ffi-and-low-level.md)
-- [Standard Library](references/standard-library.md)
-- [Targets, Linkers, and Toolchains](references/targets-and-toolchains.md)
+- [Rust 2024 Edition](references/edition-2024.md) — manifest migration, pattern matching, temporary lifetimes, never-type fallback, doctests, and formatting.
+- [Cargo](references/cargo.md) — configuration, workspaces, build scripts, dependency resolution, packaging, and publishing.
+- [Language, Traits, Macros, and Diagnostics](references/language-and-macros.md) — type inference, trait bounds, patterns, imports, macros, and lints.
+- [Safety, FFI, and Low-Level Programming](references/safety-ffi-and-low-level.md) — raw pointers, pinning, ABIs, inline assembly, and memory initialization.
+- [Standard Library](references/standard-library.md) — collections, iterators, ranges, const APIs, I/O, and platform-specific behavior.
+- [Documentation, Tests, and Formatting](references/docs-tests-and-formatting.md) — rustdoc output and search, doctests, libtest, benchmarks, and Rustfmt.
+- [Targets, Linkers, and Toolchains](references/targets-and-toolchains.md) — target support, linking, compiler flags, LLVM, and Cargo host configuration.
 
-## Breaking changes to check
+## Breaking changes
 
-- [Explicit reference patterns after implicit dereferencing](references/edition-2024.md#explicit-reference-patterns-after-implicit-dereferencing)
-- [Review if let rewrites that retain temporary lifetimes](references/edition-2024.md#review-if-let-rewrites-that-retain-temporary-lifetimes)
-- [Tail-expression temporaries can drop at the end of a block](references/edition-2024.md#tail-expression-temporaries-can-drop-at-the-end-of-a-block)
-- [Never-type fallback in pre-2024 editions](references/language-and-macros.md#never-type-fallback-in-pre-2024-editions)
-- [Missing macro fragment specifiers](references/language-and-macros.md#missing-macro-fragment-specifiers)
-- [Raw trait-object casts that add auto traits](references/safety-ffi-and-low-level.md#raw-trait-object-casts-that-add-auto-traits)
-- [Undefined WebAssembly symbols are link errors](references/targets-and-toolchains.md#undefined-webassembly-symbols-are-link-errors)
-- [Ambiguous glob imports](references/language-and-macros.md#ambiguous-glob-imports)
-- [Cargo's intermediate build directory layout](references/cargo.md#cargos-intermediate-build-directory-layout)
+- For a Rust 2024 migration, see [temporary lifetimes](references/edition-2024.md#temporary-lifetimes), [explicit reference patterns](references/edition-2024.md#explicit-reference-patterns-after-implicit-dereferencing), and [removed Cargo manifest aliases](references/edition-2024.md#removed-cargo-manifest-aliases). Compare the rules for [ignored `default-features = false` on inherited dependencies](references/edition-2024.md#ignored-default-features--false-on-inherited-dependencies) and [overriding inherited default features](references/edition-2024.md#overriding-workspace-dependency-default-features).
+- For compiler upgrades, see [never-type fallback in pre-2024 editions](references/edition-2024.md#never-type-fallback-in-pre-2024-editions), [missing macro fragment specifiers](references/language-and-macros.md#missing-macro-fragment-specifiers), and [unsupported ABIs in function pointer types](references/safety-ffi-and-low-level.md#unsupported-abis-in-function-pointer-types).
+- For Cargo build automation, see [the intermediate build directory layout](references/cargo.md#cargos-intermediate-build-directory-layout), [removal of explicit timing formats](references/cargo.md#removal-of-explicit-timing-formats), [removal of the build plan](references/cargo.md#removal-of-cargos-build-plan), and [removal of `--out-dir`](references/cargo.md#removal-of---out-dir).
+- For target and linker upgrades, see [custom JSON target specifications](references/targets-and-toolchains.md#custom-json-target-specs-require-nightly), [undefined WebAssembly symbols](references/targets-and-toolchains.md#undefined-webassembly-symbols-are-link-errors), and [v0 symbol mangling](references/targets-and-toolchains.md#v0-symbol-mangling-by-default).
 
-## Deprecations and removals
+## Deprecations
 
-- [Gcov-style coverage flag](references/docs-tests-and-formatting.md#gcov-style-coverage-flag)
-- [Polymorphization flag](references/targets-and-toolchains.md#polymorphization-flag)
-- [Positional token in cargo login](references/cargo.md#positional-token-in-cargo-login)
-- [i586 Windows MSVC target](references/targets-and-toolchains.md#i586-windows-msvc-target)
-- [Test output capture flag](references/docs-tests-and-formatting.md#test-output-capture-flag)
-- [Crate attribute for documenting private items](references/docs-tests-and-formatting.md#crate-attribute-for-documenting-private-items)
-- [Deprecation of `Eq::assert_receiver_is_total_eq`](references/standard-library.md#deprecation-of-eqassert_receiver_is_total_eq)
-- [Removal of `-C soft-float`](references/targets-and-toolchains.md#removal-of--c-soft-float)
-- [Removal of `--out-dir`](references/cargo.md#removal-of---out-dir)
-- [Removal of explicit timing formats](references/cargo.md#removal-of-explicit-timing-formats)
-- [Relative Cargo install roots](references/cargo.md#relative-cargo-install-roots)
-- [Removal of Cargo’s build plan](references/cargo.md#removal-of-cargos-build-plan)
-- [Removed Cargo manifest aliases](references/edition-2024.md#removed-cargo-manifest-aliases)
+- For Cargo and libtest, see the [positional token in `cargo login`](references/cargo.md#positional-token-in-cargo-login), [relative Cargo install roots](references/cargo.md#relative-cargo-install-roots), and the [test output capture flag](references/docs-tests-and-formatting.md#test-output-capture-flag).
+- For target support and library APIs, see the [i586 Windows MSVC target](references/targets-and-toolchains.md#i586-windows-msvc-target), [`Eq::assert_receiver_is_total_eq`](references/standard-library.md#deprecation-of-eqassert_receiver_is_total_eq), and [the end of the home-directory lookup deprecation](references/standard-library.md#home-directory-lookup-is-no-longer-deprecated).
 
 ## Common workflows
 
-- [Migrate a Cargo manifest or workspace to Rust 2024](references/edition-2024.md#cargo-manifests-and-workspaces)
-- [Include Cargo configuration files](references/cargo.md#including-files-in-cargo-configuration)
-- [Publish a Cargo workspace](references/cargo.md#cargo-workspace-publishing)
-- [Configure dependency cooldowns](references/cargo.md#cargo-dependency-cooldowns)
-- [Cross-compile doctests](references/docs-tests-and-formatting.md#cross-compiled-doctests)
-- [Select a Rustfmt style edition](references/edition-2024.md#rustfmt-style-edition)
-- [Review FFI signatures and layouts](references/safety-ffi-and-low-level.md#ffi-types-layouts-and-calling-conventions)
-- [Check target support and platform defaults](references/targets-and-toolchains.md#target-selection-and-platform-support)
+- Migrate an edition with [manifest, resolver, and target migration](references/edition-2024.md#manifest-resolver-and-target-migration) and [Cargo workspace, feature, and migration commands](references/cargo.md#workspaces-features-and-migration-commands).
+- Configure builds and resolve dependencies with [Cargo configuration](references/cargo.md#configuration-and-command-line-options), [build scripts and profiles](references/cargo.md#build-scripts-profiles-and-compiler-settings), and [dependency resolution, registries, and lockfiles](references/cargo.md#dependency-resolution-registries-and-lockfiles).
+- Package or publish crates with [Cargo packaging, publishing, and installation](references/cargo.md#packaging-publishing-and-installation).
+- Generate documentation and run doctests with [rustdoc output and search](references/docs-tests-and-formatting.md#rustdoc-output-attributes-and-search), [doctests and cross-compilation](references/docs-tests-and-formatting.md#doctests-and-cross-compilation), and [Rust 2024 doctests and formatting](references/edition-2024.md#doctests-and-formatting).
+- Check compiler regressions involving [LLVM optimization](references/targets-and-toolchains.md#llvm-optimization-miscompilation), [trait object vtables](references/safety-ffi-and-low-level.md#trait-object-vtable-generation), or [recognition of `Iterator` implementations](references/language-and-macros.md#recognition-of-existing-iterator-implementations).

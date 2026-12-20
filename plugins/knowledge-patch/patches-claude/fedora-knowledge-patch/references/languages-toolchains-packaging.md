@@ -1,6 +1,6 @@
 # Languages, Toolchains, and Packaging Workflows
 
-## Python runtime and pip migration
+## Python interpreter upgrades and retirements
 
 ### User-installed pip packages after the Python 3.13 upgrade
 Version boundary: Changed in Fedora 41
@@ -30,7 +30,7 @@ The `python3.8` package is retired without a replacement. Fedora retains `python
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#retire-python-3-8>
 
-## Python packaging and testing
+## Python package builds and tests
 
 ### Pytest 8 compatibility
 Version boundary: Changed in Fedora 41
@@ -81,28 +81,7 @@ Fedora 44 calls for removing remaining uses of the deprecated `python-mock` pack
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
 
-## Node.js, PHP, and Django
-
-### Node.js 20 compatibility package
-Version boundary: Changed in Fedora 41
-
-The default `/usr/bin/node` is Node.js 22. Applications that still require Node.js 20 need to depend on `nodejs20` and invoke `/usr/bin/node20`.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/developers/#nodejs-22>
-
-### Node.js symlinks managed by RPMs
-Version boundary: Changed in Fedora 44
-
-Select the versions behind `/usr/bin/node` and `/usr/bin/npm` by swapping the corresponding `nodejsXX-bin` and `nodejsXX-npm-bin` RPMs. These packages take over management of the symlinks.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Use_of_swappable_-bin_packages_for_managing_NodeJS_symlinks>
-
-### PHP requires 64-bit build targets
-Version boundary: Removed in Fedora 41
-
-Fedora drops support for 32-bit PHP builds.
-
-Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#PHP_64-bit_only>
+## Django streams
 
 ### Versioned Django packages
 Version boundary: Changed in Fedora 42
@@ -117,6 +96,15 @@ Version boundary: Changed in Fedora 44
 The distribution's default Django stack moves from 5.x to 6.x.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Django_6.x>
+
+> **Prerelease (`44-update-3`):** This guidance may change before stable release.
+
+### Django 5 fallback for add-ons
+Version boundary: Changed in Fedora 44
+
+Users with Django add-ons that are still incompatible with Django 6.0 should be able to switch to `python3-django5`.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44-beta/>
 
 ## Java and Maven
 
@@ -141,13 +129,6 @@ Fedora drops the single system JDK for package builds. The preferred build JDK i
 
 Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#java-25-openjdk_as_preferred_JDK_in_F43_and_removal_of_concept_of_system_JDK>
 
-### OpenJDK 21 packages
-Version boundary: Removed in Fedora 44
-
-Fedora removes `java-21-openjdk` a release earlier than originally scheduled.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#java-21-openjdk_removal_sooner_then_originally_scheduled>
-
 ### Parallel Maven 4 installation
 Version boundary: Added in Fedora 43
 
@@ -155,7 +136,30 @@ Apache Maven 4 is available as a parallel-installable alternative to Maven 3.
 
 Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Maven_4>
 
-## Compilers and build tools
+### OpenJDK 21 packages
+Version boundary: Removed in Fedora 44
+
+Fedora removes `java-21-openjdk` a release earlier than originally scheduled.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#java-21-openjdk_removal_sooner_then_originally_scheduled>
+
+## Node.js
+
+### Node.js 20 compatibility package
+Version boundary: Changed in Fedora 41
+
+The default `/usr/bin/node` is Node.js 22. Applications that still require Node.js 20 need to depend on `nodejs20` and invoke `/usr/bin/node20`.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/developers/#nodejs-22>
+
+### Node.js symlinks managed by RPMs
+Version boundary: Changed in Fedora 44
+
+Select the versions behind `/usr/bin/node` and `/usr/bin/npm` by swapping the corresponding `nodejsXX-bin` and `nodejsXX-npm-bin` RPMs. These packages take over management of the symlinks.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Use_of_swappable_-bin_packages_for_managing_NodeJS_symlinks>
+
+## LLVM, CMake, and assemblers
 
 ### LLVM 18 compatibility packages
 Version boundary: Changed in Fedora 41
@@ -170,24 +174,6 @@ Version boundary: Changed in Fedora 42
 LLVM packages use the install prefix `/usr/lib64/llvm$VERSION/` and provide symlinks in the standard `/usr` locations. The update changes library SONAMEs, with `llvm19` provided for version 19 dependencies, and moves `llvm-bolt`, `polly`, `libcxx`, and `mlir` into the `llvm` source RPM.
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#llvm-20>
-
-### Package-specific RPM compiler flags
-Version boundary: Added in Fedora 43
-
-The `_pkg_extra_*flags` macros let an RPM spec append package-specific flags to Fedora's defaults.
-
-```rpm-spec
-%global _pkg_extra_cflags -Wcast-align
-```
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Package-specific_RPM_Macros_For_Build_Flags>
-
-### Static library debuginfo
-Version boundary: Changed in Fedora 43
-
-Fedora no longer strips static libraries by default during RPM builds. The updated debugedit handles their debuginfo so it is available when debugging statically linked code.
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Let's_Preserve_Debuginfo_in_Static_Libraries>
 
 ### YASM deprecation
 Version boundary: Deprecated in Fedora 43
@@ -216,7 +202,7 @@ Fedora's `%cmake` RPM macro now generates Ninja build files by default in place 
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#CMake:_Use_ninja_generator_by_default>
 
-## Rust libraries and bindings
+## Rust dependencies and bindings
 
 ### PyO3 versions for Rust Python extensions
 Version boundary: Removed in Fedora 42
@@ -253,7 +239,14 @@ Fedora moves packages that depend on the Rust `bindgen` crate to the 0.72 series
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Bump_Minimum_Rust_Bindgen_to_v0.72>
 
-## Language and application packaging
+## Go, PHP, Ruby, and Tcl/Tk
+
+### PHP requires 64-bit build targets
+Version boundary: Removed in Fedora 41
+
+Fedora drops support for 32-bit PHP builds.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#PHP_64-bit_only>
 
 ### Tcl/Tk 8 compatibility packages
 Version boundary: Changed in Fedora 42
@@ -261,13 +254,6 @@ Version boundary: Changed in Fedora 42
 Tcl/Tk 9 becomes the default and introduces major incompatibilities. Applications that still require version 8 can use `tcl8` and `tk8`.
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#tcl-tk-9>
-
-### GNOME Shell extension RPM dependencies
-Version boundary: Added in Fedora 42
-
-The `gnome-shell-extension-rpm-macros` dependency generator reads the shell versions declared in an extension's `metadata.json` and generates the binary RPM's GNOME Shell requirements.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#gnome-extension-dependency-generator>
 
 ### Vendored dependencies for Go RPMs
 Version boundary: Changed in Fedora 43
@@ -283,12 +269,23 @@ Version boundary: Changed in Fedora 44
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Split_ruby-build>
 
+## Desktop dependencies and library compatibility
+
+### GNOME Shell extension RPM dependencies
+Version boundary: Added in Fedora 42
+
+The `gnome-shell-extension-rpm-macros` dependency generator reads the shell versions declared in an extension's `metadata.json` and generates the binary RPM's GNOME Shell requirements.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#gnome-extension-dependency-generator>
+
 ### TagLib API and ABI
 Version boundary: Changed in Fedora 44
 
 Fedora moves `taglib` from 1.13 to 2.x, with both API and ABI breaks. Dependent packages need to be rebuilt or ported for the new version.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#TagLib_2>
+
+## R, Haskell, and TeX Live packaging
 
 ### RPM macros for R packages
 Version boundary: Added in Fedora 44
@@ -303,3 +300,12 @@ Version boundary: Changed in Fedora 44
 The move to GHC 9.10 and Stackage LTS 24 also calls for building Haskell profiling libraries only on `x86_64` and `aarch64`, with `ghc` itself exempt from that restriction.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
+
+> **Prerelease (`44-update-3`):** This guidance may change before stable release.
+
+### TeX Live 2025 packaging
+Version boundary: Changed in Fedora 44
+
+Fedora splits the single `texlive` RPM spec into packages for upstream TeX Live collections and schemes. Each collection packages its direct component dependencies as subpackages.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44-beta/>

@@ -1,13 +1,11 @@
 ---
 name: podman-knowledge-patch
-description: Podman 5.2 through 6.2.1 changes for upgrades, configuration, and day-to-day use.
+description: Use when upgrading, configuring, or troubleshooting Podman 5.2 through 6.2 or checking version-specific CLI, Quadlet, Kubernetes, machine, or API behavior.
 ---
 
 # Podman knowledge patch
 
-Load this skill when upgrading Podman or checking version-specific behavior for the CLI, Quadlet, Podman Machine, or APIs.
-
-## Reference index
+## References
 
 - [APIs, bindings, and observability](references/apis-bindings-and-observability.md)
 - [Containers and runtime](references/containers-and-runtime.md)
@@ -17,21 +15,48 @@ Load this skill when upgrading Podman or checking version-specific behavior for 
 - [Migration and configuration](references/migration-and-configuration.md)
 - [Quadlet](references/quadlet.md)
 
-## Breaking changes and deprecations
+## Breaking changes
 
-- **Podman 6.0 upgrade.** Check [retired platforms and networking backends](references/machines-and-platforms.md#retired-platforms-and-networking-backends), [component and build requirements](references/migration-and-configuration.md#component-and-build-requirements), [BoltDB migration](references/migration-and-configuration.md#boltdb-migration), and [Go module and artifact binding changes](references/apis-bindings-and-observability.md#go-module-and-artifact-binding).
-- **Podman 6.0 defaults and layouts.** Check [network isolation](references/kubernetes-network-and-storage.md#network-isolation), [volume pruning](references/kubernetes-network-and-storage.md#volume-pruning), [installed Quadlet layout](references/quadlet.md#installed-quadlet-layout), [machine provider selection](references/machines-and-platforms.md#machine-provider-selection), and [machine mounts and host configuration](references/machines-and-platforms.md#machine-mounts-and-host-configuration).
-- **Checkpoint image support.** Check the [removal from `podman run`](references/containers-and-runtime.md#checkpoint-image-support-in-podman-run).
-- **Deprecated options and settings.** See the [machine volume driver option](references/machines-and-platforms.md#machine-volume-driver-option), [Kubernetes seccomp annotations](references/kubernetes-network-and-storage.md#seccomp-profiles-in-kubernetes-yaml), [real-time CPU flags](references/containers-and-runtime.md#real-time-cpu-flags), and [image volume handling](references/kubernetes-network-and-storage.md#default-handling-of-image-volumes).
-- **Podman 6.0 configuration design.** See the [design-target rules](references/migration-and-configuration.md#podman-60-configuration-design) for file lookup, precedence, overrides, and deprecated configuration settings.
+### Component and build requirements
+Version boundary: Changed in 6.0.0
+
+Podman 6.0.0 must be used with Buildah 1.44.0, Skopeo 1.23, Netavark and Aardvark 2.0.0, and the configuration files from the container-libs `common/v0.68.0` release. Building Podman requires Go 1.25 or newer.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Retired platforms and networking backends
+Version boundary: Removed in 6.0.0
+
+Podman drops support for Intel Macs, Windows 10, and cgroups v1. Use cgroups v2 on Linux and switch from iptables to nftables, CNI to Netavark, and `slirp4netns` to Pasta. The global `--network-cmd-path` option is also removed.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Upgrade checks
+
+- [BoltDB state backend](references/migration-and-configuration.md#boltdb-state-backend)
+- [Network isolation](references/kubernetes-network-and-storage.md#network-isolation)
+- [Installed Quadlet layout](references/quadlet.md#installed-quadlet-layout)
+- [Go module and artifact binding](references/apis-bindings-and-observability.md#go-module-and-artifact-binding)
+- [Docker-compatible image inspection](references/apis-bindings-and-observability.md#docker-compatible-image-inspection)
+- [Checkpoint image support in podman run](references/containers-and-runtime.md#checkpoint-image-support-in-podman-run)
+
+## Deprecations
+
+- [Machine volume driver option](references/machines-and-platforms.md#machine-volume-driver-option)
+- [BoltDB deprecation warning](references/migration-and-configuration.md#boltdb-deprecation-warning)
+- [Rootless storage path](references/migration-and-configuration.md#rootless-storage-path) and [Registry library configuration type](references/migration-and-configuration.md#registry-library-configuration-type) in the 6.0 configuration design
+- [Seccomp profiles in Kubernetes YAML](references/kubernetes-network-and-storage.md#seccomp-profiles-in-kubernetes-yaml)
+- [Real-time CPU flags](references/containers-and-runtime.md#real-time-cpu-flags)
+- [Default handling of image volumes](references/kubernetes-network-and-storage.md#default-handling-of-image-volumes)
 
 ## Common workflows
 
-- Migrate state or recover from a partial migration. [BoltDB migration](references/migration-and-configuration.md#boltdb-migration)
-- Install or configure systemd units. [Quadlet installation and management](references/quadlet.md#installation-and-management) · [Discovery, drop-ins, and templates](references/quadlet.md#discovery-drop-ins-and-templates)
-- Generate or play workload YAML. [Kubernetes YAML](references/kubernetes-network-and-storage.md#kubernetes-yaml)
-- Set up a VM or diagnose connectivity. [Providers and VM setup](references/machines-and-platforms.md#providers-and-vm-setup) · [VM connections and networking](references/machines-and-platforms.md#vm-connections-and-networking)
-- Build, transfer, or sign images and work with artifacts. [Image builds](references/images-builds-and-artifacts.md#image-builds) · [Image transfer](references/images-builds-and-artifacts.md#image-transfer) · [Registry credentials and image trust](references/images-builds-and-artifacts.md#registry-credentials-and-image-trust) · [OCI artifacts](references/images-builds-and-artifacts.md#oci-artifacts)
-- Update containers or troubleshoot their health and behavior. [Container and pod lifecycle](references/containers-and-runtime.md#container-and-pod-lifecycle) · [Health checks](references/containers-and-runtime.md#health-checks) · [Inspection and diagnostics](references/apis-bindings-and-observability.md#inspection-and-diagnostics)
-- Configure networking and manage volumes. [Network configuration and DNS](references/kubernetes-network-and-storage.md#network-configuration-and-dns) · [Port forwarding and host access](references/kubernetes-network-and-storage.md#port-forwarding-and-host-access) · [Volumes and storage](references/kubernetes-network-and-storage.md#volumes-and-storage)
-- Connect a client or check API changes. [Connections and API compatibility](references/apis-bindings-and-observability.md#connections-and-api-compatibility) · [Go bindings](references/apis-bindings-and-observability.md#go-bindings) · [Events and logs](references/apis-bindings-and-observability.md#events-and-logs)
+- [Move from BoltDB to SQLite](references/migration-and-configuration.md#move-from-boltdb-to-sqlite)
+- [Find configuration files and drop-in precedence in the 6.0 design](references/migration-and-configuration.md#60-configuration-design-target)
+- [Install, list, and manage Quadlets](references/quadlet.md#install-list-and-manage-quadlets) or [find unit files and drop-ins](references/quadlet.md#discover-unit-files-and-drop-ins)
+- [Generate and run Kubernetes workloads](references/kubernetes-network-and-storage.md#generate-and-run-kubernetes-workloads)
+- [Configure a Podman machine](references/machines-and-platforms.md#machine-initialization-and-lifecycle)
+- [Configure remote connections](references/apis-bindings-and-observability.md#remote-connections-and-api-compatibility)
+- [Adjust container health checks](references/containers-and-runtime.md#health-checks)
+- [Work with build contexts](references/images-builds-and-artifacts.md#build-contexts-and-options)
+- [Check volume pruning behavior](references/kubernetes-network-and-storage.md#volume-pruning) or [port forwarding](references/kubernetes-network-and-storage.md#port-forwarding-and-pasta)

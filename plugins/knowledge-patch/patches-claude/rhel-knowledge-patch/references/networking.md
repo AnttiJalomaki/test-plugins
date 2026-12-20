@@ -1,36 +1,29 @@
 # Networking
 
-## Firewalls and legacy network services
+## DNS resolution and encryption
 
-### Legacy firewall packages
-Version boundary: Deprecated in 10.0
-
-`iptables-nft-services`, `ipset`, `ipset-devel`, `ipset-libs`, and `ipset-service` are deprecated. The `ipset` utility receives only critical bug fixes during the RHEL 10 lifecycle, and nftables sets are the documented alternative.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### firewalld destination NAT
+### Encrypted DNS during installation
 Version boundary: Added in 10.0
 
-`StrictForwardPorts` defaults to `no`. With `StrictForwardPorts=yes`, firewalld permits only the forward ports explicitly configured in firewalld, so ports published solely by a container runtime are blocked.
+System-wide DNS over TLS is a Technology Preview. On a new installation, specify the DoT resolver on the kernel command line and use Kickstart’s `%certificate` section with `--dir` and `--filename` to import a custom CA into both the installer and the target. For a remote install that needs that CA for DNS, define the source in Kickstart because `inst.repo=` or `inst.stage2=` can trigger a lookup before the certificate is imported.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Dynamic nftables interface hooks
-Version boundary: Changed in 10.2
+### Encrypted DNS on existing hosts
+Version boundary: Changed in 10.1
 
-Flowtable and netdev chain hooks can bind to names or suffix wildcards even if no matching interface exists at rule load time, then activate when one appears. Run `nft list hooks` to inspect active hooks.
+System-wide DNS over TLS is generally available. To enable it on an existing installation, configure NetworkManager to use its `dnsconfd` DNS plugin, which manages the local Unbound resolver, and use kernel arguments to configure encrypted DNS during early boot. An existing installation can also use a custom CA bundle.
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### FTP packages
-Version boundary: Deprecated in 10.0
+### systemd-resolved support
+Version boundary: Changed in 10.0
 
-`ftp`, `lftp`, and `vsftpd` are deprecated and will be removed in a future major release. The documented migration options are OpenSSH `sftp` and WebDAV served by Apache httpd.
+`systemd-resolved` is fully supported for local name resolution. DNSSEC validation in `systemd-resolved` remains a Technology Preview.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-## Interfaces, link settings, and routes
+## NetworkManager and Nmstate profiles
 
 ### IPv4 forwarding in connection profiles
 Version boundary: Added in 10.1
@@ -43,6 +36,13 @@ Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/ht
 Version boundary: Added in 10.1
 
 For a connection bound to an interface by MAC address, set a route's `next-hop-interface` to the connection profile name. The route can then be configured without knowing the kernel interface name.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Nmstate bond monitoring options
+Version boundary: Added in 10.1
+
+In an Nmstate bond, `lacp_active` controls periodic transmission of LACP frames and is available only in `802.3ad` mode. Set `ns_ip6_target` to a list of IPv6 monitoring peers when `arp_interval` is greater than zero.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
@@ -62,13 +62,6 @@ interfaces:
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Nmstate bond monitoring options
-Version boundary: Added in 10.1
-
-In an Nmstate bond, `lacp_active` controls periodic transmission of LACP frames and is available only in `802.3ad` mode. Set `ns_ip6_target` to a list of IPv6 monitoring peers when `arp_interval` is greater than zero.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
 ### HSR and PRP support
 Version boundary: Changed in 10.2
 
@@ -76,7 +69,7 @@ The `hsr` kernel module is fully supported for HSR and PRP, and NetworkManager u
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## IPsec and EAP-TLS
+## Libreswan and IPsec
 
 ### Libreswan defaults in NetworkManager profiles
 Version boundary: Added in 10.1
@@ -99,44 +92,30 @@ Set `nm-connect-mode` to `ondemand` in a NetworkManager Libreswan connection pro
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### PKCS #11 credentials for wpa_supplicant
-Version boundary: Changed in 10.1
+## Firewalls and packet filtering
 
-`wpa_supplicant` now depends on `pkcs11-provider` to load X.509 certificates and keys identified by PKCS #11 URIs. This restores EAP-TLS and its variants with credentials stored on PKCS #11 tokens.
+### firewalld destination NAT
+Version boundary: Added in 10.0
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## Name resolution and time synchronization
-
-### systemd-resolved support
-Version boundary: Changed in 10.0
-
-`systemd-resolved` is fully supported for local name resolution. DNSSEC validation in `systemd-resolved` remains a Technology Preview.
+`StrictForwardPorts` defaults to `no`. With `StrictForwardPorts=yes`, firewalld permits only the forward ports explicitly configured in firewalld, so ports published solely by a container runtime are blocked.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Encrypted DNS on existing hosts
-Version boundary: Changed in 10.1
+### Legacy firewall packages
+Version boundary: Deprecated in 10.0
 
-System-wide DNS over TLS is generally available. To enable it on an existing installation, configure NetworkManager to use its `dnsconfd` DNS plugin, which manages the local Unbound resolver, and use kernel arguments to configure encrypted DNS during early boot. An existing installation can also use a custom CA bundle.
+`iptables-nft-services`, `ipset`, `ipset-devel`, `ipset-libs`, and `ipset-service` are deprecated. The `ipset` utility receives only critical bug fixes during the RHEL 10 lifecycle, and nftables sets are the documented alternative.
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Default chrony source on IBM Z
+### Dynamic nftables interface hooks
 Version boundary: Changed in 10.2
 
-On `s390x` the default chrony configuration uses the platform's Server Time Protocol reference clock.
+Flowtable and netdev chain hooks can bind to names or suffix wildcards even if no matching interface exists at rule load time, then activate when one appears. Run `nft list hooks` to inspect active hooks.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Running ptp4l with reduced privileges
-Version boundary: Added in 10.2
-
-After updating the udev rules, reboot or retrigger udev for `/dev/ptp*` so the devices acquire the `clock` group, then add `user linuxptp` to `[global]` in `/etc/ptp4l.conf`. If you set `uds_address` or `uds_ro_address` explicitly, move those sockets under `/run/ptp`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-## Early-boot networking, TCP, and socket namespaces
+## DHCP and TCP
 
 ### Early-boot DHCP client ID
 Version boundary: Added in 10.2
@@ -152,13 +131,18 @@ Use the `tcp_rto_max_ms` sysctl to lower the default maximum TCP retransmission 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### AF_VSOCK network namespace modes
+## Time synchronization
+
+### Running ptp4l with reduced privileges
 Version boundary: Added in 10.2
 
-The read-only `net.vsock.ns_mode` reports a namespace's mode. `global` shares CID allocation and connectivity with other global namespaces, and `local` confines both to the namespace. Set `net.vsock.child_ns_mode=local` before creating children to isolate them. The first successful write locks the setting, changes then fail with `EBUSY`, and selecting `global` from a local namespace fails with `EPERM`.
+After updating the udev rules, reboot or retrigger udev for `/dev/ptp*` so the devices acquire the `clock` group, then add `user linuxptp` to `[global]` in `/etc/ptp4l.conf`. If you set `uds_address` or `uds_ro_address` explicitly, move those sockets under `/run/ptp`.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Related tasks
+### Default chrony source on IBM Z
+Version boundary: Changed in 10.2
 
-- [In-place upgrade and legacy cloud network profiles](installation-and-image-mode.md#in-place-upgrade-and-legacy-cloud-network-profiles), [Network team migration before upgrade](installation-and-image-mode.md#network-team-migration-before-upgrade)
+On `s390x` the default chrony configuration uses the platform's Server Time Protocol reference clock.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>

@@ -1,13 +1,6 @@
 # Installation, Boot, Filesystems, and Recovery
 
-## Installation media and installer configuration
-
-### arm64 installation media with 64 KiB pages
-Version boundary: Added in Ubuntu 24.10
-
-The `arm64+largemem` ISO includes a kernel with a 64 KiB page size. Larger pages can increase throughput at the cost of increased memory use, making the ISO better suited to servers with ample memory.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+## Installer media and autoinstall
 
 ### Offline server autoinstall fallback
 Version boundary: unversioned, documented as of 2024-10-10
@@ -28,6 +21,20 @@ The Desktop installer accepts a local file path when importing an autoinstall co
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
+### arm64 installation media with 64 KiB pages
+Version boundary: Added in Ubuntu 24.10
+
+The `arm64+largemem` ISO includes a kernel with a 64 KiB page size. Larger pages can increase throughput at the cost of increased memory use, making the ISO better suited to servers with ample memory.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Desktop dual boot with BitLocker
+Version boundary: Added in Ubuntu 25.04
+
+The Desktop installer can install Ubuntu alongside BitLocker partitions when there is enough unallocated space or a sufficiently large, resizable partition. Encrypted Ubuntu installations and other advanced options are also available when setting up dual boot.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
 ### Desktop and Server hardware requirements
 Version boundary: Changed in 26.04
 
@@ -42,16 +49,7 @@ On some Snapdragon X2 Elite systems, the built-in keyboard can fail in the live 
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Disk encryption and boot storage
-
-See [Release upgrades with TPM-backed encryption](../SKILL.md#release-upgrades-with-tpm-backed-encryption).
-
-### Desktop dual boot with BitLocker
-Version boundary: Added in Ubuntu 25.04
-
-The Desktop installer can install Ubuntu alongside BitLocker partitions when there is enough unallocated space or a sufficiently large, resizable partition. Encrypted Ubuntu installations and other advanced options are also available when setting up dual boot.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+## TPM-backed encryption and boot storage
 
 ### TPM-backed disk encryption management
 Version boundary: Added in Ubuntu 25.10
@@ -74,6 +72,13 @@ TPM-backed encryption autoinstalls can use the `accepted-errors` directive. Subi
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
+### Release upgrades with TPM-backed encryption
+Version boundary: unversioned, documented as of 2026-12-20
+
+At the 26.10 release, systems using TPM-backed full-disk encryption cannot upgrade from Ubuntu 26.04 LTS to 26.10. Support is anticipated during the 26.10 lifecycle.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
 ### GRUB customization with TPM-backed encryption
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -88,16 +93,7 @@ Subiquity adds `/boot` storage requirements in preparation for signed GRUB. A fu
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## System startup and storage
-
-See [System V init script generation](../SKILL.md#system-v-init-script-generation).
-
-### systemd boot and temporary filesystem defaults
-Version boundary: Changed in Ubuntu 24.10
-
-systemd 256.5 refuses to boot with legacy or hybrid cgroup v1 hierarchies unless `SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1` is set on the kernel command line. Ubuntu also ships the upstream `tmp.mount` by default, which makes `/tmp` a `tmpfs`.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+## Boot firmware and storage
 
 ### Separate `systemd-cryptsetup` package
 Version boundary: Changed in Ubuntu 24.10
@@ -113,10 +109,17 @@ Version boundary: Removed in Ubuntu 24.10
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-### Dracut on Ubuntu Desktop
+### U-Boot before server installation
+Version boundary: unversioned, documented as of 2025-04-17
+
+On systems that boot via U-Boot, you should update U-Boot to the Plucky version before installation. Subiquity does not run `flash-kernel` and `grub-update` during installation, so the first boot uses the device tree from U-Boot.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Raspberry Pi boot partition and firmware
 Version boundary: Changed in Ubuntu 25.10
 
-Ubuntu Desktop defaults to Dracut, which uses systemd in the initial ramdisk and supports Bluetooth and NVMe over Fabrics. Ubuntu Server and Raspberry Pi Desktop continue to use `initramfs-tools`, which remains supported and can still be selected on Desktop.
+The new boot partition layout tests newly written boot assets before committing them as known good, and it requires Raspberry Pi 4 boot firmware dated 2022-11-25 or later. Run `sudo rpi-eeprom-update` to check the date, and if it is older, run `sudo rpi-eeprom-update -a` from Ubuntu 24.04 or later and reboot.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
@@ -127,33 +130,12 @@ Installing to a remote NVMe drive via NVMe over TCP firmware support can leave t
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### D-Bus implementation
-Version boundary: Changed in Ubuntu 26.10
-
-`dbus-broker` replaces `dbus-daemon` as the default implementation for both the system bus and each user’s session bus.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
-## Boot firmware and network boot
-
-### U-Boot before server installation
-Version boundary: unversioned, documented as of 2025-04-17
-
-On systems that boot via U-Boot, you should update U-Boot to the Plucky version before installation. Subiquity does not run `flash-kernel` and `grub-update` during installation, so the first boot uses the device tree from U-Boot.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+## iPXE boot
 
 ### iPXE boot files and UEFI chainloading
 Version boundary: unversioned, documented as of 2025-10-09
 
 For physical boot through GRUB, install `grub-ipxe` and point the boot configuration at `ipxe.efi` for UEFI or `ipxe.lkrn` for x86 BIOS. The UEFI ROMs in `ipxe-qemu` supply network drivers only, so to run iPXE scripts in an x86-64 QEMU UEFI guest, chainload `ipxe.efi` from the `ipxe` package.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
-### Raspberry Pi boot partition and firmware
-Version boundary: Changed in Ubuntu 25.10
-
-The new boot partition layout tests newly written boot assets before committing them as known good, and it requires Raspberry Pi 4 boot firmware dated 2022-11-25 or later. Run `sudo rpi-eeprom-update` to check the date, and if it is older, run `sudo rpi-eeprom-update -a` from Ubuntu 24.04 or later and reboot.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
@@ -164,7 +146,30 @@ iPXE supports UEFI Secure Boot and can download and boot `autoexec.ipxe`. It als
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## First boot and crash recovery
+## Systemd boot and service generation
+
+### systemd boot and temporary filesystem defaults
+Version boundary: Changed in Ubuntu 24.10
+
+systemd 256.5 refuses to boot with legacy or hybrid cgroup v1 hierarchies unless `SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1` is set on the kernel command line. Ubuntu also ships the upstream `tmp.mount` by default, which makes `/tmp` a `tmpfs`.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Dracut on Ubuntu Desktop
+Version boundary: Changed in Ubuntu 25.10
+
+Ubuntu Desktop defaults to Dracut, which uses systemd in the initial ramdisk and supports Bluetooth and NVMe over Fabrics. Ubuntu Server and Raspberry Pi Desktop continue to use `initramfs-tools`, which remains supported and can still be selected on Desktop.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### System V init script generation
+Version boundary: Removed in Ubuntu 26.10
+
+`systemd-sysv-generator` no longer generates systemd services from `/etc/init.d` scripts at runtime. Ubuntu Archive packages that depended on it now ship systemd services or were removed if they were no longer maintained.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Kernel crash dumps and Livepatch
 
 ### Kernel crash dump default
 Version boundary: Changed in Ubuntu 24.10
@@ -179,6 +184,29 @@ Version boundary: Changed in Ubuntu 25.10
 An Ubuntu Server upgrade from 25.04 to 25.10 on s390x may report an error processing `kdump-tools`. You can complete the upgrade, then you need to reboot the system manually.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Livepatch on Arm
+Version boundary: Added in 26.04
+
+Livepatch extends to Arm systems, where it can reduce downtime for security updates.
+
+Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
+
+## First-boot networking
+
+### Netplan wait-online and Raspberry Pi provisioning
+Version boundary: Changed in Netplan 1.1
+
+Netplan’s new `systemd-networkd-wait-online` logic waits for link-local addresses and one routable interface. On Raspberry Pi Server images whose first-boot cloud-init tasks require networking, at least one interface must have `optional: false` in `network-config` on the boot partition.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Unconfigured interfaces delay server boot
+Version boundary: unversioned, documented as of 2024-10-10
+
+The server installer assumes `dhcp4` for interfaces left unconfigured, so boot can wait several minutes if they fail to get a lease. Remove unused interfaces from `/etc/netplan/50-cloud-init.conf` or mark them `optional: true`, which persists on ISO-installed systems because cloud-init is disabled there.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
 ### Raspberry Pi Server first-boot Wi-Fi
 Version boundary: unversioned, documented as of 2026-12-20

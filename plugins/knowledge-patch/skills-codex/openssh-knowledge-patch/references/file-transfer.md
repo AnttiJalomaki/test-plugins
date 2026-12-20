@@ -1,6 +1,6 @@
 # File Transfer
 
-## Transfer multiplexing
+## Shared connection behavior
 
 ### Multiplexing in `scp` and `sftp`
 Version boundary: Changed in 10.0
@@ -9,7 +9,7 @@ Version boundary: Changed in 10.0
 
 Source: <https://www.openssh.org/txt/release-10.0>
 
-## SCP transfers
+## SCP
 
 ### Permissions on `scp` transfers
 Version boundary: Changed in 10.3
@@ -32,7 +32,7 @@ Version boundary: Deprecated in 10.6
 
 Source: <https://www.openssh.com/releasenotes.html>
 
-## SFTP transfers and server operations
+## SFTP
 
 ### Command-line SFTP download destinations
 Version boundary: Changed in 10.4

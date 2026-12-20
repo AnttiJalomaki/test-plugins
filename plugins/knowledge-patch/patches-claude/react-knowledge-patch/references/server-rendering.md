@@ -1,6 +1,110 @@
 # Server Rendering and Cache Lifetimes
 
-## Streaming and prerendering
+## React Server Components and bundlers
+
+### Unbundled Webpack entry points
+Version boundary: Removed in 19.3.0
+
+The `react-server-dom-webpack/*.unbundled` entry points moved to the private `react-server-dom-unbundled` package.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Server Components in library exports
+Version boundary: Added in 19
+
+Libraries that ship Server Components can target React 19 as a peer dependency and expose a `react-server` export condition for frameworks that support the Full-stack React Architecture.
+
+Source: <https://react.dev/blog/2024/12/05/react-19>
+
+### Server Components bundler integration
+Version boundary: Added in 19.1.0
+
+Parcel projects can use `react-server-dom-parcel` to integrate Server Components. Server Components client builds also expose `registerServerReference` for registering server references.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### Server Components bundler compatibility
+Version boundary: Added in 19.2.0
+
+The Webpack integration supports `.mjs` files, and Turbopack server references support async modules.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### Turbopack chunk format
+Version boundary: Added in 19.3.0
+
+The Server Components integration supports Turbopack’s experimental array format for chunks.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Client context providers in Server Components
+Version boundary: Added in 19.3.0
+
+A Server Component can render a context provider imported from a client module.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Render an exported context object directly
+Version boundary: unversioned, documented as of 2026-12-21
+
+Server Components cannot create context. Export the context object itself from a `'use client'` module and use it as the JSX provider tag in the Server Component. Client Components inside the provider can read the value with `use` or `useContext`.
+
+```jsx
+// user-context.js
+'use client';
+
+import { createContext } from 'react';
+
+export const UserContext = createContext(null);
+```
+
+```jsx
+// layout.jsx
+import { UserContext } from './user-context.js';
+
+export default function Layout({ children }) {
+  return <UserContext value="Ada">{children}</UserContext>;
+}
+```
+
+Source: <https://react.dev/reference/rsc/server-components>
+
+### Missing `FormData` entries in Server Actions
+Version boundary: Changed in 19.0.7, 19.1.8, and 19.2.7
+
+These releases restore `FormData` entries that could go missing in Server Actions in 19.0.6, 19.1.7, and 19.2.6, respectively.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### Error fields in Server Components
+Version boundary: Added in 19.3.0
+
+The Server Components transport supports `Error.cause` and `AggregateError.errors` when serializing errors.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Source locations in Server Components stack filters
+Version boundary: Changed in 19.2.0
+
+The Server Components `filterStackFrame` callback now receives the frame’s line and column numbers, so it can filter individual source locations.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### Server Components render time origin
+Version boundary: Added in 19.3.0
+
+In development, pass `startTime` in the Server Components render options to override the request’s time origin.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Partial Server Components streams
+Version boundary: Added in 19.3.0
+
+Use the unstable Flight client option `unstable_allowPartialStream: true` to accept a partial Server Components stream.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+## Prerendering and streaming
 
 ### Legacy static Node stream renderer
 Version boundary: Removed in 19.0.0
@@ -27,6 +131,13 @@ async function renderPage() {
 
 Source: <https://react.dev/blog/2024/12/05/react-19>
 
+### Experimental Server Components prerendering
+Version boundary: Added in 19.1.0
+
+The experimental `unstable_prerender` API prerenders React Server Components on the server.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
 ### Resume a partial prerender
 Version boundary: Added in 19.2
 
@@ -48,20 +159,6 @@ export function streamRemainingContent(postponed) {
 
 Source: <https://react.dev/blog/2025/10/01/react-19-2>
 
-### Suspense reveal timing during streaming SSR
-Version boundary: Changed in 19.2
-
-Streaming SSR briefly batches Suspense boundary reveals so content that becomes ready around the same time can appear together. React uses heuristics to stop batching and reveal content immediately, for example when total page load time approaches 2.5 seconds.
-
-Source: <https://react.dev/blog/2025/10/01/react-19-2>
-
-### Suspense content that suspends again before hydration
-Version boundary: Changed in 19.2
-
-React hides the content of a dehydrated Suspense boundary if it suspends again and shows it when the boundary is ready again.
-
-Source: <https://react.dev/blog/2025/10/01/react-19-2>
-
 ### Web Streams APIs in Node.js
 Version boundary: Added in 19.2
 
@@ -69,12 +166,26 @@ Node.js can use `renderToReadableStream` and `resume` from `react-dom/server`, a
 
 Source: <https://react.dev/blog/2025/10/01/react-19-2>
 
+### Node SSR APIs on Bun
+Version boundary: Added in 19.3.0
+
+The Bun entry point for `react-dom/server` exposes all of the Node.js APIs, including `renderToPipeableStream`.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
 ### Streaming SSR chunk size
 Version boundary: Changed in 19.2.0
 
 Streaming server rendering now honors the `progressiveChunkSize` option. For example, pass `{ progressiveChunkSize: 16_384 }` as the options argument to `renderToPipeableStream`.
 
 Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### SSR shell errors and `onAllReady`
+Version boundary: Changed in 19.3.0
+
+Server rendering no longer calls `onAllReady` after the shell errors.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
 ### Browser-only rendering with `browser()`
 Version boundary: Added in 19.3.0
@@ -101,12 +212,28 @@ export default function App() {
 
 Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-### SSR shell errors and `onAllReady`
-Version boundary: Changed in 19.3.0
+## Suspense and hydration
 
-Server rendering no longer calls `onAllReady` after the shell errors.
+### Third-party tags during hydration
+Version boundary: Changed in 19
 
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+React skips unexpected tags in `<head>` and `<body>` during hydration. If an unrelated mismatch forces a full-document client render, React preserves stylesheets inserted by third-party scripts or browser extensions.
+
+Source: <https://react.dev/blog/2024/12/05/react-19>
+
+### Suspense reveal timing during streaming SSR
+Version boundary: Changed in 19.2
+
+Streaming SSR briefly batches Suspense boundary reveals so content that becomes ready around the same time can appear together. React uses heuristics to stop batching and reveal content immediately, for example when total page load time approaches 2.5 seconds.
+
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
+
+### Suspense content that suspends again before hydration
+Version boundary: Changed in 19.2
+
+React hides the content of a dehydrated Suspense boundary if it suspends again and shows it when the boundary is ready again.
+
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
 
 ### Error metadata for SSR and hydration
 Version boundary: Changed in 19.0.0
@@ -115,14 +242,7 @@ Streaming SSR passes a component stack to `onError(error, errorInfo)` as `errorI
 
 Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Node SSR APIs on Bun
-Version boundary: Added in 19.3.0
-
-The Bun entry point for `react-dom/server` exposes all of the Node.js APIs, including `renderToPipeableStream`.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-## Resources and response headers
+## Stylesheets, scripts, resource hints, and headers
 
 ### Stylesheet precedence and reveal timing
 Version boundary: Added in 19
@@ -171,10 +291,21 @@ function Page() {
 
 Source: <https://react.dev/blog/2024/12/05/react-19>
 
-### Responsive image preloads during SSR
-Version boundary: Changed in 19.1.0
+### SSR bootstrap script attributes
+Version boundary: Added in 19.0.0
 
-React DOM moves responsive image preloads from HTTP response headers into the HTML as links.
+Streaming SSR supports subresource integrity and cross-origin loading for bootstrap scripts and modules. Supply `integrity` and `crossOrigin` on a script descriptor and pass a CSP `nonce` as a render option.
+
+```jsx
+import { renderToReadableStream } from 'react-dom/server'
+
+export function renderPage(integrity, nonce) {
+  return renderToReadableStream(<main>Hello</main>, {
+    bootstrapModules: [{ src: '/entry.js', integrity, crossOrigin: 'anonymous' }],
+    nonce,
+  })
+}
+```
 
 Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
@@ -199,21 +330,10 @@ export async function renderPage() {
 
 Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### SSR bootstrap script attributes
-Version boundary: Added in 19.0.0
+### Responsive image preloads during SSR
+Version boundary: Changed in 19.1.0
 
-Streaming SSR supports subresource integrity and cross-origin loading for bootstrap scripts and modules. Supply `integrity` and `crossOrigin` on a script descriptor and pass a CSP `nonce` as a render option.
-
-```jsx
-import { renderToReadableStream } from 'react-dom/server'
-
-export function renderPage(integrity, nonce) {
-  return renderToReadableStream(<main>Hello</main>, {
-    bootstrapModules: [{ src: '/entry.js', integrity, crossOrigin: 'anonymous' }],
-    nonce,
-  })
-}
-```
+React DOM moves responsive image preloads from HTTP response headers into the HTML as links.
 
 Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
@@ -245,7 +365,7 @@ Server rendering now preserves `referrerPolicy` when emitting image preloads in 
 
 Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-## Server Components rendering and transport
+## Cache lifetimes
 
 ### Cancel work when the render cache expires
 Version boundary: Added in 19.2
@@ -266,105 +386,3 @@ export default async function Title({ url }) {
 ```
 
 Source: <https://react.dev/blog/2025/10/01/react-19-2>
-
-### Experimental Server Components prerendering
-Version boundary: Added in 19.1.0
-
-The experimental `unstable_prerender` API prerenders React Server Components on the server.
-
-Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
-
-### Client context providers in Server Components
-Version boundary: Added in 19.3.0
-
-A Server Component can render a context provider imported from a client module.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-### Missing `FormData` entries in Server Actions
-Version boundary: Changed in 19.0.7, 19.1.8, and 19.2.7
-
-These releases restore `FormData` entries that could go missing in Server Actions in 19.0.6, 19.1.7, and 19.2.6, respectively.
-
-Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
-
-### Source locations in Server Components stack filters
-Version boundary: Changed in 19.2.0
-
-The Server Components `filterStackFrame` callback now receives the frame’s line and column numbers, so it can filter individual source locations.
-
-Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
-
-### Error fields in Server Components
-Version boundary: Added in 19.3.0
-
-The Server Components transport supports `Error.cause` and `AggregateError.errors` when serializing errors.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-### Partial Server Components streams
-Version boundary: Added in 19.3.0
-
-Use the unstable Flight client option `unstable_allowPartialStream: true` to accept a partial Server Components stream.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-### Server Components render time origin
-Version boundary: Added in 19.3.0
-
-In development, pass `startTime` in the Server Components render options to override the request’s time origin.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-## Server Components library and bundler integration
-
-### Unbundled Webpack entry points
-Version boundary: Removed in 19.3.0
-
-The `react-server-dom-webpack/*.unbundled` entry points moved to the private `react-server-dom-unbundled` package.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-### Server Components in library exports
-Version boundary: Added in 19
-
-Libraries that ship Server Components can target React 19 as a peer dependency and expose a `react-server` export condition for frameworks that support the Full-stack React Architecture.
-
-Source: <https://react.dev/blog/2024/12/05/react-19>
-
-### Server Components bundler integration
-Version boundary: Added in 19.1.0
-
-Parcel projects can use `react-server-dom-parcel` to integrate Server Components. Server Components client builds also expose `registerServerReference` for registering server references.
-
-Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
-
-### Server Components bundler compatibility
-Version boundary: Added in 19.2.0
-
-The Webpack integration supports `.mjs` files, and Turbopack server references support async modules.
-
-Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
-
-### Turbopack chunk format
-Version boundary: Added in 19.3.0
-
-The Server Components integration supports Turbopack’s experimental array format for chunks.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-## Older server rendering APIs
-
-### Browser bundle for server rendering APIs
-Version boundary: Added in 0.14.3
-
-The Bower distribution includes `react-dom-server.js`, which exposes `renderToString` and `renderToStaticMarkup` for use in the browser.
-
-Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
-
-### Synchronous server rendering
-Version boundary: Changed in 0.9.0
-
-`React.renderComponentToString` now returns the generated HTML synchronously. Read the return value directly where older server code used a callback.
-
-Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>

@@ -1,15 +1,6 @@
 # Stripe Python SDK
 
-- [Stripe API release lifecycle and shared July Dahlia API pin](events-and-releases.md#api-releases-and-versioning)
-
-## Runtime requirements and API pins
-
-### Python and pip requirements
-Version boundary: Changed in 13.0.0 and v15.0.0
-
-13.0.0 drops Python 3.6, deprecates Python 3.7, and switches to `pyproject.toml`, which drops support for pip older than 10.0.0. v15.0.0 drops Python 3.7 and 3.8.
-
-Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1300---2025-09-30>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.0.0>
+## API pins and runtime requirements
 
 ### API pins at Python SDK major upgrades
 Version boundary: Changed in 12.0.0, 13.0.0, 14.0.0, and v15.0.0
@@ -18,21 +9,21 @@ The Python SDK pins `2025-03-31.basil` in 12.0.0, `2025-09-30.clover` in 13.0.0,
 
 Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1200---2025-04-01>, <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1300---2025-09-30>, <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1400---2025-11-18>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.0.0>
 
-## Services, imports, and types
+### Python and pip requirements
+Version boundary: Changed in 13.0.0 and v15.0.0
 
-### V1 service accessors
-Version boundary: Added in 12.5.0, Deprecated in 13.0.0
+13.0.0 drops Python 3.6, deprecates Python 3.7, and switches to `pyproject.toml`, which drops support for pip older than 10.0.0. v15.0.0 drops Python 3.7 and 3.8.
 
-Use `client.v1` for v1 services. Direct accessors such as `client.customers` are deprecated in 13.0.0 and will be removed in a future release.
+Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1300---2025-09-30>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.0.0>
 
-```python
-from stripe import StripeClient
+## Resource methods, imports, and data types
 
-client = StripeClient("sk_test_...")
-customers = client.v1.customers.list()
-```
+### Restored billing thresholds
+Version boundary: Added in 12.2.0
 
-Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1250---2025-08-27>, <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1300---2025-09-30>
+The Python SDK restores `billing_thresholds` after removing it in 12.0.0. It is available on subscriptions and subscription items, schedule defaults, phases and phase items, and the corresponding create, modify, and invoice preview parameters.
+
+Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1200---2025-04-01>, <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1220---2025-05-29>
 
 ### Shared request parameter types
 Version boundary: Changed in 13.0.0 and 13.0.1
@@ -48,6 +39,13 @@ Import classes directly from `stripe` in place of the old shims under `stripe`, 
 
 Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1300---2025-09-30>, <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1401---2025-11-21>
 
+### Invoice line item modification
+Version boundary: Changed in 13.0.0
+
+Both `InvoiceLineItem.modify()` and `InvoiceLineItem.modify_async()` require `invoice` and `line_item_id` arguments.
+
+Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1300---2025-09-30>
+
 ### Decimal request and response fields
 Version boundary: Changed in v15.0.0
 
@@ -62,7 +60,7 @@ Version boundary: Changed in v15.0.0
 
 Source: <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.0.0>
 
-## Requests, pagination, and async HTTP
+## HTTP clients, serialization, and pagination
 
 ### Async stream reads
 Version boundary: Changed in 12.0.0
@@ -99,7 +97,7 @@ Version boundary: Changed in 14.4.0
 
 Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1440---2026-02-25>
 
-## Event notifications and context
+## Webhook parsing, account context, and event filters
 
 ### Thin event parser migration
 Version boundary: Changed in 12.0.0, 13.0.0, and v15.0.0
@@ -121,19 +119,3 @@ Version boundary: Changed in 13.1.0 and 14.0.0
 In 13.1.0, `v2.core.EventListParams.object_id` becomes optional and the request accepts `types` and top-level `gt`, `gte`, `lt`, and `lte`. In 14.0.0, put the time bounds under `created`.
 
 Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1310---2025-10-29>, <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1400---2025-11-18>
-
-## Billing and invoice items
-
-### Restored billing thresholds
-Version boundary: Added in 12.2.0
-
-The Python SDK restores `billing_thresholds` after removing it in 12.0.0. It is available on subscriptions and subscription items, schedule defaults, phases and phase items, and the corresponding create, modify, and invoice preview parameters.
-
-Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1200---2025-04-01>, <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1220---2025-05-29>
-
-### Invoice line item modification
-Version boundary: Changed in 13.0.0
-
-Both `InvoiceLineItem.modify()` and `InvoiceLineItem.modify_async()` require `invoice` and `line_item_id` arguments.
-
-Source: <https://github.com/stripe/stripe-python/blob/master/CHANGELOG.md#1300---2025-09-30>

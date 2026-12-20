@@ -1,18 +1,18 @@
 # Storage, Locking, and Correctness
 
-## Journaling, checkpoints, and recovery
+## WAL checkpoints and integrity
 
-### WAL-reset database corruption
-Version boundary: Changed in 3.51.3
+### Truncating a WAL with no checkpoint work
+Version boundary: Changed in 3.8.8.2
 
-SQLite fixes a bug that could corrupt a database when resetting its write-ahead log (WAL).
+`sqlite3_wal_checkpoint_v2()` with `SQLITE_CHECKPOINT_TRUNCATE` truncates the WAL file even when there are no frames left to checkpoint.
 
-Source: <https://sqlite.org/releaselog/3_51_3.html>
+Source: <https://www.sqlite.org/changes.html>
 
-### WAL status without a checkpoint
-Version boundary: Added in 3.51.0
+### Interrupting an active WAL checkpoint
+Version boundary: Changed in 3.16.0
 
-Use `PRAGMA wal_checkpoint=NOOP;` to obtain WAL checkpoint status without running a checkpoint. Pass `SQLITE_CHECKPOINT_NOOP` as the mode to `sqlite3_wal_checkpoint_v2()` for the C equivalent.
+`sqlite3_interrupt()` can interrupt a checkpoint already in progress.
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -23,42 +23,28 @@ If dirty pages have already spilled into the write-ahead log when a savepoint is
 
 Source: <https://sqlite.org/releaselog/3_50_2.html>
 
-### Interrupting an active WAL checkpoint
-Version boundary: Changed in 3.16.0
+### WAL status without a checkpoint
+Version boundary: Added in 3.51.0
 
-`sqlite3_interrupt()` can interrupt a checkpoint already in progress.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Truncating a WAL with no checkpoint work
-Version boundary: Changed in 3.8.8.2
-
-`sqlite3_wal_checkpoint_v2()` with `SQLITE_CHECKPOINT_TRUNCATE` truncates the WAL file even when there are no frames left to checkpoint.
+Use `PRAGMA wal_checkpoint=NOOP;` to obtain WAL checkpoint status without running a checkpoint. Pass `SQLITE_CHECKPOINT_NOOP` as the mode to `sqlite3_wal_checkpoint_v2()` for the C equivalent.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Statement journal spill threshold
-Version boundary: Added in 3.12.0
+### WAL-reset database corruption
+Version boundary: Changed in 3.51.3
 
-SQLite holds a statement journal in memory until its size exceeds the spill threshold. Set the threshold at compile time with `SQLITE_STMTJRNL_SPILL` or at startup with a call such as `sqlite3_config(SQLITE_CONFIG_STMTJRNL_SPILL, 65536)`.
+SQLite fixes a bug that could corrupt a database when resetting its write-ahead log (WAL).
 
-Source: <https://www.sqlite.org/changes.html>
+Source: <https://sqlite.org/releaselog/3_51_3.html>
 
-### Hot-journal recovery in the `unix-dotfile` VFS
-Version boundary: Changed in 3.47.0
+### Database integrity checks
+Version boundary: Changed in 3.55.0
 
-SQLite corrects hot-journal rollback in the seldom-used `unix-dotfile` VFS.
-
-Source: <https://www.sqlite.org/releaselog/3_47_0.html>
-
-### Recovery notices in the SQLite log
-Version boundary: Changed in 3.7.17
-
-SQLite logs rollback recovery as `SQLITE_NOTICE_RECOVER_ROLLBACK`. WAL recovery now uses `SQLITE_NOTICE_RECOVER_WAL` in place of `SQLITE_OK`.
+`PRAGMA integrity_check` now detects surplus entries in partial indexes. `PRAGMA quick_check` now detects out-of-order primary keys in `WITHOUT ROWID` tables.
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Locking and transactions
+## Locking, transactions, and rollback
 
 ### Blocking-lock timeout
 Version boundary: Added in 3.50.0
@@ -116,7 +102,65 @@ Build with `-DSQLITE_BUSY_RESERVED_LOCK` to invoke the busy handler when there i
 
 Source: <https://www.sqlite.org/changes.html>
 
-## File copies, compatibility, and size
+### Transactions on the GDBM backend
+Version boundary: Added in 1.0.28
+
+SQLite 1.0.28 added limited transactions that lock tables on the GDBM backend, with no rollback or atomic commit support at that point.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Journal and file synchronization
+
+### Built-in defaults for `synchronous`
+Version boundary: Changed in 3.12.0
+
+Build with `SQLITE_DEFAULT_SYNCHRONOUS` to set the default synchronous level and `SQLITE_DEFAULT_WAL_SYNCHRONOUS` to set the WAL default. `SQLITE_DEFAULT_SYNCHRONOUS` replaces `SQLITE_EXTRA_DURABLE`, which is no longer supported.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Statement journal spill threshold
+Version boundary: Added in 3.12.0
+
+SQLite holds a statement journal in memory until its size exceeds the spill threshold. Set the threshold at compile time with `SQLITE_STMTJRNL_SPILL` or at startup with a call such as `sqlite3_config(SQLITE_CONFIG_STMTJRNL_SPILL, 65536)`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Master journal syncing
+Version boundary: Changed in 3.2.5
+
+`PRAGMA synchronous=OFF;` disables syncing for the master journal as well as for ordinary rollback journals.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Full-sync ioctl on Mac OS X
+Version boundary: Changed in 3.1.4
+
+SQLite disables the Mac OS X full-sync ioctl when `PRAGMA synchronous` is set to a value other than `FULL`. SQLite 3.1.5 corrected the ioctl name to `F_FULLFSYNC`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Hot-journal recovery in the `unix-dotfile` VFS
+Version boundary: Changed in 3.47.0
+
+SQLite corrects hot-journal rollback in the seldom-used `unix-dotfile` VFS.
+
+Source: <https://www.sqlite.org/releaselog/3_47_0.html>
+
+### Recovery notices in the SQLite log
+Version boundary: Changed in 3.7.17
+
+SQLite logs rollback recovery as `SQLITE_NOTICE_RECOVER_ROLLBACK`. WAL recovery now uses `SQLITE_NOTICE_RECOVER_WAL` in place of `SQLITE_OK`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Database copies and serialization
+
+### Synchronous writes for `VACUUM INTO`
+Version boundary: Changed in 3.40.0
+
+`VACUUM INTO` honors the `PRAGMA synchronous` setting when writing the destination database.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### Reserved bytes in `VACUUM INTO`
 Version boundary: Changed in 3.53.0
@@ -125,12 +169,21 @@ When the target is a URI filename, `reserve=N` sets the reserved bytes per page 
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Synchronous writes for `VACUUM INTO`
-Version boundary: Changed in 3.40.0
+### Size limits for deserialized in-memory databases
+Version boundary: Added in 3.27.0
 
-`VACUUM INTO` honors the `PRAGMA synchronous` setting when writing the destination database.
+Use the `SQLITE_FCNTL_SIZE_LIMIT` file control to set the maximum size of an in-memory database created by `sqlite3_deserialize()`. The default limit is 1 GiB and can be changed through `SQLITE_CONFIG_MEMDB_MAXSIZE` or the `SQLITE_MEMDB_DEFAULT_MAXSIZE` compile-time option.
 
 Source: <https://www.sqlite.org/changes.html>
+
+### Serialization read errors
+Version boundary: Changed in 3.55.0
+
+`sqlite3_serialize()` returns `NULL` if an I/O error occurs while it reads a file-based database.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## File sizes and format compatibility
 
 ### Database resizing through `sqlite_dbpage`
 Version boundary: Changed in 3.47.0
@@ -146,13 +199,6 @@ SQLite fixes a stack overflow that could occur when a database was within 60 pag
 
 Source: <https://sqlite.org/releaselog/3_50_2.html>
 
-### Size limits for deserialized in-memory databases
-Version boundary: Added in 3.27.0
-
-Use the `SQLITE_FCNTL_SIZE_LIMIT` file control to set the maximum size of an in-memory database created by `sqlite3_deserialize()`. The default limit is 1 GiB and can be changed through `SQLITE_CONFIG_MEMDB_MAXSIZE` or the `SQLITE_MEMDB_DEFAULT_MAXSIZE` compile-time option.
-
-Source: <https://www.sqlite.org/changes.html>
-
 ### File compatibility with `SQLITE_ENABLE_NULL_TRIM`
 Version boundary: Added in 3.17.0
 
@@ -167,28 +213,28 @@ SQLite silently ignores the `SQLITE_MAX_PAGE_SIZE` build option. The maximum inc
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Virtual file systems
+### Database files across byte orders
+Version boundary: Changed in 2.6.3
 
-### Read-only mode in the JavaScript OPFS VFS
-Version boundary: Changed in 3.47.0
-
-The JavaScript/WASM `opfs` VFS handles `mode=ro` correctly.
+SQLite can read and write both little-endian and big-endian database files, so a file can be moved between machines with different byte orders.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### OPFS SAHPool downgrade compatibility
-Version boundary: Changed in 3.50.0
+### Automatic database format conversion
+Version boundary: Changed in 2.6.0
 
-Older OPFS SAHPool VFS versions cannot read databases created in that VFS by SQLite 3.50.0 or later. SQLite 3.50.0 can still open existing databases created by older versions of the VFS.
+Starting in 2.6.0, the SQLite 2 library automatically and irreversibly converts database files created by 2.5.6 or earlier when opening them. Make backup copies before opening older files with 2.6.0.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### In-memory driver in SQLite 1
+Version boundary: Added in 1.0.14
+
+Open `memory:` as the database name to use the in-memory driver. The memory and GDBM drivers were removed in 2.0-alpha-2.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Web Locks VFS for JavaScript/WASM
-Version boundary: Added in 3.53.0
-
-The `opfs-wl` VFS provides the same functionality as `opfs` and uses Web Locks, which can provide fairer lock sharing. It requires `Atomics.waitAsync()` and therefore needs newer browsers than `opfs`.
-
-Source: <https://www.sqlite.org/changes.html>
+## VFS file controls and paths
 
 ### VFS capability for subpage reads
 Version boundary: Added in 3.47.1
@@ -225,55 +271,32 @@ A VFS can handle the `SQLITE_FCNTL_PRAGMA` file control to add PRAGMAs or overri
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Synchronous writes
+### Default memory-mapping ceiling
+Version boundary: Changed in 3.55.0
 
-### Built-in defaults for `synchronous`
-Version boundary: Changed in 3.12.0
-
-Build with `SQLITE_DEFAULT_SYNCHRONOUS` to set the default synchronous level and `SQLITE_DEFAULT_WAL_SYNCHRONOUS` to set the WAL default. `SQLITE_DEFAULT_SYNCHRONOUS` replaces `SQLITE_EXTRA_DURABLE`, which is no longer supported.
+The default value of the `SQLITE_MAX_MMAP_SIZE` build option rises to 64 GiB.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Master journal syncing
-Version boundary: Changed in 3.2.5
+## JavaScript and WASM VFSes
 
-`PRAGMA synchronous=OFF;` disables syncing for the master journal as well as for ordinary rollback journals.
+### Read-only mode in the JavaScript OPFS VFS
+Version boundary: Changed in 3.47.0
 
-Source: <https://www.sqlite.org/changes.html>
-
-### Full-sync ioctl on Mac OS X
-Version boundary: Changed in 3.1.4
-
-SQLite disables the Mac OS X full-sync ioctl when `PRAGMA synchronous` is set to a value other than `FULL`. SQLite 3.1.5 corrected the ioctl name to `F_FULLFSYNC`.
+The JavaScript/WASM `opfs` VFS handles `mode=ro` correctly.
 
 Source: <https://www.sqlite.org/changes.html>
 
-## SQLite 1 and 2 storage
+### OPFS SAHPool downgrade compatibility
+Version boundary: Changed in 3.50.0
 
-### Automatic database format conversion
-Version boundary: Changed in 2.6.0
-
-Starting in 2.6.0, the SQLite 2 library automatically and irreversibly converts database files created by 2.5.6 or earlier when opening them. Make backup copies before opening older files with 2.6.0.
+Older OPFS SAHPool VFS versions cannot read databases created in that VFS by SQLite 3.50.0 or later. SQLite 3.50.0 can still open existing databases created by older versions of the VFS.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Database files across byte orders
-Version boundary: Changed in 2.6.3
+### Web Locks VFS for JavaScript/WASM
+Version boundary: Added in 3.53.0
 
-SQLite can read and write both little-endian and big-endian database files, so a file can be moved between machines with different byte orders.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Transactions on the GDBM backend
-Version boundary: Added in 1.0.28
-
-SQLite 1.0.28 added limited transactions that lock tables on the GDBM backend, with no rollback or atomic commit support at that point.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### In-memory driver in SQLite 1
-Version boundary: Added in 1.0.14
-
-Open `memory:` as the database name to use the in-memory driver. The memory and GDBM drivers were removed in 2.0-alpha-2.
+The `opfs-wl` VFS provides the same functionality as `opfs` and uses Web Locks, which can provide fairer lock sharing. It requires `Atomics.waitAsync()` and therefore needs newer browsers than `opfs`.
 
 Source: <https://www.sqlite.org/changes.html>

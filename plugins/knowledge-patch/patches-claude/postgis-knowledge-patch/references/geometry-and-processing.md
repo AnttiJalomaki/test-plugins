@@ -1,11 +1,11 @@
 # Geometry and Processing
 
-## Measurements, predicates, and polygon coverages
+## Geometry processing and validation
 
-### CurvePolygon length
+### Seeded point generation
 Version boundary: Changed in 3.5.0
 
-`ST_Length` now returns `0` for `CurvePolygon` inputs.
+Seeded `ST_GeneratePoints` calls produce a different pseudorandom point sequence. Previously generated seeded points need to be regenerated.
 
 Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
 
@@ -33,19 +33,19 @@ FROM (VALUES
 
 Source: postgis-st-coverage-clean.md
 
-### Measure extrema and coordinate spans
-Version boundary: Added in 3.7.0
+### Removing small polygon rings and linestrings
+Version boundary: Added in 3.5.0
 
-`ST_MMin` and `ST_MMax` return the minimum and maximum M coordinates. `ST_XSize`, `ST_YSize`, `ST_ZSize`, and `ST_MSize` return the spans along their respective axes.
+`ST_RemoveSmallParts(geom, minSizeX, minSizeY)` evaluates each exterior and interior ring of a polygon and each linestring independently, including in multi geometries. A part is dropped if it is narrower than a positive `minSizeX` or shorter in height than a positive `minSizeY`, with both thresholds in the geometry's coordinate-system units. The result can be empty.
 
 ```sql
-SELECT ST_MMin(geom), ST_MMax(geom), ST_XSize(geom), ST_MSize(geom)
-FROM (VALUES ('LINESTRING ZM (0 0 1 4,3 5 7 9)'::geometry)) AS input(geom);
+SELECT ST_AsText(ST_RemoveSmallParts('LINESTRING(10 10,20 20)'::geometry, 50, 0));
+-- LINESTRING EMPTY
 ```
 
-Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
+Source: postgis-st_removesmallparts.md
 
-## Rendering and geometry processing
+## Preparing geometries for rendering
 
 ### Removing vertices irrelevant to a rendering view
 Version boundary: Added in 3.5.0
@@ -63,18 +63,6 @@ SELECT ST_RemoveIrrelevantPointsForView(
 
 Source: postgis-st_removeirrelevantpointsforview.md
 
-### Removing small polygon rings and linestrings
-Version boundary: Added in 3.5.0
-
-`ST_RemoveSmallParts(geom, minSizeX, minSizeY)` evaluates each exterior and interior ring of a polygon and each linestring independently, including in multi geometries. A part is dropped if it is narrower than a positive `minSizeX` or shorter in height than a positive `minSizeY`, with both thresholds in the geometry's coordinate-system units. The result can be empty.
-
-```sql
-SELECT ST_AsText(ST_RemoveSmallParts('LINESTRING(10 10,20 20)'::geometry, 50, 0));
--- LINESTRING EMPTY
-```
-
-Source: postgis-st_removesmallparts.md
-
 ### Tile envelope clipping
 Version boundary: Changed in 3.6.0
 
@@ -82,7 +70,30 @@ Version boundary: Changed in 3.6.0
 
 Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
 
-## Geometry input and output
+## Measuring and inspecting geometries
+
+### CurvePolygon length
+Version boundary: Changed in 3.5.0
+
+`ST_Length` now returns `0` for `CurvePolygon` inputs.
+
+Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
+
+### Measure extrema and coordinate spans
+Version boundary: Added in 3.7.0
+
+`ST_MMin` and `ST_MMax` return the minimum and maximum M coordinates. `ST_XSize`, `ST_YSize`, `ST_ZSize`, and `ST_MSize` return the spans along their respective axes.
+
+```sql
+SELECT ST_MMin(geom), ST_MMax(geom), ST_XSize(geom), ST_MSize(geom)
+FROM (VALUES ('LINESTRING ZM (0 0 1 4,3 5 7 9)'::geometry)) AS input(geom);
+```
+
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
+
+- [TIN and polyhedral surface patches](../SKILL.md#tin-and-polyhedral-surface-patches)
+
+## Converting geometry formats
 
 ### Geohash round trips
 Version boundary: Changed in 3.7.0
@@ -109,9 +120,9 @@ Version boundary: Changed in 3.7.0
 
 Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
 
-## SFCGAL
+- [GeoJSON feature IDs and dependent views](../SKILL.md#geojson-feature-ids-and-dependent-views)
 
-See [SFCGAL function name migration](../SKILL.md#sfcgal-function-name-migration).
+## SFCGAL operations
 
 ### Straight-skeleton distances in M coordinates
 Version boundary: Added in 3.5.0
@@ -141,16 +152,11 @@ PostGIS exposes scaling, translation, rotation, 3D buffering and straight-skelet
 
 Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
 
-## PostGIS 3.7.0alpha1
+- [SFCGAL function name migration](../SKILL.md#sfcgal-function-name-migration)
+
+## Geometry construction and processing in 3.7.0alpha1
 
 > **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
-
-### ST_MemCollect aggregate
-Version boundary: Removed in 3.7.0alpha1
-
-The `ST_MemCollect` aggregate is removed.
-
-Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
 
 ### SFCGAL alpha shape result
 Version boundary: Changed in 3.7.0alpha1
@@ -226,17 +232,23 @@ SELECT ST_MakePolygon(
 
 Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
 
-### NURBS curves
-Version boundary: Added in 3.7.0alpha1
+- [ST_MemCollect aggregate](../SKILL.md#st_memcollect-aggregate)
 
-PostGIS adds the `NURBSCurve` geometry type for non-uniform rational B-spline curves.
+## Geometry types and output in 3.7.0alpha1
 
-Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
 
 ### Duplicate GeoJSON property keys
 Version boundary: Changed in 3.7.0alpha1
 
 `ST_AsGeoJSON` warns when it encounters duplicate property keys.
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+
+### NURBS curves
+Version boundary: Added in 3.7.0alpha1
+
+PostGIS adds the `NURBSCurve` geometry type for non-uniform rational B-spline curves.
 
 Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
 

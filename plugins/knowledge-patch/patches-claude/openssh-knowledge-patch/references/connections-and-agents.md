@@ -9,19 +9,19 @@ Version boundary: Changed in 10.3
 
 Source: <https://www.openssh.org/txt/release-10.3>
 
-### Multiplexed remote forwarding
-Version boundary: Changed in 10.5
-
-The `ssh` client fixes a potential memory-safety error during concurrent remote-forwarding setup on a multiplexed connection.
-
-Source: <https://www.openssh.org/txt/release-10.5>
-
 ### Inspect live connections and channels
 Version boundary: Added in 10.3
 
 Enter `~I` in an interactive session to display connection information. For a multiplexing master, `ssh -O conninfo user@host` shows connection information and `ssh -O channels user@host` lists open channels.
 
 Source: <https://www.openssh.org/txt/release-10.3>
+
+### Multiplexed remote forwarding
+Version boundary: Changed in 10.5
+
+The `ssh` client fixes a potential memory-safety error during concurrent remote-forwarding setup on a multiplexed connection.
+
+Source: <https://www.openssh.org/txt/release-10.5>
 
 ### Version strings in live sessions
 Version boundary: Changed in 10.6
@@ -30,60 +30,7 @@ The `~I` connection information display now includes both local and remote SSH v
 
 Source: <https://www.openssh.com/releasenotes.html>
 
-## Forwarding and keepalives
-
-### DisableForwarding covers tunnel forwarding
-Version boundary: Changed in 10.4
-
-In `sshd_config`, `DisableForwarding yes` now overrides `PermitTunnel yes` and blocks tunnel forwarding even when explicitly enabled.
-
-Source: <https://www.openssh.com/txt/release-10.4>
-
-### Tunnel forwarding with restricted keys
-Version boundary: Changed in 10.6
-
-The `authorized_keys` option `restrict` now applies to tunnel forwarding controlled by `PermitTunnel`. `PermitTunnel` is disabled by default.
-
-Source: <https://www.openssh.com/releasenotes.html>
-
-### TCP keepalives for forwarded connections
-Version boundary: Added in 10.6
-
-In `ssh_config` and `sshd_config`, `TCPKeepAlive all` enables TCP keepalives on the SSH transport and forwarding sockets. `TCPKeepAlive yes` and `TCPKeepAlive transport` enable them on the SSH transport only.
-
-Source: <https://www.openssh.com/releasenotes.html>
-
-### Unix socket bind-mask precedence
-Version boundary: Changed in 10.6
-
-`StreamLocalBindMask` uses the first applicable setting in `ssh` and `sshd`. On the client, the setting now respects `Host` and `Match` blocks.
-
-Source: <https://www.openssh.com/releasenotes.html>
-
-## Channel and connection timeouts
-
-### `UnusedConnectionTimeout` after channel closure
-Version boundary: Changed in 10.3
-
-`sshd` starts `UnusedConnectionTimeout` only after the last channel closes. If `ChannelTimeout` closes one channel, any other open channel keeps the connection from counting as unused.
-
-Source: <https://www.openssh.org/txt/release-10.3>
-
-### Fractional channel timeouts
-Version boundary: Added in 10.6
-
-`ChannelTimeout` in `ssh_config` and `sshd_config` accepts fractional seconds, as in `ChannelTimeout session:shell=2.5s`.
-
-Source: <https://www.openssh.com/releasenotes.html>
-
-### Channel timeout matching
-Version boundary: Changed in 10.6
-
-`ssh` and `sshd` now respect a configured `ChannelTimeout` for a broad channel type such as `session` when the channel has a more specific type such as `session:shell`.
-
-Source: <https://www.openssh.com/releasenotes.html>
-
-## QoS and compression
+## QoS and connection timeouts
 
 ### Dynamic `IPQoS` marking
 Version boundary: Changed in 10.1
@@ -106,14 +53,72 @@ Version boundary: Changed in 10.3
 
 Source: <https://www.openssh.org/txt/release-10.3>
 
-### SSH transport compression
-Version boundary: Changed in 10.6
+### `UnusedConnectionTimeout` after channel closure
+Version boundary: Changed in 10.3
 
-The `Compression` option in `ssh` and `sshd` is less effective following a change that mitigates compression side-channel leaks. The release recommends application-level compression over SSH where possible.
+`sshd` starts `UnusedConnectionTimeout` only after the last channel closes. If `ChannelTimeout` closes one channel, any other open channel keeps the connection from counting as unused.
+
+Source: <https://www.openssh.org/txt/release-10.3>
+
+### TCP keepalives for forwarded connections
+Version boundary: Added in 10.6
+
+In `ssh_config` and `sshd_config`, `TCPKeepAlive all` enables TCP keepalives on the SSH transport and forwarding sockets. `TCPKeepAlive yes` and `TCPKeepAlive transport` enable them on the SSH transport only.
 
 Source: <https://www.openssh.com/releasenotes.html>
 
-## Agent sockets and forwarding
+### Fractional channel timeouts
+Version boundary: Added in 10.6
+
+`ChannelTimeout` in `ssh_config` and `sshd_config` accepts fractional seconds, as in `ChannelTimeout session:shell=2.5s`.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+### Channel timeout matching
+Version boundary: Changed in 10.6
+
+`ssh` and `sshd` now respect a configured `ChannelTimeout` for a broad channel type such as `session` when the channel has a more specific type such as `session:shell`.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+## Forwarding policy and sockets
+
+### DisableForwarding covers tunnel forwarding
+Version boundary: Changed in 10.4
+
+In `sshd_config`, `DisableForwarding yes` now overrides `PermitTunnel yes` and blocks tunnel forwarding even when explicitly enabled.
+
+Source: <https://www.openssh.com/txt/release-10.4>
+
+### Tunnel forwarding with restricted keys
+Version boundary: Changed in 10.6
+
+The `authorized_keys` option `restrict` now applies to tunnel forwarding controlled by `PermitTunnel`. `PermitTunnel` is disabled by default.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+### Unix socket bind-mask precedence
+Version boundary: Changed in 10.6
+
+`StreamLocalBindMask` uses the first applicable setting in `ssh` and `sshd`. On the client, the setting now respects `Host` and `Match` blocks.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+### Legacy platforms without file descriptor passing
+Version boundary: Changed in 10.6
+
+`sshd` forcibly disables `GatewayPorts` and `StreamLocalForwarding` on platforms that lack file descriptor passing and also require root for PTY allocation, including QNX 6 and SCO OpenServer 5. The release removes the `--disable-fd-passing` configure option and announces future removal of support for these platforms if no alternative to retaining root after authentication is found.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+## Agent lifecycle and sockets
+
+### Clear agent keys by signal
+Version boundary: Added in 10.0
+
+`ssh-agent` deletes all loaded keys when it receives `SIGUSR1`, so `kill -USR1 "$SSH_AGENT_PID"` can clear the agent without access to `SSH_AUTH_SOCK`.
+
+Source: <https://www.openssh.org/txt/release-10.0>
 
 ### Agent socket activation
 Version boundary: Added in 10.0
@@ -126,6 +131,13 @@ Source: <https://www.openssh.org/txt/release-10.0>
 Version boundary: Changed in 10.1
 
 The default local and forwarded agent sockets move from `/tmp` to `~/.ssh/agent`. On startup, `ssh-agent` cleans up stale sockets for the same host by default. `-U` skips startup cleanup, `-u` cleans up without leaving an agent running, `-uu` ignores the hostname during cleanup, and `-T` puts a local agent socket back in `/tmp`.
+
+Source: <https://www.openssh.org/txt/release-10.1>
+
+### Lifetime of agent-loaded certificates
+Version boundary: Changed in 10.1
+
+`ssh-add` sets agent-loaded certificates to expire five minutes after the certificate's own expiry time. Use `ssh-add -N` to disable this automatic lifetime.
 
 Source: <https://www.openssh.org/txt/release-10.1>
 
@@ -150,6 +162,8 @@ Version boundary: Changed in 10.6p2
 
 Source: <https://www.openssh.com/releasenotes.html>
 
+## Agent forwarding
+
 ### Agent forwarding and extension discovery
 Version boundary: Added in 10.3
 
@@ -163,19 +177,3 @@ Version boundary: Changed in 10.5
 `ssh-agent` now processes forwarded-session bindings while locked. This preserves the local-only restriction on adding PKCS#11 tokens and keeps destination restrictions on keys in effect.
 
 Source: <https://www.openssh.org/txt/release-10.5>
-
-## Keys and certificates in the agent
-
-### Clear agent keys by signal
-Version boundary: Added in 10.0
-
-`ssh-agent` deletes all loaded keys when it receives `SIGUSR1`, so `kill -USR1 "$SSH_AGENT_PID"` can clear the agent without access to `SSH_AUTH_SOCK`.
-
-Source: <https://www.openssh.org/txt/release-10.0>
-
-### Lifetime of agent-loaded certificates
-Version boundary: Changed in 10.1
-
-`ssh-add` sets agent-loaded certificates to expire five minutes after the certificate's own expiry time. Use `ssh-add -N` to disable this automatic lifetime.
-
-Source: <https://www.openssh.org/txt/release-10.1>

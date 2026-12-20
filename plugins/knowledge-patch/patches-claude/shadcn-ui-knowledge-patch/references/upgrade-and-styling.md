@@ -1,6 +1,6 @@
 # Upgrade and Styling
 
-## Tailwind v4 transition
+## Tailwind CSS v4
 
 ### Component installs in existing Tailwind v3 projects
 Version boundary: unversioned, documented as of 2026-12-20
@@ -67,7 +67,7 @@ The command overwrites existing components, so the guide recommends committing c
 
 Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-## `cn` migration
+## `cn` migration and imports
 
 ### `cn` migration for Tailwind CSS v4 projects
 Version boundary: Added in 4.20.0
@@ -98,7 +98,7 @@ export { cn } from "cn"
 
 Source: <https://ui.shadcn.com/docs/changelog>
 
-## Component migrations
+## Component and dependency migrations
 
 ### Progressive migration from Radix to Base UI
 Version boundary: unversioned, documented as of 2026-12-20

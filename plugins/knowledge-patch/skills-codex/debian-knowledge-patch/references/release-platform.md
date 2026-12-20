@@ -1,6 +1,6 @@
 # Release and platform
 
-## Release support
+## Release support and platform capabilities
 
 ### Bookworm transitions to Long Term Support
 Version boundary: Changed in Debian 12.15
@@ -16,26 +16,10 @@ Debian 13 has full Debian support until August 9, 2028, followed by Long Term Su
 
 Source: <https://www.debian.org/releases/trixie/>
 
-## Architecture compatibility and images
-
-### armel upgrade eligibility
-Version boundary: Changed in Debian 13 (trixie)
-
-Trixie is the last armel release and provides no armel installer. Existing systems can upgrade with the packaged kernel on a Raspberry Pi 1, Zero or Zero W, or with a third-party kernel.
-
-Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
-
 ### Automatic PAC and BTI on arm64
 Version boundary: Added in Debian 13 (trixie)
 
 On arm64, Debian enables Pointer Authentication (PAC) and Branch Target Identification (BTI) automatically on hardware that supports them.
-
-Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
-
-### 64-bit time_t ABI on 32-bit ARM
-Version boundary: Changed in Debian 13 (trixie)
-
-On `armel` and `armhf`, many libraries have a new 64-bit `time_t` ABI under the same SONAME, so third-party software and packages need to be rebuilt and checked for possible silent data loss.
 
 Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
 
@@ -46,18 +30,14 @@ Debian publishes Trixie images for `ppc64el` in the OpenStack (generic), PlainVM
 
 Source: <https://www.debian.org/News/2025/20250809>
 
-### ppc64el KVM guest page sizes
-Version boundary: Changed in Debian 13 (trixie)
+## Installation, rescue, and netboot
 
-On ppc64el, QEMU’s default 64 KiB guest-page setting fails with KVM on Trixie’s default kernel. Set `cap-hpt-max-page-size=4096` for guests that can use 4 KiB pages, or install `linux-image-powerpc64le-64k` on the host if the guest requires 64 KiB.
+### Installer kernel ABI
+Version boundary: Changed in Debian 12.15
 
-```sh
-kvm -machine pseries,cap-hpt-max-page-size=4096 -m 4G -hda guest.img
-```
+The Debian installer was rebuilt with Linux kernel ABI `6.1.0-50`.
 
-Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
-
-## Installation and rescue
+Source: <https://www.debian.org/News/2026/2026071102.en.html>
 
 ### HTTP Boot for installer and live images
 Version boundary: Added in Debian 13 (trixie)
@@ -65,6 +45,13 @@ Version boundary: Added in Debian 13 (trixie)
 The Debian Installer and Debian Live images can boot over HTTP on supported UEFI or U-Boot firmware. In TianoCore, open **Device Manager → Network Device List**, select the interface, then open **HTTP Boot Configuration** and enter the full URL of the Debian ISO.
 
 Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
+
+### Initial netboot installer packages
+Version boundary: Changed in Debian 13.0
+
+The initial Trixie release lacked updated `debian-installer-netboot-images` packages such as `debian-installer-13-netboot-amd64`. Debian said it would publish the updated packages through `trixie-updates` as soon as possible after 13.0.
+
+Source: <https://www.debian.org/releases/stable/errata>
 
 ### Btrfs subvolume rescue
 Version boundary: Added in Debian 13.0
@@ -87,33 +74,17 @@ The Debian Installer disables APT `cdrom:` sources when the installation medium 
 
 Source: <https://www.debian.org/News/2025/20250809>
 
-### Debian Edu installer profile selection
-Version boundary: Changed in Debian 13.8
-
-`debian-edu-install` corrects its network-card count and no longer selects `LTSP-Server` unconditionally.
-
-Source: <https://www.debian.org/News/2026/20261121>
-
-## Installer and netboot kernel ABIs
-
-### Installer kernel ABI
-Version boundary: Changed in Debian 12.15
-
-The Debian installer was rebuilt with Linux kernel ABI `6.1.0-50`.
-
-Source: <https://www.debian.org/News/2026/2026071102.en.html>
-
-### Initial netboot installer packages
-Version boundary: Changed in Debian 13.0
-
-The initial Trixie release lacked updated `debian-installer-netboot-images` packages such as `debian-installer-13-netboot-amd64`. Debian said it would publish the updated packages through `trixie-updates` as soon as possible after 13.0.
-
-Source: <https://www.debian.org/releases/stable/errata>
-
 ### Installer kernel ABI and netboot images
 Version boundary: Changed in Debian 13.1
 
 The Debian Installer uses Linux kernel ABI `6.12.43+deb13`. The `debian-installer-netboot-images` packages were also rebuilt for the point release.
+
+Source: <https://www.debian.org/News/2025/20250906>
+
+### os-release diversions from live images
+Version boundary: Changed in Debian 13.1
+
+`live-build`, `live-boot` and `init-system-helpers` now ensure that diversions of `os-release` created by `live-build` are absent on non-live systems.
 
 Source: <https://www.debian.org/News/2025/20250906>
 
@@ -159,14 +130,14 @@ The Debian installer uses Linux ABI `6.12.117+deb13`. The netboot images were re
 
 Source: <https://www.debian.org/News/2026/20261121>
 
-## Secure Boot, EFI, and GRUB
+### Debian Edu installer profile selection
+Version boundary: Changed in Debian 13.8
 
-### Secure Boot database updates with `fwupd`
-Version boundary: Added in Debian 12.15
+`debian-edu-install` corrects its network-card count and no longer selects `LTSP-Server` unconditionally.
 
-`fwupd` 2.0.20 can update the Secure Boot CA, KEK, and DBX databases. The 2013 UEFI Secure Boot CA used to sign bootloaders has expired.
+Source: <https://www.debian.org/News/2026/20261121>
 
-Source: <https://www.debian.org/News/2026/2026071102.en.html>
+## Bootloaders, Secure Boot, and firmware
 
 ### Secure Boot with systemd-boot
 Version boundary: Added in Debian 13.0
@@ -175,40 +146,17 @@ The Debian Installer now supports Secure Boot with `systemd-boot`.
 
 Source: <https://www.debian.org/News/2025/20250809>
 
-### Secure Boot shim compatibility and revocation level
-Version boundary: Changed in Debian 13.6
+### clatd service and dispatcher installation
+Version boundary: Changed in Debian 13.4
 
-`shim-signed` supports the 2023 Microsoft UEFI CA and checks for likely boot problems before installation. `shim` sets its SBAT revocation level to `2025021800`.
+The `clatd` package fixes installation of its systemd unit and corrects the NetworkManager dispatcher script's install path. It ships an example configuration and removes the obsolete dispatcher script on upgrade.
 
-Source: <https://www.debian.org/News/2026/20260711>
+Source: <https://www.debian.org/News/2026/20260314>
 
 ### GRUB detection of ZFS roots
 Version boundary: Changed in Debian 13.4
 
 Debian fixes ZFS root detection in `grub2` and the signed GRUB EFI packages for amd64, arm64, and IA32.
-
-Source: <https://www.debian.org/News/2026/20260314>
-
-### GRUB SBAT revision
-Version boundary: Changed in Debian 13.8
-
-`grub2` and the signed EFI GRUB packages for amd64, arm64, and ia32 carry a higher SBAT revision.
-
-Source: <https://www.debian.org/News/2026/20261121>
-
-### EFI variable writes at runtime
-Version boundary: Added in Debian 13.8
-
-`efivar` supports the UEFI `SetVariable` runtime service.
-
-Source: <https://www.debian.org/News/2026/20261121>
-
-## Firmware and boot media
-
-### ckb-next firmware update verification
-Version boundary: Changed in Debian 13.4
-
-`ckb-next` cryptographically verifies firmware updates.
 
 Source: <https://www.debian.org/News/2026/20260314>
 
@@ -232,3 +180,31 @@ Version boundary: Changed in Debian 13.5
 `unmkinitramfs` accepts lowercase hexadecimal digits in cpio headers, allowing it to unpack initramfs images produced by tools that write those headers.
 
 Source: <https://www.debian.org/News/2026/20260516>
+
+### Secure Boot database updates with `fwupd`
+Version boundary: Added in Debian 12.15
+
+`fwupd` 2.0.20 can update the Secure Boot CA, KEK, and DBX databases. The 2013 UEFI Secure Boot CA used to sign bootloaders has expired.
+
+Source: <https://www.debian.org/News/2026/2026071102.en.html>
+
+### Secure Boot shim compatibility and revocation level
+Version boundary: Changed in Debian 13.6
+
+`shim-signed` supports the 2023 Microsoft UEFI CA and checks for likely boot problems before installation. `shim` sets its SBAT revocation level to `2025021800`.
+
+Source: <https://www.debian.org/News/2026/20260711>
+
+### EFI variable writes at runtime
+Version boundary: Added in Debian 13.8
+
+`efivar` supports the UEFI `SetVariable` runtime service.
+
+Source: <https://www.debian.org/News/2026/20261121>
+
+### GRUB SBAT revision
+Version boundary: Changed in Debian 13.8
+
+`grub2` and the signed EFI GRUB packages for amd64, arm64, and ia32 carry a higher SBAT revision.
+
+Source: <https://www.debian.org/News/2026/20261121>

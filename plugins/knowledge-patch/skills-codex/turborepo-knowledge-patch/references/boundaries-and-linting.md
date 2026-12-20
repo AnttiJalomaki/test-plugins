@@ -1,6 +1,6 @@
 # Package Boundaries and Environment Linting
 
-## Boundary checks and imports
+## Package boundaries
 
 ### Experimental package boundaries
 Version boundary: Added in 2.4.0
@@ -37,7 +37,21 @@ Version boundary: Changed in 2.11.3
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.3>
 
-## Package and task cycles
+### Git-ignored declaration files in path alias checks
+Version boundary: Changed in 2.11.15
+
+`tsconfig` path alias checks skip TypeScript declaration files ignored by Git.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.15>
+
+### Package-local ambient module declarations
+Version boundary: Added in 2.11.15
+
+Package boundary checks recognize ambient module declarations in the package being checked.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+## Package and task graphs
 
 ### Package-cycle diagnostics
 Version boundary: Changed in 2.4.0
@@ -52,6 +66,29 @@ Version boundary: Changed in 2.9.0
 Package dependency cycles are allowed as long as the task graph is acyclic. In two mutually dependent packages, a task with no task dependencies can run, while a `build` task with `"dependsOn": ["^build"]` in both packages creates a task cycle and fails.
 
 Source: <https://turborepo.dev/blog/2-9>
+
+### Peer dependencies in the package graph
+Version boundary: Changed in 2.10.0
+
+Turborepo excludes peer dependency declarations when building the package graph.
+
+Source: <https://turborepo.dev/blog/2-10>
+
+## Import tracing
+
+### Experimental trace command
+Version boundary: Added in 2.11.12
+
+Turborepo provides an experimental `turbo trace` command. As of 2.11.13, its graph directory is subject to `cacheMaxAge` and `cacheMaxSize`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>, <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
+
+### Import kinds in `turbo trace`
+Version boundary: Changed in 2.11.15
+
+`turbo trace` distinguishes static imports, dynamic imports, `require` calls, and type-only imports.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.15>
 
 ## Environment linting
 
@@ -89,3 +126,17 @@ Biome 2.3.10 and later automatically activates the Turborepo domain based on rep
 ```
 
 Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Global configuration in the ESLint environment rule
+Version boundary: Changed in 2.11.15
+
+The `turbo/no-undeclared-env-vars` rule reads the `global` block in the Turborepo configuration.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+### Optional ESLint peer dependency
+Version boundary: Changed in 2.11.15
+
+`eslint-plugin-turbo` declares its `eslint` peer dependency as optional.
+
+Source: <https://github.com/vercel/turborepo/releases>

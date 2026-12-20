@@ -1,6 +1,6 @@
 # Images, CSS, and Assets
 
-## Image optimization configuration
+## Image optimization and configuration
 
 ### Image quality warnings
 Version boundary: Changed in 15.5.0
@@ -60,15 +60,6 @@ The image optimizer now follows up to three redirects by default. Set `images.ma
 
 Source: <https://nextjs.org/blog/next-16>
 
-### MozJPEG image optimization
-Version boundary: Added in 16.4.0
-
-Opt into MozJPEG for JPEG image optimization with `export default { experimental: { imgOptMozjpeg: true } }`.
-
-Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
-
-## AVIF image optimization
-
 ### AVIF image optimization disabled
 Version boundary: Changed in 15.5.24
 
@@ -90,7 +81,28 @@ The Image Optimization API can produce AVIF again on the 16.3 release line.
 
 Source: <https://github.com/vercel/next.js/releases/tag/v16.3.4>
 
-## Metadata, social images, and icons
+### MozJPEG image optimization
+Version boundary: Added in 16.4.0
+
+Opt into MozJPEG for JPEG image optimization with `export default { experimental: { imgOptMozjpeg: true } }`.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+### Default image pixel limit
+Version boundary: Changed in 16.6.0-canary.27
+
+The default image pixel limit is 8,192 × 8,192 pixels. AVIF uses one quarter of that pixel budget.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+### TIFF image optimization
+Version boundary: Changed in 16.6.0-canary.21
+
+The Next.js Image Optimizer bypasses optimization for TIFF inputs.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+## Metadata, image responses, and icons
 
 ### Pinterest Rich Pins
 Version boundary: Added in 15.3.0
@@ -120,7 +132,14 @@ Icon files with the same base name and different extensions, such as `app/icon.p
 
 Source: <https://nextjs.org/blog/next-16-2>
 
-## PostCSS, Lightning CSS, and Tailwind CSS
+### Default `ImageResponse` renderer
+Version boundary: Changed in 16.6.0-canary.21
+
+`ImageResponse` defaults to `resvg`.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+## CSS and PostCSS configuration
 
 ### Lightning CSS transpilation controls
 Version boundary: Added in 16.2
@@ -159,3 +178,19 @@ Version boundary: Changed in 16.4.6
 `create-next-app` pins Tailwind CSS to `4.3.3` when scaffolding a project with Tailwind CSS.
 
 Source: <https://github.com/vercel/next.js/releases/tag/v16.4.6>
+
+## Static assets
+
+### Immutable static asset reuse
+Version boundary: Added in 16.3
+
+Reuse of immutable static assets across deployments is opt-in.
+
+Source: <https://nextjs.org/blog/next-16-3>
+
+### Immutable assets in static exports
+Version boundary: Added in 16.4.0
+
+Immutable static assets are supported when the app is built with `output: 'export'`.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>

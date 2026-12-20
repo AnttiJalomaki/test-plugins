@@ -1,21 +1,190 @@
 # Automations, Templates, Assist, and AI
 
-- [Purpose-specific triggers and conditions](#purpose-specific-triggers-and-conditions)
-- [Automation and script editing](#automation-and-script-editing)
-- [Triggers conditions and targets](#triggers-conditions-and-targets)
-- [Templates and template entities](#templates-and-template-entities)
-- [Helpers and groups](#helpers-and-groups)
-- [Assist and voice control](#assist-and-voice-control)
-- [Conversation agents and AI](#conversation-agents-and-ai)
-- [Automation variables and target exclusions](../SKILL.md#automation-and-script-workflows)
-- [Legacy template platform syntax](migrations-breaking-changes.md#legacy-template-platform-syntax)
+- [Build and debug automations and scripts](#build-and-debug-automations-and-scripts)
+- [Write templates and template entities](#write-templates-and-template-entities)
+- [Configure helpers, groups, and timers](#configure-helpers-groups-and-timers)
+- [Set up Assist, voice, and AI](#set-up-assist-voice-and-ai)
 
-## Purpose-specific triggers and conditions
+## Build and debug automations and scripts
+
+### Automation and script metadata
+Version boundary: Added in 2025.1
+
+When creating or renaming an automation or script, you can set its description, category, labels, and areas in the same dialog.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### Time trigger offsets for datetime helpers
+Version boundary: Added in 2025.2
+
+An automation time trigger can apply an offset to an input datetime helper. This trigger fires 30 minutes before the helper's time.
+
+```yaml
+triggers:
+  - trigger: time
+    at:
+      - entity_id: input_datetime.departure
+        offset: "-00:30:00"
+```
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Browse media from an automation
+Version boundary: Added in 2025.3
+
+Use `media_player.browse_media` on a media player that supports browsing, and capture the result with `response_variable`.
+
+```yaml
+actions:
+  - action: media_player.browse_media
+    target:
+      entity_id: media_player.living_room
+    response_variable: media
+```
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Automation and script variable scope
+Version boundary: Changed in 2025.3
+
+The `wait` variable and variables set via `response_variable` now propagate out of an inner scope even if it contains a `variables` action. A `response_variable` set inside a `parallel` sequence now also propagates to the outer scope.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Automation and script variable assignment
+Version boundary: Changed in 2025.4
+
+An inner `variables` action can update an existing outer-scope variable and creates a previously undefined variable at the top level of the run. Use distinct names where previously isolated scopes reused the same variable name.
+
+```yaml
+actions:
+  - variables:
+      count: 1
+  - sequence:
+      - variables:
+          count: 2
+          status: ready
+  - action: persistent_notification.create
+    data:
+      message: "{{ count }} {{ status }}" # 2 ready
+```
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Template fields in the automation and script editors
+Version boundary: Changed in 2025.5
+
+An action field that contains a template opens in a code editor. The other fields in that action remain editable in the visual editor.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### YAML paste in the automation and script editors
+Version boundary: Added in 2025.5
+
+Paste YAML directly into the visual editor to convert it into editable UI blocks. An automation paste can contain the whole automation or a single trigger, condition, or action.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Discovery event for automations
+Version boundary: Changed in 2025.5
+
+Device discovery stops creating the `config_entry_discovery` persistent notification. Change automations that watched for that notification to trigger on `config_entry_discovered`.
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: config_entry_discovered
+```
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Full-screen YAML and template editors
+Version boundary: Added in 2025.7
+
+Use the maximize button in the upper-right corner of any code editor to toggle full-screen editing, including in automations, scripts, and templates.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Automation editor sidebar
+Version boundary: Changed in 2025.9
+
+Selecting a step in the automation editor opens its settings in a right sidebar. On mobile, settings open in a resizable bottom sheet, and steps can be reordered by drag and drop.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Automation editor undo and redo
+Version boundary: Added in 2025.10
+
+The automation editor can undo up to 75 editing steps and redo them with the toolbar or with Ctrl+Z and Ctrl+Y. The YAML and template editors also have toolbar buttons for undo, redo, and copy.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Keyboard paste for automation blocks
+Version boundary: Added in 2025.10
+
+After copying a trigger, condition, or action in the automation editor, select a block and press Ctrl+V to paste directly below it.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Templated webhook IDs
+Version boundary: Added in 2025.10
+
+An automation's webhook trigger can use a template for `webhook_id`.
+
+```yaml
+triggers:
+  - trigger: webhook
+    webhook_id: "{{ 'garage' ~ '-arrived' }}"
+```
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Labels targeting configuration and diagnostic entities
+Version boundary: Changed in 2025.10
+
+Actions targeting a label in an automation or script now include configuration and diagnostic entities assigned that label. Review label assignments so that only entities the action should affect carry the target label.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Repeat blocks in the automation editor
+Version boundary: Changed in 2025.10
+
+The automation editor offers **Repeat multiple times**, **Repeat until**, **Repeat while**, and **Repeat for each**. **Repeat until** checks its condition after each run, while **Repeat while** checks before each run.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Automation target picker
+Version boundary: Changed in 2025.11
+
+The target picker shows device and area context and counts the entities an action will affect. Expand a floor, area, or device to see the individual entities included in that target.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Adding building blocks in the automation editor
+Version boundary: Changed in 2025.11
+
+Open the main dialog for adding a trigger, condition, or action. Repeat, branching, and other building blocks now live on the second tab of that dialog.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
 ### Purpose-specific automation triggers and conditions
 Version boundary: Added in 2025.12
 
 The Labs preview adds triggers and conditions for domains such as Light, Climate, and Fan, plus a target-first picker for triggers, conditions, and actions that lets you browse by floor, area, and device. You can target labels or areas, so a trigger for any light turning on in an area follows changes to that area's devices.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Blueprint usage counts
+Version boundary: Added in 2025.12
+
+The Blueprints panel shows how many automations and scripts use each blueprint.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Empty JSON webhook requests
+Version boundary: Changed in 2025.12.3
+
+Sending empty JSON data to a webhook no longer raises an exception.
 
 Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
@@ -35,6 +204,13 @@ The opt-in Home Assistant Labs preview adds these triggers.
 
 Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
+### ESPHome action responses
+Version boundary: Added in 2026.1
+
+Home Assistant can receive structured JSON from ESPHome device actions using API action responses, introduced in ESPHome 2025.12. Automations can use the returned data to query device information or read sensor values on demand.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
 ### Purpose-specific calendar, person, and vacuum triggers
 Version boundary: Added in 2026.2
 
@@ -48,6 +224,13 @@ Version boundary: Added in 2026.2
 The Labs preview adds conditions for alarm panels (armed home, away, night, or vacation, disarmed, or triggered), Assist satellites (idle, listening, processing, or responding), locks (locked, unlocked, open, or jammed), media players (on, off, playing, paused, or not playing), and people and device trackers (home or not home). Other checks cover fans, sirens, and switches (on or off), climate (on, off, heating, cooling, or drying), humidifiers (on, off, humidifying, or drying), and mowers and vacuums (docked, paused, returning, an error, and either mowing or cleaning depending on the device).
 
 Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Continue on error in the visual automation editor
+Version boundary: Added in 2026.3
+
+Open an action's three-dot menu and enable **Continue on error** to let subsequent actions run if that action fails. The editor marks the action row when the option is enabled.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
 ### Cross-domain automation triggers and conditions
 Version boundary: Added in 2026.4
@@ -91,26 +274,43 @@ The Labs preview can trigger when a timer starts, pauses, restarts, is cancelled
 
 Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-### Ring doorbell event type
-Version boundary: Changed in 2026.5
+### YAML and Jinja autocomplete
+Version boundary: Added in 2026.5
 
-Update Ring automations that match `ding` to use the standard `ring` event type. The Labs preview's **Doorbell rang** trigger works with doorbell event entities that use this standard.
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
-
-### Person and device tracker home triggers and conditions
-Version boundary: Removed in 2026.5
-
-Home Assistant removes the Labs triggers `entered_home` and `left_home` and the conditions `is_home` and `is_not_home` from Person and Device Tracker. Until the cross-domain replacements arrive, use regular state triggers and conditions against `home`.
+Home Assistant's code editors offer context-aware YAML and Jinja autocomplete. Inside a template, suggestions include functions, filters, tests, and globals, as well as entity, device, area, floor, or label IDs according to the argument being edited.
 
 Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-### Labs trigger behavior options
-Version boundary: Changed in 2026.6
+### Time trigger entity mapping without an offset
+Version boundary: Changed in 2026.5.3
 
-In the opt-in purpose-specific trigger preview, `any` becomes `each`, `last` becomes `all`, and `each` is now the default. Re-select the behavior in the automation editor or replace the old values in YAML.
+A time trigger's `at` mapping can specify `entity_id` with no `offset`.
 
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+```yaml
+triggers:
+  - trigger: time
+    at:
+      entity_id: input_datetime.wake_up
+```
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Shorthand template conditions in choose actions
+Version boundary: Changed in 2026.5.3
+
+A `choose` branch can use a template directly as its `conditions` value. The patch fixes the failure that could affect all automations when this shorthand was used.
+
+```yaml
+actions:
+  - choose:
+      - conditions: "{{ is_state('sun.sun', 'below_horizon') }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: light.porch
+```
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
 ### Labs zone triggers and conditions
 Version boundary: Added in 2026.6
@@ -118,116 +318,6 @@ Version boundary: Added in 2026.6
 In the opt-in preview under **Settings** > **System** > **Labs**, trigger when a person or device tracker enters or leaves any configured zone or when the zone becomes occupied or empty. Conditions can check presence or absence in a zone and whether it is occupied or empty, and both triggers and conditions support **For**.
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Create automations and scripts from targets
-Version boundary: Added in 2026.6
-
-With the purpose-specific triggers and conditions preview enabled in Labs, start an automation or script from an entity, device, or area. Home Assistant preconfigures that target in the selected trigger, condition, or action.
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Purpose-specific automations by default
-Version boundary: Changed in 2026.7
-
-Purpose-specific triggers and conditions leave Labs and become the default starting point in the automation editor, with YAML support. Integrations, including custom ones, can supply their own triggers and conditions, and purpose-specific triggers handle `unknown` and `unavailable` in the way appropriate to that trigger.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-### Purpose-specific trigger and condition keys
-Version boundary: Changed in 2026.7
-
-The old keys no longer work. Re-select the affected trigger or condition in the automation or script editor and save, or replace its key in YAML.
-
-- Triggers: `battery.low` → `battery.became_low`, `battery.not_low` → `battery.no_longer_low`, `lawn_mower.docked` → `lawn_mower.returned_to_dock`, `schedule.turned_off` → `schedule.block_ended`, `schedule.turned_on` → `schedule.block_started`, `timer.time_remaining` → `timer.remaining_time_reached`, `update.update_became_available` → `update.became_available`, and `vacuum.docked` → `vacuum.returned_to_dock`.
-- Conditions: `climate.target_humidity` → `climate.is_target_humidity` and `climate.target_temperature` → `climate.is_target_temperature`.
-
-```yaml
-triggers:
-  - trigger: vacuum.returned_to_dock
-    target:
-      entity_id: vacuum.downstairs
-```
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-## Automation and script editing
-
-### Automation and script metadata
-Version boundary: Added in 2025.1
-
-When creating or renaming an automation or script, you can set its description, category, labels, and areas in the same dialog.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### YAML paste in the automation and script editors
-Version boundary: Added in 2025.5
-
-Paste YAML directly into the visual editor to convert it into editable UI blocks. An automation paste can contain the whole automation or a single trigger, condition, or action.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### Automation editor sidebar
-Version boundary: Changed in 2025.9
-
-Selecting a step in the automation editor opens its settings in a right sidebar. On mobile, settings open in a resizable bottom sheet, and steps can be reordered by drag and drop.
-
-Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
-
-### Automation editor undo and redo
-Version boundary: Added in 2025.10
-
-The automation editor can undo up to 75 editing steps and redo them with the toolbar or with Ctrl+Z and Ctrl+Y. The YAML and template editors also have toolbar buttons for undo, redo, and copy.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Keyboard paste for automation blocks
-Version boundary: Added in 2025.10
-
-After copying a trigger, condition, or action in the automation editor, select a block and press Ctrl+V to paste directly below it.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Repeat blocks in the automation editor
-Version boundary: Changed in 2025.10
-
-The automation editor offers **Repeat multiple times**, **Repeat until**, **Repeat while**, and **Repeat for each**. **Repeat until** checks its condition after each run, while **Repeat while** checks before each run.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Automation target picker
-Version boundary: Changed in 2025.11
-
-The target picker shows device and area context and counts the entities an action will affect. Expand a floor, area, or device to see the individual entities included in that target.
-
-Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
-
-### Adding building blocks in the automation editor
-Version boundary: Changed in 2025.11
-
-Open the main dialog for adding a trigger, condition, or action. Repeat, branching, and other building blocks now live on the second tab of that dialog.
-
-Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
-
-### Blueprint usage counts
-Version boundary: Added in 2025.12
-
-The Blueprints panel shows how many automations and scripts use each blueprint.
-
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### Continue on error in the visual automation editor
-Version boundary: Added in 2026.3
-
-Open an action's three-dot menu and enable **Continue on error** to let subsequent actions run if that action fails. The editor marks the action row when the option is enabled.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
-### YAML and Jinja autocomplete
-Version boundary: Added in 2026.5
-
-Home Assistant's code editors offer context-aware YAML and Jinja autocomplete. Inside a template, suggestions include functions, filters, tests, and globals, as well as entity, device, area, floor, or label IDs according to the argument being edited.
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
 ### Automation target counts
 Version boundary: Added in 2026.6
@@ -250,12 +340,37 @@ Use the step sidebar's **Notes** field to annotate a trigger, condition, action,
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
+### Create automations and scripts from targets
+Version boundary: Added in 2026.6
+
+With the purpose-specific triggers and conditions preview enabled in Labs, start an automation or script from an entity, device, or area. Home Assistant preconfigures that target in the selected trigger, condition, or action.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
 ### Inline YAML linting
 Version boundary: Added in 2026.6
 
 The UI's YAML editors flag syntax errors on the affected lines as you type.
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Person coordinates from a presence scanner
+Version boundary: Changed in 2026.7
+
+Person entities no longer report the home zone's coordinates when their location comes from a presence scanner associated with that zone. Check zone membership through `in_zones`.
+
+```jinja
+{{ 'near_home' in (state_attr('person.alex', 'in_zones') or []) }}
+```
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Zone counts and tracker states
+Version boundary: Changed in 2026.7
+
+Zone counts and the `persons` attribute now use each person's `in_zones`, so a person can count in several zones at once. Position-aware device trackers use the smallest containing zone for their state.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
 ### Live testing for conditions inside actions
 Version boundary: Changed in 2026.7
@@ -264,171 +379,12 @@ Live condition testing now covers conditions inside automation actions. The live
 
 Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
-### Activity details and automation traces
-Version boundary: Added in 2026.9
+### Template errors in traces
+Version boundary: Changed in 2026.7
 
-Select an Activity row to see the initiating event, intervening automations or scripts, and resulting state change with millisecond timestamps. Select a step to open its entity or go directly to the automation's trace.
+Automation and script traces now always include template errors.
 
-Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
-### Automation trace targets
-Version boundary: Changed in 2026.9
-
-An automation trace now lists the entities, devices, and areas each step targets in the same form as the automation editor.
-
-Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
-### Trace storage for automations without an ID
-Version boundary: Changed in 2026.10.1
-
-Home Assistant can store traces for automations without an ID.
-
-Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
-
-### Conditional configuration fields and blueprint inputs
-Version boundary: Added in 2026.11
-
-An integration form field can depend on another field's value. While hidden, it is optional and its value is not saved. Blueprint inputs and whole input groups can also depend on earlier answers.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
-
-### Links to exact runs in traces
-Version boundary: Added in 2026.11
-
-Use **View trace of** in a step's details or timeline to open the exact script or automation run it started, including individual repeat iterations and recursive script calls. Activity details also link each called script run to its own trace.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#follow-a-trace-into-the-script-it-called>
-
-## Triggers conditions and targets
-
-### Sentence-trigger input
-Version boundary: Added in 2025.1
-
-Automations using a sentence trigger can access the full conversation input.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### Time trigger offsets for datetime helpers
-Version boundary: Added in 2025.2
-
-An automation time trigger can apply an offset to an input datetime helper. This trigger fires 30 minutes before the helper's time.
-
-```yaml
-triggers:
-  - trigger: time
-    at:
-      - entity_id: input_datetime.departure
-        offset: "-00:30:00"
-```
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Browse media from an automation
-Version boundary: Added in 2025.3
-
-Use `media_player.browse_media` on a media player that supports browsing, and capture the result with `response_variable`.
-
-```yaml
-actions:
-  - action: media_player.browse_media
-    target:
-      entity_id: media_player.living_room
-    response_variable: media
-```
-
-Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
-
-### Discovery event for automations
-Version boundary: Changed in 2025.5
-
-Device discovery stops creating the `config_entry_discovery` persistent notification. Change automations that watched for that notification to trigger on `config_entry_discovered`.
-
-```yaml
-triggers:
-  - trigger: event
-    event_type: config_entry_discovered
-```
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### Trigger variables in a duration
-Version boundary: Changed in 2025.6
-
-A trigger's `for` template can now use values declared in `trigger_variables`.
-
-```yaml
-alias: Hall motion held
-trigger_variables:
-  hold_seconds: 30
-triggers:
-  - trigger: state
-    entity_id: binary_sensor.hall_motion
-    to: "on"
-    for:
-      seconds: "{{ hold_seconds }}"
-actions:
-  - action: persistent_notification.create
-    data:
-      message: Hall motion has been active for 30 seconds.
-```
-
-Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
-
-### Weekday filtering in time triggers
-Version boundary: Added in 2025.8
-
-Select the days on the time trigger itself to restrict when it fires. For a weekday-only schedule, set the trigger time to 07:00 and select Monday through Friday in the trigger editor.
-
-Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
-
-### Labels targeting configuration and diagnostic entities
-Version boundary: Changed in 2025.10
-
-Actions targeting a label in an automation or script now include configuration and diagnostic entities assigned that label. Review label assignments so that only entities the action should affect carry the target label.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Empty JSON webhook requests
-Version boundary: Changed in 2025.12.3
-
-Sending empty JSON data to a webhook no longer raises an exception.
-
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### Webhook helper reconfiguration
-Version boundary: Added in 2026.3
-
-The webhook helper supports reconfiguration.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
-### Webhook `local_only` values
-Version boundary: Changed in 2026.5
-
-Webhook YAML requires a boolean `local_only` value. Replace values such as `1` and `"yes"` with `true` or `false`.
-
-```yaml
-triggers:
-  - trigger: webhook
-    webhook_id: example-local-hook
-    local_only: true
-```
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
-
-### Time trigger entity mapping without an offset
-Version boundary: Changed in 2026.5.3
-
-A time trigger's `at` mapping can specify `entity_id` with no `offset`.
-
-```yaml
-triggers:
-  - trigger: time
-    at:
-      entity_id: input_datetime.wake_up
-```
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
 ### Vibration conditions
 Version boundary: Added in 2026.8
@@ -451,10 +407,17 @@ Home Assistant logs a warning if an event trigger filters on a composite device.
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-### Button helper triggers
+### Activity details and automation traces
+Version boundary: Added in 2026.9
+
+Select an Activity row to see the initiating event, intervening automations or scripts, and resulting state change with millisecond timestamps. Select a step to open its entity or go directly to the automation's trace.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Automation trace targets
 Version boundary: Changed in 2026.9
 
-Button triggers can now fire from a press on a button helper as well as a physical button.
+An automation trace now lists the entities, devices, and areas each step targets in the same form as the automation editor.
 
 Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
@@ -464,6 +427,13 @@ Version boundary: Added in 2026.9
 The Sun integration provides a condition and start and end triggers for each of golden hour, blue hour, midnight sun, and polar night. Golden and blue hour can be restricted to morning, evening, or either.
 
 Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Trace storage for automations without an ID
+Version boundary: Changed in 2026.10.1
+
+Home Assistant can store traces for automations without an ID.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
 
 ### Multiple states in a timed state condition
 Version boundary: Changed in 2026.10.2
@@ -482,6 +452,13 @@ for:
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
 
+### Links to exact runs in traces
+Version boundary: Added in 2026.11
+
+Use **View trace of** in a step's details or timeline to open the exact script or automation run it started, including individual repeat iterations and recursive script calls. Activity details also link each called script run to its own trace.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#follow-a-trace-into-the-script-it-called>
+
 ### Radon thresholds in automations
 Version boundary: Added in 2026.11
 
@@ -496,14 +473,35 @@ The update trigger fires once Home Assistant has started after an update and pro
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
 
-### Signed sun and calendar trigger offsets
-Version boundary: Changed in 2026.11
+### Multi-press and hold triggers for physical buttons
+Version boundary: Added in 2026.12
 
-For `sun.*`, `calendar.event_started`, and `calendar.event_ended`, a negative `offset` fires before the event and a positive one fires after. Flip the sign in existing YAML that sets `offset` without `offset_type` to preserve the trigger time.
+In the automation editor, target a device or area with `button.pressed` and set **Number of presses** for double, triple, or quadruple presses. Use `button.held` to start an action, set **Interval** to repeat it, use `button.hold_ended` on release, or test `button.is_being_held` in a condition. At release, ZHA supports all four for most Zigbee remotes and wall switches, and Universal Devices ISY/IoX supports all four. Lutron Caséta and OpenDisplay support `button.pressed`. Multi-press requires the button to report multiple presses, and repeats require both hold start and end. Buttons from other integrations may appear in the picker before their events work.
 
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+Source: <https://www.home-assistant.io/changelogs/>
 
-## Templates and template entities
+### Recorder state history in automations
+Version boundary: Added in 2026.12
+
+Use `recorder.get_history` in an automation or script to fetch an entity's recorded state history. This also covers entities without long-term statistics.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Scripts declined by script mode
+Version boundary: Changed in 2026.12.3
+
+`script.turn_on` no longer blocks when the script mode refuses the run.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+## Write templates and template entities
+
+### Modern YAML for template lights and switches
+Version boundary: Added in 2025.4
+
+Template lights and switches now support the Template integration's modern YAML format.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
 
 ### Template functions for lists, dictionaries, and entity lookup
 Version boundary: Added in 2025.4
@@ -515,13 +513,6 @@ Use `combine` to merge dictionaries, `flatten` to flatten a list of lists, `shuf
 ```
 
 Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
-
-### Template fields in the automation and script editors
-Version boundary: Changed in 2025.5
-
-An action field that contains a template opens in a code editor. The other fields in that action remain editable in the visual editor.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
 ### Trigger-based template switches and lights
 Version boundary: Added in 2025.5
@@ -548,6 +539,25 @@ template:
 
 Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
+### Modern YAML for template covers
+Version boundary: Added in 2025.5
+
+Define a template cover under `template:` using a `cover:` block.
+
+```yaml
+template:
+  - cover:
+      - name: Garage door
+        device_class: garage
+        state: "{{ 'open' if is_state('binary_sensor.garage_door', 'on') else 'closed' }}"
+        open_cover:
+          action: script.open_garage_door
+        close_cover:
+          action: script.close_garage_door
+```
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
 ### Device names in templates
 Version boundary: Added in 2025.5
 
@@ -565,6 +575,28 @@ Version boundary: Changed in 2025.5
 The `floor_id` and `area_id` template functions also resolve configured aliases, for example `{{ area_id('Upstairs hallway') }}` when `Upstairs hallway` is an area alias.
 
 Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Modern YAML for template fans, locks, alarm panels, and vacuums
+Version boundary: Added in 2025.6
+
+These entity types can now be defined under `template:` using modern YAML. For example, a template lock can read and control an existing lock.
+
+```yaml
+template:
+  - lock:
+      - name: Side Door Lock
+        state: "{{ is_state('lock.side_door', 'locked') }}"
+        lock:
+          action: lock.lock
+          target:
+            entity_id: lock.side_door
+        unlock:
+          action: lock.unlock
+          target:
+            entity_id: lock.side_door
+```
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
 ### Trigger-based template covers
 Version boundary: Added in 2025.6
@@ -591,6 +623,29 @@ template:
 
 Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
+### Trigger variables in a duration
+Version boundary: Changed in 2025.6
+
+A trigger's `for` template can now use values declared in `trigger_variables`.
+
+```yaml
+alias: Hall motion held
+trigger_variables:
+  hold_seconds: 30
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.hall_motion
+    to: "on"
+    for:
+      seconds: "{{ hold_seconds }}"
+actions:
+  - action: persistent_notification.create
+    data:
+      message: Hall motion has been active for 30 seconds.
+```
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
 ### Hex and Base64 template filters
 Version boundary: Added in 2025.6
 
@@ -601,13 +656,6 @@ Use `from_hex` to decode hex text to bytes. The `base64_encode` filter now accep
 ```
 
 Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
-
-### Full-screen YAML and template editors
-Version boundary: Added in 2025.7
-
-Use the maximize button in the upper-right corner of any code editor to toggle full-screen editing, including in automations, scripts, and templates.
-
-Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
 
 ### Template entity options and triggers
 Version boundary: Added in 2025.7
@@ -679,19 +727,6 @@ The Template integration can define event and update entities.
 
 Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-### Templated webhook IDs
-Version boundary: Added in 2025.10
-
-An automation's webhook trigger can use a template for `webhook_id`.
-
-```yaml
-triggers:
-  - trigger: webhook
-    webhook_id: "{{ 'garage' ~ '-arrived' }}"
-```
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
 ### SQL query templates
 Version boundary: Added in 2025.12
 
@@ -756,23 +791,6 @@ Template vacuums can expose their room segments and a `clean_segment` action so 
 
 Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-### Shorthand template conditions in choose actions
-Version boundary: Changed in 2026.5.3
-
-A `choose` branch can use a template directly as its `conditions` value. The patch fixes the failure that could affect all automations when this shorthand was used.
-
-```yaml
-actions:
-  - choose:
-      - conditions: "{{ is_state('sun.sun', 'below_horizon') }}"
-        sequence:
-          - action: light.turn_on
-            target:
-              entity_id: light.porch
-```
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
-
 ### Template device trackers
 Version boundary: Added in 2026.6
 
@@ -791,13 +809,6 @@ Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 Version boundary: Added in 2026.7
 
 Template lights can expose and control xy colors.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-### Template errors in traces
-Version boundary: Changed in 2026.7
-
-Automation and script traces now always include template errors.
 
 Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
@@ -843,10 +854,10 @@ template:
 
 Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
-### Deprecated device config entry attributes in templates
+### Shell template repairs for static commands
 Version boundary: Changed in 2026.10.1
 
-The deprecated device config entry attributes continue to work in templates.
+Static `command_line` commands no longer raise the erroneous shell template repair.
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
 
@@ -864,7 +875,7 @@ Trigger-based template entities can read variables provided by the trigger that 
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
 
-## Helpers and groups
+## Configure helpers, groups, and timers
 
 ### Generic thermostat preset selection
 Version boundary: Changed in 2025.2
@@ -902,10 +913,31 @@ Version boundary: Changed in 2025.5.3
 
 Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
+### Local Calendar scan interval
+Version boundary: Changed in 2025.6.1
+
+Local Calendar returns to its previous scan interval.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Trend unique IDs in YAML
+Version boundary: Added in 2025.7
+
+Trend sensors configured in YAML can have a unique ID.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
 ### Individual light and cover group controls
 Version boundary: Added in 2025.8
 
 Open a light or cover group's entity information dialog to see and control its individual members.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Weekday filtering in time triggers
+Version boundary: Added in 2025.8
+
+Select the days on the time trigger itself to restrict when it fires. For a weekday-only schedule, set the trigger time to 07:00 and select Monday through Friday in the trigger editor.
 
 Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
@@ -923,12 +955,47 @@ When editing a group, you can change the order of its member entities.
 
 Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
+### Bayesian setup in the UI
+Version boundary: Added in 2025.9
+
+You can set up the Bayesian integration from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Workday calendar
+Version boundary: Added in 2025.10
+
+The Workday integration provides a calendar that you can view from the calendar sidebar.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Valve groups
+Version boundary: Added in 2025.11
+
+The Group integration can combine multiple valve entities into one valve entity.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Assumed state in groups
+Version boundary: Changed in 2025.11
+
+A switch, fan, light, or cover group has an assumed state of `true` if at least one member has an assumed state.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
 ### Sensor group availability and numeric members
 Version boundary: Changed in 2026.2
 
 A sensor group is `unavailable` when every member is unavailable or missing from the state machine. For other groups, the default `ignore_non_numeric: false` calculates the configured aggregate only when every member is present and numeric, and reports `unknown` otherwise.
 
 Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Shell command reload
+Version boundary: Added in 2026.5
+
+Use the Shell command integration's reload action to read updated YAML configuration while Home Assistant is running.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
 ### Utility Meter reset schedule on rename
 Version boundary: Changed in 2026.5.3
@@ -944,12 +1011,40 @@ Utility meters whose device class does not support `total_increasing` use a comp
 
 Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
+### Person zone membership from a scanner at home
+Version boundary: Changed in 2026.6.1
+
+Person entities now propagate `in_zones` from a scanner in the home zone.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
 ### Running timer duration
 Version boundary: Added in 2026.7
 
 Edit a running timer's duration directly from its dialog, without cancelling the timer.
 
 Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Button helper triggers
+Version boundary: Changed in 2026.9
+
+Button triggers can now fire from a press on a button helper as well as a physical button.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Green Planet Energy price action
+Version boundary: Added in 2026.9
+
+Use Green Planet Energy's `get_prices` action to fetch electricity prices for a specified period.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Local to-do list storage
+Version boundary: Changed in 2026.9.2
+
+Local to-do explicitly uses UTF-8 for `.ics` storage. During setup, it repairs malformed `.ics` files with CRLF line endings.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
 
 ### Generic Thermostat cycle and cooldown rechecks
 Version boundary: Changed in 2026.10.1
@@ -958,12 +1053,40 @@ Generic Thermostat no longer delays its recheck after the minimum cycle or coold
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
 
-## Assist and voice control
+### Extending a running timer
+Version boundary: Changed in 2026.12
+
+`timer.change` can extend a running timer past its original duration. Adding 15 minutes after 10 minutes of a 45-minute timer leaves 50 minutes remaining.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Utility Meter 28-day offsets
+Version boundary: Changed in 2026.12
+
+UI-created utility meters with a 28-day offset migrate to 27 days and reset on the 28th instead of the 29th. For a later monthly reset, use `cron` in YAML. This meter resets on the 29th in months that have one.
+
+```yaml
+utility_meter:
+  monthly_energy:
+    source: sensor.grid_energy
+    cron: "0 0 29 * *"
+```
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+## Set up Assist, voice, and AI
 
 ### Default exposure of new entities to Assist
 Version boundary: Added in 2025.1
 
 Use the toggle in Voice Assistant settings to control whether newly added entities are exposed to Assist by default.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### Sentence-trigger input
+Version boundary: Added in 2025.1
+
+Automations using a sentence trigger can access the full conversation input.
 
 Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
 
@@ -985,6 +1108,27 @@ Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
 Version boundary: Added in 2025.2
 
 Assist can set a thermostat's target temperature by voice. A request such as “Set the temperature to 19 degrees” targets your area when it has its own thermostat or your floor when you have a central unit, and you can also name a specific device.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Calendar events for LLM conversation agents
+Version boundary: Added in 2025.2
+
+Expose your calendar entities to let LLM-based conversation agents retrieve today's and this week's events.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Command history for the LLM fallback
+Version boundary: Changed in 2025.2
+
+The default conversation agent and its LLM-based fallback share command history, so a follow-up handled by the fallback can refer to an earlier command handled locally.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Model Context Protocol
+Version boundary: Added in 2025.2
+
+The Model Context Protocol integration lets conversation agents use tools from external MCP servers. The Model Context Protocol Server integration exposes Home Assistant tools to external MCP clients.
 
 Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
 
@@ -1016,6 +1160,13 @@ Automations can now use `assist_satellite.start_conversation` to speak first and
 
 Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
 
+### Web search in conversation integrations
+Version boundary: Added in 2025.4
+
+The OpenAI Conversation and Google AI Conversation integrations can search the web. As of 2025.4.1, the ability to enable Google Search in the Google AI integration depends on Assist availability.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
 ### Voice Wizard setup choices
 Version boundary: Changed in 2025.4
 
@@ -1023,10 +1174,38 @@ The Voice Wizard guides setup for compatible devices based on your language, the
 
 Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
 
+### Lawn mower support in Google Assistant and HomeKit
+Version boundary: Added in 2025.4
+
+The Google Assistant and HomeKit integrations can expose lawn mower devices.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
 ### Cloud text-to-speech voice styles
 Version boundary: Added in 2025.5
 
 Home Assistant Cloud subscribers can choose text-to-speech variants with styles such as friendly, angry, sad, or whisper. Voice options also gain Assamese, both Inuktitut scripts, Oriya, Punjabi, and Latin-script Serbian.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### To-do list items for conversation agents
+Version boundary: Added in 2025.5
+
+The new to-do list tool lets LLM-based voice or chat assistants fetch the items in your to-do lists.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### PDFs in the OpenAI Conversation content action
+Version boundary: Added in 2025.5
+
+The OpenAI Conversation integration's **Generate content** action accepts PDFs, so an automation can ask it to summarize a PDF report.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Gemma models in Google Generative AI
+Version boundary: Changed in 2025.5.3
+
+Gemma models work with the Google Generative AI integration.
 
 Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
@@ -1058,176 +1237,6 @@ Version boundary: Added in 2025.7
 Voice commands can mark shopping list items as completed.
 
 Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
-
-### Streaming Cloud text-to-speech
-Version boundary: Added in 2025.8
-
-Home Assistant Cloud voices can start generating speech before the full AI response is ready.
-
-Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
-
-### English fuzzy matching in Assist
-Version boundary: Added in 2025.9
-
-The default non-LLM agent supports fuzzy intent matching for English voice pipelines only.
-
-Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
-
-### Assist volume and fan-speed intents
-Version boundary: Added in 2025.9
-
-Built-in voice intents can change the volume of active media players and control fan speeds.
-
-Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
-
-### Punctuation in Assist entity names
-Version boundary: Changed in 2025.9.1
-
-The default Assist agent recognizes entity names that contain punctuation.
-
-Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
-
-### Two wake words per voice satellite
-Version boundary: Added in 2025.10
-
-ESPHome-based voice satellites can expose a second wake word and an associated Assist pipeline on the device page. Assign each wake word its own assistant to use different languages or different local and cloud pipelines on the same device.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Assist confirmation for commands in the satellite's area
-Version boundary: Changed in 2025.10
-
-When every action from a voice command takes place in the voice satellite's own area, Assist plays a short beep in place of the spoken confirmation. This applies to assistants without AI.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Assist lawn mower intents
-Version boundary: Added in 2025.10
-
-Lawn mower entities support the start mowing and dock intents for voice control.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Stopping covers and valves through Google Assistant
-Version boundary: Changed in 2025.12.4
-
-The Google Assistant integration treats a cover or valve as running when its state is assumed or its position is reported, so Google Assistant can stop it.
-
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### Experimental Android wake word detection
-Version boundary: Added in 2026.3
-
-On Android, open **Settings** → **Companion App** → **Assist for Android** and turn on **Enable wake word detection**. The app detects **Okay Nabu**, **Hey Jarvis**, or **Hey Mycroft** locally and can open Assist even when the phone is locked. Only the fastest nearby satellite responds, including when several Android devices are listening. Continuous detection affects battery life, and automations can start or stop it through Companion notification commands.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
-### Assist removal of to-do items
-Version boundary: Added in 2026.3
-
-Ask Assist to remove an item from a to-do list using the new remove-item intent.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
-### Voice commands for vacuum area cleaning
-Version boundary: Added in 2026.4
-
-Assist can now send a supported vacuum to a mapped area with a voice command such as “Clean the kitchen.”
-
-Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
-
-### Assist conversation details on desktop
-Version boundary: Added in 2026.4
-
-In the desktop web interface only, expand **Show details** on an LLM-powered Assist response to inspect its thinking steps and its tool calls, arguments, and results.
-
-Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
-
-### Wyoming satellite announcement protocols
-Version boundary: Changed in 2026.6.2
-
-FFmpeg playback for Wyoming satellite announcements accepts only a restricted set of protocols.
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Wyoming pipeline errors
-Version boundary: Changed in 2026.7.2
-
-An error in a Wyoming satellite pipeline no longer triggers an automatic pipeline restart.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-### Assist from Quick search
-Version boundary: Added in 2026.8
-
-Start an Assist command directly from Quick search.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
-
-### Experimental Cloud speech-to-text
-Version boundary: Added in 2026.9
-
-Home Assistant Cloud subscribers can opt in to an experimental speech-to-text engine in **Settings** → **System** → **Labs**. The test may be temporary and retains the guarantee that audio is neither logged, stored, nor used for training.
-
-Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
-### Entity display names and voice aliases
-Version boundary: Changed in 2026.11
-
-Dashboard cards, badges, and rows without a name now show the device name followed by the entity name. Rename the device to change its entities' shared prefix, set a card name to override the display, or enable **Main entity of the device** to use the device name and area for its primary entity. The migration carries over user-set names and retains any changed display name as a voice alias and in `friendly_name` until the name is changed. Deprecation of `friendly_name` is planned.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-## Conversation agents and AI
-
-### Calendar events for LLM conversation agents
-Version boundary: Added in 2025.2
-
-Expose your calendar entities to let LLM-based conversation agents retrieve today's and this week's events.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Command history for the LLM fallback
-Version boundary: Changed in 2025.2
-
-The default conversation agent and its LLM-based fallback share command history, so a follow-up handled by the fallback can refer to an earlier command handled locally.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Model Context Protocol
-Version boundary: Added in 2025.2
-
-The Model Context Protocol integration lets conversation agents use tools from external MCP servers. The Model Context Protocol Server integration exposes Home Assistant tools to external MCP clients.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Web search in conversation integrations
-Version boundary: Added in 2025.4
-
-The OpenAI Conversation and Google AI Conversation integrations can search the web. As of 2025.4.1, the ability to enable Google Search in the Google AI integration depends on Assist availability.
-
-Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
-
-### To-do list items for conversation agents
-Version boundary: Added in 2025.5
-
-The new to-do list tool lets LLM-based voice or chat assistants fetch the items in your to-do lists.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### PDFs in the OpenAI Conversation content action
-Version boundary: Added in 2025.5
-
-The OpenAI Conversation integration's **Generate content** action accepts PDFs, so an automation can ask it to summarize a PDF report.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### Gemma models in Google Generative AI
-Version boundary: Changed in 2025.5.3
-
-Gemma models work with the Google Generative AI integration.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
 ### Ollama thinking option
 Version boundary: Added in 2025.7
@@ -1294,12 +1303,40 @@ The OpenAI Conversation integration supports camera and file attachments.
 
 Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
+### Streaming Cloud text-to-speech
+Version boundary: Added in 2025.8
+
+Home Assistant Cloud voices can start generating speech before the full AI response is ready.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
 ### Object selectors in OpenAI structured output
 Version boundary: Changed in 2025.8.3
 
 OpenAI Conversation correctly converts object selectors used in structured AI Task output.
 
 Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### English fuzzy matching in Assist
+Version boundary: Added in 2025.9
+
+The default non-LLM agent supports fuzzy intent matching for English voice pipelines only.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Assist volume and fan-speed intents
+Version boundary: Added in 2025.9
+
+Built-in voice intents can change the volume of active media players and control fan speeds.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Punctuation in Assist entity names
+Version boundary: Changed in 2025.9.1
+
+The default Assist agent recognizes entity names that contain punctuation.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
 ### AI Task image generation
 Version boundary: Added in 2025.10
@@ -1321,6 +1358,48 @@ actions:
 
 Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
+### Two wake words per voice satellite
+Version boundary: Added in 2025.10
+
+ESPHome-based voice satellites can expose a second wake word and an associated Assist pipeline on the device page. Assign each wake word its own assistant to use different languages or different local and cloud pipelines on the same device.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Assist confirmation for commands in the satellite's area
+Version boundary: Changed in 2025.10
+
+When every action from a voice command takes place in the voice satellite's own area, Assist plays a short beep in place of the spoken confirmation. This applies to assistants without AI.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Assist lawn mower intents
+Version boundary: Added in 2025.10
+
+Lawn mower entities support the start mowing and dock intents for voice control.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Google Assistant SDK text commands
+Version boundary: Changed in 2025.10.2
+
+The Google Assistant SDK exposes the `google_assistant_sdk.send_text_command` action again.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### ElevenLabs speech-to-text
+Version boundary: Added in 2025.11
+
+ElevenLabs can now serve as a speech-to-text provider.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### VoIP announcement error recovery
+Version boundary: Changed in 2025.11.3
+
+The VoIP integration resets its state if an announcement encounters an error.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
 ### AI conversation diagnostics
 Version boundary: Added in 2025.12
 
@@ -1332,6 +1411,13 @@ Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 Version boundary: Added in 2025.12
 
 The Anthropic integration provides AI Task entities for automations and scripts that use the AI Task action.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Stopping covers and valves through Google Assistant
+Version boundary: Changed in 2025.12.4
+
+The Google Assistant integration treats a cover or valve as running when its state is assumed or its position is reported, so Google Assistant can stop it.
 
 Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
@@ -1349,12 +1435,40 @@ OpenAI, Ollama, Open Router, and Cloud conversation tool results can serialize `
 
 Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
+### Experimental Android wake word detection
+Version boundary: Added in 2026.3
+
+On Android, open **Settings** → **Companion App** → **Assist for Android** and turn on **Enable wake word detection**. The app detects **Okay Nabu**, **Hey Jarvis**, or **Hey Mycroft** locally and can open Assist even when the phone is locked. Only the fastest nearby satellite responds, including when several Android devices are listening. Continuous detection affects battery life, and automations can start or stop it through Companion notification commands.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Assist removal of to-do items
+Version boundary: Added in 2026.3
+
+Ask Assist to remove an item from a to-do list using the new remove-item intent.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
 ### Anthropic structured tool outputs
 Version boundary: Added in 2026.3
 
 The Anthropic integration supports native structured outputs for tool calls on models 4.5 and newer.
 
 Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Voice commands for vacuum area cleaning
+Version boundary: Added in 2026.4
+
+Assist can now send a supported vacuum to a mapped area with a voice command such as “Clean the kitchen.”
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Assist conversation details on desktop
+Version boundary: Added in 2026.4
+
+In the desktop web interface only, expand **Show details** on an LLM-powered Assist response to inspect its thinking steps and its tool calls, arguments, and results.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
 ### OpenAI Conversation GPT-5.4 models
 Version boundary: Added in 2026.4
@@ -1363,12 +1477,40 @@ The OpenAI Conversation integration supports GPT-5.4 and GPT-5.4-pro, including 
 
 Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
+### Alexa Devices playback and voice events
+Version boundary: Added in 2026.6
+
+Echo devices can expose media player entities with playback, volume, and mute controls. The integration also exposes an event entity for heard voice commands that automations can react to.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
 ### Web fetch for conversation agents
 Version boundary: Added in 2026.6
 
 Conversation agents configured through the `anthropic` integration can use the web fetch tool to retrieve live web content.
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Wyoming satellite announcement protocols
+Version boundary: Changed in 2026.6.2
+
+FFmpeg playback for Wyoming satellite announcements accepts only a restricted set of protocols.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Room cleaning from Google Assistant
+Version boundary: Added in 2026.7
+
+Use Google Assistant to send a robot vacuum to a specific room.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Wyoming pipeline errors
+Version boundary: Changed in 2026.7.2
+
+An error in a Wyoming satellite pipeline no longer triggers an automatic pipeline restart.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
 ### LiteLLM conversation agents
 Version boundary: Added in 2026.8
@@ -1384,10 +1526,24 @@ Connect a local llama.cpp server or another OpenAI-compatible endpoint as a conv
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
+### Assist from Quick search
+Version boundary: Added in 2026.8
+
+Start an Assist command directly from Quick search.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
 ### LLM tool names in custom prompts
 Version boundary: Changed in 2026.9
 
 LLM tool names now start with the domain of the integration that provides them, followed by two underscores. Update literal names in custom prompts, for example from `GetLiveContext` to `homeassistant__GetLiveContext` and from `HassTurnOn` to `intent__HassTurnOn`.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Experimental Cloud speech-to-text
+Version boundary: Added in 2026.9
+
+Home Assistant Cloud subscribers can opt in to an experimental speech-to-text engine in **Settings** → **System** → **Labs**. The test may be temporary and retains the guarantee that audio is neither logged, stored, nor used for training.
 
 Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
@@ -1411,3 +1567,38 @@ Version boundary: Added in 2026.11
 Administrators can attach the KNX LLM API to a conversation agent or the MCP server to expose tools for the telegram store, project file, and data point types.
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#your-ai-assistant-can-help-troubleshoot>
+
+### Alexa Devices voice events after reload
+Version boundary: Changed in 2026.11.2
+
+Reloading Alexa Devices no longer replays the last voice command as a voice event.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Home Assistant Link in settings
+Version boundary: Changed in 2026.12
+
+Look for **Home Assistant Link** in Settings and voice assistant setup, and for **off-site backups** where the UI previously showed cloud backups. Existing subscriptions and features carry over automatically, and YAML, automations, and scripts continue to use the `cloud` domain.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### ESPHome voice satellite timer lists
+Version boundary: Added in 2026.12
+
+Each ESPHome voice satellite exposes its voice timers in a timer list entity. Start, extend, pause, or cancel timers in automations, in the entity dialog, or on a **Timer list** dashboard card, and use completion in automations. Reloading ESPHome clears active and paused timers. They are held in memory and also disappear on restart.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Assist command scope
+Version boundary: Changed in 2026.12
+
+Delayed commands such as “turn off the lights in five minutes” work from any Assist device, and a broadcast can target an area or floor. A voice satellite now looks in its own area first for a generic command such as “turn on the light,” even if a matching entity name exists elsewhere.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Administrative AI tools
+Version boundary: Added in 2026.12
+
+The administrator-only **Home Assistant** tool set can now add discovered integrations and helpers, edit integration options and registry entries, change home and Energy settings, and inspect automation definitions and traces, statistics, repairs, and installed apps. These tools can make changes without confirmation. Use **Device control** for a separate everyday assistant.
+
+Source: <https://www.home-assistant.io/changelogs/>

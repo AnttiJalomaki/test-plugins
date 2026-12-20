@@ -1,5 +1,21 @@
 # Collections, geospatial queries, and streams
 
+## Lists
+
+### No-op LTRIM
+Version boundary: Changed in 7.2.12
+
+`LTRIM` skips the key-modification signal when it removes zero elements.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+
+### Out-of-range LSET indexes
+Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
+
+On 64-bit builds, `LSET` rejects out-of-range indexes with an index-out-of-range error.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
 ## Sets and sorted sets
 
 ### Weighted sorted-set intersections
@@ -48,22 +64,6 @@ Version boundary: Changed in 9.2.0
 `OBJECT ENCODING` reports `btree` for large sorted sets that previously used the `skiplist` encoding.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-## Lists
-
-### No-op LTRIM
-Version boundary: Changed in 7.2.12
-
-`LTRIM` skips the key-modification signal when it removes zero elements.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
-
-### Out-of-range LSET indexes
-Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
-
-On 64-bit builds, `LSET` rejects out-of-range indexes with an index-out-of-range error.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
 ## Geospatial queries
 

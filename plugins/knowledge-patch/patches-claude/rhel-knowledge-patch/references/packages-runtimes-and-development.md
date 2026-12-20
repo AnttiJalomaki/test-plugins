@@ -1,6 +1,6 @@
 # Packages, Runtimes, and Development
 
-## Registration and DNF transactions
+## Registration and repository metadata
 
 ### Feature selection during registration
 Version boundary: Added in 10.0
@@ -16,24 +16,10 @@ DNF skips filelists by default and loads them when a command needs them or inclu
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Weak dependencies on package upgrades
+### Repository metadata produced by createrepo_c
 Version boundary: Changed in 10.0
 
-`exclude_from_weak_autodetect` now defaults to `true` in `/etc/dnf/dnf.conf`. DNF, PackageKit, and microdnf install newly recommended packages on upgrade while leaving previously unmet weak dependencies uninstalled.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### DNF removal by exact RPM name
-Version boundary: Changed in 10.0
-
-`dnf remove-n NAME` matches only RPM package names. A package that declares `NAME` only in `Provides` is left installed, including on repeated runs.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### DNF removal commands with no matches
-Version boundary: Changed in 10.0
-
-`dnf remove --duplicates` and `dnf remove --oldinstallonly` now exit with status `0` and leave stderr empty when there are no duplicate packages or older install-only packages, respectively.
+`createrepo_c` now defaults to zstd compression, emits group metadata only once in compressed form, and makes SQLite metadata opt-in through `--database` or `sqliterepo_c`. For RHEL 7 YUM clients that need group metadata, use `modifyrepo_c` to produce the old layout.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
@@ -51,12 +37,12 @@ With EPEL enabled, DNF Automatic now resolves the EPEL metalink using the system
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Repository metadata, RPM databases, and signatures
+## Package transactions and the RPM database
 
-### Repository metadata produced by createrepo_c
+### Weak dependencies on package upgrades
 Version boundary: Changed in 10.0
 
-`createrepo_c` now defaults to zstd compression, emits group metadata only once in compressed form, and makes SQLite metadata opt-in through `--database` or `sqliterepo_c`. For RHEL 7 YUM clients that need group metadata, use `modifyrepo_c` to produce the old layout.
+`exclude_from_weak_autodetect` now defaults to `true` in `/etc/dnf/dnf.conf`. DNF, PackageKit, and microdnf install newly recommended packages on upgrade while leaving previously unmet weak dependencies uninstalled.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
@@ -66,6 +52,43 @@ Version boundary: Changed in 10.0
 The RPM database moved from `/var/lib/rpm` to `/usr/lib/sysimage/rpm`. A system snapshot that includes `/usr` now includes the RPM database for rollback.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### DNF removal by exact RPM name
+Version boundary: Changed in 10.0
+
+`dnf remove-n NAME` matches only RPM package names. A package that declares `NAME` only in `Provides` is left installed, including on repeated runs.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### DNF removal commands with no matches
+Version boundary: Changed in 10.0
+
+`dnf remove --duplicates` and `dnf remove --oldinstallonly` now exit with status `0` and leave stderr empty when there are no duplicate packages or older install-only packages, respectively.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+## RPM builds, signing, and verification
+
+### Multilib RPM build configuration
+Version boundary: Deprecated in 10.0
+
+`multilib-rpm-config` will be removed in RHEL 11. Use native RPM build tools to create RPM packages.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### RPM dependency generators defined in a spec file
+Version boundary: Added in 10.1
+
+Set `%_local_file_attrs` to a colon-separated list of local attribute names and define their generator macros in the spec. The attributes apply while that spec is built.
+
+```spec
+Source1: foobar.sh
+%define _local_file_attrs foobar
+%define __foobar_path .*
+%define __foobar_provides %{SOURCE1}
+```
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
 ### Original package digests in the RPM database
 Version boundary: Added in 10.1
@@ -104,28 +127,7 @@ A signature whose algorithm is disallowed by system policy is classified as `NOT
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## RPM builds, toolchains, and APIs
-
-### RPM dependency generators defined in a spec file
-Version boundary: Added in 10.1
-
-Set `%_local_file_attrs` to a colon-separated list of local attribute names and define their generator macros in the spec. The attributes apply while that spec is built.
-
-```spec
-Source1: foobar.sh
-%define _local_file_attrs foobar
-%define __foobar_path .*
-%define __foobar_provides %{SOURCE1}
-```
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Multilib RPM build configuration
-Version boundary: Deprecated in 10.0
-
-`multilib-rpm-config` will be removed in RHEL 11. Use native RPM build tools to create RPM packages.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+## Compilers and development tools
 
 ### IBM Power long double ABI
 Version boundary: Changed in 10.0
@@ -155,7 +157,7 @@ Version boundary: Added in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Language runtimes and databases
+## Language runtimes
 
 ### Node.js 24 package and binary names
 Version boundary: Added in 10.1
@@ -178,6 +180,8 @@ Install `java-21-ibm-semeru-certified-jdk-devel` from the Supplementary reposito
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
+## Database packages
+
 ### MariaDB 11.8 installation and upgrade
 Version boundary: Added in 10.2
 
@@ -192,6 +196,11 @@ PostgreSQL 18 is available and enables data-page checksums by default. When upgr
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Related tasks
+## Editor selection
 
-- [Transient DNF on image-mode hosts](installation-and-image-mode.md#transient-dnf-on-image-mode-hosts), [EUS repository release selection](compatibility-lifecycle-and-support.md#eus-repository-release-selection)
+### vi command selection
+Version boundary: Changed in 10.2
+
+When both `vim-minimal` and `vim-enhanced` are installed, `vi` launches the minimal editor. Run `vim` to start the enhanced editor.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>

@@ -1,8 +1,15 @@
 # COPY, Backup, and Maintenance
 
-See [PostgreSQL 19 Beta 3 release availability](migration-and-compatibility.md#august-2026-release-availability) for prerelease information.
+See also [Standard string syntax and old dumps](../SKILL.md#standard-string-syntax-and-old-dumps).
 
-## COPY and restore
+## COPY and restore scripts
+
+### Restricted psql restores
+Version boundary: Added in 17.6
+
+`pg_dump` emits `\restrict` before data from the source server in SQL restore scripts. In `psql`, restricted mode blocks subsequent meta-commands while it is active.
+
+Source: postgres-17.6.md
 
 ### CSV end markers
 Version boundary: Changed in 18.0
@@ -18,14 +25,14 @@ The `WHERE` clause of `COPY FROM` cannot reference system columns.
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
-### Restricted psql restores
-Version boundary: Added in 17.6
+### JSON export with `COPY`
+Version boundary: unversioned, documented as of 2026-12-21
 
-`pg_dump` emits `\restrict` before data from the source server in SQL restore scripts. In `psql`, restricted mode blocks subsequent meta-commands while it is active.
+`COPY TO` supports JSON output, for example `COPY (SELECT 1 AS id) TO STDOUT WITH (FORMAT json);`.
 
-Source: postgres-17.6.md
+Source: <https://www.postgresql.org/about/featurematrix/>
 
-## Backup
+## Base backups
 
 ### Client decompression in `pg_basebackup`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -34,7 +41,7 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: <https://www.postgresql.org/about/featurematrix/>
 
-## Vacuum, repacking, and relation files
+## Vacuum, repacking, and storage
 
 ### Concurrent table repacking
 Version boundary: Added in 19.0

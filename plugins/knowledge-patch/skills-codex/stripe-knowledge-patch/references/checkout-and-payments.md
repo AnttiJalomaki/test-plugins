@@ -1,86 +1,5 @@
 # Checkout and Payments
 
-[Node SDK changes for Checkout](node-sdk.md#checkout-sessions-and-payment-links) and [payment methods and records](node-sdk.md#payment-methods-payment-records-and-refunds).
-
-## Stripe.js and Elements
-
-### Synchronous Checkout initialization
-Version boundary: Changed in 2025-09-30.clover
-
-`initCheckout` is now synchronous, so you can mount Elements earlier.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### Stripe.js Checkout initialization names
-Version boundary: Changed in 2026-03-25.dahlia
-
-Use `stripe.initCheckoutElements(...)` in place of `stripe.initCheckout(...)` and `stripe.createEmbeddedCheckoutPage(...)` in place of `stripe.initEmbeddedCheckout(...)`.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Removed Stripe.js methods
-Version boundary: Removed in 2026-03-25.dahlia
-
-Stripe.js removes deprecated Payment Intent, Setup Intent, and Sources methods.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Checkout Session UI mode values
-Version boundary: Changed in 2026-03-25.dahlia
-
-The Checkout Session API changes its `ui_mode` enum values.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Awaiting Elements updates
-Version boundary: Changed in 2026-03-25.dahlia
-
-`elements.update()` returns a Promise. Code that depends on the update completing can use `await elements.update(options)`.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Payment Element radios configuration
-Version boundary: Removed in 2026-03-25.dahlia
-
-`options.layout.radios` no longer accepts boolean values.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Address Element state formatting
-Version boundary: Changed in 2026-03-25.dahlia
-
-The Address Element defaults to Latin-formatted characters for the state field returned by `getValue()` and in change events.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Contact Details Element
-Version boundary: Changed in 2026-05-27.dahlia
-
-The Link Authentication Element is now the Contact Details Element. It can collect email in Checkout Sessions.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Saved payment methods in Elements
-Version boundary: Changed in 2025-09-30.clover
-
-Enabling saved payment methods on the Checkout Session now also enables them in Elements. The Elements initialization call no longer requires a separate opt-in.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### Client secret reuse in Elements
-Version boundary: Changed in 2025-09-30.clover
-
-When initializing Elements, reuse of an Intent's client secret is blocked in certain Intent states.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### Postal code collection for card payments
-Version boundary: Changed in 2025-09-30.clover
-
-Checkout and the Payment Element no longer automatically collect postal codes for card payments in Canada, the United Kingdom, and Puerto Rico.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
 ## Checkout Sessions and Payment Links
 
 ### Checkout line item descriptions
@@ -89,13 +8,6 @@ Version boundary: Changed in 2024-09-30.acacia
 Checkout's `LineItem.description` is optional.
 
 Source: <https://docs.stripe.com/changelog/acacia>
-
-### Checkout subscription creation
-Version boundary: Changed in 2025-03-31.basil
-
-A Checkout Session in subscription mode creates the subscription after the customer completes payment. Customers can still change billing details after their first payment attempt.
-
-Source: <https://docs.stripe.com/changelog/basil>
 
 ### Checkout shipping option updates
 Version boundary: Added in 2025-03-31.basil
@@ -139,13 +51,6 @@ The Payment Links update endpoint can change shipping options, consent collectio
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-### Billing cycle anchors in Checkout
-Version boundary: Added in 2026-06-24.dahlia
-
-You can configure the billing cycle anchor when creating a Checkout Session in subscription mode.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
 ### Managed Payments in Checkout and Payment Links
 Version boundary: Added in 2026-04-22.dahlia
 
@@ -160,10 +65,10 @@ In public preview, Checkout Sessions can calculate and collect surcharges automa
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-### Pending invoice item intervals in Checkout
-Version boundary: Added in 2026-03-25.dahlia
+### Checkout Session UI mode values
+Version boundary: Changed in 2026-03-25.dahlia
 
-When creating a subscription through Checkout, you can configure the billing interval for pending invoice items on the Checkout Session.
+The Checkout Session API changes its `ui_mode` enum values.
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
@@ -174,33 +79,112 @@ Checkout Session creation parameters drop `line_items[].dynamic_tax_rates`. The 
 
 Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-## Payment method selection and reuse
+### Card funding types in Checkout
+Version boundary: Added in 2026-08-26.dahlia
 
-### Payment method exclusions
-Version boundary: Added in 2025-09-30.clover
-
-Checkout Sessions and PaymentIntents can explicitly exclude payment methods.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### SetupIntent payment method exclusions
-Version boundary: Added in 2025-10-29.clover
-
-SetupIntents can explicitly exclude payment methods.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### Allowed payment method types on Intents
-Version boundary: Added in 2026-07-29.dahlia
-
-PaymentIntents and SetupIntents accept `allowed_payment_method_types`. Stripe silently drops incompatible methods from the list based on currency, amount, and customer context.
+Checkout Sessions can filter cards by funding type, for example to block prepaid cards or accept only credit cards for subscription payments.
 
 Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Connect settings on existing Payment Links
+Version boundary: Added in 2026-08-26.dahlia
+
+Connect platforms can update application fees, destination charges, and on-behalf-of settings on an existing Payment Link.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+## Stripe.js and Elements
+
+### Saved payment methods in Elements
+Version boundary: Changed in 2025-09-30.clover
+
+Enabling saved payment methods on the Checkout Session now also enables them in Elements. The Elements initialization call no longer requires a separate opt-in.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Client secret reuse in Elements
+Version boundary: Changed in 2025-09-30.clover
+
+When initializing Elements, reuse of an Intent's client secret is blocked in certain Intent states.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Postal code collection for card payments
+Version boundary: Changed in 2025-09-30.clover
+
+Checkout and the Payment Element no longer automatically collect postal codes for card payments in Canada, the United Kingdom, and Puerto Rico.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Synchronous Checkout initialization
+Version boundary: Changed in 2025-09-30.clover
+
+`initCheckout` is now synchronous, so you can mount Elements earlier.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Contact Details Element
+Version boundary: Changed in 2026-05-27.dahlia
+
+The Link Authentication Element is now the Contact Details Element. It can collect email in Checkout Sessions.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Stripe.js Checkout initialization names
+Version boundary: Changed in 2026-03-25.dahlia
+
+Use `stripe.initCheckoutElements(...)` in place of `stripe.initCheckout(...)` and `stripe.createEmbeddedCheckoutPage(...)` in place of `stripe.initEmbeddedCheckout(...)`.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Removed Stripe.js methods
+Version boundary: Removed in 2026-03-25.dahlia
+
+Stripe.js removes deprecated Payment Intent, Setup Intent, and Sources methods.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Awaiting Elements updates
+Version boundary: Changed in 2026-03-25.dahlia
+
+`elements.update()` returns a Promise. Code that depends on the update completing can use `await elements.update(options)`.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Payment Element radios configuration
+Version boundary: Removed in 2026-03-25.dahlia
+
+`options.layout.radios` no longer accepts boolean values.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Address Element state formatting
+Version boundary: Changed in 2026-03-25.dahlia
+
+The Address Element defaults to Latin-formatted characters for the state field returned by `getValue()` and in change events.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+## Payment method selection, setup, and reuse
+
+### Confirmation Token fields
+Version boundary: Added in 2024-09-30.acacia
+
+Confirmation Tokens can expose a CVC token. Their payment method preview can include the customer ID.
+
+Source: <https://docs.stripe.com/changelog/acacia>
 
 ### Local payment methods
 Version boundary: Added in 2024-09-30.acacia
 
 Payment Links can offer Multibanco, Twint, and Zip, and Billing supports Multibanco. Twint is available in the PaymentMethodConfiguration API, and Girocard can appear as a PaymentMethod brand or network.
+
+Source: <https://docs.stripe.com/changelog/acacia>
+
+### Transaction and mandate error codes
+Version boundary: Added in 2024-09-30.acacia
+
+An error code identifies transactions that exceed a limit. A separate code identifies invalid mandate reference prefixes for Bacs Direct Debit and SEPA Direct Debit payments.
 
 Source: <https://docs.stripe.com/changelog/acacia>
 
@@ -232,10 +216,24 @@ New Zealand BECS Direct Debit is available as a local payment method, including 
 
 Source: <https://docs.stripe.com/changelog/basil>
 
+### Payment method exclusions
+Version boundary: Added in 2025-09-30.clover
+
+Checkout Sessions and PaymentIntents can explicitly exclude payment methods.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
 ### Decline codes for local payment methods
 Version boundary: Changed in 2025-09-30.clover
 
 The set of decline codes changes for Alma, Amazon Pay, Billie, Satispay, and South Korean payment methods.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### SetupIntent payment method exclusions
+Version boundary: Added in 2025-10-29.clover
+
+SetupIntents can explicitly exclude payment methods.
 
 Source: <https://docs.stripe.com/changelog/clover>
 
@@ -246,10 +244,24 @@ When creating or updating a PaymentIntent for a US bank account payment, you can
 
 Source: <https://docs.stripe.com/changelog/clover>
 
+### Allowed payment method types on Intents
+Version boundary: Added in 2026-07-29.dahlia
+
+PaymentIntents and SetupIntents accept `allowed_payment_method_types`. Stripe silently drops incompatible methods from the list based on currency, amount, and customer context.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
 ### Future usage for Samsung Pay and PAYCO
 Version boundary: Added in 2026-07-29.dahlia
 
 Samsung Pay and PAYCO support `setup_future_usage=none` to indicate that you don’t intend to reuse the payment method.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Recurring Pix payments
+Version boundary: Added in 2026-04-22.dahlia
+
+Subscriptions can use Pix for recurring payments from customers in Brazil.
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
@@ -267,26 +279,33 @@ FPX `bank` fields accept `bnp_paribas`, `citibank`, and `mbsb_bank` in PaymentMe
 
 Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-## Confirmation, capture, charges, and refunds
+### Billie and Satispay payments
+Version boundary: Added in 2025-03-31.basil
 
-### Confirmation Token fields
-Version boundary: Added in 2024-09-30.acacia
+This release adds Billie and Satispay as supported payment methods.
 
-Confirmation Tokens can expose a CVC token. Their payment method preview can include the customer ID.
+Source: <https://docs.stripe.com/changelog/basil>
 
-Source: <https://docs.stripe.com/changelog/acacia>
+### Standard payment method error codes
+Version boundary: Added in 2026-08-26.dahlia
+
+Standardized error codes cover authentication failures, expired payment methods, incorrect postal codes, and restricted payment methods across payment method types, countries, and regions.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Explicit payment method types on Intents
+Version boundary: Removed in 2026-08-26.dahlia
+
+The API removes support for setting `payment_method_types` on PaymentIntents and SetupIntents. Use dynamic payment methods, `excluded_payment_method_types`, or `allowed_payment_method_types`.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+## Charges, capture, refunds, and payment records
 
 ### Charge and payer details
 Version boundary: Added in 2024-09-30.acacia
 
 Charges can expose `authorization_code` and can report the payer's country for Klarna payments. BLIK payments can identify the unique payer.
-
-Source: <https://docs.stripe.com/changelog/acacia>
-
-### Transaction and mandate error codes
-Version boundary: Added in 2024-09-30.acacia
-
-An error code identifies transactions that exceed a limit. A separate code identifies invalid mandate reference prefixes for Bacs Direct Debit and SEPA Direct Debit payments.
 
 Source: <https://docs.stripe.com/changelog/acacia>
 
@@ -318,6 +337,13 @@ A submitted stablecoin payment can report `processing`.
 
 Source: <https://docs.stripe.com/changelog/clover>
 
+### Payment Records for externally processed payments
+Version boundary: Added in 2025-10-29.clover
+
+Use Payment Records and Payment Attempt Records to report externally processed payments in the same ledger as payments processed by Stripe. Invoices and Credit Notes can use Payment Records.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
 ### Stablecoin refund references
 Version boundary: Added in 2025-10-29.clover
 
@@ -332,10 +358,24 @@ Charges for bank debit payments can include the expected debit date so you can s
 
 Source: <https://docs.stripe.com/changelog/clover>
 
+### Boleto tax IDs on Payment Records
+Version boundary: Changed in 2026-02-25.clover
+
+The Boleto tax ID in Payment Record payment method details can be `null`.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
 ### Refund customer and payment method references
 Version boundary: Added in 2026-07-29.dahlia
 
 The Refund object exposes `customer`, `customer_account`, and `payment_method` directly.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Payment Record listing
+Version boundary: Added in 2026-07-29.dahlia
+
+The list endpoint returns both on-Stripe and off-Stripe payments. It supports pagination and filters for creation date and processor type.
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
@@ -346,29 +386,6 @@ Card payment method details can expose a transaction link ID assigned by Masterc
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-## Payment Records
-
-### Payment Records for externally processed payments
-Version boundary: Added in 2025-10-29.clover
-
-Use Payment Records and Payment Attempt Records to report externally processed payments in the same ledger as payments processed by Stripe. Invoices and Credit Notes can use Payment Records.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### Boleto tax IDs on Payment Records
-Version boundary: Changed in 2026-02-25.clover
-
-The Boleto tax ID in Payment Record payment method details can be `null`.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### Payment Record listing
-Version boundary: Added in 2026-07-29.dahlia
-
-The list endpoint returns both on-Stripe and off-Stripe payments. It supports pagination and filters for creation date and processor type.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
 ### Card properties on Payment Records
 Version boundary: Changed in 2026-03-25.dahlia
 
@@ -376,7 +393,21 @@ Payment Records change their card property requirements and add 3D Secure authen
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-## PaymentIntent line items and enhanced card data
+## Payment line items
+
+### Klarna line item and subscription references
+Version boundary: Added in 2025-10-29.clover
+
+PaymentIntents can include line item references and a subscription reference for Klarna payments.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Payment line item arithmetic validation
+Version boundary: Added in 2026-01-28.clover
+
+You can opt out of strict arithmetic validation for payment line items.
+
+Source: <https://docs.stripe.com/changelog/clover>
 
 ### PaymentIntent line-item request fields
 Version boundary: unversioned, documented as of 2026-12-20
@@ -431,23 +462,28 @@ Card networks receive up to 25 alphanumeric characters without spaces from `paym
 
 Source: <https://stripe.com/docs/payments/payment-line-items>
 
-### Klarna line item and subscription references
-Version boundary: Added in 2025-10-29.clover
-
-PaymentIntents can include line item references and a subscription reference for Klarna payments.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### Payment line item arithmetic validation
-Version boundary: Added in 2026-01-28.clover
-
-You can opt out of strict arithmetic validation for payment line items.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
 ### Line-item arithmetic errors
 Version boundary: unversioned, documented as of 2026-12-20
 
 An amount mismatch normally returns HTTP 400. With `amount_details[enforce_arithmetic_validation]=false`, the request proceeds and returns `amount_details.error` (code `amount_details_amount_mismatch` for mismatched totals), and line items with arithmetic errors are withheld from card networks and can’t qualify for L2/L3 savings.
+
+Source: <https://stripe.com/docs/payments/payment-line-items>
+
+### PaymentIntent shipping and order discounts
+Version boundary: unversioned, documented as of 2026-12-21
+
+On a PaymentIntent with line items, use `amount_details[shipping]` for the origin postal code, destination postal code, and shipping amount, and `amount_details[discount_amount]` for an order-level discount.
+
+```bash
+curl https://api.stripe.com/v1/payment_intents -u "$STRIPE_SECRET_KEY:" \
+  -d amount=1000 -d currency=usd \
+  -d 'amount_details[line_items][0][product_name]=Widget' \
+  -d 'amount_details[line_items][0][unit_cost]=1000' \
+  -d 'amount_details[line_items][0][quantity]=1' \
+  -d 'amount_details[shipping][from_postal_code]=94110' \
+  -d 'amount_details[shipping][to_postal_code]=94117' \
+  -d 'amount_details[shipping][amount]=100' \
+  -d 'amount_details[discount_amount]=100'
+```
 
 Source: <https://stripe.com/docs/payments/payment-line-items>

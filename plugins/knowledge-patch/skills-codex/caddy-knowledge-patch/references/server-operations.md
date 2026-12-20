@@ -1,6 +1,107 @@
 # Server operations
 
-## Listeners and networking
+## Startup, reloads, and shutdown
+
+### Automatic Go memory limit
+Version boundary: Changed in 2.10.0
+
+Caddy sets `GOMEMLIMIT` automatically on `caddy run`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
+
+### Starting on IPv6-only hosts
+Version boundary: Changed in 2.11.4
+
+`caddy start` can launch the server on a host with only IPv6 connectivity.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### Windows service notifications
+Version boundary: Added in 2.11.0-beta.2
+
+Caddy reports status and errors when running as a Windows service.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### Configuration reload with SIGUSR1
+Version boundary: Added in 2.11.1
+
+`SIGUSR1` can reload configuration only if Caddy initially loaded it from a file specified on the command line and the configuration has never changed through the admin API.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### Graceful exit after reloads
+Version boundary: Changed in 2.11.6
+
+Graceful shutdown now waits for servers still draining from earlier configurations. Long-lived responses that started before a reload can finish during shutdown.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
+
+### Unix socket cleanup after reloads
+Version boundary: Changed in 2.11.7
+
+When a reload moves a listener or the admin endpoint off a Unix socket, Caddy immediately closes the old socket and removes its file.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.7>
+
+### Health checks during shutdown delay
+Version boundary: unversioned, documented as of 2026-12-20
+
+A server scheduled to stop continues serving during `shutdown_delay`, including when a config change removes it. During that delay, `{http.shutting_down}` is true and `{http.time_until_shutdown}` counts down to the grace period, when the server stops accepting new connections.
+
+```caddyfile
+{
+    shutdown_delay 30s
+}
+
+example.com {
+    @draining {
+        path /health-check
+        vars {http.shutting_down} true
+    }
+    respond @draining "Draining in {http.time_until_shutdown}" 503
+    respond "OK"
+}
+```
+
+Source: <https://caddyserver.com/docs/caddyfile/options#shutdown-delay>
+
+### Storage cleanup scheduling
+Version boundary: unversioned, documented as of 2026-12-20
+
+Caddy cleans storage at process startup and schedules subsequent scans using `storage_clean_interval` (default `24h`), measured from the preceding scan's start. It skips the next scheduled scan if the preceding scan took at least half the interval.
+
+Source: <https://caddyserver.com/docs/caddyfile/options#storage-clean-interval>
+
+## Listeners and forwarded addresses
+
+### HTTP/3 on Unix sockets
+Version boundary: Changed in 2.9.1
+
+Caddy disables HTTP/3 on Unix-domain listeners.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.1>
+
+### HTTP/3 on low-MTU links
+Version boundary: Changed in 2.11.6
+
+HTTP/3 can now run over Tailscale and other low-MTU links because Caddy uses a smaller initial QUIC packet.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
+
+### Named socket activation
+Version boundary: Added in 2.11.1
+
+Caddy listeners can bind to socket-activated descriptors by name.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### Binding privileged ports on Linux
+Version boundary: Changed in 2.11.8
+
+When `CAP_NET_BIND_SERVICE` is permitted but inactive, Caddy raises it just for the bind. Packagers can use `setcap cap_net_bind_service=+p ./caddy`. Caddy honors the kernel's `ip_unprivileged_port_start` threshold.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
 ### Built-in PROXY protocol listener wrapper
 Version boundary: Added in 2.7.0
@@ -23,65 +124,56 @@ Place `proxy_protocol` before the `tls` wrapper. PROXY metadata can replace the 
 
 Source: <https://caddyserver.com/docs/caddyfile/options#proxy-protocol>
 
-### HTTP/3 on Unix sockets
-Version boundary: Changed in 2.9.1
+### Right-to-left forwarded IP parsing
+Version boundary: Added in 2.8
 
-Caddy disables HTTP/3 on Unix-domain listeners.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.1>
-
-### TCP keepalive probes
-Version boundary: Changed in 2.10.1
-
-Caddy applies the configured keepalive interval to accepted HTTP connections and uses the configured probe interval for upstream proxy connections. A negative HTTP server keepalive interval disables TCP keepalive.
-
-Source: <https://github.com/caddyserver/caddy/releases>
-
-### Named socket activation
-Version boundary: Added in 2.11.1
-
-Caddy listeners can bind to socket-activated descriptors by name.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
-
-### HTTP server TCP keepalive settings
-Version boundary: Added in 2.11.1
-
-Use `keepalive_idle` to set the idle time before TCP keepalive probing starts and `keepalive_count` to set the maximum number of unanswered probes.
+With `trusted_proxies` enabled, Caddy uses the first untrusted IP in the forwarded header, scanning left to right by default. Enable `trusted_proxies_strict` to scan from the right, as recommended for proxies that append addresses to `X-Forwarded-For`.
 
 ```caddyfile
 {
     servers {
-        keepalive_idle 1m
-        keepalive_count 5
+        trusted_proxies static 192.0.2.0/24
+        trusted_proxies_strict
+    }
+}
+```
+
+Source: <https://caddyserver.com/docs/caddyfile/options#trusted-proxies-strict>
+
+### Forwarded headers from Unix socket peers
+Version boundary: Added in 2.11.1
+
+Enable `trusted_proxies_unix` to trust `X-Forwarded-*` headers on connections accepted through Unix sockets.
+
+```caddyfile
+{
+    servers {
+        trusted_proxies_unix
     }
 }
 ```
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
 
-### Starting on IPv6-only hosts
-Version boundary: Changed in 2.11.4
+## Request validation
 
-`caddy start` can launch the server on a host with only IPv6 connectivity.
+See [Request header size](../SKILL.md#request-header-size), [Exceptions for dotted and underscored request headers](../SKILL.md#exceptions-for-dotted-and-underscored-request-headers), and [Server-wide allowance for underscored request headers](../SKILL.md#server-wide-allowance-for-underscored-request-headers).
 
-Source: <https://github.com/caddyserver/caddy/releases>
+### Empty Host check
+Version boundary: Changed in 2.11.2
 
-### HTTP/3 on low-MTU links
-Version boundary: Changed in 2.11.6
+Caddy applies its empty `Host` check only to HTTP/1.1 requests.
 
-HTTP/3 can now run over Tailscale and other low-MTU links because Caddy uses a smaller initial QUIC packet.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
 
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
-
-### Binding privileged ports on Linux
+### Request host validation
 Version boundary: Changed in 2.11.8
 
-When `CAP_NET_BIND_SERVICE` is permitted but inactive, Caddy raises it just for the bind. Packagers can use `setcap cap_net_bind_service=+p ./caddy`. Caddy honors the kernel's `ip_unprivileged_port_start` threshold.
+Requests with invalid or dots-only hostnames receive HTTP 400 before routing on every HTTP protocol.
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
-## Request header limits and timeouts
+## Timeouts and TCP keepalive
 
 ### Default request header timeout
 Version boundary: Changed in 2.9.0
@@ -89,31 +181,6 @@ Version boundary: Changed in 2.9.0
 The HTTP server now gives clients one minute by default to finish sending request headers.
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
-
-### Request header size
-Version boundary: Changed in 2.11.6
-
-The default request header limit is now 16 KiB, down from Go's 1 MB default. Requests above the limit receive HTTP 431. Use the `max_header_size` server option to raise it.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
-
-### Exceptions for dotted and underscored request headers
-Version boundary: Changed in 2.11.6
-
-Caddy now drops request headers with dots in their names by default. Use `expected_dot_headers` and `expected_underscore_headers` to keep specific field names.
-
-```caddyfile
-{
-    servers {
-        expected_dot_headers X.App-Trace
-        expected_underscore_headers X_Legacy_ID
-    }
-}
-```
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
-
-## Request-body and response idle deadlines
 
 ### Idle request-body reads and response writes
 Version boundary: Changed in 2.11.6
@@ -147,7 +214,30 @@ A per-route `timeouts` directive overrides server-wide `read_body_idle` and `wri
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
-## Admin API and configuration reloads
+### TCP keepalive probes
+Version boundary: Changed in 2.10.1
+
+Caddy applies the configured keepalive interval to accepted HTTP connections and uses the configured probe interval for upstream proxy connections. A negative HTTP server keepalive interval disables TCP keepalive.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### HTTP server TCP keepalive settings
+Version boundary: Added in 2.11.1
+
+Use `keepalive_idle` to set the idle time before TCP keepalive probing starts and `keepalive_count` to set the maximum number of unanswered probes.
+
+```caddyfile
+{
+    servers {
+        keepalive_idle 1m
+        keepalive_count 5
+    }
+}
+```
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+## Admin API and configuration validation
 
 ### Admin API over Unix sockets
 Version boundary: Changed in 2.10.0
@@ -156,26 +246,12 @@ The admin API skips the HTTP `Host` check on Unix-domain sockets.
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
 
-### Configuration reload with SIGUSR1
-Version boundary: Added in 2.11.1
-
-`SIGUSR1` can reload configuration only if Caddy initially loaded it from a file specified on the command line and the configuration has never changed through the admin API.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
-
 ### Cross-origin admin API requests
 Version boundary: Changed in 2.11.1
 
 The admin API now blocks cross-origin requests sent in `no-cors` mode.
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
-
-### Unique configuration object IDs
-Version boundary: Changed in 2.11.2
-
-Caddy checks that `@id` values are unique within the configuration.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
 
 ### Admin API load errors
 Version boundary: Changed in 2.11.6
@@ -184,13 +260,6 @@ Version boundary: Changed in 2.11.6
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
-### Unix socket cleanup after reloads
-Version boundary: Changed in 2.11.7
-
-When a reload moves a listener or the admin endpoint off a Unix socket, Caddy immediately closes the old socket and removes its file.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.7>
-
 ### Remote admin permission entries
 Version boundary: Changed in 2.11.8
 
@@ -198,56 +267,23 @@ Remote admin `access_control` allows a request if any matching permission entry 
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
-## Graceful shutdown and storage
+### Unique configuration object IDs
+Version boundary: Changed in 2.11.2
 
-### Graceful exit after reloads
+Caddy checks that `@id` values are unique within the configuration.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
+
+### Stricter configuration validation
 Version boundary: Changed in 2.11.6
 
-Graceful shutdown now waits for servers still draining from earlier configurations. Long-lived responses that started before a reload can finish during shutdown.
+Caddy rejects duplicate named routes or `forward_auth` `uri` subdirectives, invalid `weighted_round_robin` weights, and non-integer `browse` `file_limit` values. It also rejects duplicate or ambiguous `map` inputs, malformed `map` destination placeholders, and module paths with ambiguous `@` version separators.
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
-### Health checks during shutdown delay
-Version boundary: unversioned, documented as of 2026-12-20
+### Stricter configuration validation
+Version boundary: Changed in 2.11.8
 
-A server scheduled to stop continues serving during `shutdown_delay`, including when a config change removes it. During that delay, `{http.shutting_down}` is true and `{http.time_until_shutdown}` counts down to the grace period, when the server stops accepting new connections.
+Caddy rejects unknown TLS `curves`, `protocol_min` and `protocol_max` names, out-of-range `ip_mask` sizes, `basic_auth` usernames that collide after placeholder expansion, and ports longer than 11 characters. A matcher set accepts one `expression` line. Combine multiple conditions with `&&`.
 
-```caddyfile
-{
-    shutdown_delay 30s
-}
-
-example.com {
-    @draining {
-        path /health-check
-        vars {http.shutting_down} true
-    }
-    respond @draining "Draining in {http.time_until_shutdown}" 503
-    respond "OK"
-}
-```
-
-Source: <https://caddyserver.com/docs/caddyfile/options#shutdown-delay>
-
-### Storage cleanup scheduling
-Version boundary: unversioned, documented as of 2026-12-20
-
-Caddy cleans storage at process startup and schedules subsequent scans using `storage_clean_interval` (default `24h`), measured from the preceding scan's start. It skips the next scheduled scan if the preceding scan took at least half the interval.
-
-Source: <https://caddyserver.com/docs/caddyfile/options#storage-clean-interval>
-
-## Go memory limit and Windows service notifications
-
-### Automatic Go memory limit
-Version boundary: Changed in 2.10.0
-
-Caddy sets `GOMEMLIMIT` automatically on `caddy run`.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
-
-### Windows service notifications
-Version boundary: Added in 2.11.0-beta.2
-
-Caddy reports status and errors when running as a Windows service.
-
-Source: <https://github.com/caddyserver/caddy/releases>
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>

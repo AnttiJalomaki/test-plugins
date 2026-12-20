@@ -1,13 +1,6 @@
 # Configuration, networking, and cache
 
-## Precedence, includes, and paths
-
-### Relative paths in command-line configuration
-Version boundary: unversioned, documented as of 2026-12-20
-
-Cargo resolves relative paths supplied by environment variables or `--config KEY=VALUE` from the working directory. With `--config <path>`, the base for paths defined in the file is two levels up from the file itself, so `build.target-dir = "out"` in `./cfg/ci.toml` points to `./out`.
-
-Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+## Configuration files and precedence
 
 ### Configuration merging for programs and arguments
 Version boundary: Changed in 1.86.0
@@ -59,7 +52,14 @@ When merging configuration through `include`, Cargo resolves relative `[env]` pa
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Configured environment variables
+### Relative paths in command-line configuration
+Version boundary: unversioned, documented as of 2026-12-20
+
+Cargo resolves relative paths supplied by environment variables or `--config KEY=VALUE` from the working directory. With `--config <path>`, the base for paths defined in the file is two levels up from the file itself, so `build.target-dir = "out"` in `./cfg/ci.toml` points to `./out`.
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+
+## Environment variables and aliases
 
 ### Cargo home in configured environment variables
 Version boundary: Changed in 1.69.0
@@ -74,6 +74,51 @@ Version boundary: Changed in 1.71.0
 Cargo rejects `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` in the configuration file’s `[env]` table.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Overriding built-in short aliases
+Version boundary: unversioned, documented as of 2026-12-20
+
+User aliases may override the built-in short aliases `b`, `r`, `t`, and `c`.
+
+```toml
+[alias]
+b = "build --release"
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Build jobs and dependency information
+
+### Resetting configured build parallelism
+Version boundary: Added in 1.72.0
+
+Set `build.jobs` to `"default"` to restore Cargo’s default parallelism after an earlier configuration sets a job count.
+
+```toml
+[build]
+jobs = "default"
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Negative build job counts
+Version boundary: unversioned, documented as of 2026-12-20
+
+A negative `build.jobs` value is added to the number of logical CPUs to set the compiler process limit. For example, `build.jobs = -2` sets a limit of six on a machine with eight logical CPUs. The configured value should not be zero.
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+
+### Relative paths in dependency information files
+Version boundary: unversioned, documented as of 2026-12-20
+
+`build.dep-info-basedir` strips a path prefix from dep-info file entries. Setting it to `"."` in `.cargo/config.toml` strips the parent of `.cargo` from paths that start there.
+
+```toml
+[build]
+dep-info-basedir = "."
+```
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
 ## Terminal output and progress
 
@@ -129,28 +174,7 @@ With `term.progress.term-integration` enabled, Cargo now detects terminal progre
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Parallel build jobs
-
-### Resetting configured build parallelism
-Version boundary: Added in 1.72.0
-
-Set `build.jobs` to `"default"` to restore Cargo’s default parallelism after an earlier configuration sets a job count.
-
-```toml
-[build]
-jobs = "default"
-```
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Negative build job counts
-Version boundary: unversioned, documented as of 2026-12-20
-
-A negative `build.jobs` value is added to the number of logical CPUs to set the compiler process limit. For example, `build.jobs = -2` sets a limit of six on a machine with eight logical CPUs. The configured value should not be zero.
-
-Source: <https://doc.rust-lang.org/cargo/reference/config.html>
-
-## Git fetching and SSH
+## Git fetching and SSH known hosts
 
 ### Skipping Git dependency submodules
 Version boundary: Changed in 1.63.0
@@ -163,20 +187,6 @@ Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 Version boundary: Changed in 1.85.0
 
 When `net.git-fetch-with-cli = true`, Cargo sets `GIT_DIR` so Git CLI fetching works with bare repositories.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### SSH known-hosts patterns
-Version boundary: Added in 1.89.0
-
-Cargo now supports `*` and `?` in SSH known-hosts host patterns, such as `git-?.example.com`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Reqwest Git backend for Cargo as a library
-Version boundary: Added in 1.90.0
-
-Applications that use Cargo as a library can now use `gix` with its `reqwest` backend.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -194,6 +204,13 @@ The unstable `-Zgit` feature supports shallow fetches when using the Git CLI bac
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
+### SSH known-hosts patterns
+Version boundary: Added in 1.89.0
+
+Cargo now supports `*` and `?` in SSH known-hosts host patterns, such as `git-?.example.com`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
 ### Negated SSH known-hosts patterns
 Version boundary: Changed in 1.95.0
 
@@ -201,14 +218,14 @@ Cargo now parses negated host patterns in `net.known_hosts` correctly, so a know
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## HTTP requests, proxies, and TLS
+### Reqwest Git backend for Cargo as a library
+Version boundary: Added in 1.90.0
 
-### Retry delays for registry rate limits
-Version boundary: Changed in 1.89.0
-
-When a registry responds with HTTP 429, Cargo honors the `Retry-After` header.
+Applications that use Cargo as a library can now use `gix` with its `reqwest` backend.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## HTTP proxies and TLS
 
 ### HTTP proxy fallback order
 Version boundary: unversioned, documented as of 2026-12-20
@@ -236,7 +253,7 @@ Cargo's `http.ssl-version` configuration can select a TLS version or set minimum
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Credentials
+## Credentials and providers
 
 ### Credential file selection
 Version boundary: Changed in 1.68
@@ -260,7 +277,7 @@ global-credential-providers = ["cargo:token", "local-store"]
 
 Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-## Dependency cache and cleanup
+## Dependency cache
 
 ### Dependency cache path changes
 Version boundary: Changed in 1.85.0

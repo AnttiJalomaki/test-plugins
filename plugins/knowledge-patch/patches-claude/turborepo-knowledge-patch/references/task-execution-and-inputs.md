@@ -1,27 +1,21 @@
 # Task execution and inputs
 
-## Running and selecting tasks
+## Task definitions and CLI invocations
 
-### Passthrough arguments for package tasks
-Version boundary: Changed in 2.5.0
+### Task descriptions
+Version boundary: Added in 2.8.0
 
-Tasks selected with `package#task` receive passthrough arguments.
+A task in `turbo.json` can have an optional `description` string. Descriptions are informational and have no effect on task execution.
 
-Source: <https://turborepo.dev/blog/turbo-2-5>
+```json
+{
+  "tasks": {
+    "build": { "description": "Compiles TypeScript and bundles the application" }
+  }
+}
+```
 
-### Tasks omitted by filters
-Version boundary: Changed in 2.5.0
-
-When a filter omits a requested task, the run skips that task without raising an error for the omission.
-
-Source: <https://turborepo.dev/blog/turbo-2-5>
-
-### Windows task execution
-Version boundary: Changed in 2.10.0
-
-Windows tasks receive `ComSpec` and `PATHEXT` by default. Interactive tasks on Windows use a pseudoterminal (PTY).
-
-Source: <https://turborepo.dev/blog/2-10>
+Source: <https://turborepo.dev/blog/2-8>
 
 ### Leading flags with implicit runs
 Version boundary: Changed in 2.10.13
@@ -37,6 +31,13 @@ CLI options that support repetition can again be passed more than once in an inv
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.2>
 
+### Task tags
+Version boundary: Added in 2.11.6
+
+Task tags participate in configuration inheritance, and the CLI can select tasks by tag. `turbo query` can expose and filter tags on both tasks and packages.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>
+
 ### Turbo commands in root tasks
 Version boundary: Changed in 2.11.10
 
@@ -44,14 +45,9 @@ Root tasks can invoke non-recursive Turbo commands.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
 
-### Root JavaScript dependency scope
-Version boundary: Changed in 2.11.13
+## Task execution, dependencies, and shutdown
 
-Root JavaScript dependencies apply only to JavaScript tasks and root tasks.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
-
-## Task dependencies and shutdown
+See [Deprecated parallel flag](../SKILL.md#deprecated-parallel-flag) and [Daemon use in runs and Watch Mode](../SKILL.md#daemon-use-in-runs-and-watch-mode).
 
 ### Sidecar tasks
 Version boundary: Added in 2.5.0
@@ -75,6 +71,20 @@ Use `turbo run test --continue=dependencies-successful` to continue after failur
 
 Source: <https://turborepo.dev/blog/turbo-2-5>
 
+### Passthrough arguments for package tasks
+Version boundary: Changed in 2.5.0
+
+Tasks selected with `package#task` receive passthrough arguments.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
+
+### Tasks omitted by filters
+Version boundary: Changed in 2.5.0
+
+When a filter omits a requested task, the run skips that task without raising an error for the omission.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
+
 ### Shutdown on SIGHUP
 Version boundary: Changed in 2.6.0
 
@@ -82,17 +92,17 @@ Turborepo shuts down gracefully on `SIGHUP`.
 
 Source: <https://turborepo.dev/blog/turbo-2-6>
 
-### Deprecated parallel flag
-Version boundary: Deprecated in 2.9.0
-
-For long-running tasks that need to run together, migrate from `--parallel` to `persistent` and `with` in `turbo.json`.
-
-Source: <https://turborepo.dev/blog/2-9>
-
 ### Graceful task shutdown
 Version boundary: Changed in 2.10.0
 
 Turborepo automatically forwards Ctrl+C, `SIGINT`, or `SIGTERM` to tasks and waits for them to exit so their cleanup can finish. Press Ctrl+C again to force exit.
+
+Source: <https://turborepo.dev/blog/2-10>
+
+### Windows task execution
+Version boundary: Changed in 2.10.0
+
+Windows tasks receive `ComSpec` and `PATHEXT` by default. Interactive tasks on Windows use a pseudoterminal (PTY).
 
 Source: <https://turborepo.dev/blog/2-10>
 
@@ -146,13 +156,6 @@ Version boundary: Changed in 2.8.0
 Watch Mode supports non-root volumes on macOS.
 
 Source: <https://turborepo.dev/blog/2-8>
-
-### Daemon use in runs and Watch Mode
-Version boundary: Removed in 2.9.0
-
-`turbo run` and `turbo watch` no longer use the daemon. The `--daemon` and `--no-daemon` flags, the `TURBO_DAEMON` environment variable, and the `daemon` configuration key are deprecated.
-
-Source: <https://turborepo.dev/blog/2-9>
 
 ### Watch Mode in single-package workspaces
 Version boundary: Changed in 2.9.0
@@ -299,7 +302,14 @@ With the corresponding future flag enabled, executable permissions contribute to
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-## Native tasks
+## Native workspaces and task commands
+
+### Cargo-only repositories
+Version boundary: Added in 2.10.6
+
+Experimental Cargo support covers Cargo-only repositories and infers Cargo workspace tasks. It also provides crate-scoped verification tasks.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.6>
 
 ### pytest task discovery
 Version boundary: Added in 2.10.10
@@ -315,6 +325,41 @@ Turborepo provides a native formatting task for Cargo workspaces.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
 
+### uv workspace support
+Version boundary: Added in 2.10.8
+
+Turborepo can discover uv workspaces, run native uv tasks, watch workspace changes, and prune uv workspaces. It also hashes uv lockfile dependency closures.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
+
+### Experimental native Go workspaces
+Version boundary: Added in 2.10.13
+
+Turborepo can discover Go workspaces, track Go changes, and plan pruning for Go workspaces. It provides native Go task tables with input and output contracts, and task caching accounts for external dependency resolution and the Go toolchain environment.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Cargo root packages
+Version boundary: Added in 2.10.13
+
+Turborepo can discover Cargo packages declared in the root `Cargo.toml`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Cargo tasks without compiler identity
+Version boundary: Changed in 2.10.13
+
+Cargo tasks can still run when Turborepo cannot identify the compiler. Turborepo explains why Cargo task caching is disabled or why a Cargo library build is uncached.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### uv workspace metadata
+Version boundary: Changed in 2.10.13
+
+Turborepo uses uv workspace metadata when resolving workspace membership.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
 ### Python virtual environments
 Version boundary: Added in 2.10.13
 
@@ -322,17 +367,24 @@ Turborepo supports Python virtual environments for native Python tasks.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
-### Native task listings
-Version boundary: Changed in 2.10.13
-
-Task listings include tasks provided by native toolchains.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
-
 ### Per-toolchain task commands
 Version boundary: Added in 2.11.0
 
 The task `command` field can override the command Turborepo runs for a toolchain. A Rust workspace can use a command override to run its tests through nextest.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Cargo workspace commands
+Version boundary: Added in 2.11.0
+
+Experimental Cargo workspace support includes `turbo watch` and `turbo prune`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Cargo workspace package name
+Version boundary: Changed in 2.11.0
+
+With experimental Cargo workspace support, you must declare a name for the workspace package.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
@@ -349,3 +401,24 @@ Version boundary: Changed in 2.11.0
 Experimental Go workspace support runs formatting and verification per module. Go task outputs follow Go's default binary output paths.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Secondary Go workspace files
+Version boundary: Changed in 2.11.4
+
+In experimental Go workspaces, Turborepo rejects secondary `go.work` files only when Go reads them for workspace members.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
+
+### Root JavaScript dependency scope
+Version boundary: Changed in 2.11.13
+
+Root JavaScript dependencies apply only to JavaScript tasks and root tasks.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
+
+### Package-specific toolchain commands
+Version boundary: Changed in 2.11.15
+
+When a task defines a per-toolchain command map, Turborepo resolves the command against each package's own toolchain.
+
+Source: <https://github.com/vercel/turborepo/releases>

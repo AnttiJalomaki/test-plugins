@@ -1,113 +1,6 @@
 # Interactive Operations
 
-## Multi Round-Trip Requests
-
-### Multi Round-Trip Requests and result types
-Version boundary: Added in 2026-07-28
-
-Multi Round-Trip Requests replace server-initiated requests such as `roots/list`, `sampling/createMessage`, and `elicitation/create` with an `InputRequiredResult` carrying `inputRequests`, and the client retries the original request with `inputResponses`. All results require `resultType`, set to `"input_required"` for interim results or `"complete"` for ordinary results, and clients must treat an omitted field from an earlier-protocol server as `"complete"`.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
-## Progress and completion
-
-### Descriptive progress updates
-Version boundary: Added in 2025-03-26
-
-A `ProgressNotification` can include a `message` field to report a descriptive status update.
-
-Source: <https://modelcontextprotocol.io/specification/2025-03-26/changelog>
-
-### Completion capability
-Version boundary: Added in 2025-03-26
-
-Servers can use the `completions` capability to explicitly advertise support for argument autocompletion suggestions.
-
-Source: <https://modelcontextprotocol.io/specification/2025-03-26/changelog>
-
-### Context-aware completion requests
-Version boundary: Added in 2025-06-18
-
-`CompletionRequest` can carry previously resolved variables in `context` so completion can use those values.
-
-Source: <https://modelcontextprotocol.io/specification/2025-06-18/changelog>
-
-## Tools and resources
-
-### Structured tool results and text fallback
-Version boundary: Added in 2025-06-18
-
-A tool can return a JSON object in `structuredContent` and, when it does, should also serialize the same JSON into a text block in `content` for older clients. If the tool declares an `outputSchema`, the server must return structured results that conform to it, and clients should validate them.
-
-```json
-{
-  "content": [{"type": "text", "text": "{\"count\":3}"}],
-  "structuredContent": {"count": 3}
-}
-```
-
-Source: <https://modelcontextprotocol.io/specification/2025-06-18/server/tools>
-
-### Tool schemas and structured results
-Version boundary: Changed in 2026-07-28
-
-`inputSchema` and `outputSchema` can use any JSON Schema 2020-12 keyword, and `structuredContent` can be any JSON value. The revision adds `$ref` resolution requirements and resource bounds for composition keywords.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
-### Tool input validation errors
-Version boundary: Changed in 2025-11-25
-
-Tool input validation failures should be returned as Tool Execution Errors so the calling model can correct the input.
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
-
-### Deterministic tool ordering
-Version boundary: Changed in 2026-07-28
-
-Servers should return tools from `tools/list` in a deterministic order so clients can cache the list consistently.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
-### Resource links from tools
-Version boundary: Added in 2025-06-18
-
-A tool may return a `resource_link` item in `content` with a URI the client can fetch or subscribe to. Linked resources are not guaranteed to appear in `resources/list`.
-
-```json
-{"type": "resource_link", "uri": "file:///project/report.txt", "name": "report.txt"}
-```
-
-Source: <https://modelcontextprotocol.io/specification/2025-06-18/server/tools>
-
-### Resources capability for embedded tool results
-Version boundary: unversioned, documented as of 2025-06-18
-
-Servers that embed resources in tool results should implement the `resources` capability.
-
-Source: <https://modelcontextprotocol.io/specification/2025-06-18/server/tools>
-
-### Cacheable results
-Version boundary: Added in 2026-07-28
-
-Results from `tools/list`, `prompts/list`, `resources/list`, `resources/read`, and `resources/templates/list` must include `ttlMs` and `cacheScope` via `CacheableResult`. `ttlMs` is a freshness hint in milliseconds, `cacheScope` is `"public"` or `"private"` and controls whether shared intermediaries may cache the response, and both fields complement existing `listChanged` notifications.
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "result": {
-    "resultType": "complete",
-    "tools": [],
-    "ttlMs": 30000,
-    "cacheScope": "private"
-  }
-}
-```
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
-## Elicitation forms
+## Elicitation and multi-round-trip requests
 
 ### Elicitation request schemas
 Version boundary: Added in 2025-06-18
@@ -141,19 +34,26 @@ An `accept` result carries the submitted data in `content`, which both client an
 
 Source: <https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation>
 
-### Elicitation mode negotiation
-Version boundary: Changed in 2025-11-25
-
-Clients that support elicitation must declare `capabilities.elicitation` and support at least one mode, advertised as `form: {}` or `url: {}` within that capability, with `{}` interpreted as form-only. Clients must interpret an omitted request `mode` as `"form"`, and servers must send only supported modes or receive a `-32602` error from the client.
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
-
 ### Elicitation enum choices
 Version boundary: Changed in 2025-11-25
 
 The revised `EnumSchema` and `ElicitResult` support single-select and multi-select enums in both titled and untitled forms.
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
+
+### Elicitation defaults
+Version boundary: Added in 2025-11-25
+
+Elicitation schemas now support default values for strings, numbers, and enums, extending default support to all primitive types.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
+
+### Elicitation mode negotiation
+Version boundary: Changed in 2025-11-25
+
+Clients that support elicitation must declare `capabilities.elicitation` and support at least one mode, advertised as `form: {}` or `url: {}` within that capability, with `{}` interpreted as form-only. Clients must interpret an omitted request `mode` as `"form"`, and servers must send only supported modes or receive a `-32602` error from the client.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
 
 ### Form choice schema shapes
 Version boundary: unversioned, documented as of 2025-11-25
@@ -173,22 +73,6 @@ For single-select use `enum` or titled `oneOf` with `const` and `title`. Multi-s
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
 
-### Elicitation defaults
-Version boundary: Added in 2025-11-25
-
-Elicitation schemas now support default values for strings, numbers, and enums, extending default support to all primitive types.
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
-
-## URL elicitation
-
-### URL elicitation completion
-Version boundary: Changed in 2026-07-28
-
-URL-mode elicitation removes `elicitationId` and `notifications/elicitation/complete`. Clients learn the outcome by retrying the original request, and servers that need correlation across retries encode their own identifier in `requestState`.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
 ### URL elicitation requests and completion
 Version boundary: Added in 2025-11-25
 
@@ -205,23 +89,21 @@ Clients must show the full URL before obtaining explicit consent, must not prefe
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
 
-## Sampling
+### Multi Round-Trip Requests and result types
+Version boundary: Added in 2026-07-28
 
-See [Roots, Sampling, and Logging](../SKILL.md#roots-sampling-and-logging).
-
-### Sampling context values
-Version boundary: Deprecated in 2026-07-28
-
-The previously soft-deprecated `includeContext` values `"thisServer"` and `"allServers"` are formally Deprecated and will be removed no later than Sampling itself. Omit the field or use `"none"`.
+Multi Round-Trip Requests replace server-initiated requests such as `roots/list`, `sampling/createMessage`, and `elicitation/create` with an `InputRequiredResult` carrying `inputRequests`, and the client retries the original request with `inputResponses`. All results require `resultType`, set to `"input_required"` for interim results or `"complete"` for ordinary results, and clients must treat an omitted field from an earlier-protocol server as `"complete"`.
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-### Sampling context soft-deprecation
-Version boundary: unversioned, documented as of 2025-11-25
+### URL elicitation completion
+Version boundary: Changed in 2026-07-28
 
-The `includeContext` values `"thisServer"` and `"allServers"` are soft-deprecated. Servers should avoid them and should not use them unless the client declares `capabilities.sampling.context: {}`. Omitting the parameter defaults to `"none"`.
+URL-mode elicitation removes `elicitationId` and `notifications/elicitation/complete`. Clients learn the outcome by retrying the original request, and servers that need correlation across retries encode their own identifier in `requestState`.
 
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/sampling>
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+## Sampling
 
 ### Tool-enabled sampling
 Version boundary: unversioned, documented as of 2025-11-25
@@ -244,14 +126,28 @@ Each assistant message containing tool uses must be followed immediately by one 
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/sampling>
 
-## Tasks
+### Sampling context soft-deprecation
+Version boundary: unversioned, documented as of 2025-11-25
 
-### Tasks extension
-Version boundary: Changed in 2026-07-28
+The `includeContext` values `"thisServer"` and `"allServers"` are soft-deprecated. Servers should avoid them and should not use them unless the client declares `capabilities.sampling.context: {}`. Omitting the parameter defaults to `"none"`.
 
-Experimental tasks move from the core protocol to the official `io.modelcontextprotocol/tasks` extension. Poll `tasks/get` in place of blocking `tasks/result` and send client input with `tasks/update`. The extension removes `tasks/list` and lets servers return task handles without per-request opt-in.
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/sampling>
+
+### Roots, Sampling, and Logging
+Version boundary: Deprecated in 2026-07-28
+
+Roots, Sampling, and Logging remain functional during deprecation, but new implementations should not add support for them. Pass files and directories through tool parameters, resource URIs, or server configuration in place of Roots, call LLM provider APIs directly in place of Sampling, and use `stderr` for stdio logging or OpenTelemetry in place of Logging.
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### Sampling context values
+Version boundary: Deprecated in 2026-07-28
+
+The previously soft-deprecated `includeContext` values `"thisServer"` and `"allServers"` are formally Deprecated and will be removed no later than Sampling itself. Omit the field or use `"none"`.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+## Tasks
 
 ### Experimental task negotiation
 Version boundary: Added in 2025-11-25
@@ -299,3 +195,10 @@ For a valid `tasks/cancel`, the receiver should try to stop execution and must s
 Receivers must bind tasks to the authorization context when provided and restrict task operations and listings to that context. If binding is unavailable, receivers must generate cryptographically secure, unguessable task IDs and should omit `tasks.list` if they cannot identify requestors.
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks>
+
+### Tasks extension
+Version boundary: Changed in 2026-07-28
+
+Experimental tasks move from the core protocol to the official `io.modelcontextprotocol/tasks` extension. Poll `tasks/get` in place of blocking `tasks/result` and send client input with `tasks/update`. The extension removes `tasks/list` and lets servers return task handles without per-request opt-in.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>

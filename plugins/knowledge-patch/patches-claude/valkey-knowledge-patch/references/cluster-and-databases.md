@@ -43,6 +43,17 @@ EXEC
 
 Source: <https://valkey.io/blog/numbered-databases>
 
+### Replacing a destination key with MOVE
+Version boundary: Added in 9.2.0
+
+Pass `REPLACE` to overwrite an existing key in the destination database in the same `MOVE` call.
+
+```text
+MOVE leaderboard 0 REPLACE
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
 ### Cluster client compatibility
 Version boundary: Added in 9.0.0
 
@@ -64,30 +75,12 @@ Clients retain their selected database after module keyspace notifications from 
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
 
-### Replacing a destination key with MOVE
-Version boundary: Added in 9.2.0
-
-Pass `REPLACE` to overwrite an existing key in the destination database in the same `MOVE` call.
-
-```text
-MOVE leaderboard 0 REPLACE
-```
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-## Routing and cluster configuration
+## Routing and cluster scans
 
 ### Cluster port reporting
 Version boundary: Changed in 8.1.2
 
 `CLUSTER SLOTS` and `CLUSTER NODES` reflect changes to a node’s `port` or `tls-port`.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
-
-### Cluster address validation
-Version boundary: Changed in 8.1.9
-
-Valkey rejects invalid characters in `cluster-announce-ip` and cluster AUX fields to protect the integrity of `nodes.conf`.
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
 
@@ -107,12 +100,12 @@ On `MOVED`, follow the redirect with the same cursor. An unassigned slot returns
 
 Source: <https://valkey.io/commands/clusterscan/>
 
-### Cluster configuration file locking
-Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
+### CLUSTERSCAN reply layout
+Version boundary: unversioned, documented as of 2026-12-21
 
-Cluster configuration locking uses a separate `nodes.conf.lock` file. The lock persists across saves, and `nodes.conf` saves work on SMB filesystems such as Azure Files.
+`CLUSTERSCAN` returns a two-element array. The first element is the cursor string, and the second is an array of key names.
 
-Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+Source: <https://valkey.io/commands/clusterscan/>
 
 ### Keyless routing from cluster replicas
 Version boundary: Changed in 9.2.0
@@ -121,6 +114,15 @@ Cluster replicas redirect keyless commands such as `SCAN` and `FLUSHDB` to the p
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
+## Cluster configuration and links
+
+### Cluster address validation
+Version boundary: Changed in 8.1.9
+
+Valkey rejects invalid characters in `cluster-announce-ip` and cluster AUX fields to protect the integrity of `nodes.conf`.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
 ### Cluster announcement address validation
 Version boundary: Changed in 9.2.0
 
@@ -128,14 +130,12 @@ Version boundary: Changed in 9.2.0
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Cluster bus and links
+### Cluster configuration file locking
+Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-### Cluster bus traffic metric
-Version boundary: Added in 9.1.0
+Cluster configuration locking uses a separate `nodes.conf.lock` file. The lock persists across saves, and `nodes.conf` saves work on SMB filesystems such as Azure Files.
 
-Valkey reports cluster bus network traffic in bytes.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
 ### Cluster bus packet limits
 Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
@@ -144,6 +144,13 @@ The cluster bus rejects inbound packets larger than 16 MB. Pub/Sub and module me
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
+### Cluster bus traffic metric
+Version boundary: Added in 9.1.0
+
+Valkey reports cluster bus network traffic in bytes.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
+
 ### Cluster link counters
 Version boundary: Added in 9.2.0
 
@@ -151,7 +158,7 @@ Version boundary: Added in 9.2.0
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Failover and Sentinel
+## Cluster failover
 
 ### Starting a manual cluster failover
 Version boundary: Changed in 8.0.5
@@ -185,12 +192,21 @@ Shutdown-triggered failover honors `cluster-replica-no-failover yes` and skips r
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
+## Sentinel
+
 ### Sentinel configuration validation
 Version boundary: Changed in 7.2.14
 
 Sentinel rejects control characters in `SENTINEL SET` values and escapes control characters when rewriting its configuration.
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+
+### Sentinel failover permissions
+Version boundary: Changed in 9.0.1
+
+Sentinel removes the extra `+failover` ACL requirement from its failover path.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
 
 ### Sentinel configuration directory
 Version boundary: Changed in 9.2.0

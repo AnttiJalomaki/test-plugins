@@ -1,6 +1,6 @@
 # TLS and PKI
 
-## TLS connection policies
+## TLS handshake policies
 
 ### Default TLS key exchange
 Version boundary: Changed in 2.10.0
@@ -8,6 +8,13 @@ Version boundary: Changed in 2.10.0
 The default TLS key exchange groups now include the standardized hybrid group `x25519mlkem768`.
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
+
+### Fallback SNI
+Version boundary: unversioned, documented as of 2026-12-20
+
+The experimental global option `fallback_sni example.com` substitutes that name when the client's SNI matches no cached certificate. Caddy must manage a certificate for the fallback name.
+
+Source: <https://caddyserver.com/docs/caddyfile/options#fallback-sni>
 
 ### Internationalized names in TLS policies
 Version boundary: Changed in 2.11.4
@@ -36,13 +43,6 @@ Version boundary: Changed in 2.11.8
 A site's policy stays separate on each listener address, including its client authentication settings. An ECH public name with its own site block keeps its TLS settings, and merged certificate automation policies retain the more specific domain's precedence over a wildcard.
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
-
-### Fallback SNI
-Version boundary: unversioned, documented as of 2026-12-20
-
-The experimental global option `fallback_sni example.com` substitutes that name when the client's SNI matches no cached certificate. Caddy must manage a certificate for the fallback name.
-
-Source: <https://caddyserver.com/docs/caddyfile/options#fallback-sni>
 
 ## Client certificate authentication
 
@@ -95,7 +95,21 @@ A `client_auth` block with a `trust_pool` defaults to `require_and_verify`. With
 
 Source: <https://caddyserver.com/docs/caddyfile/directives/tls#syntax>
 
-## CA trust pools
+## Trust pools and internal PKI
+
+### Internal CA signing chains
+Version boundary: Added in 2.11.1
+
+A Caddy PKI signing chain can include multiple intermediate certificates.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### Trust installation for explicit internal issuers
+Version boundary: Changed in 2.11.6
+
+The global `skip_install_trust` option now also applies when a site explicitly configures `tls internal`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
 ### System and combined CA pools
 Version boundary: Added in 2.11.3
@@ -124,73 +138,6 @@ example.com {
 ```
 
 Source: <https://caddyserver.com/docs/caddyfile/directives/tls#http>
-
-## Internal CAs and root trust
-
-### Internal CA signing chains
-Version boundary: Added in 2.11.1
-
-A Caddy PKI signing chain can include multiple intermediate certificates.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
-
-### Trust installation for explicit internal issuers
-Version boundary: Changed in 2.11.6
-
-The global `skip_install_trust` option now also applies when a site explicitly configures `tls internal`.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
-
-### Local names and automatic root trust
-Version boundary: unversioned, documented as of 2026-12-20
-
-Caddy uses its local CA by default for names ending in `.localhost`, `.local`, `.internal`, or `.home.arpa`. In JSON, set `"install_trust": false` on a PKI CA to disable automatic installation of its root in the local trust store.
-
-Source: <https://caddyserver.com/docs/automatic-https>
-
-## Certificate profiles, lifetimes, renewal, and chains
-
-### ACME certificate profiles
-Version boundary: Added in 2.10.0
-
-Caddy can select an ACME profile to request issuer-defined certificate properties, such as a shorter lifetime. ACME profiles are an experimental draft feature.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
-
-### Certificate renewal settings
-Version boundary: Added in 2.11.1
-
-The global Caddyfile option `renewal_window_ratio` sets the fraction of a certificate's lifetime during which it can renew. Each internal PKI CA can also set its own `maintenance_interval` and `renewal_window_ratio`.
-
-```caddyfile
-{
-    renewal_window_ratio 0.3
-}
-```
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
-
-### Requested ACME certificate lifetime
-Version boundary: unversioned, documented as of 2026-12-20
-
-The experimental global option `cert_lifetime 30d` requests a validity period through the ACME order's `notAfter` field, so the server clock must be reasonably synchronized. Support varies by CA, and the default `0` leaves the lifetime to the CA.
-
-Source: <https://caddyserver.com/docs/caddyfile/options#cert-lifetime>
-
-### Preferred certificate chains
-Version boundary: unversioned, documented as of 2026-12-20
-
-When the CA offers multiple chains, `preferred_chains smallest` prefers the fewest bytes, and `root_common_name` or `any_common_name` selects the first chain with a matching root or issuer, respectively. An issuer's own `preferred_chains` overrides the global setting.
-
-```caddyfile
-{
-    preferred_chains {
-        root_common_name "ISRG Root X2"
-    }
-}
-```
-
-Source: <https://caddyserver.com/docs/caddyfile/options#preferred-chains>
 
 ## External certificate managers
 

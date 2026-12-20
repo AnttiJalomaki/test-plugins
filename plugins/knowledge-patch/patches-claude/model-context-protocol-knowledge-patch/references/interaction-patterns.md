@@ -1,6 +1,106 @@
 # Elicitation, Sampling, Tools, and Tasks
 
-## Tool calls and results
+## Form elicitation and mode negotiation
+
+See also [Multi Round-Trip Requests and result types](../SKILL.md#multi-round-trip-requests-and-result-types).
+
+### Elicitation request schemas
+Version boundary: Added in 2025-06-18
+
+Clients that support elicitation must advertise `capabilities.elicitation` as `{}` at initialization, and servers can send `elicitation/create` during another operation and must not ask for sensitive information. The flat `requestedSchema` object supports strings with optional format (`email`, `uri`, `date`, or `date-time`), numbers or integers, booleans with optional `default`, and string enums with optional display labels in `enumNames`.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "method": "elicitation/create",
+  "params": {
+    "message": "Choose a region",
+    "requestedSchema": {
+      "type": "object",
+      "properties": {
+        "region": {"type": "string", "enum": ["eu", "us"], "enumNames": ["Europe", "United States"]}
+      },
+      "required": ["region"]
+    }
+  }
+}
+```
+
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation>
+
+### Elicitation response actions
+Version boundary: Added in 2025-06-18
+
+An `accept` result carries the submitted data in `content`, which both client and server should validate against the requested schema. An explicit refusal returns `decline` and dismissal without a choice returns `cancel`, both typically omitting `content`.
+
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation>
+
+### Elicitation mode negotiation
+Version boundary: Changed in 2025-11-25
+
+Clients that support elicitation must declare `capabilities.elicitation` and support at least one mode, advertised as `form: {}` or `url: {}` within that capability, with `{}` interpreted as form-only. Clients must interpret an omitted request `mode` as `"form"`, and servers must send only supported modes or receive a `-32602` error from the client.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
+
+### Elicitation enum choices
+Version boundary: Changed in 2025-11-25
+
+The revised `EnumSchema` and `ElicitResult` support single-select and multi-select enums in both titled and untitled forms.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
+
+### Form choice schema shapes
+Version boundary: unversioned, documented as of 2025-11-25
+
+For single-select use `enum` or titled `oneOf` with `const` and `title`. Multi-select uses array `items.enum` for untitled values or `items.anyOf` for titled values, with optional `minItems` and `maxItems`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "region": {"type": "string", "oneOf": [{"const": "eu", "title": "Europe"}]},
+    "formats": {"type": "array", "items": {"type": "string", "enum": ["csv", "json"]}},
+    "days": {"type": "array", "minItems": 1, "items": {"anyOf": [{"const": "mon", "title": "Monday"}]}}
+  }
+}
+```
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
+
+### Elicitation defaults
+Version boundary: Added in 2025-11-25
+
+Elicitation schemas now support default values for strings, numbers, and enums, extending default support to all primitive types.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
+
+## URL elicitation
+
+### URL elicitation requests and completion
+Version boundary: Added in 2025-11-25
+
+An `elicitation/create` request for an out-of-band interaction must carry `mode: "url"`, `message`, a valid `url`, and a unique string `elicitationId`. An `accept` result omits `content`, and the server may signal completion to the original client with `notifications/elicitation/complete` carrying `params.elicitationId`, which clients must ignore for unknown or completed IDs.
+
+A server may return `-32042` only when URL elicitation is required before the request can proceed and must put the required URL-mode request parameters, each with its own `elicitationId`, in `error.data.elicitations`. Clients may retry automatically after the required elicitations are complete and should also provide manual retry or cancel controls in case the notification never arrives.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
+
+### URL elicitation consent and identity
+Version boundary: Added in 2025-11-25
+
+Clients must show the full URL before obtaining explicit consent, must not prefetch it or its metadata, and must open it so neither client nor model can inspect the contents or user inputs. Servers must bind requests to the client and user, must not put sensitive user data or pre-authenticated access to a protected resource in the URL, and must associate elicitation state with the verified user, deriving identity from MCP authorization credentials for remote servers when possible.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
+
+### URL elicitation completion
+Version boundary: Changed in 2026-07-28
+
+URL-mode elicitation removes `elicitationId` and `notifications/elicitation/complete`. Clients learn the outcome by retrying the original request, and servers that need correlation across retries encode their own identifier in `requestState`.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+## Tools and resource results
 
 ### Structured tool results and text fallback
 Version boundary: Added in 2025-06-18
@@ -48,26 +148,6 @@ Servers should return tools from `tools/list` in a deterministic order so client
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-### Cacheable results
-Version boundary: Added in 2026-07-28
-
-Results from `tools/list`, `prompts/list`, `resources/list`, `resources/read`, and `resources/templates/list` must include `ttlMs` and `cacheScope` via `CacheableResult`. `ttlMs` is a freshness hint in milliseconds, `cacheScope` is `"public"` or `"private"` and controls whether shared intermediaries may cache the response, and both fields complement existing `listChanged` notifications.
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "result": {
-    "resultType": "complete",
-    "tools": [],
-    "ttlMs": 30000,
-    "cacheScope": "private"
-  }
-}
-```
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
 ### Tool schemas and structured results
 Version boundary: Changed in 2026-07-28
 
@@ -75,105 +155,9 @@ Version boundary: Changed in 2026-07-28
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-## Elicitation capabilities, schemas, and responses
-
-### Elicitation request schemas
-Version boundary: Added in 2025-06-18
-
-Clients that support elicitation must advertise `capabilities.elicitation` as `{}` at initialization, and servers can send `elicitation/create` during another operation and must not ask for sensitive information. The flat `requestedSchema` object supports strings with optional format (`email`, `uri`, `date`, or `date-time`), numbers or integers, booleans with optional `default`, and string enums with optional display labels in `enumNames`.
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 7,
-  "method": "elicitation/create",
-  "params": {
-    "message": "Choose a region",
-    "requestedSchema": {
-      "type": "object",
-      "properties": {
-        "region": {"type": "string", "enum": ["eu", "us"], "enumNames": ["Europe", "United States"]}
-      },
-      "required": ["region"]
-    }
-  }
-}
-```
-
-Source: <https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation>
-
-### Elicitation response actions
-Version boundary: Added in 2025-06-18
-
-An `accept` result carries the submitted data in `content`, which both client and server should validate against the requested schema. An explicit refusal returns `decline` and dismissal without a choice returns `cancel`, both typically omitting `content`.
-
-Source: <https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation>
-
-### Elicitation enum choices
-Version boundary: Changed in 2025-11-25
-
-The revised `EnumSchema` and `ElicitResult` support single-select and multi-select enums in both titled and untitled forms.
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
-
-### Elicitation defaults
-Version boundary: Added in 2025-11-25
-
-Elicitation schemas now support default values for strings, numbers, and enums, extending default support to all primitive types.
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
-
-### Elicitation mode negotiation
-Version boundary: Changed in 2025-11-25
-
-Clients that support elicitation must declare `capabilities.elicitation` and support at least one mode, advertised as `form: {}` or `url: {}` within that capability, with `{}` interpreted as form-only. Clients must interpret an omitted request `mode` as `"form"`, and servers must send only supported modes or receive a `-32602` error from the client.
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
-
-### Form choice schema shapes
-Version boundary: unversioned, documented as of 2025-11-25
-
-For single-select use `enum` or titled `oneOf` with `const` and `title`. Multi-select uses array `items.enum` for untitled values or `items.anyOf` for titled values, with optional `minItems` and `maxItems`.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "region": {"type": "string", "oneOf": [{"const": "eu", "title": "Europe"}]},
-    "formats": {"type": "array", "items": {"type": "string", "enum": ["csv", "json"]}},
-    "days": {"type": "array", "minItems": 1, "items": {"anyOf": [{"const": "mon", "title": "Monday"}]}}
-  }
-}
-```
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
-
-## URL elicitation
-
-### URL elicitation requests and completion
-Version boundary: Added in 2025-11-25
-
-An `elicitation/create` request for an out-of-band interaction must carry `mode: "url"`, `message`, a valid `url`, and a unique string `elicitationId`. An `accept` result omits `content`, and the server may signal completion to the original client with `notifications/elicitation/complete` carrying `params.elicitationId`, which clients must ignore for unknown or completed IDs.
-
-A server may return `-32042` only when URL elicitation is required before the request can proceed and must put the required URL-mode request parameters, each with its own `elicitationId`, in `error.data.elicitations`. Clients may retry automatically after the required elicitations are complete and should also provide manual retry or cancel controls in case the notification never arrives.
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
-
-### URL elicitation consent and identity
-Version boundary: Added in 2025-11-25
-
-Clients must show the full URL before obtaining explicit consent, must not prefetch it or its metadata, and must open it so neither client nor model can inspect the contents or user inputs. Servers must bind requests to the client and user, must not put sensitive user data or pre-authenticated access to a protected resource in the URL, and must associate elicitation state with the verified user, deriving identity from MCP authorization credentials for remote servers when possible.
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
-
-### URL elicitation completion
-Version boundary: Changed in 2026-07-28
-
-URL-mode elicitation removes `elicitationId` and `notifications/elicitation/complete`. Clients learn the outcome by retrying the original request, and servers that need correlation across retries encode their own identifier in `requestState`.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
 ## Sampling
+
+See also [Roots, Sampling, and Logging](../SKILL.md#roots-sampling-and-logging) and [Multi Round-Trip Requests and result types](../SKILL.md#multi-round-trip-requests-and-result-types).
 
 ### Tool-enabled sampling
 Version boundary: unversioned, documented as of 2025-11-25
@@ -263,14 +247,5 @@ Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/utilitie
 Version boundary: Changed in 2026-07-28
 
 Experimental tasks move from the core protocol to the official `io.modelcontextprotocol/tasks` extension. Poll `tasks/get` in place of blocking `tasks/result` and send client input with `tasks/update`. The extension removes `tasks/list` and lets servers return task handles without per-request opt-in.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
-## Multi Round-Trip Requests
-
-### Multi Round-Trip Requests and result types
-Version boundary: Added in 2026-07-28
-
-Multi Round-Trip Requests replace server-initiated requests such as `roots/list`, `sampling/createMessage`, and `elicitation/create` with an `InputRequiredResult` carrying `inputRequests`, and the client retries the original request with `inputResponses`. All results require `resultType`, set to `"input_required"` for interim results or `"complete"` for ordinary results, and clients must treat an omitted field from an earlier-protocol server as `"complete"`.
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>

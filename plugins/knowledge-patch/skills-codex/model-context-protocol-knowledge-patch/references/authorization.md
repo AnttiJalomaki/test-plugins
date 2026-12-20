@@ -1,6 +1,6 @@
 # Authorization
 
-## Discovery and issuer validation
+## Discover protected resources and authorization servers
 
 ### OAuth metadata discovery
 Version boundary: Added in 2025-03-26
@@ -62,21 +62,14 @@ Clients must refuse to proceed when the discovered OAuth or OpenID Connect metad
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization>
 
-### OAuth issuer binding
-Version boundary: Changed in 2026-07-28
+## Choose grants and register clients
 
-Authorization servers should include `iss` in authorization responses per RFC 9207, and clients must validate it against the recorded issuer when present before redeeming the authorization code. Clients must key persisted credentials by issuer identifier, must not reuse them with another authorization server, and must re-register when the authorization server changes.
+### OAuth Client Credentials grant
+Version boundary: Added in 2025-03-26
 
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+Servers should support the grants that suit their intended clients, such as Client Credentials for an application acting on its own behalf or Authorization Code for a client acting on behalf of an end user.
 
-## Client registration
-
-### Dynamic Client Registration
-Version boundary: Deprecated in 2026-07-28
-
-OAuth 2.0 Dynamic Client Registration (RFC 7591) is deprecated in favor of Client ID Metadata Documents. It remains available for compatibility with authorization servers that do not support Client ID Metadata Documents.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+Source: <https://modelcontextprotocol.io/specification/2025-03-26/basic/authorization>
 
 ### Client registration fallback
 Version boundary: Added in 2025-03-26
@@ -107,14 +100,14 @@ Clients using Dynamic Client Registration must specify an appropriate `applicati
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-## Grants, scopes, and token handling
+### Dynamic Client Registration
+Version boundary: Deprecated in 2026-07-28
 
-### OAuth Client Credentials grant
-Version boundary: Added in 2025-03-26
+OAuth 2.0 Dynamic Client Registration (RFC 7591) is deprecated in favor of Client ID Metadata Documents. It remains available for compatibility with authorization servers that do not support Client ID Metadata Documents.
 
-Servers should support the grants that suit their intended clients, such as Client Credentials for an application acting on its own behalf or Authorization Code for a client acting on behalf of an end user.
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-Source: <https://modelcontextprotocol.io/specification/2025-03-26/basic/authorization>
+## Bind tokens, request scopes, and obtain consent
 
 ### Third-party authorization token binding
 Version boundary: Added in 2025-03-26
@@ -156,3 +149,10 @@ Clients must treat the challenge's `scope` as authoritative for the current requ
 For a token with insufficient scope, the server should return HTTP 403 with a Bearer challenge carrying `error="insufficient_scope"`, the scope needed for the request, and `resource_metadata`. Clients acting for a user should attempt step-up authorization, then retry the original operation with the new token and cap retries at a few attempts, while `client_credentials` clients may attempt step-up or abort immediately.
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization>
+
+### OAuth issuer binding
+Version boundary: Changed in 2026-07-28
+
+Authorization servers should include `iss` in authorization responses per RFC 9207, and clients must validate it against the recorded issuer when present before redeeming the authorization code. Clients must key persisted credentials by issuer identifier, must not reuse them with another authorization server, and must re-register when the authorization server changes.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>

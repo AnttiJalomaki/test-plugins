@@ -1,20 +1,6 @@
 # Component Bases and Content
 
-## Component bases and styles
-
-### Base UI default
-Version boundary: unversioned, documented as of 2026-12-20
-
-Base UI is the default for new `init` projects and component docs, appears first in `shadcn/create`, and is the fallback for registry-backed initialization unless the registry ships a `registry:base` config that pins a library. Existing projects keep their current base, and non-interactive `init` scripts that expect Radix should pass `-b radix`.
-
-Source: <https://ui.shadcn.com/docs/changelog>
-
-### Choosing a component base
-Version boundary: unversioned, documented as of 2026-12-20
-
-Start a React Aria project with `pnpm dlx shadcn@latest init --base aria`. Use `base` for Base UI or `radix` for Radix.
-
-Source: <https://ui.shadcn.com/docs/cli>
+## Styles, primitives, and examples
 
 ### Visual styles in `create`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -28,13 +14,6 @@ The initial styles in `create` change the generated component code, including sp
 - Mira is compact for dense interfaces.
 
 Source: <https://ui.shadcn.com/docs/changelog/2025-12-shadcn-create>
-
-### React Aria styles and presets
-Version boundary: unversioned, documented as of 2026-12-20
-
-React Aria is available in `shadcn/create` and presets with all eight styles (Vega, Nova, Maia, Lyra, Mira, Luma, Rhea, and Sera). Its state selectors and dependencies are scoped to the Aria registry.
-
-Source: <https://ui.shadcn.com/docs/changelog>
 
 ### Component installs adapt to the project's primitives
 Version boundary: unversioned, documented as of 2026-12-20
@@ -50,7 +29,14 @@ Switch between Base UI and Radix in the component docs to compare the two implem
 
 Source: <https://ui.shadcn.com/docs/changelog/2026-01-base-ui>
 
-## Components and typography
+### React Aria styles and presets
+Version boundary: unversioned, documented as of 2026-12-20
+
+React Aria is available in `shadcn/create` and presets with all eight styles (Vega, Nova, Maia, Lyra, Mira, Luma, Rhea, and Sera). Its state selectors and dependencies are scoped to the Aria registry.
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+## Toast and Questionnaire
 
 ### Base UI Toast
 Version boundary: unversioned, documented as of 2026-12-20
@@ -74,26 +60,43 @@ pnpm dlx shadcn@latest add questionnaire
 
 Source: <https://ui.shadcn.com/docs/changelog>
 
-### Typeset
-Version boundary: unversioned, documented as of 2026-12-20
+## AI Elements and chat
 
-Generate a CSS file in the Typeset builder and wrap HTML or rendered Markdown in `.typeset` to style it using your theme and the container size. Adjust text size, line height, and block spacing per context, and append streamed blocks without restyling earlier blocks.
+### AI Elements patterns
+Version boundary: unversioned, documented as of 2026-12-21
 
-```css
-.typeset-docs {
-  --typeset-size: 15px;
-  --typeset-leading: 1.75;
-  --typeset-flow: 1.5em;
-}
-```
+Copy AI Elements compositions into your project without installing a separate package. Each pattern page shows how to render it from AI SDK message parts and has a Markdown version you can give to a coding agent, such as `https://ui.shadcn.com/docs/ai-elements/base/reasoning.md`.
 
-```tsx
-<article className="typeset typeset-docs">{page}</article>
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### Trace
+Version boundary: unversioned, documented as of 2026-12-21
+
+`Trace` renders agent steps as lines with an icon, a title, and optional descriptions and statuses (`running`, `error`, `pending`). Lines can nest, expand to reveal details, link out, or open a dialog, sheet, drawer, or popover. Trace works with AI SDK reasoning, tool, and source parts and is available for Base UI, React Aria, and Radix across all eight styles.
+
+```sh
+pnpm dlx shadcn@latest add trace
 ```
 
 Source: <https://ui.shadcn.com/docs/changelog>
 
-## Scripted chat playback
+### Code Block
+Version boundary: unversioned, documented as of 2026-12-21
+
+`CodeBlock` displays code, terminal output, logs, and diffs with title and action controls, line numbers, wrapping, diff lines, and highlighted lines. It has a small size for tool output inside a Trace and is available for Base UI, React Aria, and Radix across all eight styles.
+
+```sh
+pnpm dlx shadcn@latest add code-block
+```
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### Message Scroller
+Version boundary: unversioned, documented as of 2026-12-21
+
+Use Message Scroller for the chat thread. It anchors each turn, follows the reply as it streams, and loads earlier messages without jumping.
+
+Source: <https://ui.shadcn.com/docs/changelog>
 
 ### Deterministic chat playback
 Version boundary: unversioned, documented as of 2026-12-20
@@ -135,6 +138,27 @@ chat
   .assistant(({ writer, toolCall }) => {
     writer.text(toolCall?.approved ? "Archived 3 drafts." : "Archive declined.")
   })
+```
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+## Typeset
+
+### Typeset
+Version boundary: unversioned, documented as of 2026-12-20
+
+Generate a CSS file in the Typeset builder and wrap HTML or rendered Markdown in `.typeset` to style it using your theme and the container size. Adjust text size, line height, and block spacing per context, and append streamed blocks without restyling earlier blocks.
+
+```css
+.typeset-docs {
+  --typeset-size: 15px;
+  --typeset-leading: 1.75;
+  --typeset-flow: 1.5em;
+}
+```
+
+```tsx
+<article className="typeset typeset-docs">{page}</article>
 ```
 
 Source: <https://ui.shadcn.com/docs/changelog>

@@ -1,22 +1,11 @@
 # FTS5, Sessions, and Extensions
 
-## FTS5 tables and tokenizers
+## Managing FTS tables and indexes
 
 ### Dropping FTS5 tables with unavailable tokenizers
 Version boundary: Changed in 3.47.0
 
 `DROP TABLE` can remove an FTS5 table even if its custom tokenizer is unavailable or has not been registered.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Locale-aware FTS5 tokenizers
-Version boundary: Added in 3.47.0
-
-Use the `fts5_tokenizer_v2` API to implement a custom locale-aware tokenizer. FTS5 tables with `locale=1` may take advantage of these tokenizers.
-
-```sql
-CREATE VIRTUAL TABLE localized_docs USING fts5(body, locale=1);
-```
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -33,19 +22,17 @@ CREATE VIRTUAL TABLE docs USING fts5(
 
 Source: <https://www.sqlite.org/changes.html>
 
-### FTS5 token lookup for prefix queries
-Version boundary: Changed in 3.48.0
-
-FTS5 auxiliary functions can use `xInstToken()` with prefix queries. Enable this using the `insttoken` configuration option or the `fts5_insttoken()` SQL function.
-
-Source: <https://www.sqlite.org/changes.html>
-
-## FTS5 updates, queries, and integrity checks
-
 ### FTS5 integrity checks with secure-delete
 Version boundary: Changed in 3.46.1
 
 FTS5 integrity checks could falsely report index corruption in secure-delete mode. SQLite fixed those false positives in 3.46.1.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Secure-delete on contentless-delete FTS5 tables
+Version boundary: Changed in 3.55.0
+
+Setting the FTS5 `secure-delete` option on a contentless-delete table now raises an error. Previously the setting had no effect on those tables.
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -70,7 +57,25 @@ SQLite fixes a latent bug in the `fts5vocab` virtual table that new optimization
 
 Source: <https://sqlite.org/releaselog/3_51_1.html>
 
-## FTS3 and FTS4
+## Tokenizers and token matching
+
+### Locale-aware FTS5 tokenizers
+Version boundary: Added in 3.47.0
+
+Use the `fts5_tokenizer_v2` API to implement a custom locale-aware tokenizer. FTS5 tables with `locale=1` may take advantage of these tokenizers.
+
+```sql
+CREATE VIRTUAL TABLE localized_docs USING fts5(body, locale=1);
+```
+
+Source: <https://www.sqlite.org/changes.html>
+
+### FTS5 token lookup for prefix queries
+Version boundary: Changed in 3.48.0
+
+FTS5 auxiliary functions can use `xInstToken()` with prefix queries. Enable this using the `insttoken` configuration option or the `fts5_insttoken()` SQL function.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### Runtime control of two-argument `fts3_tokenizer()`
 Version boundary: Added in 3.12.0
@@ -86,7 +91,7 @@ A leading `^` in an FTS4 `MATCH` term requires the term to be the first token in
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Session changesets and changegroups
+## Capturing and applying session changes
 
 ### Session extension support for generated columns
 Version boundary: Changed in 3.49.0
@@ -116,7 +121,37 @@ The session extension adds `sqlite3changegroup_config()` as a C entry point for 
 
 Source: <https://sqlite.org/releaselog/3_53_0.html>
 
-## Array, percentile, and decimal extensions
+## Implementing virtual tables
+
+### Preparing SQL derived from the schema
+Version boundary: Added in 3.53.0
+
+Virtual table implementations can pass `SQLITE_PREPARE_FROM_DDL` to `sqlite3_prepare_v3()` to prepare SQL derived from the database schema safely.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### `DISTINCT` in virtual tables
+Version boundary: Changed in 3.53.0
+
+Virtual tables can now optimize `DISTINCT` in some queries whose result set differs from the `ORDER BY` clause.
+
+Source: <https://sqlite.org/releaselog/3_53_0.html>
+
+### Integrity checks for virtual tables
+Version boundary: Changed in 3.44.0
+
+`PRAGMA integrity_check` uses the new `xIntegrity` method to check the contents of FTS3, FTS4, FTS5, R-Tree, and Geopoly virtual tables.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Invalid arguments to virtual-table IN iterators
+Version boundary: Changed in 3.41.0
+
+`sqlite3_vtab_in_first()` and `sqlite3_vtab_in_next()` return `SQLITE_ERROR` when their argument was never selected for multi-value `IN` processing via `sqlite3_vtab_in()`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Building, loading, and using extensions
 
 ### Percentile functions in the CLI
 Version boundary: Added in 3.47.0
@@ -139,6 +174,13 @@ C callers can bind arrays for `carray()` through the new `sqlite3_carray_bind_v2
 
 Source: <https://sqlite.org/releaselog/3_53_0.html>
 
+### Changing functions and collations from an extension
+Version boundary: unversioned, documented as of 2026-12-20
+
+SQL `load_extension()` fails if the extension attempts to modify or delete an existing SQL function or collating sequence. Use the C API `sqlite3_load_extension()` to load an extension that makes those changes.
+
+Source: sqlite-core-functions.md
+
 ### Exact floating-point expansion in the decimal extension
 Version boundary: Changed in 3.43.0
 
@@ -146,32 +188,9 @@ For floating-point input, the decimal extension's `decimal(X)` renders the exact
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Virtual-table APIs and inspection
+### `dbdump.c` and `vtshim.c` extensions
+Version boundary: Removed in 3.55.0
 
-### Integrity checks for virtual tables
-Version boundary: Changed in 3.44.0
-
-`PRAGMA integrity_check` uses the new `xIntegrity` method to check the contents of FTS3, FTS4, FTS5, R-Tree, and Geopoly virtual tables.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Invalid arguments to virtual-table IN iterators
-Version boundary: Changed in 3.41.0
-
-`sqlite3_vtab_in_first()` and `sqlite3_vtab_in_next()` return `SQLITE_ERROR` when their argument was never selected for multi-value `IN` processing via `sqlite3_vtab_in()`.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### `DISTINCT` in virtual tables
-Version boundary: Changed in 3.53.0
-
-Virtual tables can now optimize `DISTINCT` in some queries whose result set differs from the `ORDER BY` clause.
-
-Source: <https://sqlite.org/releaselog/3_53_0.html>
-
-### Inspecting an attached schema with `dbstat`
-Version boundary: Changed in 3.9.0
-
-Pass the schema name as the table-valued function argument. For an attached schema named `aux`, use `SELECT * FROM dbstat('aux');`. Build with `SQLITE_ENABLE_DBSTAT_VTAB` to include `dbstat` in a standard build.
+The SQLite source tree no longer includes `dbdump.c` or `vtshim.c`. Both remain available in older repository checkouts.
 
 Source: <https://www.sqlite.org/changes.html>

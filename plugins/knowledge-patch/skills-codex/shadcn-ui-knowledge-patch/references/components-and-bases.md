@@ -1,6 +1,20 @@
 # Components and Primitive Bases
 
-## Component bases
+## Choose or migrate a component base
+
+### Base UI default
+Version boundary: unversioned, documented as of 2026-12-20
+
+Base UI is the default for new `init` projects and component docs, appears first in `shadcn/create`, and is the fallback for registry-backed initialization unless the registry ships a `registry:base` config that pins a library. Existing projects keep their current base, and non-interactive `init` scripts that expect Radix should pass `-b radix`.
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### Choosing a component base
+Version boundary: unversioned, documented as of 2026-12-20
+
+Start a React Aria project with `pnpm dlx shadcn@latest init --base aria`. Use `base` for Base UI or `radix` for Radix.
+
+Source: <https://ui.shadcn.com/docs/cli>
 
 ### Component installs adapt to the project's primitives
 Version boundary: unversioned, documented as of 2026-12-20
@@ -30,7 +44,7 @@ Ask your coding agent with the shadcn skill to `migrate accordion to base-ui` to
 
 Source: <https://ui.shadcn.com/docs/changelog>
 
-## Components
+## Add Toast or Questionnaire
 
 ### Base UI Toast
 Version boundary: unversioned, documented as of 2026-12-20
@@ -54,7 +68,52 @@ pnpm dlx shadcn@latest add questionnaire
 
 Source: <https://ui.shadcn.com/docs/changelog>
 
-## Scripted chats
+## Build chat interfaces
+
+### Trace
+Version boundary: unversioned, documented as of 2026-12-21
+
+`Trace` renders agent steps as lines with an icon, a title, and optional descriptions and statuses (`running`, `error`, `pending`). Lines can nest, expand to reveal details, link out, or open a dialog, sheet, drawer, or popover. Trace works with AI SDK reasoning, tool, and source parts and is available for Base UI, React Aria, and Radix across all eight styles.
+
+```sh
+pnpm dlx shadcn@latest add trace
+```
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### Code Block
+Version boundary: unversioned, documented as of 2026-12-21
+
+`CodeBlock` displays code, terminal output, logs, and diffs with title and action controls, line numbers, wrapping, diff lines, and highlighted lines. It has a small size for tool output inside a Trace and is available for Base UI, React Aria, and Radix across all eight styles.
+
+```sh
+pnpm dlx shadcn@latest add code-block
+```
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### Message Scroller
+Version boundary: unversioned, documented as of 2026-12-21
+
+Use Message Scroller for the chat thread. It anchors each turn, follows the reply as it streams, and loads earlier messages without jumping.
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### AI Elements patterns
+Version boundary: unversioned, documented as of 2026-12-21
+
+Copy AI Elements compositions into your project without installing a separate package. Each pattern page shows how to render it from AI SDK message parts and has a Markdown version you can give to a coding agent, such as `https://ui.shadcn.com/docs/ai-elements/base/reasoning.md`.
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### Migrating from AI SDK Elements
+Version boundary: unversioned, documented as of 2026-12-21
+
+AI Elements replaces AI SDK Elements, which is slated for deprecation. Existing copied components keep working, so you can migrate when ready. Each pattern page has a prompt for your coding agent to rebuild the wrapper in `components/ai-elements` on shadcn/ui components such as Trace and Code Block, preserving export names and props. The migration guide maps replacement files and lists elements that were not rebuilt.
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+## Script chat playback
 
 ### Deterministic chat playback
 Version boundary: unversioned, documented as of 2026-12-20

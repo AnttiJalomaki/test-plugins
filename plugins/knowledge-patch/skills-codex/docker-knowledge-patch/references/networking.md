@@ -1,6 +1,6 @@
 # Networking, DNS, IPAM, and Firewalls
 
-## Network attachments and addressing
+## Network attachments and addresses
 
 ### Multiple networks and per-network addresses on container creation
 Version boundary: Added in 25.0.0
@@ -10,13 +10,6 @@ Repeat `--network` on `docker run` or `docker container create` to attach multip
 ```sh
 docker run --network frontend --network name=backend,mac-address=02:42:ac:11:00:02,link-local-ip=169.254.10.20 alpine
 ```
-
-Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
-
-### IPAM validation and repair of oversized IP ranges
-Version boundary: Changed in 25.0.0
-
-Docker validates IPAM configuration when creating a network. It also automatically repairs networks created before 25.0.0 whose `--ip-range` is larger than their `--subnet`.
 
 Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
@@ -44,13 +37,6 @@ docker run --network name=mynet,driver-opt=com.docker.network.endpoint.sysctls=n
 ```
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
-
-### Per-interface sysctls must use endpoint options
-Version boundary: Changed in 28.0.0
-
-Docker rejects per-interface settings such as `--sysctl net.ipv4.conf.eth0.log_martians=1` that it previously migrated to the endpoint. Set them through the `com.docker.network.endpoint.sysctls` driver option on the network attachment.
-
-Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
 ### Generated MAC addresses and default-bridge IPv6
 Version boundary: Changed in 28.0.0
@@ -81,42 +67,17 @@ docker run --rm --network name=bridge,driver-opt=com.docker.network.endpoint.ifn
 
 Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-### Static container addresses on automatically allocated subnets
-Version boundary: Changed in 29.0.4
+### Per-interface sysctls must use endpoint options
+Version boundary: Changed in 28.0.0
 
-Container creation can request a specific IP address even when the network was created without an explicit subnet. The 29.1 branch receives the same change in 29.1.3.
+Docker rejects per-interface settings such as `--sysctl net.ipv4.conf.eth0.log_martians=1` that it previously migrated to the endpoint. Set them through the `com.docker.network.endpoint.sysctls` driver option on the network attachment.
 
-Source: <https://docs.docker.com/engine/release-notes/#2904>
-
-### Prefix lengths for automatically allocated subnets
-Version boundary: Added in 29.0.0
-
-Pass an unspecified address with a prefix length to request a subnet of that size from the default address pools. If you downgrade to a release without this support, you must delete and recreate the affected network.
-
-```sh
-docker network create --subnet 0.0.0.0/24 --subnet ::/96 app-net
-```
-
-Source: <https://docs.docker.com/engine/release-notes/#2900>
-
-### Default gateways on macvlan and IPvlan L2
-Version boundary: Changed in 29.0.0
-
-Docker configures a default gateway for macvlan and IPvlan L2 networks only when IPAM configuration explicitly includes `--gateway`.
-
-Source: <https://docs.docker.com/engine/release-notes/#2900>
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
 ### Interface names from remote network drivers
 Version boundary: Added in 29.8.0
 
 A remote network-driver plugin can set the container-side interface name with the `DstName` field in its `Join` response.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-### Reserved network names
-Version boundary: Changed in 29.8.0
-
-New networks cannot be named `container` or `container:`.
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
@@ -134,7 +95,21 @@ When creating a container or connecting it to a network, `--link-local-ip` must 
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-## IPv6 and address pools
+### Static container addresses on automatically allocated subnets
+Version boundary: Changed in 29.0.4
+
+Container creation can request a specific IP address even when the network was created without an explicit subnet. The 29.1 branch receives the same change in 29.1.3.
+
+Source: <https://docs.docker.com/engine/release-notes/#2904>
+
+### Default gateways on macvlan and IPvlan L2
+Version boundary: Changed in 29.0.0
+
+Docker configures a default gateway for macvlan and IPvlan L2 networks only when IPAM configuration explicitly includes `--gateway`.
+
+Source: <https://docs.docker.com/engine/release-notes/#2900>
+
+## Network names, subnets, and IPv6 enablement
 
 ### Implicit IPv6 enablement from a subnet
 Version boundary: Changed in 25.0.0
@@ -147,16 +122,12 @@ docker network create --subnet fd00:25::/64 appnet
 
 Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
-### IPv6 on container loopback interfaces
-Version boundary: Changed in 26.0.0
+### IPAM validation and repair of oversized IP ranges
+Version boundary: Changed in 25.0.0
 
-Docker attempts to enable `::1` on container loopback interfaces even on IPv4-only networks, and includes IPv6 entries in `/etc/hosts` only when IPv6 is available. To disable IPv6, use the sysctl below with `docker run` or `docker create`, or set it in a Compose service's `sysctls`.
+Docker validates IPAM configuration when creating a network. It also automatically repairs networks created before 25.0.0 whose `--ip-range` is larger than their `--subnet`.
 
-```sh
-docker run --rm --sysctl net.ipv6.conf.all.disable_ipv6=1 alpine ip addr show lo
-```
-
-Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
 ### Automatic IPv6 subnets for bridge networks
 Version boundary: Changed in 27.0.1
@@ -207,12 +178,64 @@ The daemon can enable IPv6 on the default bridge using `--ipv6` or `"ipv6": true
 
 Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-## DNS and host access
+### Reserved network names
+Version boundary: Changed in 29.8.0
+
+New networks cannot be named `container` or `container:`.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+### Prefix lengths for automatically allocated subnets
+Version boundary: Added in 29.0.0
+
+Pass an unspecified address with a prefix length to request a subnet of that size from the default address pools. If you downgrade to a release without this support, you must delete and recreate the affected network.
+
+```sh
+docker network create --subnet 0.0.0.0/24 --subnet ::/96 app-net
+```
+
+Source: <https://docs.docker.com/engine/release-notes/#2900>
+
+## DNS, host mappings, and loopback
+
+### Host mappings for stack deployments
+Version boundary: Added in 26.0.0
+
+In a Compose file for `docker stack deploy`, `extra_hosts` entries accept `=` between the hostname and address and support bracketed IPv6 addresses.
+
+```yaml
+version: "3.8"
+services:
+  web:
+    image: nginx:alpine
+    extra_hosts:
+      - "gateway=[2001:db8::1]"
+```
+
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
+
+### Host loopback in rootless mode
+Version boundary: Added in 26.0.0
+
+Set `DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false` in the rootless daemon's environment to let containers reach the host at `10.0.2.2`. The variable defaults to `true`.
+
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
 ### External DNS on internal networks
 Version boundary: Changed in 26.0.0
 
 Docker blocks DNS forwarding to external servers for a container connected only to an internal network, including when the host's DNS server listens on a loopback address such as `127.0.0.53`.
+
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
+
+### IPv6 on container loopback interfaces
+Version boundary: Changed in 26.0.0
+
+Docker attempts to enable `::1` on container loopback interfaces even on IPv4-only networks, and includes IPv6 entries in `/etc/hosts` only when IPv6 is available. To disable IPv6, use the sysctl below with `docker run` or `docker create`, or set it in a Compose service's `sysctls`.
+
+```sh
+docker run --rm --sysctl net.ipv6.conf.all.disable_ipv6=1 alpine ip addr show lo
+```
 
 Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
@@ -238,13 +261,6 @@ The internal resolver for Windows containers on Windows forwards to external DNS
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-### Windows DNS proxy feature flag
-Version boundary: Removed in 28.0.0
-
-The daemon removes the `windows-dns-proxy` feature flag that controlled external DNS forwarding for Windows containers.
-
-Source: <https://docs.docker.com/engine/release-notes/28/#2800>
-
 ### Host DNS namespace and fallback
 Version boundary: Changed in 28.0.0
 
@@ -265,6 +281,20 @@ When IPv6 is enabled on the default bridge, `--add-host host.docker.internal:hos
 
 Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
+### Windows DNS proxy feature flag
+Version boundary: Removed in 28.0.0
+
+The daemon removes the `windows-dns-proxy` feature flag that controlled external DNS forwarding for Windows containers.
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
+
+### Rootless host-loopback isolation with pasta
+Version boundary: Changed in 29.8.0
+
+The `pasta` network driver now enforces `--disable-host-loopback` in rootless mode.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
 ### Environment variables from legacy links
 Version boundary: Deprecated in Docker Engine v28.4
 
@@ -279,34 +309,7 @@ Docker preserves user changes to a container's `/etc/resolv.conf` across contain
 
 Source: <https://docs.docker.com/engine/release-notes/#2910>
 
-## Rootless networking
-
-### Host loopback in rootless mode
-Version boundary: Added in 26.0.0
-
-Set `DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false` in the rootless daemon's environment to let containers reach the host at `10.0.2.2`. The variable defaults to `true`.
-
-Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
-
-### Rootless port forwarding with pesto
-Version boundary: Added in 29.8.0
-
-RootlessKit 3.1.0 adds the `pesto` port driver. It requires the `pasta` network driver and supports IPv4 only.
-
-```sh
-export DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER=pesto
-```
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-### Rootless host-loopback isolation with pasta
-Version boundary: Changed in 29.8.0
-
-The `pasta` network driver now enforces `--disable-host-loopback` in rootless mode.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-## Bridge firewalls and published ports
+## Bridge firewalls, gateway modes, and published ports
 
 ### Startup validation of the userland proxy path
 Version boundary: Changed in 25.0.0
@@ -321,13 +324,6 @@ Version boundary: Changed in 27.0.1
 When looking up a userland proxy binary by a name beginning with `docker-`, the daemon also searches `/usr/local/libexec` and `/usr/libexec`.
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
-
-### Userland proxy compatibility on upgrade
-Version boundary: Changed in 28.0.0
-
-Older `docker-proxy` binaries are incompatible with the new `dockerd`. Docker also stopped using and distributing `rootlesskit-docker-proxy`.
-
-Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
 ### IPv6 firewall rules on Linux bridges
 Version boundary: Changed in 27.0.1
@@ -353,6 +349,13 @@ Version boundary: Changed in 27.0.1
 When a host port is unspecified or given as a range, Docker allocates the same host port on IPv4 and IPv6. This also applies to explicitly bound addresses, such as `-p 127.0.0.1::80 -p '[::1]::80'`. Container creation fails if no port is available on all required addresses.
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
+
+### Userland proxy compatibility on upgrade
+Version boundary: Changed in 28.0.0
+
+Older `docker-proxy` binaries are incompatible with the new `dockerd`. Docker also stopped using and distributing `rootlesskit-docker-proxy`.
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
 ### Linux kernel ipset and downgrade cleanup
 Version boundary: Changed in 28.0.0
@@ -393,16 +396,16 @@ Docker stops adding the `iptables` mangle rule for SCTP checksums. Set `DOCKER_I
 
 Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-### Host forwarding with the experimental nftables backend
-Version boundary: Added in 29.0.0
+### Rootless port forwarding with pesto
+Version boundary: Added in 29.8.0
 
-With the experimental nftables backend, Docker leaves host IP forwarding to the administrator, and daemon startup or network creation fails if a bridge needs forwarding and forwarding is disabled. You must enable forwarding and use firewall rules to prevent unwanted forwarding between non-Docker interfaces, or set `--ip-forward=false` to skip the check, which may leave some bridge features, including port forwarding, unavailable.
+RootlessKit 3.1.0 adds the `pesto` port driver. It requires the `pasta` network driver and supports IPv4 only.
 
-```json
-{ "firewall-backend": "nftables" }
+```sh
+export DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER=pesto
 ```
 
-Source: <https://docs.docker.com/engine/release-notes/#2900>
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
 ### Published ports and IPv6 discovery with inter-container communication disabled
 Version boundary: Changed in 29.9.0
@@ -425,6 +428,17 @@ If both `iptables` and `ip6tables` are disabled, Docker leaves bridge interfaces
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
+### Host forwarding with the experimental nftables backend
+Version boundary: Added in 29.0.0
+
+With the experimental nftables backend, Docker leaves host IP forwarding to the administrator, and daemon startup or network creation fails if a bridge needs forwarding and forwarding is disabled. You must enable forwarding and use firewall rules to prevent unwanted forwarding between non-Docker interfaces, or set `--ip-forward=false` to skip the check, which may leave some bridge features, including port forwarding, unavailable.
+
+```json
+{ "firewall-backend": "nftables" }
+```
+
+Source: <https://docs.docker.com/engine/release-notes/#2900>
+
 ## Swarm networking and encrypted overlays
 
 ### IPv6 transport for overlay networks
@@ -440,22 +454,6 @@ Version boundary: Changed in 25.0.0
 The daemon no longer appends `ACCEPT` rules for encrypted overlay networks to the iptables `INPUT` chain. Depending on your firewall configuration, you may need a rule to permit incoming encrypted overlay traffic.
 
 Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
-
-### Host mappings for stack deployments
-Version boundary: Added in 26.0.0
-
-In a Compose file for `docker stack deploy`, `extra_hosts` entries accept `=` between the hostname and address and support bracketed IPv6 addresses.
-
-```yaml
-version: "3.8"
-services:
-  web:
-    image: nginx:alpine
-    extra_hosts:
-      - "gateway=[2001:db8::1]"
-```
-
-Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
 ### Service network driver options in stack deployments
 Version boundary: Added in 27.0.1

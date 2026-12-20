@@ -1,15 +1,6 @@
 # Schema Validation
 
-## Package and imports
-
-### `drizzle-zod` deprecation
-Version boundary: Deprecated in drizzle-orm@1.0.0-beta.15
-
-Install `zod` and import `createSelectSchema`, `createInsertSchema`, and `createUpdateSchema` from `drizzle-orm/zod`. The deprecated `drizzle-zod` package can still be used, and new updates go directly into Drizzle ORM.
-
-Source: <https://orm.drizzle.team/docs/zod>
-
-## Generating and customizing schemas
+## Schema generation and customization
 
 ### Select schemas for views and enums
 Version boundary: unversioned, documented as of 2026-12-20
@@ -61,7 +52,7 @@ const { createInsertSchema } = createSchemaFactory({ coerce: { date: true } });
 
 Source: <https://orm.drizzle.team/docs/zod#factory-functions>
 
-## Generated validation rules
+## Generated constraints
 
 ### Generated string constraints
 Version boundary: unversioned, documented as of 2026-12-20

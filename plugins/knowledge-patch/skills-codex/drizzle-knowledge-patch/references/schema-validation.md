@@ -1,6 +1,8 @@
 # Schema Validation
 
-## Schema generation
+## Schema generation and customization
+
+- [`drizzle-zod` deprecation](../SKILL.md#drizzle-zod-deprecation)
 
 ### Select schemas for views and enums
 Version boundary: unversioned, documented as of 2026-12-20

@@ -1,6 +1,6 @@
 # Playwright MCP Server
 
-## Start and connect the server
+## Start and configure the server
 
 ### Bundled MCP server and browser CLI
 Version boundary: Added in 1.62.0
@@ -9,16 +9,26 @@ Run the MCP server with `npx playwright mcp` and the browser CLI with `npx playw
 
 Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.0>
 
-### Attach the Playwright MCP server to a bound browser
-Version boundary: Added in 1.59.0
+### MCP page initialization hooks
+Version boundary: unversioned, documented as of 2026-12-20
 
-Pass the bound browser’s session name to the MCP server with `--endpoint` to connect to the running browser.
+Pass `--init-page=init-page.ts` to run a TypeScript setup function with the Playwright `page` object. Use `--init-script=init-script.js` for JavaScript that runs in every page before its own scripts. The JSON configuration equivalents are `browser.initPage` and `browser.initScript`, both arrays of paths.
 
-```sh
-npx @playwright/mcp --endpoint=my-session
+```ts
+// init-page.ts
+export default async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+};
 ```
 
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.59.0>
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+
+### Inspect MCP's resolved configuration
+Version boundary: unversioned, documented as of 2026-12-20
+
+The file passed with `--config` is server JSON with Playwright options under `browser.launchOptions` and `browser.contextOptions`. Enable `--caps=config` to call `browser_get_config` and see the result of merging command-line options, environment variables, and the file.
+
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
 ### MCP over HTTP
 Version boundary: unversioned, documented as of 2026-12-20
@@ -46,7 +56,25 @@ await connection.connect(new SSEServerTransport('/messages', res));
 
 Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
-## Profiles, configuration, and access
+### MCP HTTP heartbeat
+Version boundary: unversioned, documented as of 2026-12-21
+
+MCP HTTP sessions have a five-second heartbeat timeout. If a client or proxy does not answer server pings, set `PLAYWRIGHT_MCP_PING_TIMEOUT_MS` to a longer duration in milliseconds, or set it to `0` to disable the heartbeat.
+
+Source: <https://playwright.dev/docs/getting-started-mcp>
+
+## Manage browser sessions and storage
+
+### Attach the Playwright MCP server to a bound browser
+Version boundary: Added in 1.59.0
+
+Pass the bound browser’s session name to the MCP server with `--endpoint` to connect to the running browser.
+
+```sh
+npx @playwright/mcp --endpoint=my-session
+```
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.59.0>
 
 ### MCP profile lifetime and initial state
 Version boundary: unversioned, documented as of 2026-12-20
@@ -55,26 +83,37 @@ The default profile preserves login state across sessions, and `--user-data-dir`
 
 Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
-### MCP page initialization hooks
+### MCP storage tools
 Version boundary: unversioned, documented as of 2026-12-20
 
-Pass `--init-page=init-page.ts` to run a TypeScript setup function with the Playwright `page` object. Use `--init-script=init-script.js` for JavaScript that runs in every page before its own scripts. The JSON configuration equivalents are `browser.initPage` and `browser.initScript`, both arrays of paths.
-
-```ts
-// init-page.ts
-export default async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
-};
-```
+Enable `--caps=storage` for cookie, local storage, and session storage tools. `browser_storage_state` saves cookies and local storage to `storage-state-{timestamp}.json` by default. `browser_set_storage_state` with `{"filename":"state.json"}` clears existing cookies and local storage before restoring the file.
 
 Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
-### Inspect MCP's resolved configuration
-Version boundary: unversioned, documented as of 2026-12-20
+### MCP browser idle timeout
+Version boundary: unversioned, documented as of 2026-12-21
 
-The file passed with `--config` is server JSON with Playwright options under `browser.launchOptions` and `browser.contextOptions`. Enable `--caps=config` to call `browser_get_config` and see the result of merging command-line options, environment variables, and the file.
+A server-launched headless browser closes after an hour of inactivity by default. Headed and attached browsers have no default timeout. Set `--idle-timeout=300000` for five minutes or `--idle-timeout=0` to disable it. The timer measures from the last completed tool call and never fires during a call. After an idle close, the next call launches a new browser.
 
-Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+With `--isolated`, idle cleanup closes just that client's context, discards its in-memory state, and closes the browser once no clients have contexts. With `--shared-browser-context`, all clients must be idle before cleanup occurs. For `--cdp-endpoint` or `--extension`, an explicit timeout only disconnects and leaves the browser's pages open. Extension clients repeat the connect flow on their next call.
+
+Source: <https://playwright.dev/docs/getting-started-mcp>
+
+### Run MCP clients in the same workspace
+Version boundary: unversioned, documented as of 2026-12-21
+
+The default persistent profile is stored under `ms-playwright/mcp-{channel}-{workspace-hash}` in the platform's cache, and only one browser at a time can use it. Give additional clients a distinct `--user-data-dir` or pass `--isolated` to run them concurrently.
+
+Source: <https://playwright.dev/docs/getting-started-mcp>
+
+### MCP extension tab and profile selection
+Version boundary: unversioned, documented as of 2026-12-21
+
+With the Playwright Extension, the first tool call prompts for approval and tab selection. MCP can control the approved tabs and tabs it opens. Use `--profile-dir-name="Profile 2"` for a non-default profile and `--session-name` and `--session-color` to label its tab group. A running browser with remote debugging enabled can also be attached using `--cdp-endpoint=remote-debugging://chrome`.
+
+Source: <https://playwright.dev/docs/getting-started-mcp>
+
+## Control access and script execution
 
 ### MCP origin filtering
 Version boundary: unversioned, documented as of 2026-12-20
@@ -90,14 +129,14 @@ By default, file access is limited to workspace roots, falling back to the worki
 
 Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
-### MCP storage tools
-Version boundary: unversioned, documented as of 2026-12-20
+### Trust boundary for MCP script execution
+Version boundary: unversioned, documented as of 2026-12-21
 
-Enable `--caps=storage` for cookie, local storage, and session storage tools. `browser_storage_state` saves cookies and local storage to `storage-state-{timestamp}.json` by default. `browser_set_storage_state` with `{"filename":"state.json"}` clears existing cookies and local storage before restoring the file.
+`browser_run_code_unsafe` runs arbitrary JavaScript in the MCP server process. Enable it only for trusted MCP clients.
 
-Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+Source: <https://playwright.dev/docs/getting-started-mcp>
 
-## Page tools and diagnostics
+## Inspect pages and run tools
 
 ### Test page-defined WebMCP tools
 Version boundary: Added in 1.64.0
@@ -152,3 +191,10 @@ Version boundary: unversioned, documented as of 2026-12-20
 With `--caps=devtools`, call `browser_resume` with `{"step":true}` to pause again before the next action, or pass `location` such as `example.spec.ts:42` to pause at a specific line. While recording with `browser_start_video`, call `browser_video_chapter` with a title and optional description and `duration` in milliseconds to insert a chapter card.
 
 Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+
+### Search MCP accessibility snapshots
+Version boundary: unversioned, documented as of 2026-12-21
+
+MCP snapshots carry revision IDs such as `r1`, and responses list changes since the previous revision when an action changes the page only a little. Call `browser_find` with text or a regular expression to get the matching nodes and their refs.
+
+Source: <https://playwright.dev/docs/getting-started-mcp>

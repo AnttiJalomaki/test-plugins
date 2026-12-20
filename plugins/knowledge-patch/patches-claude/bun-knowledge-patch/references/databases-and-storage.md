@@ -1,13 +1,39 @@
 # Databases and storage
 
-- [Bun.SQL queries and connection options](#bunsql-queries-and-connection-options)
-- [PostgreSQL](#postgresql)
+- [SQL adapters and query construction](#sql-adapters-and-query-construction)
+- [PostgreSQL connections and queries](#postgresql-connections-and-queries)
 - [MySQL and MariaDB](#mysql-and-mariadb)
-- [SQLite](#sqlite)
-- [S3](#s3)
-- [Redis and Valkey](#redis-and-valkey)
+- [SQLite databases and statements](#sqlite-databases-and-statements)
+- [Redis, Valkey, and pub/sub](#redis-valkey-and-pubsub)
+- [S3 objects and transfers](#s3-objects-and-transfers)
+- [Credential storage](#credential-storage)
 
-## Bun.SQL queries and connection options
+Related topics
+
+- [TLS and certificates](http-and-networking.md#tls-and-certificates)
+
+## SQL adapters and query construction
+
+### Tagged PostgreSQL query calls
+Version boundary: Changed in Bun 1.2.3
+
+Execute queries with a tagged template, or call `sql.unsafe(query)` explicitly to execute a raw SQL string. A plain query call such as `sql("SELECT 1")` throws `ERR_POSTGRES_NOT_TAGGED_CALL`.
+
+Source: <https://bun.sh/blog/bun-v1.2.3#sql-must-be-called-as-a-tagged-template-literal>
+
+### Nested PostgreSQL query fragments
+Version boundary: Changed in Bun 1.2.3
+
+Interpolate a tagged SQL fragment into another tagged query to compose the queries and their bound parameters.
+
+```ts
+import { sql } from "bun"
+
+const filter = sql`WHERE id = ${42}`
+const users = await sql`SELECT * FROM users ${filter}`
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.3#fixed-sql-template-literal-fragments>
 
 ### Dynamic SQL columns and lists
 Version boundary: Added in Bun 1.2.5
@@ -32,6 +58,35 @@ Version boundary: Changed in Bun 1.2.13
 Bun SQL's TypeScript declarations support `sql(user)` for a row object and column selection with `sql(user, "name")` or `sql(users, "name")` for one or more rows in an `INSERT`.
 
 Source: <https://bun.sh/blog/bun-v1.2.13>
+
+### MySQL and MariaDB in Bun.SQL
+Version boundary: Added in Bun 1.2.21
+
+Pass a `mysql://` URL or an options object with `adapter: "mysql"` to `SQL` for either MySQL or MariaDB.
+
+```js
+import { SQL } from "bun";
+
+const db = new SQL("mysql://user:password@127.0.0.1:3306/app");
+console.log(await db`SELECT 1 AS value`);
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.21>
+
+### SQLite in Bun.SQL
+Version boundary: Added in Bun 1.2.21
+
+Pass `":memory:"` to `SQL` for an in-memory database or a URL such as `sqlite://path/to/db.sqlite` for a file. Interpolate `SQL.values(rows)` after `VALUES` for a multi-row insert.
+
+```js
+import { SQL } from "bun";
+
+const db = new SQL(":memory:");
+await db`CREATE TABLE users (name TEXT)`;
+await db`INSERT INTO users (name) VALUES ${SQL.values([["Ada"], ["Lin"]])}`;
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.21>
 
 ### Bun.SQL error classes
 Version boundary: Added in Bun 1.2.21
@@ -102,7 +157,7 @@ Version boundary: Changed in Bun 1.4.4
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
-## PostgreSQL
+## PostgreSQL connections and queries
 
 ### Multi-statement PostgreSQL queries
 Version boundary: Added in Bun 1.2.3
@@ -125,33 +180,12 @@ Bun SQL can read PostgreSQL arrays of types such as integers, text, dates, and t
 
 Source: <https://bun.sh/blog/bun-v1.2.3#improved-arrays-support-in-bun-sql>
 
-### Tagged PostgreSQL query calls
-Version boundary: Changed in Bun 1.2.3
-
-Execute queries with a tagged template, or call `sql.unsafe(query)` explicitly to execute a raw SQL string. A plain query call such as `sql("SELECT 1")` throws `ERR_POSTGRES_NOT_TAGGED_CALL`.
-
-Source: <https://bun.sh/blog/bun-v1.2.3#sql-must-be-called-as-a-tagged-template-literal>
-
 ### PostgreSQL numeric results in binary format
 Version boundary: Changed in Bun 1.2.3
 
 Bun SQL always returns PostgreSQL `numeric` values as strings in binary format. For example, `SELECT 1.23::numeric` returns the value `"1.23"`.
 
 Source: <https://bun.sh/blog/bun-v1.2.3#fixed-binary-numeric-values-in-bun-sql>
-
-### Nested PostgreSQL query fragments
-Version boundary: Changed in Bun 1.2.3
-
-Interpolate a tagged SQL fragment into another tagged query to compose the queries and their bound parameters.
-
-```ts
-import { sql } from "bun"
-
-const filter = sql`WHERE id = ${42}`
-const users = await sql`SELECT * FROM users ${filter}`
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.3#fixed-sql-template-literal-fragments>
 
 ### PostgreSQL binary values and custom types
 Version boundary: Changed in Bun 1.2.4
@@ -254,20 +288,6 @@ Source: <https://bun.com/blog/bun-v1.4.4>
 
 ## MySQL and MariaDB
 
-### MySQL and MariaDB in Bun.SQL
-Version boundary: Added in Bun 1.2.21
-
-Pass a `mysql://` URL or an options object with `adapter: "mysql"` to `SQL` for either MySQL or MariaDB.
-
-```js
-import { SQL } from "bun";
-
-const db = new SQL("mysql://user:password@127.0.0.1:3306/app");
-console.log(await db`SELECT 1 AS value`);
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.21>
-
 ### MySQL write result metadata
 Version boundary: Added in Bun 1.2.22
 
@@ -324,7 +344,7 @@ With MariaDB 10.5 or later, `Bun.sql` returns parsed values for `JSON` columns a
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-## SQLite
+## SQLite databases and statements
 
 ### SQLite row mapping to classes
 Version boundary: Added in Bun 1.2
@@ -375,21 +395,6 @@ Version boundary: Changed in Bun 1.2.20
 In `bun:sqlite`, the callable returned by `db.transaction(fn)` uses the parameter and return types of `fn`.
 
 Source: <https://bun.sh/blog/bun-v1.2.20>
-
-### SQLite in Bun.SQL
-Version boundary: Added in Bun 1.2.21
-
-Pass `":memory:"` to `SQL` for an in-memory database or a URL such as `sqlite://path/to/db.sqlite` for a file. Interpolate `SQL.values(rows)` after `VALUES` for a multi-row insert.
-
-```js
-import { SQL } from "bun";
-
-const db = new SQL(":memory:");
-await db`CREATE TABLE users (name TEXT)`;
-await db`INSERT INTO users (name) VALUES ${SQL.values([["Ada"], ["Lin"]])}`;
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.21>
 
 ### Named SQLite parameters in `Bun.sql`
 Version boundary: Added in Bun 1.4.0
@@ -465,7 +470,101 @@ The `setAuthorizer()` callback in Bun's bundled SQLite 3.54.1 now runs for funct
 
 Source: <https://bun.sh/blog/bun-v1.4.5>
 
-## S3
+### SQLite backups, paths, and builds
+Version boundary: unversioned, documented as of 2026-12-20
+
+`node:sqlite` `backup()` blocks the event loop until the copy completes, and database paths passed as a `Buffer` or `Uint8Array` must be valid UTF-8 to avoid `ERR_INVALID_ARG_VALUE`. `loadExtension()` requires a full SQLite build, as do `createSession()` and `applyChangeset()` on older macOS releases.
+
+Select a full build with `require("bun:sqlite").Database.setCustomSQLite(path)` before opening a database.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+## Redis, Valkey, and pub/sub
+
+### Experimental Redis and Valkey client
+Version boundary: Added in Bun 1.2.9
+
+From `bun`, import `redis` for the experimental built-in Redis and Valkey client that reads `REDIS_URL`, or import `RedisClient` to configure a separate client with `new RedisClient(url, options)`. For commands without a wrapper, call `redis.send(command, args)`.
+
+Source: <https://bun.sh/blog/bun-v1.2.9#bun-redis-is-bun-s-builtin-redis-client>
+
+### Redis client idle timeout
+Version boundary: Changed in Bun 1.2.10
+
+Bun's Redis client defaults to an idle timeout of `0`, which disables idle expiration. The previous default was 30 seconds.
+
+Source: <https://bun.sh/blog/bun-v1.2.10#fixed-connection-close-error-in-redis-client>
+
+### Binary values from Redis
+Version boundary: Added in Bun 1.2.13
+
+Use `await redis.getBuffer("image")` on the `redis` client imported from `bun` to retrieve a binary value as `Uint8Array | null`.
+
+Source: <https://bun.sh/blog/bun-v1.2.13>
+
+### Multiple Redis keys in TypeScript
+Version boundary: Changed in Bun 1.2.16
+
+The TypeScript declaration for `RedisClient.del()` accepts one or more keys as separate arguments, as in `await client.del("first", "second")`.
+
+Source: <https://bun.sh/blog/bun-v1.2.16>
+
+### Redis database selection in the connection URL
+Version boundary: Added in Bun 1.2.22
+
+Put the database number in the Redis URL path. For example, `new RedisClient("redis://localhost:6379/2")` selects database 2 without a separate `SELECT` command.
+
+Source: <https://bun.sh/blog/bun-v1.2.22>
+
+### Redis publish and subscribe
+Version boundary: Added in Bun 1.2.23
+
+Register a channel callback with `subscribe(channel, callback)` and send messages with `publish(channel, message)`. The subscriber callback receives the message first and the channel second.
+
+```js
+import { RedisClient } from "bun";
+
+const subscriber = new RedisClient("redis://localhost:6379");
+const publisher = new RedisClient("redis://localhost:6379");
+await subscriber.connect();
+await publisher.connect();
+await subscriber.subscribe("updates", (message, channel) => {
+  console.log(channel, message);
+});
+await publisher.publish("updates", "ready");
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.23>
+
+### Redis connection URL validation
+Version boundary: Changed in Bun 1.3.1
+
+`Bun.RedisClient` throws on invalid connection URL parameters such as an out-of-range port. Previously, it could silently fall back to `localhost:6379`.
+
+Source: <https://bun.sh/blog/bun-v1.3.1>
+
+### Valkey response nesting limit
+Version boundary: Changed in Bun 1.3.11
+
+Bun's Valkey RESP parser now limits aggregate responses to 128 levels of nesting.
+
+Source: <https://bun.sh/blog/bun-v1.3.11>
+
+### Reconnect an existing Redis client
+Version boundary: Changed in Bun 1.3.14
+
+Call `client.connect()` on the same `Bun.RedisClient` after `close()`, a fatal socket error, or exhausted reconnection attempts. It resets the connection state and performs the handshake again.
+
+Source: <https://bun.sh/blog/bun-v1.3.14>
+
+### Redis certificate hostname verification
+Version boundary: Changed in Bun 1.3.14
+
+For `rediss://` connections, `RedisClient` verifies the certificate against the URL host. A hostname mismatch rejects the first command with `ERR_TLS_CERT_ALTNAME_INVALID`.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+## S3 objects and transfers
 
 ### S3 files as HTTP responses
 Version boundary: Added in Bun 1.2
@@ -580,87 +679,18 @@ Version boundary: Changed in Bun 1.4.0
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-## Redis and Valkey
+## Credential storage
 
-### Experimental Redis and Valkey client
-Version boundary: Added in Bun 1.2.9
+### OS credential storage
+Version boundary: Added in Bun 1.2.21
 
-From `bun`, import `redis` for the experimental built-in Redis and Valkey client that reads `REDIS_URL`, or import `RedisClient` to configure a separate client with `new RedisClient(url, options)`. For commands without a wrapper, call `redis.send(command, args)`.
-
-Source: <https://bun.sh/blog/bun-v1.2.9#bun-redis-is-bun-s-builtin-redis-client>
-
-### Redis client idle timeout
-Version boundary: Changed in Bun 1.2.10
-
-Bun's Redis client defaults to an idle timeout of `0`, which disables idle expiration. The previous default was 30 seconds.
-
-Source: <https://bun.sh/blog/bun-v1.2.10#fixed-connection-close-error-in-redis-client>
-
-### Binary values from Redis
-Version boundary: Added in Bun 1.2.13
-
-Use `await redis.getBuffer("image")` on the `redis` client imported from `bun` to retrieve a binary value as `Uint8Array | null`.
-
-Source: <https://bun.sh/blog/bun-v1.2.13>
-
-### Multiple Redis keys in TypeScript
-Version boundary: Changed in Bun 1.2.16
-
-The TypeScript declaration for `RedisClient.del()` accepts one or more keys as separate arguments, as in `await client.del("first", "second")`.
-
-Source: <https://bun.sh/blog/bun-v1.2.16>
-
-### Redis database selection in the connection URL
-Version boundary: Added in Bun 1.2.22
-
-Put the database number in the Redis URL path. For example, `new RedisClient("redis://localhost:6379/2")` selects database 2 without a separate `SELECT` command.
-
-Source: <https://bun.sh/blog/bun-v1.2.22>
-
-### Redis publish and subscribe
-Version boundary: Added in Bun 1.2.23
-
-Register a channel callback with `subscribe(channel, callback)` and send messages with `publish(channel, message)`. The subscriber callback receives the message first and the channel second.
+`Bun.secrets` uses Keychain Services on macOS, `libsecret` on Linux, and Windows Credential Manager. Its `set`, `get`, and `delete` methods are asynchronous and identify each credential by `service` and `name`.
 
 ```js
-import { RedisClient } from "bun";
-
-const subscriber = new RedisClient("redis://localhost:6379");
-const publisher = new RedisClient("redis://localhost:6379");
-await subscriber.connect();
-await publisher.connect();
-await subscriber.subscribe("updates", (message, channel) => {
-  console.log(channel, message);
-});
-await publisher.publish("updates", "ready");
+const key = { service: "my-cli", name: "api-token" };
+await Bun.secrets.set({ ...key, value: "example-token" });
+const token = await Bun.secrets.get(key);
+await Bun.secrets.delete(key);
 ```
 
-Source: <https://bun.sh/blog/bun-v1.2.23>
-
-### Redis connection URL validation
-Version boundary: Changed in Bun 1.3.1
-
-`Bun.RedisClient` throws on invalid connection URL parameters such as an out-of-range port. Previously, it could silently fall back to `localhost:6379`.
-
-Source: <https://bun.sh/blog/bun-v1.3.1>
-
-### Valkey response nesting limit
-Version boundary: Changed in Bun 1.3.11
-
-Bun's Valkey RESP parser now limits aggregate responses to 128 levels of nesting.
-
-Source: <https://bun.sh/blog/bun-v1.3.11>
-
-### Reconnect an existing Redis client
-Version boundary: Changed in Bun 1.3.14
-
-Call `client.connect()` on the same `Bun.RedisClient` after `close()`, a fatal socket error, or exhausted reconnection attempts. It resets the connection state and performs the handshake again.
-
-Source: <https://bun.sh/blog/bun-v1.3.14>
-
-### Redis certificate hostname verification
-Version boundary: Changed in Bun 1.3.14
-
-For `rediss://` connections, `RedisClient` verifies the certificate against the URL host. A hostname mismatch rejects the first command with `ERR_TLS_CERT_ALTNAME_INVALID`.
-
-Source: <https://bun.sh/blog/bun-v1.4>
+Source: <https://bun.sh/blog/bun-v1.2.21>

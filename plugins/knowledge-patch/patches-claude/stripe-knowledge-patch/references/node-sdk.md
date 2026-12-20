@@ -1,22 +1,6 @@
 # Stripe Node SDK
 
-- [Stripe API release lifecycle and shared July Dahlia API pin](events-and-releases.md#api-releases-and-versioning)
-
-## Runtime requirements and API pins
-
-### Node.js runtime support
-Version boundary: Changed in 19.0.0 and v21.0.0
-
-19.0.0 drops support for Node.js versions below 16 and deprecates Node.js 16. v21.0.0 drops support for Node.js 16.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30>, <https://api.github.com/repos/stripe/stripe-node/releases/tags/v21.0.0>
-
-### Node.js runtime minimum
-Version boundary: Changed in 23.0.0
-
-The Node SDK drops Node.js 18 support and requires Node.js 20 or later.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+## Runtime support, release tags, and API pins
 
 ### Default API versions at major upgrades
 Version boundary: Changed in 18.0.0, 19.0.0, 20.0.0, and v21.0.0
@@ -25,10 +9,45 @@ The Node SDK pins `2025-03-31.basil` in 18.0.0, `2025-09-30.clover` in 19.0.0, `
 
 Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1800---2025-04-01>, <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30>, <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2000---2025-11-18>, <https://api.github.com/repos/stripe/stripe-node/releases/tags/v21.0.0>
 
+### Node.js runtime support
+Version boundary: Changed in 19.0.0 and v21.0.0
+
+19.0.0 drops support for Node.js versions below 16 and deprecates Node.js 16. v21.0.0 drops support for Node.js 16.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30>, <https://api.github.com/repos/stripe/stripe-node/releases/tags/v21.0.0>
+
+### Reading the SDK API pin
+Version boundary: Added in 18.4.0
+
+Read `Stripe.API_VERSION` to get the API version pinned by the installed SDK.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1840---2025-07-30>
+
+### npm release tags
+Version boundary: Changed in 19.0.0
+
+The SDK stops publishing to the `beta` npm tag and uses `latest`, `public-preview`, and `private-preview` according to the release phase.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30>
+
+### Major API version constant
+Version boundary: Added in Node v22.5.0
+
+Read `stripe.major_api_version` to get the major API version exposed by the Node SDK.
+
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.5.0>
+
 ### September Endive API pin
 Version boundary: Changed in 23.0.0
 
 The Node SDK pins API version `2026-09-30.endive`. The same value is available in `WebhookEndpointCreateParams.api_version`.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
+### SDK notices in test and sandbox environments
+Version boundary: Added in 23.0.0
+
+Set `STRIPE_SUPPRESS_NOTICES=true` to suppress SDK notices in test and sandbox environments. Notices are enabled by default and remain visible when the SDK detects an AI agent.
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
 
@@ -46,191 +65,7 @@ The Node SDK pins API version `2026-11-18.endive`. The same value is available i
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
 
-### Reading the SDK API pin
-Version boundary: Added in 18.4.0
-
-Read `Stripe.API_VERSION` to get the API version pinned by the installed SDK.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1840---2025-07-30>
-
-### Major API version constant
-Version boundary: Added in Node v22.5.0
-
-Read `stripe.major_api_version` to get the major API version exposed by the Node SDK.
-
-Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.5.0>
-
-## SDK types and release channels
-
-### Deprecated TypeScript aliases
-Version boundary: Removed in 18.0.0
-
-Replace `AccountDebitSource` with `Account`. Endpoint parameter types use names that include the owning resource. Examples include `CapabilityListParams` → `AccountListCapabilitiesParams`, `PersonListParams` → `AccountListPersonsParams`, `CashBalanceRetrieveParams` → `CustomerRetrieveCashBalanceParams`, `FeeRefundCreateParams` → `ApplicationFeeCreateRefundParams`, and `InvoiceLineItemUpdateParams` → `InvoiceUpdateLineItemParams`.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#%EF%B8%8F-other-breaking-changes-in-the-sdk>
-
-### npm release tags
-Version boundary: Changed in 19.0.0
-
-The SDK stops publishing to the `beta` npm tag and uses `latest`, `public-preview`, and `private-preview` according to the release phase.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30>
-
-### Non-exhaustive string enum types
-Version boundary: Changed in Node v22.4.0
-
-The Node SDK uses a shared `OtherString` type to annotate enums that can contain strings outside their listed values.
-
-Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>
-
-### Error type export
-Version boundary: Removed in 23.0.0
-
-Use `Stripe.errors` in place of the top-level `ErrorType` export. The `errors` namespace works in both type and value positions.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
-
-### V2 request address types
-Version boundary: Changed in 23.0.0
-
-V2 request address fields use operation-specific V2 interfaces in place of shared V1 address parameter types.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
-
-### Decimal request and response values
-Version boundary: Changed in v21.0.0
-
-All `decimal_string` fields use `Stripe.Decimal` in requests and responses, including fields such as `Price.unit_amount_decimal`, `InvoiceItem.quantity_decimal`, and `V2.Core.AccountPerson.percent_ownership`. Construct these values with `Decimal.from()` and call `.toString()` when code needs the string representation.
-
-```ts
-const unitAmount = Stripe.Decimal.from('1.23');
-const unitAmountText = unitAmount.toString();
-```
-
-Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v21.0.0>
-
-### SDK notices in test and sandbox environments
-Version boundary: Added in 23.0.0
-
-Set `STRIPE_SUPPRESS_NOTICES=true` to suppress SDK notices in test and sandbox environments. Notices are enabled by default and remain visible when the SDK detects an AI agent.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
-
-## Requests, pagination, and errors
-
-### V2 list pagination parameters
-Version boundary: Removed in 18.0.0
-
-The SDK removes `page` from all V2 list method parameters. Use the auto-paginator or follow `next_page_url` and `previous_page_url`.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1800---2025-04-01>
-
-### V2 response types
-Version boundary: Changed in 19.0.0
-
-V2 delete methods return a `V2DeletedObject` containing the deleted ID and a string identifying the object type. Previously nullable properties on V2 responses become optional in the SDK types, for example `prop?: string` replaces `prop: string | null`.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30>
-
-### V2 list response types
-Version boundary: Removed in 23.0.0
-
-`Stripe.V2List<T>` drops the V1-only `object`, `has_more`, and `url` fields. The SDK had never populated these fields.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
-
-### API v2 Search pagination
-Version boundary: Added in 23.0.1
-
-The SDK exposes `V2SearchResult<T>` and supports auto-pagination for API v2 Search results.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.1/CHANGELOG.md>
-
-### V2 query array encoding
-Version boundary: Changed in 20.0.0
-
-V2 Retrieve and List calls serialize array arguments with indexed keys. Update mocks to expect `?include[0]=foo&include[1]=bar` where they previously expected `?include=foo&include=bar`.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2000---2025-11-18>
-
-### GET and DELETE query serialization
-Version boundary: Changed in 22.6.1
-
-The Node SDK correctly serializes schema-coerced values, including `Decimal`, in query parameters for `GET` and `DELETE` requests.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v22.6.1/CHANGELOG.md>
-
-### API v2 date-time range filters
-Version boundary: Changed in 23.2.0
-
-API v2 date-time range filters accept RFC 3339 strings such as `2026-11-18T00:00:00Z` and reject numeric bounds. The SDK retains numeric bounds for interface compatibility.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
-
-### Raw file requests
-Version boundary: Added in 18.1.1
-
-`rawRequest` accepts `host` and `streaming` in request options. Starting in 18.2.1, data can only be set for `POST` raw requests, and a v2 `GET` no longer emits the erroneous warning.
-
-```ts
-const file = await stripe.rawRequest('GET', '/v1/files/file_123/contents', {}, {
-  host: 'files.stripe.com',
-  streaming: true,
-});
-```
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1811---2025-05-19>, <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1821---2025-06-02>
-
-### Multipart parameter encoding for file uploads
-Version boundary: Changed in 23.2.0
-
-In `files.create` multipart requests, the SDK omits `undefined` parameters, sends `null` as an empty string, and sends `Date` values as Unix timestamps.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
-
-### V2 list error propagation
-Version boundary: Changed in 20.3.1
-
-API failures from V2 List calls can be handled by the caller. Earlier releases could crash Node.js with an `UnhandledPromiseRejection` when the API returned an error.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2031---2026-02-05>
-
-### OAuth error classes
-Version boundary: Changed in v21.0.0
-
-The SDK introduces dedicated OAuth error classes, which changes the error classes OAuth callers can encounter.
-
-Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v21.0.0>
-
-### Incomplete HTTP response bodies
-Version boundary: Changed in 23.0.0
-
-A response that stalls or is cut off before the full body arrives throws `StripeConnectionError` in place of `StripeAPIError`.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
-
-### Fetch response status codes
-Version boundary: Changed in 23.0.1
-
-With the fetch HTTP client, successful JSON responses now populate `lastResponse.statusCode` with the HTTP status code.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.1/CHANGELOG.md>
-
-### Request IDs in error messages
-Version boundary: Changed in 23.2.0
-
-The SDK prefixes the error's `message` with its `requestId` when a request ID exists.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
-
-### Inactive API operation confirmation error
-Version boundary: Added in 23.2.0
-
-The SDK adds `inactive_api_operation_confirmation_required` to the error codes for `StripeError`, `Invoice.last_finalization_error`, `PaymentIntent.last_payment_error`, `SetupAttempt.setup_error`, `SetupIntent.last_setup_error`, and `Terminal.Reader.action.api_error`.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
-
-## Webhook verification and event notifications
+## Webhooks, notifications, and account context
 
 ### Webhook accessor
 Version boundary: Changed in 18.0.0
@@ -260,6 +95,20 @@ In 19.0.0, `parseEventNotification()` replaces `parseThinEvent()` and returns th
 
 Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30>, <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1910---2025-10-03>
 
+### Typed Accounts v2 notifications
+Version boundary: Added in 20.2.0
+
+The SDK adds typed notifications for account creation, updates, closure, and changes to account configuration, capabilities, defaults, identity, and requirements, with `V2.Core.Account` as the related object. Person creation, update, and deletion notifications use `V2.Core.AccountPerson` as their related-object type. The SDK also types `V2CoreAccountLinkReturnedEvent`.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2020---2026-01-16>
+
+### Reserve snapshot events
+Version boundary: Added in 20.4.0
+
+Webhook endpoints can subscribe to `reserve.hold.created`, `reserve.hold.updated`, `reserve.plan.created`, `reserve.plan.disabled`, `reserve.plan.expired`, `reserve.plan.updated`, and `reserve.release.created`. The SDK types their snapshot payload objects as `Reserve.Hold`, `Reserve.Plan`, and `Reserve.Release` respectively.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2040---2026-02-25>
+
 ### Webhook parser enforcement
 Version boundary: Changed in v21.0.0
 
@@ -279,61 +128,12 @@ const notification = stripe.parseEventNotificationWithoutVerification(verifiedTh
 
 Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.5.0>
 
-### Top-level webhook constructor
-Version boundary: Removed in 23.0.0
-
-The SDK removes the top-level `Stripe.constructEventWithoutVerification()` method introduced in 22.5.0.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
-
 ### Webhook signing secret validation
 Version boundary: Changed in 22.6.2
 
 The Node SDK validates that the signing secret is non-empty when verifying webhooks.
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v22.6.2/CHANGELOG.md>
-
-### Default webhook timestamp tolerance
-Version boundary: Changed in 23.0.0
-
-`stripe.webhooks.signature.verifyHeader()` and `verifyHeaderAsync()` now apply `Webhook.DEFAULT_TOLERANCE` when the caller omits `tolerance`.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
-
-### ASCII-whitespace-only webhook secrets
-Version boundary: Changed in 23.0.1
-
-Webhook signature verification rejects a signing secret made entirely of ASCII whitespace.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.1/CHANGELOG.md>
-
-### Webhook signature error diagnostics
-Version boundary: Changed in 23.2.0
-
-When the `Stripe-Signature` header contains diagnostic metadata, verification error messages help identify an incorrect signing secret or an altered request body.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
-
-### V2 event creation-time filters
-Version boundary: Changed in 20.0.0
-
-`V2.Core.EventListParams` removes the top-level `gt`, `gte`, `lt`, and `lte` parameters in favor of `created`.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2000---2025-11-18>
-
-### Typed Accounts v2 notifications
-Version boundary: Added in 20.2.0
-
-The SDK adds typed notifications for account creation, updates, closure, and changes to account configuration, capabilities, defaults, identity, and requirements, with `V2.Core.Account` as the related object. Person creation, update, and deletion notifications use `V2.Core.AccountPerson` as their related-object type. The SDK also types `V2CoreAccountLinkReturnedEvent`.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2020---2026-01-16>
-
-### Reserve snapshot events
-Version boundary: Added in 20.4.0
-
-Webhook endpoints can subscribe to `reserve.hold.created`, `reserve.hold.updated`, `reserve.plan.created`, `reserve.plan.disabled`, `reserve.plan.expired`, `reserve.plan.updated`, and `reserve.release.created`. The SDK types their snapshot payload objects as `Reserve.Hold`, `Reserve.Plan`, and `Reserve.Release` respectively.
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2040---2026-02-25>
 
 ### Event notifications for V1 resources
 Version boundary: Added in 23.0.0
@@ -349,6 +149,27 @@ Version boundary: Changed in 23.0.0
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
 
+### Top-level webhook constructor
+Version boundary: Removed in 23.0.0
+
+The SDK removes the top-level `Stripe.constructEventWithoutVerification()` method introduced in 22.5.0.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
+### Default webhook timestamp tolerance
+Version boundary: Changed in 23.0.0
+
+`stripe.webhooks.signature.verifyHeader()` and `verifyHeaderAsync()` now apply `Webhook.DEFAULT_TOLERANCE` when the caller omits `tolerance`.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
+### ASCII-whitespace-only webhook secrets
+Version boundary: Changed in 23.0.1
+
+Webhook signature verification rejects a signing secret made entirely of ASCII whitespace.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.1/CHANGELOG.md>
+
 ### Async event notification verification and callback types
 Version boundary: Changed in 23.0.1
 
@@ -363,7 +184,177 @@ The SDK uses `withStripeContext` to handle `Stripe-Context` and `Stripe-Account`
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
 
-## Checkout, Intents, and payment records
+### Webhook signature error diagnostics
+Version boundary: Changed in 23.2.0
+
+When the `Stripe-Signature` header contains diagnostic metadata, verification error messages help identify an incorrect signing secret or an altered request body.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
+
+## SDK types and errors
+
+### Deprecated TypeScript aliases
+Version boundary: Removed in 18.0.0
+
+Replace `AccountDebitSource` with `Account`. Endpoint parameter types use names that include the owning resource. Examples include `CapabilityListParams` → `AccountListCapabilitiesParams`, `PersonListParams` → `AccountListPersonsParams`, `CashBalanceRetrieveParams` → `CustomerRetrieveCashBalanceParams`, `FeeRefundCreateParams` → `ApplicationFeeCreateRefundParams`, and `InvoiceLineItemUpdateParams` → `InvoiceUpdateLineItemParams`.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#%EF%B8%8F-other-breaking-changes-in-the-sdk>
+
+### V2 response types
+Version boundary: Changed in 19.0.0
+
+V2 delete methods return a `V2DeletedObject` containing the deleted ID and a string identifying the object type. Previously nullable properties on V2 responses become optional in the SDK types, for example `prop?: string` replaces `prop: string | null`.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30>
+
+### Decimal request and response values
+Version boundary: Changed in v21.0.0
+
+All `decimal_string` fields use `Stripe.Decimal` in requests and responses, including fields such as `Price.unit_amount_decimal`, `InvoiceItem.quantity_decimal`, and `V2.Core.AccountPerson.percent_ownership`. Construct these values with `Decimal.from()` and call `.toString()` when code needs the string representation.
+
+```ts
+const unitAmount = Stripe.Decimal.from('1.23');
+const unitAmountText = unitAmount.toString();
+```
+
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v21.0.0>
+
+### OAuth error classes
+Version boundary: Changed in v21.0.0
+
+The SDK introduces dedicated OAuth error classes, which changes the error classes OAuth callers can encounter.
+
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v21.0.0>
+
+### Non-exhaustive string enum types
+Version boundary: Changed in Node v22.4.0
+
+The Node SDK uses a shared `OtherString` type to annotate enums that can contain strings outside their listed values.
+
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>
+
+### V2 list response types
+Version boundary: Removed in 23.0.0
+
+`Stripe.V2List<T>` drops the V1-only `object`, `has_more`, and `url` fields. The SDK had never populated these fields.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
+### V2 request address types
+Version boundary: Changed in 23.0.0
+
+V2 request address fields use operation-specific V2 interfaces in place of shared V1 address parameter types.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
+### Error type export
+Version boundary: Removed in 23.0.0
+
+Use `Stripe.errors` in place of the top-level `ErrorType` export. The `errors` namespace works in both type and value positions.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
+### Incomplete HTTP response bodies
+Version boundary: Changed in 23.0.0
+
+A response that stalls or is cut off before the full body arrives throws `StripeConnectionError` in place of `StripeAPIError`.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
+### Fetch response status codes
+Version boundary: Changed in 23.0.1
+
+With the fetch HTTP client, successful JSON responses now populate `lastResponse.statusCode` with the HTTP status code.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.1/CHANGELOG.md>
+
+### Request IDs in error messages
+Version boundary: Changed in 23.2.0
+
+The SDK prefixes the error's `message` with its `requestId` when a request ID exists.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
+
+### Inactive API operation confirmation error
+Version boundary: Added in 23.2.0
+
+The SDK adds `inactive_api_operation_confirmation_required` to the error codes for `StripeError`, `Invoice.last_finalization_error`, `PaymentIntent.last_payment_error`, `SetupAttempt.setup_error`, `SetupIntent.last_setup_error`, and `Terminal.Reader.action.api_error`.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
+
+## Requests, filtering, and pagination
+
+### V2 list pagination parameters
+Version boundary: Removed in 18.0.0
+
+The SDK removes `page` from all V2 list method parameters. Use the auto-paginator or follow `next_page_url` and `previous_page_url`.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1800---2025-04-01>
+
+### Raw file requests
+Version boundary: Added in 18.1.1
+
+`rawRequest` accepts `host` and `streaming` in request options. Starting in 18.2.1, data can only be set for `POST` raw requests, and a v2 `GET` no longer emits the erroneous warning.
+
+```ts
+const file = await stripe.rawRequest('GET', '/v1/files/file_123/contents', {}, {
+  host: 'files.stripe.com',
+  streaming: true,
+});
+```
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1811---2025-05-19>, <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1821---2025-06-02>
+
+### V2 event creation-time filters
+Version boundary: Changed in 20.0.0
+
+`V2.Core.EventListParams` removes the top-level `gt`, `gte`, `lt`, and `lte` parameters in favor of `created`.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2000---2025-11-18>
+
+### V2 query array encoding
+Version boundary: Changed in 20.0.0
+
+V2 Retrieve and List calls serialize array arguments with indexed keys. Update mocks to expect `?include[0]=foo&include[1]=bar` where they previously expected `?include=foo&include=bar`.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2000---2025-11-18>
+
+### V2 list error propagation
+Version boundary: Changed in 20.3.1
+
+API failures from V2 List calls can be handled by the caller. Earlier releases could crash Node.js with an `UnhandledPromiseRejection` when the API returned an error.
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2031---2026-02-05>
+
+### GET and DELETE query serialization
+Version boundary: Changed in 22.6.1
+
+The Node SDK correctly serializes schema-coerced values, including `Decimal`, in query parameters for `GET` and `DELETE` requests.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v22.6.1/CHANGELOG.md>
+
+### API v2 Search pagination
+Version boundary: Added in 23.0.1
+
+The SDK exposes `V2SearchResult<T>` and supports auto-pagination for API v2 Search results.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.1/CHANGELOG.md>
+
+### API v2 date-time range filters
+Version boundary: Changed in 23.2.0
+
+API v2 date-time range filters accept RFC 3339 strings such as `2026-11-18T00:00:00Z` and reject numeric bounds. The SDK retains numeric bounds for interface compatibility.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
+
+### Multipart parameter encoding for file uploads
+Version boundary: Changed in 23.2.0
+
+In `files.create` multipart requests, the SDK omits `undefined` parameters, sends `null` as an empty string, and sends `Date` values as Unix timestamps.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
+
+## Checkout and payment methods
 
 ### Checkout shipping details in the SDK
 Version boundary: Changed in 18.0.0
@@ -400,27 +391,6 @@ Version boundary: Added in 23.0.0
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
 
-### Canceled outcomes in Payment Record reporting
-Version boundary: Added in 23.0.0
-
-Payment Record payment and attempt reporting accept the `canceled` outcome and a `canceled` field. PaymentIntents also expose a `payment_record` reference.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
-
-### 3D Secure Authentication resource
-Version boundary: Added in 23.0.0
-
-`ThreeDSecure.Authentication` supports create, submit, cancel, retrieve, and list.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
-
-### 3D Secure authentication webhooks
-Version boundary: Added in 23.1.0
-
-Webhook endpoints can subscribe to events prefixed with `three_d_secure.authentication.` and suffixed with `canceled`, `challenge_started`, `errored`, `failed`, `requires_challenge`, `requires_submission`, and `succeeded`. The typed snapshot events carry a `ThreeDSecure.Authentication` resource.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.1.0/CHANGELOG.md>
-
 ### PaymentIntent data on Checkout Session updates
 Version boundary: Added in 23.1.0
 
@@ -456,13 +426,6 @@ Charges, Payment Records, and Payment Attempt Records can report `payment_method
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
 
-### Checkout automatic tax address precision
-Version boundary: Added in 23.2.0
-
-`automatic_tax.address_collection_precision` is available on Checkout Sessions and in Checkout Session create parameters.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
-
 ### Required stored credential usage on payment records
 Version boundary: Changed in 23.2.0
 
@@ -491,7 +454,7 @@ The Refund type exposes `application` and adds `bizum` and `upi` branches under 
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
 
-## Billing and subscriptions
+## Billing and payment records
 
 ### Credit note refund references
 Version boundary: Changed in 18.0.0
@@ -528,6 +491,13 @@ Subscriptions expose `trial_settings.end_behavior.billing_cycle_anchor` on creat
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
 
+### Canceled outcomes in Payment Record reporting
+Version boundary: Added in 23.0.0
+
+Payment Record payment and attempt reporting accept the `canceled` outcome and a `canceled` field. PaymentIntents also expose a `payment_record` reference.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
 ### Subscription pauses in the Billing Portal
 Version boundary: Added in 23.1.0
 
@@ -556,7 +526,7 @@ Product create and update parameters accept `marketing_features[].loss_message`,
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
 
-## Accounts, apps, and financial resources
+## Connect, financial accounts, and Apps
 
 ### Removed Account Session reports
 Version boundary: Removed in 19.0.0
@@ -656,21 +626,7 @@ Version boundary: Added in 23.2.0
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
 
-## Terminal, Issuing, tax, and risk
-
-### Radar PaymentEvaluation creation
-Version boundary: Added in 20.3.0
-
-`Radar.PaymentEvaluation` supports `create` in the January Clover SDK (`2026-01-28.clover`).
-
-Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2030---2026-01-28>
-
-### Radar payment evaluation scores
-Version boundary: Changed in 23.0.0
-
-`Radar.PaymentEvaluation.signals.fraudulent_payment.score` can be `null`. Payment evaluations can also return `rerouted` in `outcome.type`.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+## Tax
 
 ### Performance locations for tax calculations
 Version boundary: Added in 23.0.0
@@ -686,10 +642,10 @@ The SDK drops `igic` from affected EU country branches of `Tax.Registration.coun
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
 
-### Spanish IGIC registrations
+### Checkout automatic tax address precision
 Version boundary: Added in 23.2.0
 
-`Tax.Registration` and `Tax.RegistrationCreateParams` expose `country_options.es.igic`, and their `country_options.es.type` enums include `igic`.
+`automatic_tax.address_collection_precision` is available on Checkout Sessions and in Checkout Session create parameters.
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
 
@@ -700,10 +656,54 @@ Version boundary: Added in 23.2.0
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
 
+### Spanish IGIC registrations
+Version boundary: Added in 23.2.0
+
+`Tax.Registration` and `Tax.RegistrationCreateParams` expose `country_options.es.igic`, and their `country_options.es.type` enums include `igic`.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
+
+## Terminal, Issuing, disputes, and risk
+
+### Radar PaymentEvaluation creation
+Version boundary: Added in 20.3.0
+
+`Radar.PaymentEvaluation` supports `create` in the January Clover SDK (`2026-01-28.clover`).
+
+Source: <https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2030---2026-01-28>
+
+### Radar payment evaluation scores
+Version boundary: Changed in 23.0.0
+
+`Radar.PaymentEvaluation.signals.fraudulent_payment.score` can be `null`. Payment evaluations can also return `rerouted` in `outcome.type`.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
+### 3D Secure Authentication resource
+Version boundary: Added in 23.0.0
+
+`ThreeDSecure.Authentication` supports create, submit, cancel, retrieve, and list.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md>
+
 ### Dispute appeals
 Version boundary: Added in 23.1.0
 
 Dispute updates accept `evidence.appeal` and `intended_submission_method`. Disputes can report `evidence_details.submission_method` and the statuses `appeal_needs_response` and `appeal_under_review`.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.1.0/CHANGELOG.md>
+
+### 3D Secure authentication webhooks
+Version boundary: Added in 23.1.0
+
+Webhook endpoints can subscribe to events prefixed with `three_d_secure.authentication.` and suffixed with `canceled`, `challenge_started`, `errored`, `failed`, `requires_challenge`, `requires_submission`, and `succeeded`. The typed snapshot events carry a `ThreeDSecure.Authentication` resource.
+
+Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.1.0/CHANGELOG.md>
+
+### Terminal T600 and reader security configuration
+Version boundary: Added in 23.1.0
+
+Terminal configuration objects and their create and update parameters expose `stripe_t600` and `reader_security`. Reader responses and reader list filters support `stripe_t600` and `simulated_stripe_t600` as device types.
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.1.0/CHANGELOG.md>
 
@@ -720,13 +720,6 @@ Version boundary: Changed in 23.2.0
 The SDK makes both `Issuing.Card.shipping.delivered_at` and `Issuing.Card.shipping.shipped_at` required fields.
 
 Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md>
-
-### Terminal T600 and reader security configuration
-Version boundary: Added in 23.1.0
-
-Terminal configuration objects and their create and update parameters expose `stripe_t600` and `reader_security`. Reader responses and reader list filters support `stripe_t600` and `simulated_stripe_t600` as device types.
-
-Source: <https://raw.githubusercontent.com/stripe/stripe-node/v23.1.0/CHANGELOG.md>
 
 ### Terminal development kit device types
 Version boundary: Added in 23.2.0

@@ -9,12 +9,35 @@ The native compiler does not support the 6.0 compiler API. You can install `type
 
 Source: typescript-7-progress.md
 
+### Side-by-side installation with TypeScript 6.0
+Version boundary: Added in 7.0.0
+
+The `typescript` 7.0 package provides `tsc`, and `@typescript/typescript6` provides `tsc6` and re-exports the 6.0 compiler API. For tools that import `typescript` as a peer dependency, use these aliases to give them the 6.0 API while `npx tsc` runs 7.0.
+
+```json
+{
+  "devDependencies": {
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  }
+}
+```
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
+
 ### Downlevel emit in the December native preview
 Version boundary: unversioned, documented as of 2026-07-08
 
 In the December 2025 native preview, downlevel JavaScript emit realistically went back only to `es2021`, with no support for compiling decorators.
 
 Source: typescript-7-progress.md
+
+### Nightly builds on the `next` tag
+Version boundary: Changed in 7.0.0
+
+The 7.0 announcement says nightly builds will soon resume on the standard package’s `next` tag, following their publication through `@typescript/native-preview`. Install from that tag with `npm install -D typescript@next`.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
 ### Native AST positions
 Version boundary: Changed in 7.0
@@ -23,7 +46,7 @@ AST node positions count UTF-8 bytes from the start of the file, so an offset af
 
 Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
 
-## Migration diagnostics and build settings
+## Build diagnostics and parallelism
 
 ### Stable type ordering for migration checks
 Version boundary: Added in 6.0
@@ -60,14 +83,20 @@ Run `npx tsc --singleThreaded` to disable parallelism across the compiler, inclu
 
 Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-## Nightly builds and editor tooling
+## Editor and embedded-language tooling
 
-### Nightly builds on the `next` tag
-Version boundary: Changed in 7.0.0
+### Configurable maximum hover length
+Version boundary: Added in 5.9
 
-The 7.0 announcement says nightly builds will soon resume on the standard package’s `next` tag, following their publication through `@typescript/native-preview`. Install from that tag with `npm install -D typescript@next`.
+Use `js/ts.hover.maximumLength` in VS Code to control when hover text is truncated. The default limit also increased in 5.9.
 
-Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
+```json
+{
+  "js/ts.hover.maximumLength": 1000
+}
+```
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-5-9/>
 
 ### Editor language server activation
 Version boundary: Changed in 7.0.0
@@ -83,15 +112,11 @@ Projects using Vue, MDX, Astro, or Svelte need to keep using TypeScript 6.0 for 
 
 Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-### Configurable maximum hover length
-Version boundary: Added in 5.9
+## TypeScript 7.1 RC
 
-Use `js/ts.hover.maximumLength` in VS Code to control when hover text is truncated. The default limit also increased in 5.9.
+### Experimental WebAssembly package
+Version boundary: Added in 7.1 RC
 
-```json
-{
-  "js/ts.hover.maximumLength": 1000
-}
-```
+An experimental WebAssembly package makes it easier to run TypeScript 7.1 in browsers and WASI runtimes.
 
-Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-5-9/>
+Source: <https://devblogs.microsoft.com/typescript>

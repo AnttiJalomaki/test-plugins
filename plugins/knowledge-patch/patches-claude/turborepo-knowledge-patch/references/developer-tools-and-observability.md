@@ -1,6 +1,6 @@
 # Developer tools and observability
 
-## Terminal UI
+## Terminal UI and interactive task selection
 
 ### Persistent terminal UI controls
 Version boundary: Changed in 2.4.0
@@ -44,131 +44,14 @@ During a run, toggle between the terminal UI and streamed logs or click a task r
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-## Run logs and diagnostics
+### Interactive task picker
+Version boundary: Added in 2.11.16
 
-### Sidecars in run inspection
-Version boundary: Changed in 2.6.0
+`turbo run` offers an interactive picker for selecting tasks to run.
 
-Dry-run output and run summaries include the task's `with` field.
+Source: <https://github.com/vercel/turborepo/releases>
 
-Source: <https://turborepo.dev/blog/turbo-2-6>
-
-### Logs for non-cached tasks
-Version boundary: Changed in 2.6.0
-
-Turborepo creates log files for non-cached tasks.
-
-Source: <https://turborepo.dev/blog/turbo-2-6>
-
-### Log files for non-cached tasks
-Version boundary: Changed in 2.7.0
-
-Turborepo reverted automatic log-file creation for non-cached tasks.
-
-Source: <https://turborepo.dev/blog/turbo-2-7>
-
-### Experimental timestamps in streamed logs
-Version boundary: Added in 2.8.0
-
-The `stream-with-experimental-timestamps` UI mode adds timestamps to streamed task logs.
-
-Source: <https://turborepo.dev/blog/2-8>
-
-### Task hashes in errors-only output
-Version boundary: Added in 2.8.0
-
-The `errorsOnlyShowHash` future flag lets errors-only log output show task hashes.
-
-Source: <https://turborepo.dev/blog/2-8>
-
-### Experimental structured logs
-Version boundary: Added in 2.9.0
-
-`turbo run build --json` streams newline-delimited JSON to the terminal, with `timestamp`, `source`, `level`, and `text` fields per record. `turbo run build --log-file` writes structured logs to `.turbo/logs/<epoch-millis>.json` while keeping normal terminal output. Use `--log-file=./build-log.json` for a custom path, and combine it with `--json` to stream JSON to the terminal as well.
-
-Source: <https://turborepo.dev/blog/2-9>
-
-### Cache provenance in run summaries
-Version boundary: Added in 2.9.0
-
-Run summaries can surface the Git SHA and dirty hash recorded in cache metadata.
-
-Source: <https://turborepo.dev/blog/2-9>
-
-### CLI environment diagnostics
-Version boundary: Changed in 2.11.11
-
-`turbo info` reports declared package manager versions and whether standard input is a terminal.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
-
-### Color in task logs
-Version boundary: Changed in 2.11.12
-
-`--no-color` and `NO_COLOR` strip color from task output.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
-
-## Devtools and graph exports
-
-### DOT graph export
-Version boundary: Changed in 2.6.0
-
-Export a DOT graph with `turbo run build --graph=tasks.dot` even on machines without Graphviz.
-
-Source: <https://turborepo.dev/blog/turbo-2-6>
-
-### Devtools
-Version boundary: Added in 2.7.0
-
-Run `turbo devtools` to explore the package and task graphs. Both graphs reload as the repository changes.
-
-Source: <https://turborepo.dev/blog/turbo-2-7>
-
-### Deprecated graph export formats
-Version boundary: Deprecated in 2.9.0
-
-For `.png`, `.jpg`, or `.pdf` graph exports, switch to `.svg`, `.html`, `.mermaid`, or `.dot`. SVG rendering is native, as in `turbo run build --graph=tasks.svg`. Use `turbo query` in place of `--graph` with a `.json` filename.
-
-Source: <https://turborepo.dev/blog/2-9>
-
-## Metrics, profiles, and traces
-
-### Experimental OpenTelemetry metrics
-Version boundary: Added in 2.9.0
-
-Enable experimental OTLP export in `turbo.json` to send metrics such as `turbo.run.duration_ms`, `turbo.run.tasks.cached`, and `turbo.run.tasks.failed` to a collector. The `runAttributes` setting gives you control over metric cardinality.
-
-```json
-{
-  "futureFlags": { "experimentalObservability": true },
-  "experimentalObservability": {
-    "otel": {
-      "enabled": true,
-      "endpoint": "http://otel-collector.example.com:4317",
-      "protocol": "grpc"
-    }
-  }
-}
-```
-
-Source: <https://turborepo.dev/blog/2-9>
-
-### Profile filenames
-Version boundary: Changed in 2.9.0
-
-`--profile` and `--anon-profile` accept an omitted filename, as in `turbo run build --profile`. The `--profile` flag also writes a Markdown report alongside the trace.
-
-Source: <https://turborepo.dev/blog/2-9>
-
-### Experimental trace command
-Version boundary: Added in 2.11.12
-
-Turborepo provides an experimental `turbo trace` command. As of 2.11.13, its graph directory is subject to `cacheMaxAge` and `cacheMaxSize`.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>, <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
-
-## Local microfrontend development
+## Local microfrontends
 
 ### Local microfrontend proxy
 Version boundary: Added in 2.6.0
@@ -211,14 +94,145 @@ The local microfrontend proxy matches route patterns with negative lookaheads th
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>
 
-## Scaffolding and generators
+## Graphs, profiling, and tracing
 
-### Scaffolding without Git initialization
-Version boundary: Added in 2.6.0
+See [Deprecated graph export formats](../SKILL.md#deprecated-graph-export-formats).
 
-Pass `--no-git` to `create-turbo` to skip Git initialization.
+### DOT graph export
+Version boundary: Changed in 2.6.0
+
+Export a DOT graph with `turbo run build --graph=tasks.dot` even on machines without Graphviz.
 
 Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Devtools
+Version boundary: Added in 2.7.0
+
+Run `turbo devtools` to explore the package and task graphs. Both graphs reload as the repository changes.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Profile filenames
+Version boundary: Changed in 2.9.0
+
+`--profile` and `--anon-profile` accept an omitted filename, as in `turbo run build --profile`. The `--profile` flag also writes a Markdown report alongside the trace.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Experimental trace command
+Version boundary: Added in 2.11.12
+
+Turborepo provides an experimental `turbo trace` command. As of 2.11.13, its graph directory is subject to `cacheMaxAge` and `cacheMaxSize`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>, <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
+
+### Import kinds in `turbo trace`
+Version boundary: Changed in 2.11.15
+
+`turbo trace` distinguishes static imports, dynamic imports, `require` calls, and type-only imports.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.15>
+
+## Logs, run diagnostics, and metrics
+
+### Sidecars in run inspection
+Version boundary: Changed in 2.6.0
+
+Dry-run output and run summaries include the task's `with` field.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Logs for non-cached tasks
+Version boundary: Changed in 2.6.0
+
+Turborepo creates log files for non-cached tasks.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Log files for non-cached tasks
+Version boundary: Changed in 2.7.0
+
+Turborepo reverted automatic log-file creation for non-cached tasks.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Experimental timestamps in streamed logs
+Version boundary: Added in 2.8.0
+
+The `stream-with-experimental-timestamps` UI mode adds timestamps to streamed task logs.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Task hashes in errors-only output
+Version boundary: Added in 2.8.0
+
+The `errorsOnlyShowHash` future flag lets errors-only log output show task hashes.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Experimental OpenTelemetry metrics
+Version boundary: Added in 2.9.0
+
+Enable experimental OTLP export in `turbo.json` to send metrics such as `turbo.run.duration_ms`, `turbo.run.tasks.cached`, and `turbo.run.tasks.failed` to a collector. The `runAttributes` setting gives you control over metric cardinality.
+
+```json
+{
+  "futureFlags": { "experimentalObservability": true },
+  "experimentalObservability": {
+    "otel": {
+      "enabled": true,
+      "endpoint": "http://otel-collector.example.com:4317",
+      "protocol": "grpc"
+    }
+  }
+}
+```
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Experimental structured logs
+Version boundary: Added in 2.9.0
+
+`turbo run build --json` streams newline-delimited JSON to the terminal, with `timestamp`, `source`, `level`, and `text` fields per record. `turbo run build --log-file` writes structured logs to `.turbo/logs/<epoch-millis>.json` while keeping normal terminal output. Use `--log-file=./build-log.json` for a custom path, and combine it with `--json` to stream JSON to the terminal as well.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Cache provenance in run summaries
+Version boundary: Added in 2.9.0
+
+Run summaries can surface the Git SHA and dirty hash recorded in cache metadata.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Native uv task diagnostics
+Version boundary: Changed in 2.10.13
+
+Turborepo reports why uv task caching is disabled or why its uv identity probe failed.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### CLI environment diagnostics
+Version boundary: Changed in 2.11.11
+
+`turbo info` reports declared package manager versions and whether standard input is a terminal.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### Color in task logs
+Version boundary: Changed in 2.11.12
+
+`--no-color` and `NO_COLOR` strip color from task output.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
+
+### Structured log destinations
+Version boundary: Changed in 2.11.15
+
+Structured log paths must stay within the repository.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+## Generators and editor tooling
 
 ### Concurrent generator runs
 Version boundary: Changed in 2.10.11
@@ -234,63 +248,19 @@ Generators running under pnpm allow esbuild builds.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.1>
 
-### Generator exit status
-Version boundary: Changed in 2.11.11
-
-`turbo gen` propagates its child process's exit code.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
-
-### Proxy bypass for downloads
-Version boundary: Changed in 2.11.11
-
-Downloads of examples and repositories honor `NO_PROXY`.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
-
-## Linting and editor tools
-
-### ESLint 9 Flat Config
-Version boundary: Added in 2.4.0
-
-`eslint-config-turbo` and `eslint-plugin-turbo` support ESLint 9 Flat Config and remain compatible with ESLint 8. Spread the preset array from `eslint-config-turbo` into your flat config, or register the plugin directly to enable its rule.
-
-```js
-import turbo from "eslint-plugin-turbo";
-
-export default [
-  {
-    plugins: { turbo },
-    rules: { "turbo/no-undeclared-env-vars": "error" },
-  },
-];
-```
-
-Source: <https://turborepo.dev/blog/turbo-2-4>
-
-### Biome checks for undeclared environment variables
-Version boundary: Added in Biome 2.3.10
-
-Biome 2.3.10 and later automatically activates the Turborepo domain based on repository dependencies. The `noUndeclaredEnvVars` rule can flag undeclared environment variable usage that can cause unexpected cache hits, and must be enabled manually while it is in the nursery group.
-
-```json
-{
-  "linter": {
-    "rules": {
-      "nursery": { "noUndeclaredEnvVars": "error" }
-    }
-  }
-}
-```
-
-Source: <https://turborepo.dev/blog/turbo-2-7>
-
 ### Task references in JSONC editors
 Version boundary: Changed in 2.11.5
 
 The Turborepo language server resolves task references using the JSONC syntax tree, so editor navigation can resolve references in JSONC configuration files.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
+
+### Generator exit status
+Version boundary: Changed in 2.11.11
+
+`turbo gen` propagates its child process's exit code.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
 ## Documentation and agent guidance
 

@@ -1,6 +1,6 @@
-# Parser plugins and API integration
+# Plugins and API integration
 
-## JavaScript, TypeScript, and Flow parser plugins
+## Parser plugins and loading
 
 ### OXC parsers for JavaScript and TypeScript
 Version boundary: Added in 3.6.0
@@ -31,25 +31,14 @@ Install the official `@prettier/plugin-yuku` package separately and add it to `p
 
 Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-## Plugin loading and parser inference
+### Plugin loading in the VS Code extension
+Version boundary: Changed in 3.7.3
 
-### File URLs for plugins and explicit config files
-Version boundary: Added in 3.6.0
+Prettier restores plugin loading in the VS Code extension after a regression in `prettier.getFileInfo()`.
 
-Public APIs with a `plugins` option accept `file:` URL objects or strings. `prettier.resolveConfig()` also accepts both forms in `options.config`.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-```js
-import prettier from "prettier";
-
-await prettier.getSupportInfo({
-  plugins: [new URL("./plugin.mjs", import.meta.url)],
-});
-await prettier.resolveConfig("src/index.js", {
-  config: new URL("./.prettierrc.json", import.meta.url),
-});
-```
-
-Source: <https://prettier.io/blog/2025/06/23/3.6.0>
+## Parser inference and file information
 
 ### Full-path language detection in plugins
 Version boundary: Added in 3.6.0
@@ -82,14 +71,34 @@ Parser inference checks plugin languages before built-in languages. A configured
 
 Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-### Plugin loading in the VS Code extension
-Version boundary: Changed in 3.7.3
+## API configuration and range formatting
 
-Prettier restores plugin loading in the VS Code extension after a regression in `prettier.getFileInfo()`.
+### File URLs for plugins and explicit config files
+Version boundary: Added in 3.6.0
+
+Public APIs with a `plugins` option accept `file:` URL objects or strings. `prettier.resolveConfig()` also accepts both forms in `options.config`.
+
+```js
+import prettier from "prettier";
+
+await prettier.getSupportInfo({
+  plugins: [new URL("./plugin.mjs", import.meta.url)],
+});
+await prettier.resolveConfig("src/index.js", {
+  config: new URL("./.prettierrc.json", import.meta.url),
+});
+```
+
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
+
+### Cursor offsets with range formatting
+Version boundary: Changed in 3.1.1
+
+The documentation and CLI help now reflect that `cursorOffset` can be used together with `rangeStart` and `rangeEnd`. This combination already worked before 3.1.1.
 
 Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-## Parser and printer hooks
+## Plugin parser and printer integration
 
 ### Asynchronous parser preprocessing
 Version boundary: Changed in 3.7.0

@@ -1,6 +1,13 @@
 # Images, Manifests, Archives, and Registries
 
-## Image store and daemon defaults
+## Containerd image store defaults and storage
+
+### Containerd image store on fresh installs
+Version boundary: Changed in 29.0.0
+
+The containerd image store is the default for fresh installations. It is temporarily unavailable when `userns-remap` is enabled.
+
+Source: <https://docs.docker.com/engine/release-notes/#2900>
 
 ### Prometheus metrics for the containerd image store
 Version boundary: Added in 26.0.0
@@ -16,91 +23,14 @@ With the containerd image store and `--userns-remap` enabled, Docker isolates im
 
 Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
-### Experimental GraphDriver plugins
-Version boundary: Deprecated in 27.0.1
+### Lazy pulls with the containerd image store
+Version boundary: Added in 29.9.0
 
-The deprecation applies to experimental storage-driver plugins that use the GraphDriver interface.
-
-Source: <https://docs.docker.com/engine/release-notes/27/#2701>
-
-### External graph-driver plugins
-Version boundary: Removed in 28.0.0
-
-Docker removes support for deprecated external storage-driver plugins that use the GraphDriver interface.
-
-Source: <https://docs.docker.com/engine/release-notes/28/#2800>
-
-### Containerd image store on fresh installs
-Version boundary: Changed in 29.0.0
-
-The containerd image store is the default for fresh installations. It is temporarily unavailable when `userns-remap` is enabled.
-
-Source: <https://docs.docker.com/engine/release-notes/#2900>
-
-### Rootless overlay2 with SELinux
-Version boundary: Changed in 29.10.0
-
-Rootless Docker allows the `overlay2` storage driver when SELinux is enabled.
+The `lazy-pull` daemon feature lets `docker pull` skip downloading layer content that the snapshotter already provides. It is enabled by default for `nydus`, `overlaybd`, `soci`, and `stargz`. The presence of an unpacked layer alone no longer causes a pull to omit blobs required for image export or push.
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-## Image selection and manifests
-
-### Filter image listings by creation time
-Version boundary: Added in 25.0.0
-
-Use `until` to list images created before a timestamp.
-
-```sh
-docker image ls --filter 'until=2024-01-19T00:00:00Z'
-```
-
-Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
-
-### Prefixed short image IDs with the containerd image store
-Version boundary: Added in 25.0.0
-
-When referencing an image in the containerd image store, you can now use a truncated ID with the `sha256:` prefix, such as `sha256:0123456789ab` for a matching image.
-
-Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
-
-### Push a single platform from the containerd image store
-Version boundary: Added in 27.0.1
-
-Use `docker image push --platform` to select one manifest from a multi-platform image in the containerd image store. The corresponding `platform` parameter on `POST /images/{name}/push` takes a JSON-encoded OCI platform and is experimental. It may change in future API versions.
-
-```sh
-docker image push --platform linux/arm64 registry.example.com/app:latest
-```
-
-Source: <https://docs.docker.com/engine/release-notes/27/#2701>
-
-### Platform selection for image load, save, and history
-Version boundary: Added in 28.0.0
-
-`docker image load`, `docker image save`, and `docker image history` accept `--platform`. The API takes a JSON-encoded OCI platform as the `platform` parameter and loads or saves the full multi-platform image when the parameter is omitted. With the containerd image store, a load returns an error if it does not load the requested platform. The Go SDK methods `ImageHistory`, `ImageLoad`, and `ImageSave` now take variadic functional options.
-
-```sh
-docker image load --platform linux/arm64 -i app.tar
-```
-
-Source: <https://docs.docker.com/engine/release-notes/28/#2800>
-
-### ARM64 image variant selection
-Version boundary: Changed in 29.10.0
-
-On ARM64 Linux hosts, Docker prefers the highest image variant supported by the host CPU.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-### Platform validation in manifest annotation
-Version boundary: Changed in 29.10.0
-
-`docker manifest annotate` accepts valid OS and architecture pairs outside its predefined list, such as `--os linux --arch loong64`.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-## Registry authentication and transfers
+## Image pulls, pushes, and registry settings
 
 ### Transfer all tags with the containerd image store
 Version boundary: Added in 25.0.0
@@ -122,6 +52,17 @@ Version boundary: Added in 25.0.0
 The containerd image store can pull legacy schema 1 images.
 
 Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
+
+### Push a single platform from the containerd image store
+Version boundary: Added in 27.0.1
+
+Use `docker image push --platform` to select one manifest from a multi-platform image in the containerd image store. The corresponding `platform` parameter on `POST /images/{name}/push` takes a JSON-encoded OCI platform and is experimental. It may change in future API versions.
+
+```sh
+docker image push --platform linux/arm64 registry.example.com/app:latest
+```
+
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
 ### Configuration for non-distributable artifacts
 Version boundary: Deprecated in 28.0.0
@@ -151,13 +92,6 @@ A Swarm task can use an image already present on its node when a pull from the r
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Lazy pulls with the containerd image store
-Version boundary: Added in 29.9.0
-
-The `lazy-pull` daemon feature lets `docker pull` skip downloading layer content that the snapshotter already provides. It is enabled by default for `nydus`, `overlaybd`, `soci`, and `stargz`. The presence of an unpacked layer alone no longer causes a pull to omit blobs required for image export or push.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
 ### Revoked eMudhra intermediates and registry TLS
 Version boundary: Changed in 29.9.2
 
@@ -177,7 +111,59 @@ Docker adds the loopback defaults (`127.0.0.0/8` and `::1/128`) only when neithe
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-## Image layers and archives
+## Image listing, references, and platform selection
+
+### Filter image listings by creation time
+Version boundary: Added in 25.0.0
+
+Use `until` to list images created before a timestamp.
+
+```sh
+docker image ls --filter 'until=2024-01-19T00:00:00Z'
+```
+
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
+
+### Prefixed short image IDs with the containerd image store
+Version boundary: Added in 25.0.0
+
+When referencing an image in the containerd image store, you can now use a truncated ID with the `sha256:` prefix, such as `sha256:0123456789ab` for a matching image.
+
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
+
+### Automated-build filter in image search
+Version boundary: Changed in 26.0.0
+
+Image search results always report `is_automated` as `false`. The `is-automated=true` filter returns no matches, and `is-automated=false` has no effect.
+
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
+
+### Platform selection for image load, save, and history
+Version boundary: Added in 28.0.0
+
+`docker image load`, `docker image save`, and `docker image history` accept `--platform`. The API takes a JSON-encoded OCI platform as the `platform` parameter and loads or saves the full multi-platform image when the parameter is omitted. With the containerd image store, a load returns an error if it does not load the requested platform. The Go SDK methods `ImageHistory`, `ImageLoad`, and `ImageSave` now take variadic functional options.
+
+```sh
+docker image load --platform linux/arm64 -i app.tar
+```
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
+
+### ARM64 image variant selection
+Version boundary: Changed in 29.10.0
+
+On ARM64 Linux hosts, Docker prefers the highest image variant supported by the host CPU.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+### Platform validation in manifest annotation
+Version boundary: Changed in 29.10.0
+
+`docker manifest annotate` accepts valid OS and architecture pairs outside its predefined list, such as `--os linux --arch loong64`.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+## Archives, commits, and layers
 
 ### OCI-compliant image save archives
 Version boundary: Changed in 25.0.0
@@ -220,3 +206,14 @@ Version boundary: Changed in 29.8.1
 On Windows, `docker commit` preserves hard links in the resulting image layer, storing the contents of a file with multiple names once.
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
+
+### Skipping the pause during container commit
+Version boundary: Deprecated in Docker CLI v29.0
+
+Use `--no-pause` in place of `--pause=false` to commit without pausing the container. `--pause` still works with a warning in v29.0 and will be removed in v30.0.
+
+```sh
+docker commit --no-pause my-container my-image
+```
+
+Source: <https://docs.docker.com/engine/deprecated/>

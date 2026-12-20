@@ -1,6 +1,6 @@
 # Installation, Boot, and Installation Images
 
-## Anaconda workflows
+## Anaconda interfaces and installation options
 
 ### Workstation installer storage controls
 Version boundary: Changed in Fedora 42
@@ -27,6 +27,13 @@ inst.rdp inst.rdp.username=installer inst.rdp.password=example-password
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_anaconda_is_now_a_native_wayland_application>
 
+### Kickstart files in OCI registries
+Version boundary: Added in Fedora 42
+
+Fedora publishes Kickstart files for network installation of bootable-container systems as OCI artifacts for each stable release. The files remain available from the RPM repositories.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#kickstarts-as-oci-artifacts>
+
 ### Anaconda package installation
 Version boundary: Changed in Fedora 43
 
@@ -41,6 +48,8 @@ Anaconda writes NetworkManager profiles to the installed system only for devices
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Stop_Creating_Default_Network_Profiles_By_Anaconda>
 
+## Disk layout and encryption
+
 ### OPAL2 drive encryption in Anaconda
 Version boundary: Added in Fedora 41
 
@@ -48,14 +57,12 @@ Anaconda can use native hardware encryption on TCG OPAL2-compliant drives as an 
 
 Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Self_Encrypting_Drives_Support_in_the_Installer>
 
-### Plasma Setup after installation
-Version boundary: Changed in Fedora 44
+### TPM-backed LUKS unlock on Atomic Desktops
+Version boundary: Added in Fedora 41
 
-All Fedora KDE variants use Plasma Setup for initial configuration after installation. Anaconda disables the settings handled by Plasma Setup.
+The Atomic Desktop initramfs now includes support for unlocking a LUKS partition with the TPM.
 
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Unified_KDE_Out_of_Box_Experience>
-
-## Partitioning and live media
+Source: <https://fedoramagazine.org/whats-new-for-fedora-atomic-desktops-in-fedora-41/>
 
 ### GPT defaults on additional installer architectures
 Version boundary: Changed in Fedora 42
@@ -64,13 +71,6 @@ Anaconda extends the GPT disk-label default to `ppc64le` and `s390x`, making GPT
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_gpt_is_now_used_by_default_on_all_architectures>, <https://fedoraproject.org/wiki/Releases/42/ChangeSet#Anaconda_Installer_Using_GPT_on_all_architectures_by_Default>
 
-### GPT required for x86 UEFI installation
-Version boundary: Changed in Fedora 43
-
-Anaconda requires GPT for x86 installations in UEFI mode and rejects MBR-partitioned disks in that mode.
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Disallow_UEFI_on_MBR_for_x86_in_Anaconda>
-
 ### Anaconda's default boot partition
 Version boundary: Changed in Fedora 43
 
@@ -78,49 +78,12 @@ Anaconda's default size for a new `/boot` partition increases from 1 GiB to 2 Gi
 
 Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#2G_/boot_partition>
 
-### UEFI boot entries on release live media
-Version boundary: Changed in Fedora 42
+### GPT required for x86 UEFI installation
+Version boundary: Changed in Fedora 43
 
-Booting the original Fedora 42 live media on a UEFI system adds a boot entry even when Fedora is never installed. This primarily affects dual-boot systems and machines used only to try the live image.
+Anaconda requires GPT for x86 installations in UEFI mode and rejects MBR-partitioned disks in that mode.
 
-Source: <https://fedoramagazine.org/announcing-fedora-linux-42/>
-
-### Automatic device-tree selection on AArch64 live images
-Version boundary: Added in Fedora 44
-
-Fedora's AArch64 EFI live ISOs select the device-tree blob at boot for Windows on Arm laptops.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Automatic_DTB_selection_for_aarch64_EFI_systems>
-
-## Installation images
-
-### KDE Plasma Mobile installation options
-Version boundary: Added in Fedora 41
-
-Fedora offers KDE Plasma Mobile as an installable Spin and as a bootable container image called Fedora Kinoite Mobile.
-
-Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#KDE_Plasma_Mobile_Spin_and_Fedora_Kinoite_Mobile>
-
-### Fedora Miracle Spin
-Version boundary: Added in Fedora 41
-
-Fedora offers install media for the Miracle Spin, which uses a tiling window manager built on Mir and Wayland.
-
-Source: <https://fedoramagazine.org/announcing-fedora-linux-41/>
-
-### Unofficial RISC-V images
-Version boundary: Added in Fedora 42
-
-RISC-V builds are available as server, cloud, and container images with unofficial support.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#risc-v-unofficial-images>
-
-### Kickstart files in OCI registries
-Version boundary: Added in Fedora 42
-
-Fedora publishes Kickstart files for network installation of bootable-container systems as OCI artifacts for each stable release. The files remain available from the RPM repositories.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#kickstarts-as-oci-artifacts>
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Disallow_UEFI_on_MBR_for_x86_in_Anaconda>
 
 ## Boot loaders and initramfs
 
@@ -138,12 +101,12 @@ Fedora IoT includes `bootupd` to apply boot-loader updates on image-based instal
 
 Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Enable_bootupd_for_Fedora_Atomic_Desktops_and_Fedora_IoT>
 
-### GRUB and shim updates
-Version boundary: Changed in Fedora 44
+### UEFI boot entries on release live media
+Version boundary: Changed in Fedora 42
 
-The first phase of boot-loader update unification separates RPM installation from applying boot-loader updates, including GRUB and shim, to `/boot` and `/boot/efi`. The change excludes `zipl` and `systemd-boot`.
+Booting the original Fedora 42 live media on a UEFI system adds a boot entry even when Fedora is never installed. This primarily affects dual-boot systems and machines used only to try the live image.
 
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Unification_of_boot_loader_updates,_phase_1>
+Source: <https://fedoramagazine.org/announcing-fedora-linux-42/>
 
 ### Plymouth framebuffer and scaling
 Version boundary: Changed in Fedora 42
@@ -163,9 +126,68 @@ Dracut defaults to zstd for initramfs compression across Fedora variants that us
 
 Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Compress_the_initrd_with_zstd_by_default>
 
+### GRUB and shim updates
+Version boundary: Changed in Fedora 44
+
+The first phase of boot-loader update unification separates RPM installation from applying boot-loader updates, including GRUB and shim, to `/boot` and `/boot/efi`. The change excludes `zipl` and `systemd-boot`.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Unification_of_boot_loader_updates,_phase_1>
+
 ### mkosi-initrd and kernel installation
 Version boundary: Added in Fedora 44
 
 The approved change calls for packaging `mkosi-initrd` as an alternative for building initrds locally and providing a `kernel-install` plugin that builds the initrd when a kernel package is installed.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
+
+## Installation and live images
+
+### KDE Plasma Mobile installation options
+Version boundary: Added in Fedora 41
+
+Fedora offers KDE Plasma Mobile as an installable Spin and as a bootable container image called Fedora Kinoite Mobile.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#KDE_Plasma_Mobile_Spin_and_Fedora_Kinoite_Mobile>
+
+### Fedora Miracle Spin
+Version boundary: Added in Fedora 41
+
+Fedora offers install media for the Miracle Spin, which uses a tiling window manager built on Mir and Wayland.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-41/>
+
+### Fedora WSL images
+Version boundary: Added in Fedora 42
+
+Fedora provides dedicated WSL images through its Cloud downloads. The WSL online catalog listed Fedora Linux 42 by April 17.
+
+```powershell
+wsl --install FedoraLinux-42
+```
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#fedora-wsl>, <https://fedoramagazine.org/whats-new-fedora-workstation-42/#comment-560524>
+
+### Unofficial RISC-V images
+Version boundary: Added in Fedora 42
+
+RISC-V builds are available as server, cloud, and container images with unofficial support.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#risc-v-unofficial-images>
+
+### Automatic device-tree selection on AArch64 live images
+Version boundary: Added in Fedora 44
+
+Fedora's AArch64 EFI live ISOs select the device-tree blob at boot for Windows on Arm laptops.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Automatic_DTB_selection_for_aarch64_EFI_systems>
+
+## Live USB persistence
+
+> **Prerelease (`44-update-3`):** This guidance may change before stable release.
+
+### Persistent overlays on live USB media
+Version boundary: Added in Fedora 45 (planned)
+
+The planned live media update uses `livesys-scripts` and dracut to support automatically enabling persistent overlays when a live image is flashed to a USB stick. An editor’s follow-up says the change appears to have been deferred to Fedora 45.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44-beta/>, <https://fedoramagazine.org/announcing-fedora-linux-44-beta/#comment-564367>

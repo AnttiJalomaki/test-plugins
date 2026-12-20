@@ -1,17 +1,12 @@
 # Migrations and Breaking Changes
 
-- [Installation and system upgrades](#installation-and-system-upgrades)
-- [Template and automation migrations](#template-and-automation-migrations)
-- [Integration removals](#integration-removals)
-- [Integration migrations and compatibility](#integration-migrations-and-compatibility)
-- [Entity states and attributes](#entity-states-and-attributes)
-- [Actions and configuration](#actions-and-configuration)
-- [Installation deprecations and web server migration](../SKILL.md#breaking-changes-and-deprecations)
-- [HACS migration to Marketplace](../SKILL.md#hacs-migration-to-marketplace)
-- [Purpose-specific trigger and condition keys](automations-templates-assist.md#purpose-specific-trigger-and-condition-keys)
-- [Custom integration API changes](custom-integration-development.md)
+- [Upgrade Home Assistant and system settings](#upgrade-home-assistant-and-system-settings)
+- [Update automations, templates, voice, and dashboards](#update-automations-templates-voice-and-dashboards)
+- [Replace removed or deprecated integrations](#replace-removed-or-deprecated-integrations)
+- [Adapt integration setup, entities, and actions](#adapt-integration-setup-entities-and-actions)
+- [Update custom integration code](#update-custom-integration-code)
 
-## Installation and system upgrades
+## Upgrade Home Assistant and system settings
 
 ### Authentication failure notifications
 Version boundary: Removed in 2025.4
@@ -34,12 +29,54 @@ This patch corrects the Recorder database migration to schema 51.
 
 Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
+### Local-only user access
+Version boundary: Changed in 2026.4.4
+
+Home Assistant validates the `local_only` user restriction during WebSocket authentication and for signed requests.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
 ### Advanced mode profile setting
 Version boundary: Removed in 2026.6
 
 The user profile's **Advanced mode** toggle has been removed. Features previously gated by the toggle are available by default.
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Zeroconf discovery announcement
+Version boundary: Removed in 2026.7
+
+The `_home-assistant._tcp` mDNS announcement omits `requires_api_password`. Third-party discovery clients that read it need to tolerate its absence.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Administrator access for update actions
+Version boundary: Changed in 2026.9
+
+Installing, skipping, or clearing a skipped update now requires an administrator account. Automations run without a user context and are unaffected, while scripts inherit the initiating user's context, so start a script that performs these actions as an administrator or trigger it from an automation.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Remote login source IPs
+Version boundary: Changed in 2026.9
+
+Home Assistant Cloud passes the originating IP address through for remote login attempts. Invalid login reports can identify the remote IP, and IP banning can apply to Cloud connections.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### HTTP TLS profile defaults
+Version boundary: Changed in 2026.11
+
+The HTTP integration defaults to **Intermediate v6**. Choose **Modern v6** to accept TLS 1.3 only. A repair offers the current profile when the instance uses an older one.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
+
+### Sign-in at non-local IP addresses
+Version boundary: Changed in 2026.11
+
+When signing in through a non-local IP address, including public IPs, global IPv6, and Tailscale addresses, the browser URL's scheme, host, and port must match the request as Home Assistant sees it or sign-in fails with **Invalid client id**. Home Assistant uses the forwarded scheme and host when the reverse proxy is configured as trusted in the HTTP integration.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
 
 ### Minimum frontend browser versions
 Version boundary: Changed in 2026.11
@@ -55,78 +92,144 @@ Standalone Core outside a virtual environment no longer installs Python packages
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
 
-## Template and automation migrations
+### Supervisor WebSocket access
+Version boundary: Changed in 2026.12
 
-### Modern YAML for template lights and switches
-Version boundary: Added in 2025.4
+`supervisor/api` now requires an administrator. Custom clients using a non-administrator account must call `supervisor/ingress/info`, `supervisor/ingress/session`, and `supervisor/ingress/validate_session` for ingress. Those commands only allow apps with a panel that permits non-administrators.
 
-Template lights and switches now support the Template integration's modern YAML format.
+Source: <https://www.home-assistant.io/changelogs/>
 
-Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+### Home Assistant Matter Hub sidebar access
+Version boundary: Changed in 2026.12
 
-### Modern YAML for template covers
-Version boundary: Added in 2025.5
+Update the RiDDiX Home Assistant Matter Hub app to 2.1.0 or later for sidebar access. Migrate to that version from the archived t0bst4r app.
 
-Define a template cover under `template:` using a `cover:` block.
+Source: <https://www.home-assistant.io/changelogs/>
 
-```yaml
-template:
-  - cover:
-      - name: Garage door
-        device_class: garage
-        state: "{{ 'open' if is_state('binary_sensor.garage_door', 'on') else 'closed' }}"
-        open_cover:
-          action: script.open_garage_door
-        close_cover:
-          action: script.close_garage_door
-```
+### Percent escapes in Recorder and SQL database URLs
+Version boundary: Changed in 2026.12
+
+The database name or SQLite file path in a configured URL is now URL-decoded. Escape a literal percent sign as `%25` when it begins a sequence of two hexadecimal digits, or Home Assistant may connect to a different database or create an empty SQLite database. For example, use `mysql://user:password@host/ha%2520db` for the literal database name `ha%20db`. The default Recorder database is unaffected.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Database files in configuration subdirectories
+Version boundary: Changed in 2026.12.3
+
+Backups now exclude database files in configuration subdirectories.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Android 6.0 Companion app support
+Version boundary: unversioned, documented as of 2026-12-21
+
+Support for Android 6.0 is ending in the Companion app.
+
+Source: <https://www.home-assistant.io/blog/archives/>
+
+## Update automations, templates, voice, and dashboards
+
+### Theme CSS tokens after Polymer removal
+Version boundary: Changed in 2025.5
+
+Home Assistant removes Polymer components and their `--paper-*` CSS variables. Update custom cards and themes to the replacement tokens where available, with new typography tokens in use in parts of the UI in this release.
+
+- Replace `--paper-item-icon-color` with `--state-icon-color` and `--code-font-family` with `--ha-font-family-code`.
+- For legacy `display1`, `headline`, `title`, `subhead`, and `body1` typography, use `--ha-font-family-body` and sizes `--ha-font-size-4xl`, `--ha-font-size-2xl`, `--ha-font-size-xl`, `--ha-font-size-l`, and `--ha-font-size-m`, respectively.
+- Use `--ha-font-weight-medium` for `title` and `--ha-font-weight-normal` for the other four. Use `--ha-line-height-condensed` for `display1` and `headline`, `--ha-line-height-normal` for the other three, and `--ha-font-smoothing` for their font smoothing tokens.
 
 Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
-### Modern YAML for template fans, locks, alarm panels, and vacuums
-Version boundary: Added in 2025.6
+### Logbook UI name
+Version boundary: Changed in 2025.10
 
-These entity types can now be defined under `template:` using modern YAML. For example, a template lock can read and control an existing lock.
+The UI now calls the Logbook **Activity**.
 
-```yaml
-template:
-  - lock:
-      - name: Side Door Lock
-        state: "{{ is_state('lock.side_door', 'locked') }}"
-        lock:
-          action: lock.lock
-          target:
-            entity_id: lock.side_door
-        unlock:
-          action: lock.unlock
-          target:
-            entity_id: lock.side_door
-```
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
-Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+### Person and device tracker home triggers and conditions
+Version boundary: Removed in 2026.5
 
-### Legacy template migration
-Version boundary: Changed in 2025.12.2
+Home Assistant removes the Labs triggers `entered_home` and `left_home` and the conditions `is_home` and `is_not_home` from Person and Device Tracker. Until the cross-domain replacements arrive, use regular state triggers and conditions against `home`.
 
-The patch corrects handling of the legacy `entity_id` field during template migration and fixes support for multiple top-level sections of the Template integration.
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+### Webhook `local_only` values
+Version boundary: Changed in 2026.5
 
-### Legacy template platform syntax
-Version boundary: Removed in 2026.6
-
-Move legacy template definitions under the top-level `template:` key. The removal affects `alarm_control_panel`, `binary_sensor`, `cover`, `fan`, `light`, `lock`, `sensor`, `switch`, `vacuum`, and `weather`.
+Webhook YAML requires a boolean `local_only` value. Replace values such as `1` and `"yes"` with `true` or `false`.
 
 ```yaml
-template:
-  - binary_sensor:
-      - name: Porch light on
-        state: "{{ is_state('light.porch', 'on') }}"
+triggers:
+  - trigger: webhook
+    webhook_id: example-local-hook
+    local_only: true
 ```
 
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-## Integration removals
+### Deprecated device config entry attributes in templates
+Version boundary: Changed in 2026.10.1
+
+The deprecated device config entry attributes continue to work in templates.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Alert card colors and visual editor
+Version boundary: Changed in 2026.11
+
+The Alert card has a visual editor for alarm control panels, binary sensors, covers, and locks. In a hand-written Alert card, replace `color` with `alert_color`, which defaults to red during alerts and accepts `none`. Use `clear_color` for the non-alert state. The card pulses only during an alert if pulsing is enabled.
+
+```yaml
+alert_color: red
+clear_color: green
+```
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Entity display names and voice aliases
+Version boundary: Changed in 2026.11
+
+Dashboard cards, badges, and rows without a name now show the device name followed by the entity name. Rename the device to change its entities' shared prefix, set a card name to override the display, or enable **Main entity of the device** to use the device name and area for its primary entity. The migration carries over user-set names and retains any changed display name as a voice alias and in `friendly_name` until the name is changed. Deprecation of `friendly_name` is planned.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### iCloud completed reminders
+Version boundary: Changed in 2026.11
+
+The iCloud integration no longer fetches completed Reminders by default.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Signed sun and calendar trigger offsets
+Version boundary: Changed in 2026.11
+
+For `sun.*`, `calendar.event_started`, and `calendar.event_ended`, a negative `offset` fires before the event and a positive one fires after. Flip the sign in existing YAML that sets `offset` without `offset_type` to preserve the trigger time.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Swedish holidays and Workday
+Version boundary: Changed in 2026.11
+
+Swedish Holiday calendars omit ordinary Sundays and still include named Sunday holidays. If you enabled Sunday as a workday and relied on the holiday calendar to exclude it, add Sunday to the excluded days in Workday options.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Input text pattern validation
+Version boundary: Changed in 2026.11.2
+
+`input_text.set_value` rejects values that violate the helper's configured pattern.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Unquoted E.164 numbers in Twilio Call and ClickSend TTS
+Version boundary: Changed in 2026.11.3
+
+`twilio_call` and `clicksend_tts` accept unquoted E.164 phone numbers in YAML, for example `+12025550123`.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+## Replace removed or deprecated integrations
 
 ### Removed integrations
 Version boundary: Removed in 2025.1
@@ -134,13 +237,6 @@ Version boundary: Removed in 2025.1
 DTE Energy Bridge, Simulated, and Stookalert are removed. Stookwijzer can provide the same information as Stookalert.
 
 Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### Oncue by Kohler
-Version boundary: Removed in 2025.5
-
-The Oncue by Kohler integration was removed after its companion app was discontinued.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
 ### RTSPtoWebRTC integration
 Version boundary: Removed in 2025.6
@@ -233,12 +329,66 @@ Flipr keeps only a stub that shows configuration alerts. You can remove the inte
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#farewell-to-the-following>
 
-## Integration migrations and compatibility
+### Crownstone integration
+Version boundary: Removed in 2026.12
+
+The Crownstone cloud service shut down. You can remove the integration in **Settings** > **Devices & services**.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Fitbit integration
+Version boundary: Removed in 2026.12
+
+Set up Google Health and remove the old Fitbit entries in **Settings** > **Devices & services**. Legacy Fitbit OAuth credentials and tokens cannot migrate. You can delete unused Fitbit OAuth credentials under **Application credentials**.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+## Adapt integration setup, entities, and actions
+
+### 1-Wire and RFXtrx counter units
+Version boundary: Removed in 2025.1
+
+1-Wire and RFXtrx counters no longer report `count` as their unit of measurement.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### devolo Home Control URL override
+Version boundary: Removed in 2025.1
+
+The integration no longer offers the development option to set a custom mydevolo URL.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### HomeWizard Energy water-use unit
+Version boundary: Changed in 2025.1
+
+The Water usage sensor changes from `l/min` to `L/min`, so automations, scripts, or templates that rely on the old unit may need updating. Long-term statistics are preserved, and Repairs prompts you to update their unit.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### LIFX action color temperature
+Version boundary: Changed in 2025.1
+
+Use `color_temp_kelvin` in LIFX action data. The old `color_temp` and `kelvin` arguments are no longer valid.
+
+```yaml
+data:
+  color_temp_kelvin: 3000
+```
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
 
 ### Tesla Fleet bundled OAuth credentials
 Version boundary: Removed in 2025.1
 
 Tesla Fleet no longer ships included OAuth application credentials. Tesla ended open-source application registrations and is moving to pay-per-use pricing.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### UniFi Network Device State values
+Version boundary: Changed in 2025.1
+
+Update direct state comparisons in automations, scripts, and templates to the new lowercase values, such as `firmware_mismatch` in place of `Firmware Mismatch`. The affected values are `connected`, `pending`, `firmware_mismatch`, `upgrading`, `provisioning`, `heartbeat_missed`, `adopting`, `deleting`, `inform_error`, `adoption_failed`, `isolated`, and `unknown`.
 
 Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
 
@@ -248,6 +398,196 @@ Version boundary: Changed in 2025.1
 The Zabbix integration now requires Zabbix 5.0 or later.
 
 Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### Ecovacs vacuum lifespan attributes
+Version boundary: Removed in 2025.2
+
+The vacuum entity drops the main brush, side brush, and filter lifespan attributes. Use the dedicated sensor entities for those readings.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### IMGW-PIB flood entities
+Version boundary: Removed in 2025.2
+
+IMGW-PIB no longer provides the flood alarm and flood warning binary sensors or the corresponding flood alarm level and flood warning level sensors.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Litter-Robot vacuum attributes
+Version boundary: Removed in 2025.2
+
+Litter-Robot vacuum entities drop their extra state attributes. The values were previously moved to sensor entities.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### MQTT publish templates
+Version boundary: Removed in 2025.2
+
+The `mqtt.publish` action drops `topic_template` and `payload_template`. Use `topic` and `payload` for both literal values and templates in automations and scripts.
+
+```yaml
+actions:
+  - action: mqtt.publish
+    data:
+      topic: home/hall/temperature
+      payload: "{{ states('sensor.hall_temperature') }}"
+```
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Lutron Caseta Pico Paddle Remote trigger
+Version boundary: Removed in 2025.2.1
+
+Lutron Caseta drops the `PaddleSwitchPico` device trigger for the Pico Paddle Remote.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### SmartThings renamed entity states
+Version boundary: Changed in 2025.3
+
+SmartThings renamed states for dishwasher, oven, washer, and dryer jobs, oven mode, media source and playback, and robot cleaner movement and turbo mode. Automations and other configuration that compare those states may need updating.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Home Connect program entities
+Version boundary: Changed in 2025.3
+
+Programs, program switches (which are being deprecated), and program selects may no longer appear if `aiohomeconnect` lacks the corresponding program key. If a program is missing, you can send configuration-entry or device diagnostics to the `aiohomeconnect` project when requesting support.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Home Connect action keys
+Version boundary: Changed in 2025.3
+
+Home Connect actions no longer accept program or option keys absent from the API documentation. To request support for an undocumented key, open an issue or pull request with the required key in `aiohomeconnect`.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Home Connect configuration entries
+Version boundary: Changed in 2025.3
+
+Home Connect now allows only one configuration entry. Appliances connected to the same Home Connect account share that entry.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### GPSD main sensor attributes
+Version boundary: Removed in 2025.3
+
+GPSD removes the deprecated state attributes from its main sensor. Read the dedicated sensors that replaced the attributes in 2024.9.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### MQTT JSON light color mode
+Version boundary: Removed in 2025.3
+
+MQTT JSON lights drop legacy `color_mode` support, which was flagged through Repairs for YAML setups. Discovery still accepts configurations that use the removed parameters and logs a warning.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Synology DSM polling interval
+Version boundary: Removed in 2025.3
+
+Synology DSM drops its scan interval option and uses the 15-minute default. Use Home Assistant's general custom polling interval configuration if needed.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### UniFi Network 9 zone-based rules
+Version boundary: Added in 2025.3
+
+The UniFi integration supports the zone-based rules introduced by UniFi Network 9.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Home Connect washer spin speeds
+Version boundary: Added in 2025.3.2
+
+Home Connect adds a 900 RPM washer spin-speed option in 2025.3.2 and a 700 RPM option in 2025.3.4.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Color temperature state for MQTT JSON lights
+Version boundary: Changed in 2025.3.2
+
+MQTT lights using the JSON schema can report color temperature even without color support.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Home Connect active and selected program entities
+Version boundary: Changed in 2025.4.4
+
+Home Connect creates active and selected program entities only for appliances that have programs.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Oncue by Kohler
+Version boundary: Removed in 2025.5
+
+The Oncue by Kohler integration was removed after its companion app was discontinued.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### 17TRACK state attributes
+Version boundary: Removed in 2025.5
+
+17TRACK entities drop their previously deprecated state attributes. Update automations and scripts to use the dedicated sensors.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### FRITZ!SmartHome climate attributes
+Version boundary: Deprecated in 2025.5
+
+The extra climate state attributes have moved to dedicated entities and are scheduled for removal in 2025.11. Update automations and scripts that read those attributes to use the dedicated sensors.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Google Maps Travel Time attributes and polling
+Version boundary: Changed in 2025.5
+
+The switch to the Routes API removes the `Destination addresses` and `Origin addresses` state attributes. The sensor now refreshes every 10 minutes.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Network UPS Tools scan interval
+Version boundary: Removed in 2025.5
+
+The NUT integration's scan interval option is removed. Scans default to every 60 seconds, and you can use Home Assistant's general custom polling interval method to change that.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Total Connect alarm panel state attributes
+Version boundary: Removed in 2025.5
+
+The Total Connect alarm control panel drops its previously deprecated state attributes. Update automations and scripts to use the dedicated sensors.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### ZHA event unique IDs
+Version boundary: Changed in 2025.5.2
+
+ZHA strips the `_CLIENT` suffix from event `unique_id` values. If an event trigger filters for an ID with that suffix, remove it from the filter.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### SmartThings oven setpoint sentinel
+Version boundary: Changed in 2025.5.2
+
+SmartThings treats an oven setpoint reported as 1 °F as unknown.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Ecovacs mower total area units
+Version boundary: Changed in 2025.5.3
+
+The Ecovacs mower `total_stats_area` sensor uses square meters again.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Squeezebox missing album and artist metadata
+Version boundary: Changed in 2025.5.3
+
+Squeezebox returns `None` for missing album and artist values, replacing the literal string `"None"`.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
 ### Z-Wave controller migration and NVM restore
 Version boundary: Changed in 2025.5.3
@@ -265,12 +605,75 @@ The weather entity's hourly forecast now has one entry per hour. The integration
 
 Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
+### Shelly multi-channel sub-devices
+Version boundary: Changed in 2025.6
+
+Shelly represents multi-channel devices using sub-devices. Starting in 2025.6.2, the integration uses the main device's area as the suggested area for its sub-devices.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Alexa Devices speech notifications for WHA devices
+Version boundary: Removed in 2025.6.1
+
+The Alexa Devices integration excludes WHA devices from its speak notification entities.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Rachio calendar event addresses
+Version boundary: Removed in 2025.6.2
+
+Rachio calendar events no longer contain address information.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Google Calendar event creation
+Version boundary: Removed in 2025.7
+
+The deprecated Google Calendar `add_event` action was removed. Automations and scripts that call it need to use the entity-based `create_event` action instead.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Plex client scanning
+Version boundary: Removed in 2025.7
+
+The deprecated `plex.scan_for_clients` action was removed. Update automations and scripts to press the **Scan Clients** button entity.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### hddtemp deprecation
+Version boundary: Changed in 2025.7.2
+
+The `hddtemp` deprecation was reverted.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Empty units on MQTT sensors
+Version boundary: Changed in 2025.7.3
+
+An empty unit-of-measurement string is ignored for MQTT sensors.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
 ### Z-Wave USB migration
 Version boundary: Changed in 2025.7.4
 
 The Z-Wave USB migration flow now includes a confirmation step.
 
 Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Reolink Wi-Fi signal strength units
+Version boundary: Changed in 2025.8
+
+The Wi-Fi signal strength sensor can now report any value from −85 to −30 dBm, replacing the 0–4 bar scale. For threshold migration, old values 0, 1, 2, 3, and 4 map roughly to −85, −75, −65, −55, and −45 dBm, respectively.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Media players moving from standby to off
+Version boundary: Changed in 2025.8
+
+With the deprecation of media player `standby`, Android Debug Bridge, Apple TV, Cambridge Audio, LOOKin, Mediaroom, Roku, Snapcast, and Sony PlayStation 4 now report `off` in the same situations. Update automations and scripts that match `standby` for these integrations.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
 ### Vacuum battery sensor migration
 Version boundary: Removed in 2025.8
@@ -300,237 +703,6 @@ The minimum ESPHome version for stable BLE support is 2025.8.0.
 
 Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-### Official support for Zabbix 5.0
-Version boundary: Removed in 2025.10
-
-Zabbix 5.0 connections can still work. Future integration updates omit compatibility checks for that version.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Minimum Mealie version
-Version boundary: Changed in 2025.11
-
-The `mealie` integration requires Mealie 2 or later.
-
-Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
-
-### Self-hosted Sentry minimum version
-Version boundary: Changed in 2026.2
-
-If you use self-hosted Sentry, you must upgrade the Sentry server to 20.6.0 or later before updating Home Assistant because the SDK now uses the `/envelope` endpoint.
-
-Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
-
-### pyLoad API compatibility
-Version boundary: Removed in 2026.4
-
-The integration drops support for the legacy pyLoad 0.4.x API. Users of the deprecated pyLoad 0.4.x should switch to pyLoad-ng 0.5.0.
-
-Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
-
-### Proxmox VE reauthentication during migration
-Version boundary: Changed in 2026.4.2
-
-The Proxmox VE migration no longer triggers the erroneous reauthentication prompt.
-
-Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
-
-### ESPHome and Shelly Bluetooth scanner migration
-Version boundary: Changed in 2026.6
-
-ESPHome Bluetooth proxies default to **Auto**, and existing ESPHome proxies and Shelly scanners set to **Active** migrate to **Auto**. ESPHome proxies set to **Passive** keep that setting, and you can change the scanning mode in the device options under **Settings** > **Devices & services**.
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Z-Wave JS server minimum versions
-Version boundary: Changed in 2026.7
-
-Z-Wave JS requires `zwave-js-server` 3.9.0 or newer (schema 49). Use at least version 1.4.0 of the Z-Wave JS app or 11.19.1 of the Z-Wave JS UI Docker container.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-### KNX telegram history migration
-Version boundary: Changed in 2026.7.1
-
-The patch fixes migration of KNX telegram history from 2026.3 and earlier.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-### Paperless-ngx minimum server version
-Version boundary: Changed in 2026.8
-
-Paperless-ngx requires server version 2.19 or later and supports 3.0. Update servers running 2.18 or earlier before upgrading Home Assistant.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
-
-### UniFi Protect minimum version
-Version boundary: Changed in 2026.9
-
-UniFi Protect 7.2.105 or later is required for the integration to set up. Update UniFi Protect on the console and then reload the integration.
-
-Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
-### Hue migration for multi-channel Zigbee devices
-Version boundary: Changed in 2026.11.2
-
-Hue migration can complete for multi-channel Zigbee devices.
-
-Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
-
-### FRITZ!Box Tools switch migration
-Version boundary: Changed in 2026.11.3
-
-FRITZ!Box Tools avoids duplicate unique IDs when migrating switches.
-
-Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
-
-### AdGuard Home setup with HTTPS
-Version boundary: Changed in 2026.11
-
-If AdGuard Home forces HTTPS, setup fails for an integration configured without SSL. Remove the integration and add it again with SSL enabled.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### Bitcoin integration setup
-Version boundary: Changed in 2026.11
-
-On the first restart, Home Assistant imports `currency` from `configuration.yaml` into a UI configuration entry and keeps existing sensor names and entity IDs. It creates all 21 sensors because `display_options` is no longer supported.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### Tomorrow.io API key and location entries
-Version boundary: Changed in 2026.11
-
-Tomorrow.io automatically consolidates locations sharing an API key into one configuration entry, with a subentry and device for each location. Change the nowcast timestep with **Reconfigure** on the location.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### Minimum Uptime Kuma version
-Version boundary: Changed in 2026.11
-
-Upgrade Uptime Kuma to at least 2.0.0 before upgrading Home Assistant.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### Minimum Z-Wave JS versions
-Version boundary: Changed in 2026.11
-
-Use Z-Wave JS app 1.9.0 or newer, Z-Wave JS UI Docker container 11.24.2 or newer, or `zwave-js-server` 3.11.0 or newer for a self-managed installation.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-## Entity states and attributes
-
-### 1-Wire and RFXtrx counter units
-Version boundary: Removed in 2025.1
-
-1-Wire and RFXtrx counters no longer report `count` as their unit of measurement.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### HomeWizard Energy water-use unit
-Version boundary: Changed in 2025.1
-
-The Water usage sensor changes from `l/min` to `L/min`, so automations, scripts, or templates that rely on the old unit may need updating. Long-term statistics are preserved, and Repairs prompts you to update their unit.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### UniFi Network Device State values
-Version boundary: Changed in 2025.1
-
-Update direct state comparisons in automations, scripts, and templates to the new lowercase values, such as `firmware_mismatch` in place of `Firmware Mismatch`. The affected values are `connected`, `pending`, `firmware_mismatch`, `upgrading`, `provisioning`, `heartbeat_missed`, `adopting`, `deleting`, `inform_error`, `adoption_failed`, `isolated`, and `unknown`.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### Ecovacs vacuum lifespan attributes
-Version boundary: Removed in 2025.2
-
-The vacuum entity drops the main brush, side brush, and filter lifespan attributes. Use the dedicated sensor entities for those readings.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### IMGW-PIB flood entities
-Version boundary: Removed in 2025.2
-
-IMGW-PIB no longer provides the flood alarm and flood warning binary sensors or the corresponding flood alarm level and flood warning level sensors.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Litter-Robot vacuum attributes
-Version boundary: Removed in 2025.2
-
-Litter-Robot vacuum entities drop their extra state attributes. The values were previously moved to sensor entities.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### SmartThings renamed entity states
-Version boundary: Changed in 2025.3
-
-SmartThings renamed states for dishwasher, oven, washer, and dryer jobs, oven mode, media source and playback, and robot cleaner movement and turbo mode. Automations and other configuration that compare those states may need updating.
-
-Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
-
-### GPSD main sensor attributes
-Version boundary: Removed in 2025.3
-
-GPSD removes the deprecated state attributes from its main sensor. Read the dedicated sensors that replaced the attributes in 2024.9.
-
-Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
-
-### 17TRACK state attributes
-Version boundary: Removed in 2025.5
-
-17TRACK entities drop their previously deprecated state attributes. Update automations and scripts to use the dedicated sensors.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### FRITZ!SmartHome climate attributes
-Version boundary: Deprecated in 2025.5
-
-The extra climate state attributes have moved to dedicated entities and are scheduled for removal in 2025.11. Update automations and scripts that read those attributes to use the dedicated sensors.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### Total Connect alarm panel state attributes
-Version boundary: Removed in 2025.5
-
-The Total Connect alarm control panel drops its previously deprecated state attributes. Update automations and scripts to use the dedicated sensors.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### Meater probe cook states
-Version boundary: Changed in 2025.7
-
-Update automations and scripts that compare the Meater probe's cook state to use these values.
-
-```text
-Not Started        -> not_started
-Configured         -> configured
-Started            -> started
-Ready For Resting  -> ready_for_resting
-Resting            -> resting
-Slightly Underdone -> slightly_underdone
-Finished           -> finished
-Slightly Overdone  -> slightly_overdone
-OVERCOOK!          -> overcooked
-```
-
-Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
-
-### Miele hob plate states
-Version boundary: Changed in 2025.7
-
-Update automations, scripts, and templates that compare hob plate states. Numeric states `0` through `18` become `plate_step_0` through `plate_step_18`, `110` and `220` become `plate_step_warm`, and `117`, `118`, and `217` become `plate_step_boost`. These changes require action only where the raw states are used.
-
-Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
-
-### Media players moving from standby to off
-Version boundary: Changed in 2025.8
-
-With the deprecation of media player `standby`, Android Debug Bridge, Apple TV, Cambridge Audio, LOOKin, Mediaroom, Roku, Snapcast, and Sony PlayStation 4 now report `off` in the same situations. Update automations and scripts that match `standby` for these integrations.
-
-Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
-
 ### 1-Wire raw value attribute
 Version boundary: Removed in 2025.9
 
@@ -538,10 +710,24 @@ The 1-Wire integration removes the previously deprecated `raw_value` attribute.
 
 Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
+### SIA alarm status CF
+Version boundary: Changed in 2025.9
+
+SIA alarm status code `CF` (armed with malfunctions) changes from `armed_custom_bypass` to `armed_away`.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
 ### SwitchBot Bluetooth vacuum battery sensor
 Version boundary: Removed in 2025.9
 
 SwitchBot Bluetooth replaces the vacuum entity’s battery property with a battery level sensor. Update automations, scripts, and dashboards that read the property to use the sensor.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Migrated Hue bridges
+Version boundary: Added in 2025.9.1
+
+The Philips Hue integration supports migrated Hue bridges.
 
 Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
@@ -566,10 +752,24 @@ For Shelly Gas, migrate from the Gas entity's Detected attribute to the Gas dete
 
 Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
+### Slide Local inverted cover state
+Version boundary: Changed in 2025.10
+
+The **Invert position** option now inverts the reported open or closed state as well as the position. If an automation uses an inverted cover's state, you must update it for the new behavior.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
 ### SmartThings WindFree preset value
 Version boundary: Changed in 2025.10
 
 The air conditioner preset value changed from `windFree` to `wind_free`. Update automations that use the old value.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Official support for Zabbix 5.0
+Version boundary: Removed in 2025.10
+
+Zabbix 5.0 connections can still work. Future integration updates omit compatibility checks for that version.
 
 Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
@@ -587,6 +787,13 @@ ZhongHong climate entities normalize values in the `set_fan_mode` action to lowe
 
 Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
+### Z-Wave migration from USB to a socket
+Version boundary: Added in 2025.10.1
+
+The Z-Wave integration supports migrating from USB to a socket when the Home ID stays the same.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
 ### AsusWRT reachability timestamp
 Version boundary: Removed in 2025.11
 
@@ -594,10 +801,24 @@ The `asuswrt` device tracker dropped its `last_time_reachable` attribute. Use `l
 
 Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
-### OralB state and attribute values
+### Motion Blinds tilt positions
 Version boundary: Changed in 2025.11
 
-Update automations to use `flight_menu`, `selection_menu`, `final_test`, and `pcb_test` for toothbrush states, and `daily_clean`, `gum_care`, `tongue_cleaning`, `super_sensitive`, and `deep_clean` for brushing modes. Pressure values are `power_button_pressed` and `button_pressed`, and sector values are `no_sector` and `sector_1` through `sector_4`.
+Tilt now uses `0` for fully closed and `100` for fully open. Update automations that use `current_tilt_position` by converting old positions with `100 - old`, and swap calls to `open_cover_tilt` and `close_cover_tilt` to preserve their previous effects.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### ONVIF preset movement speed
+Version boundary: Changed in 2025.11
+
+The `GoToPreset` action makes `speed` optional and drops the former default. Set `speed: 0.5` to retain the previous behavior.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Renault entity discovery
+Version boundary: Changed in 2025.11
+
+Renault discovery skips the nonfunctional entities previously created from assumed vehicle capabilities.
 
 Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
@@ -607,6 +828,27 @@ Version boundary: Removed in 2025.11
 The Xbox integration removed the **Account tier** and **Gold tenure** sensors and the **In party** and **In multiplayer** binary sensors.
 
 Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### ESPHome entity ID generation
+Version boundary: Changed in 2025.12
+
+Home Assistant now generates ESPHome entity IDs using its standard entity ID rules.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Hive alarm control panel
+Version boundary: Removed in 2025.12
+
+Hive's alarm control panel entity has been removed because the Hive APIs no longer support its security products.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Legacy template migration
+Version boundary: Changed in 2025.12.2
+
+The patch corrects handling of the legacy `entity_id` field during template migration and fixes support for multiple top-level sections of the Template integration.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
 ### Tailscale hairpinning sensor
 Version boundary: Removed in 2026.1
@@ -628,276 +870,26 @@ Update automations, scripts, and templates that check or set UniFi Protect selec
 
 Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-### Tractive activity, calorie, and sleep sensors
-Version boundary: Removed in 2026.2
-
-The Tractive API dropped support for the `activity`, `calories burned`, and `sleep` sensors. You must update any automations or scripts that use these entities.
-
-Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
-
-### Light color-temperature arguments and attributes
-Version boundary: Removed in 2026.3
-
-Use `color_temp_kelvin` in action data to set a light's color temperature. The former mired-based `color_temp` argument is no longer supported. For light entity state, replace `color_temp` and `kelvin` with `color_temp_kelvin`, `min_mireds` with `max_color_temp_kelvin`, and `max_mireds` with `min_color_temp_kelvin`.
-
-```yaml
-data:
-  color_temp_kelvin: 3000
-```
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
-### Snapcast group entities and actions
-Version boundary: Removed in 2026.3
-
-Snapcast group media player entities and Snapcast-specific grouping actions have been removed. Update any automations or scripts that use them.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
-### Transmission port forwarding sensor
-Version boundary: Removed in 2026.4.1
-
-The Transmission integration removes its port forward sensor.
-
-Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
-
-### Mismatched entity ID domains
-Version boundary: Deprecated in 2026.5
-
-Entity IDs whose prefix differs from their entity's domain are deprecated.
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
-
-### Certificate Expiry no-error value
-Version boundary: Changed in 2026.6
-
-When there is no error, the Certificate Expiry sensor's `error` attribute is `None`. Replace comparisons with the string `"None"` with the Jinja `is none` test.
-
-```jinja
-{{ state_attr('sensor.example_certificate_expiry', 'error') is none }}
-```
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### IronOS uptime sensor
-Version boundary: Changed in 2026.6
-
-The uptime sensor now reports the soldering iron's start timestamp. Update automations and dashboards that read the former duration in seconds.
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Device tracker battery attributes
-Version boundary: Removed in 2026.7
-
-The `battery_level` attribute was removed from iCloud, StarLine, and Tractive device trackers. Use their dedicated battery sensors in automations and scripts.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-### Ohme energy sensor
-Version boundary: Removed in 2026.8
-
-The Ohme energy sensor has been removed. Use an Integration (Riemann sum) helper with a power sensor to estimate charger energy.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
-
-### Besen pending charge state
-Version boundary: Changed in 2026.11
-
-The **Charging status** sensor reports `scheduled` for a pending scheduled start. Update automations, scripts, and templates that used `canceled` to detect that state.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### Matter concentration sensor units
-Version boundary: Changed in 2026.11
-
-New sensors use their reported unit. Existing sensors retain a convertible display unit and convert the reading, so 189 ppb previously mislabeled as 189 ppm now reads 0.189 ppm. Select the device's unit in entity settings or update automations that compare the value. TVOC sensors reporting µg/m³ or mg/m³ switch to the **Volatile organic compounds** device class, and in **Settings** > **Tools** > **Statistics** you can relabel their old unit without converting it or delete the old statistics.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### NINA warning attributes
-Version boundary: Removed in 2026.11
-
-Use the dedicated sensors for `headline`, `sender`, `severity`, `sent`, `start`, and `expires`, plus **More information URL** for `web`. Use `nina.get_details` for `description`, `recommended_actions`, and the full `affected_areas` list, or the **Affected areas** sensor for the shortened list.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### Rituals Perfume Genie sensor states
-Version boundary: Changed in 2026.11
-
-**Fill** is a numeric percentage and is unknown when no measurement is available. Use a numeric comparison in automations or scripts and use the new **Cartridge** binary sensor for cartridge presence, since **Perfume** is now unknown without a cartridge.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### UniFi Protect HDR and UP Sense entities
-Version boundary: Removed in 2026.11
-
-Use the HDR mode select in place of the old HDR switch. Replace deprecated read-only UP Sense settings with the matching switches or the **Motion sensitivity** number. Repairs identify automation or script references to removed entities, including references to an enabled HDR switch.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### Watergate Sonic backflow measurements
-Version boundary: Changed in 2026.11
-
-**Water meter volume** and **Water meter duration** now report forward flow, with reverse flow exposed by separate negative volume and duration sensors. At the first update, devices with recorded backflow show a one-time increase equal to the lifetime backflow, which you can correct with **Settings** > **Tools** > **Statistics** > **Adjust a statistic**. Firmware that only reports a differential meter still uses that measurement and has no negative sensors.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-### Xiaomi BLE S400 impedance sensors
-Version boundary: Changed in 2026.11
-
-`impedance_low` now reports the actual low-frequency measurement and the new `impedance_high` sensor reports the high-frequency one. The old `impedance` entity stops updating and can be removed.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
-## Actions and configuration
-
-### devolo Home Control URL override
-Version boundary: Removed in 2025.1
-
-The integration no longer offers the development option to set a custom mydevolo URL.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### LIFX action color temperature
-Version boundary: Changed in 2025.1
-
-Use `color_temp_kelvin` in LIFX action data. The old `color_temp` and `kelvin` arguments are no longer valid.
-
-```yaml
-data:
-  color_temp_kelvin: 3000
-```
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### MQTT publish templates
-Version boundary: Removed in 2025.2
-
-The `mqtt.publish` action drops `topic_template` and `payload_template`. Use `topic` and `payload` for both literal values and templates in automations and scripts.
-
-```yaml
-actions:
-  - action: mqtt.publish
-    data:
-      topic: home/hall/temperature
-      payload: "{{ states('sensor.hall_temperature') }}"
-```
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Lutron Caseta Pico Paddle Remote trigger
-Version boundary: Removed in 2025.2.1
-
-Lutron Caseta drops the `PaddleSwitchPico` device trigger for the Pico Paddle Remote.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### MQTT JSON light color mode
-Version boundary: Removed in 2025.3
-
-MQTT JSON lights drop legacy `color_mode` support, which was flagged through Repairs for YAML setups. Discovery still accepts configurations that use the removed parameters and logs a warning.
-
-Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
-
-### Synology DSM polling interval
-Version boundary: Removed in 2025.3
-
-Synology DSM drops its scan interval option and uses the 15-minute default. Use Home Assistant's general custom polling interval configuration if needed.
-
-Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
-
-### Required value for number.set_value
-Version boundary: Changed in 2025.3.3
-
-The `number.set_value` action now requires `data.value`.
-
-```yaml
-actions:
-  - action: number.set_value
-    target:
-      entity_id: number.humidity_target
-    data:
-      value: 50
-```
-
-Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
-
-### Network UPS Tools scan interval
-Version boundary: Removed in 2025.5
-
-The NUT integration's scan interval option is removed. Scans default to every 60 seconds, and you can use Home Assistant's general custom polling interval method to change that.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### Rachio calendar event addresses
-Version boundary: Removed in 2025.6.2
-
-Rachio calendar events no longer contain address information.
-
-Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
-
-### Alexa Devices speech notifications for WHA devices
-Version boundary: Removed in 2025.6.1
-
-The Alexa Devices integration excludes WHA devices from its speak notification entities.
-
-Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
-
-### Google Calendar event creation
-Version boundary: Removed in 2025.7
-
-The deprecated Google Calendar `add_event` action was removed. Automations and scripts that call it need to use the entity-based `create_event` action instead.
-
-Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
-
-### Plex client scanning
-Version boundary: Removed in 2025.7
-
-The deprecated `plex.scan_for_clients` action was removed. Update automations and scripts to press the **Scan Clients** button entity.
-
-Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
-
-### hddtemp deprecation
-Version boundary: Changed in 2025.7.2
-
-The `hddtemp` deprecation was reverted.
-
-Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
-
-### Motion Blinds tilt positions
-Version boundary: Changed in 2025.11
-
-Tilt now uses `0` for fully closed and `100` for fully open. Update automations that use `current_tilt_position` by converting old positions with `100 - old`, and swap calls to `open_cover_tilt` and `close_cover_tilt` to preserve their previous effects.
-
-Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
-
-### Nederlandse Spoorwegen timestamp
-Version boundary: Changed in 2025.11
-
-The Nederlandse Spoorwegen entity changed from a string to a timestamp. Update automations and scripts that use its value.
-
-Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
-
-### Hive alarm control panel
-Version boundary: Removed in 2025.12
-
-Hive's alarm control panel entity has been removed because the Hive APIs no longer support its security products.
-
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### Coolmaster medium fan mode
-Version boundary: Changed in 2026.1
-
-Coolmaster climate entities use `medium` in place of `med`. Update automations that set or check this fan mode.
-
-Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
-
 ### Telegram Bot action parameters
 Version boundary: Removed in 2026.1
 
 Telegram Bot actions no longer accept undefined parameters. Remove any such parameters from your automations and scripts.
 
 Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Self-hosted Sentry minimum version
+Version boundary: Changed in 2026.2
+
+If you use self-hosted Sentry, you must upgrade the Sentry server to 20.6.0 or later before updating Home Assistant because the SDK now uses the `/envelope` endpoint.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Tractive activity, calorie, and sleep sensors
+Version boundary: Removed in 2026.2
+
+The Tractive API dropped support for the `activity`, `calories burned`, and `sleep` sensors. You must update any automations or scripts that use these entities.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
 ### Redundant Tuya climate off preset
 Version boundary: Removed in 2026.2.1
@@ -906,10 +898,10 @@ Tuya climate entities no longer expose the redundant `off` preset.
 
 Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
-### BSB-Lan water heater mode
-Version boundary: Changed in 2026.3
+### Snapcast group entities and actions
+Version boundary: Removed in 2026.3
 
-The water heater operation mode state changes from `on` to `performance`. Update automations and scripts that use the old state.
+Snapcast group media player entities and Snapcast-specific grouping actions have been removed. Update any automations or scripts that use them.
 
 Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
@@ -924,6 +916,13 @@ Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 Version boundary: Removed in 2026.3
 
 The integration no longer provides mobile devices or their associated device tracker entities.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Z-Wave fan speed percentages
+Version boundary: Changed in 2026.3
+
+Reported fan speeds can differ slightly after the update. For example, 67% can become 66%. Automations that match exact percentages may need to be updated.
 
 Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
@@ -942,10 +941,31 @@ data:
 
 Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
+### Legacy Z-Wave cover movement states
+Version boundary: Changed in 2026.3.3
+
+Z-Wave covers using Multilevel Switch Command Class versions 1 through 3 no longer report moving states.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### TP-Link Omada API compatibility
+Version boundary: Changed in 2026.3.4
+
+The TP-Link Omada integration accommodates breaking changes in the Omada API.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
 ### Litter-Robot 4 night-light mode
 Version boundary: Removed in 2026.4
 
 The deprecated night-light mode switch is removed for Litter-Robot 4. Update automations and scripts to use the select entity introduced in 2025.10.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Motion Blinds tilt commands
+Version boundary: Changed in 2026.4
+
+For tilt-capable devices that do not report their tilt position, tilt open and tilt close now send jog-up and jog-down commands in place of absolute 0° and 180° targets. Automations that relied on absolute movement may need adjustment.
 
 Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
@@ -964,10 +984,10 @@ mqtt:
 
 Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
-### Roth Touchline climate presets
-Version boundary: Changed in 2026.4
+### pyLoad API compatibility
+Version boundary: Removed in 2026.4
 
-Update automations and scripts to use `none` for `Normal`, `sleep` for `Night`, `away` for `Holiday`, and `program_1`, `program_2`, and `program_3` for `Pro 1`, `Pro 2`, and `Pro 3`, respectively.
+The integration drops support for the legacy pyLoad 0.4.x API. Users of the deprecated pyLoad 0.4.x should switch to pyLoad-ng 0.5.0.
 
 Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
@@ -985,17 +1005,70 @@ The hidden Z-Wave Installer panel is removed. Use Z-Wave JS UI in the Z-Wave app
 
 Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
-### Gardena Bluetooth watering finish time
+### Transmission port forwarding sensor
+Version boundary: Removed in 2026.4.1
+
+The Transmission integration removes its port forward sensor.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Proxmox VE reauthentication during migration
+Version boundary: Changed in 2026.4.2
+
+The Proxmox VE migration no longer triggers the erroneous reauthentication prompt.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Serial library migration
 Version boundary: Changed in 2026.5
 
-The **Finish watering** value moves from a binary sensor to a regular sensor that reports the expected finish timestamp. Update automations, scripts, and dashboards to reference the new sensor entity.
+Home Assistant moved its serial handling from `pyserial` to the async-first `serialx`. Custom integrations that communicate over serial can migrate to `serialx` to support the new connection types, including ESPHome serial proxies.
 
 Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-### SmartThings media player sources
+### Satel Integra encrypted connections
+Version boundary: Added in 2026.5
+
+The Satel Integra integration supports encrypted network connections to the alarm panel.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### ZBT-1 and ZBT-2 unique IDs
+Version boundary: Changed in 2026.5.2
+
+Home Assistant migrates ZBT-1 and ZBT-2 unique IDs to use the adapter serial number.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### SleepIQ timer units
+Version boundary: Changed in 2026.5.3
+
+SleepIQ treats core climate and foot warmer timer values as minutes.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### ZHA minor-version downgrades
+Version boundary: Changed in 2026.5.4
+
+ZHA allows minor-version downgrades that it previously blocked.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### ESPHome and Shelly Bluetooth scanner migration
 Version boundary: Changed in 2026.6
 
-SmartThings media players use standardized values in the `source` attribute, including `digital_input` for `D.IN` and `bluetooth` for `BT`. Update automations, dashboards, and templates that compare those values.
+ESPHome Bluetooth proxies default to **Auto**, and existing ESPHome proxies and Shelly scanners set to **Active** migrate to **Auto**. ESPHome proxies set to **Passive** keep that setting, and you can change the scanning mode in the device options under **Settings** > **Devices & services**.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Certificate Expiry no-error value
+Version boundary: Changed in 2026.6
+
+When there is no error, the Certificate Expiry sensor's `error` attribute is `None`. Replace comparisons with the string `"None"` with the Jinja `is none` test.
+
+```jinja
+{{ state_attr('sensor.example_certificate_expiry', 'error') is none }}
+```
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
@@ -1006,12 +1079,33 @@ Replace calls to the deprecated `velux.reboot_gateway` action with the Velux gat
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-### Reolink Duo lens sub-devices
+### Z-Wave JS server minimum versions
 Version boundary: Changed in 2026.7
 
-Duo PoE and Duo WiFi move camera and motion/AI sensor entities with `lens 0` or `lens 1` name suffixes to per-lens sub-devices and drop those suffixes. Update automations that target the parent camera device to target the appropriate lens sub-device.
+Z-Wave JS requires `zwave-js-server` 3.9.0 or newer (schema 49). Use at least version 1.4.0 of the Z-Wave JS app or 11.19.1 of the Z-Wave JS UI Docker container.
 
 Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Device tracker battery attributes
+Version boundary: Removed in 2026.7
+
+The `battery_level` attribute was removed from iCloud, StarLine, and Tractive device trackers. Use their dedicated battery sensors in automations and scripts.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### KNX telegram history migration
+Version boundary: Changed in 2026.7.1
+
+The patch fixes migration of KNX telegram history from 2026.3 and earlier.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Z-Wave JS UI lock access control
+Version boundary: Added in 2026.8
+
+Update the Z-Wave JS app to 1.6.0 or later and open the supported lock’s **Access Control** tab in Z-Wave JS UI. Depending on the lock, you can enroll PINs or fingerprints on the lock, assign multiple credentials and credential types per user, move or bulk-delete credentials, manage admin codes, and view an audit log.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
 ### AirNow station radius
 Version boundary: Removed in 2026.8
@@ -1020,17 +1114,24 @@ AirNow no longer offers a station radius option because its API no longer uses a
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-### Gardena Bluetooth valve activation reason
-Version boundary: Changed in 2026.8
+### Ohme energy sensor
+Version boundary: Removed in 2026.8
 
-The valve’s `activation_reason` sensor reports a fixed set of values. Update automations, scripts, and templates that match the old text values.
+The Ohme energy sensor has been removed. Use an Integration (Riemann sum) helper with a power sensor to estimate charger energy.
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-### Edifier Infrared button mappings
+### Paperless-ngx minimum server version
 Version boundary: Changed in 2026.8
 
-R2000DB and R2730DB command mappings are corrected automatically, including the swapped power and mute commands on R2730DB. Update scripts and automations that relied on the old mappings.
+Paperless-ngx requires server version 2.19 or later and supports 3.0. Update servers running 2.18 or earlier before upgrading Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Vacuum battery property removals
+Version boundary: Removed in 2026.8
+
+The `battery_level` vacuum property has been removed from LG ThinQ, Neato, Romy, Shark IQ, SwitchBot Cloud, Template, TP-Link, and Xiaomi Miio. Use the vacuum’s battery sensor in automations, scripts, and dashboards that relied on the property.
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
@@ -1041,10 +1142,38 @@ ScreenLogic now polls at a fixed interval and no longer provides an integration-
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
+### UniFi Protect console versions
+Version boundary: Changed in 2026.8
+
+The integration requires UniFi Protect 7.1 or later to set up. UniFi Protect 7.2 or later is required for USL Entry, USL Environmental, and USL GlassBreak sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
 ### UniFi Protect AI Port
 Version boundary: Removed in 2026.8
 
 The upgrade automatically removes AI Port devices and their diagnostic sensors from Home Assistant. The devices can still be configured in UniFi Protect.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Google Health and Fitbit
+Version boundary: Added in 2026.8
+
+Connect a Google account to expose health and fitness data from Google Health and the Fitbit Web API as sensors. Google Health can run alongside the existing Fitbit integration.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### SmartThings air conditioner setpoint range
+Version boundary: Changed in 2026.8.1
+
+SmartThings air conditioners use the cooling setpoint range.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Teslemetry streamed sensor units
+Version boundary: Changed in 2026.8.2
+
+Streamed tire pressure and isolation resistance readings are converted to their sensors’ declared units.
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
@@ -1070,6 +1199,27 @@ data:
 
 Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
+### Persistent notification update type
+Version boundary: Changed in 2026.9
+
+Updating an existing persistent notification now produces `update_type: updated` instead of `update_type: added`. If an automation needs to catch both creation and edits, have it match both values.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### UniFi Protect minimum version
+Version boundary: Changed in 2026.9
+
+UniFi Protect 7.2.105 or later is required for the integration to set up. Update UniFi Protect on the console and then reload the integration.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Administrator access for Z-Wave JS lock actions
+Version boundary: Changed in 2026.9
+
+The Z-Wave JS lock actions `set_user`, `delete_user`, `delete_all_users`, `set_credential`, `delete_credential`, and `delete_all_credentials` now require an administrator account.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
 ### OmniLogic polling interval
 Version boundary: Removed in 2026.10.1
 
@@ -1077,10 +1227,38 @@ The OmniLogic integration no longer exposes a user-configurable polling interval
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
 
-### iCloud completed reminders
+### TRÅDFRI fractional light transitions
+Version boundary: Changed in 2026.10.1
+
+TRÅDFRI light transitions preserve fractional durations.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Modbus reload without YAML
+Version boundary: Changed in 2026.10.2
+
+Modbus can reload on installations without Modbus YAML configuration.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
+
+### AdGuard Home setup with HTTPS
 Version boundary: Changed in 2026.11
 
-The iCloud integration no longer fetches completed Reminders by default.
+If AdGuard Home forces HTTPS, setup fails for an integration configured without SSL. Remove the integration and add it again with SSL enabled.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Besen pending charge state
+Version boundary: Changed in 2026.11
+
+The **Charging status** sensor reports `scheduled` for a pending scheduled start. Update automations, scripts, and templates that used `canceled` to detect that state.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Bitcoin integration setup
+Version boundary: Changed in 2026.11
+
+On the first restart, Home Assistant imports `currency` from `configuration.yaml` into a UI configuration entry and keeps existing sensor names and entity IDs. It creates all 21 sensors because `display_options` is no longer supported.
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
 
@@ -1119,13 +1297,6 @@ GTFS now handles the offset between the feed's time zone and Home Assistant's ti
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
 
-### Swedish holidays and Workday
-Version boundary: Changed in 2026.11
-
-Swedish Holiday calendars omit ordinary Sundays and still include named Sunday holidays. If you enabled Sunday as a workday and relied on the holiday calendar to exclude it, add Sunday to the excluded days in Workday options.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
-
 ### Evohome reset and override actions
 Version boundary: Removed in 2026.11
 
@@ -1137,6 +1308,13 @@ Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-
 Version boundary: Removed in 2026.11
 
 The **Continuous** and **Delay** options are gone. Home Assistant always keeps a connection open, so the iRobot app uses the cloud while Home Assistant is connected, even if you previously disabled **Continuous** for local app access.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Matter concentration sensor units
+Version boundary: Changed in 2026.11
+
+New sensors use their reported unit. Existing sensors retain a convertible display unit and convert the reading, so 189 ppb previously mislabeled as 189 ppm now reads 0.189 ppm. Select the device's unit in entity settings or update automations that compare the value. TVOC sensors reporting µg/m³ or mg/m³ switch to the **Volatile organic compounds** device class, and in **Settings** > **Tools** > **Statistics** you can relabel their old unit without converting it or delete the old statistics.
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
 
@@ -1168,6 +1346,20 @@ Replace single tap, double tap, and swipe device triggers with the **Touch gestu
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
 
+### NINA warning attributes
+Version boundary: Removed in 2026.11
+
+Use the dedicated sensors for `headline`, `sender`, `severity`, `sent`, `start`, and `expires`, plus **More information URL** for `web`. Use `nina.get_details` for `description`, `recommended_actions`, and the full `affected_areas` list, or the **Affected areas** sensor for the shortened list.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Rituals Perfume Genie sensor states
+Version boundary: Changed in 2026.11
+
+**Fill** is a numeric percentage and is unknown when no measurement is available. Use a numeric comparison in automations or scripts and use the new **Cartridge** binary sensor for cartridge presence, since **Perfume** is now unknown without a cartridge.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
 ### SMTP fails on unreadable attachments
 Version boundary: Changed in 2026.11
 
@@ -1182,10 +1374,45 @@ Add each chat ID as a Telegram Bot subentry and send messages through its notify
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
 
+### Tomorrow.io API key and location entries
+Version boundary: Changed in 2026.11
+
+Tomorrow.io automatically consolidates locations sharing an API key into one configuration entry, with a subentry and device for each location. Change the nowcast timestep with **Reconfigure** on the location.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
 ### Tuya child devices and channel names
 Version boundary: Changed in 2026.11
 
 Each channel of a multi-channel Tuya device has a **Channel** child device that inherits the parent's area until assigned its own. Targeting the parent still includes the channels' entities. Update consumers of display names or `friendly_name` for changes such as **Socket 1** becoming **Channel 1 Socket**, or **Socket** on a single-channel device.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### UniFi Protect HDR and UP Sense entities
+Version boundary: Removed in 2026.11
+
+Use the HDR mode select in place of the old HDR switch. Replace deprecated read-only UP Sense settings with the matching switches or the **Motion sensitivity** number. Repairs identify automation or script references to removed entities, including references to an enabled HDR switch.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Minimum Uptime Kuma version
+Version boundary: Changed in 2026.11
+
+Upgrade Uptime Kuma to at least 2.0.0 before upgrading Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Watergate Sonic backflow measurements
+Version boundary: Changed in 2026.11
+
+**Water meter volume** and **Water meter duration** now report forward flow, with reverse flow exposed by separate negative volume and duration sensors. At the first update, devices with recorded backflow show a one-time increase equal to the lifetime backflow, which you can correct with **Settings** > **Tools** > **Statistics** > **Adjust a statistic**. Firmware that only reports a differential meter still uses that measurement and has no negative sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Xiaomi BLE S400 impedance sensors
+Version boundary: Changed in 2026.11
+
+`impedance_low` now reports the actual low-frequency measurement and the new `impedance_high` sensor reports the high-frequency one. The old `impedance` entity stops updating and can be removed.
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
 
@@ -1206,6 +1433,13 @@ target:
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
 
+### Minimum Z-Wave JS versions
+Version boundary: Changed in 2026.11
+
+Use Z-Wave JS app 1.9.0 or newer, Z-Wave JS UI Docker container 11.24.2 or newer, or `zwave-js-server` 3.11.0 or newer for a self-managed installation.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
 ### Z-Wave child devices for labeled endpoints
 Version boundary: Changed in 2026.11
 
@@ -1219,3 +1453,320 @@ Version boundary: Changed in 2026.11
 ZHA moves group entities from the coordinator to a device named after each group, carrying over entity IDs and custom names and areas. Replace coordinator device targets with the group device or entity, and assign an area to the group device or entity if it previously relied on the coordinator's area.
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+
+### Nexia HVAC run mode action fields
+Version boundary: Changed in 2026.11.1
+
+The fields for `nexia.set_hvac_run_mode` are optional.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### MQTT payload encoding
+Version boundary: Changed in 2026.11.1
+
+MQTT validates payload encodings and handles unknown encodings on receipt.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### Millimeters in homee
+Version boundary: Added in 2026.11.1
+
+The homee integration supports millimeters (`mm`) as a unit.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### Hue migration for multi-channel Zigbee devices
+Version boundary: Changed in 2026.11.2
+
+Hue migration can complete for multi-channel Zigbee devices.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### SSL option on older FRITZ!Box Tools entries
+Version boundary: Changed in 2026.11.3
+
+FRITZ!Box Tools handles older configuration entries that lack the SSL option.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### FRITZ!Box Tools switch migration
+Version boundary: Changed in 2026.11.3
+
+FRITZ!Box Tools avoids duplicate unique IDs when migrating switches.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### AprilAire address migration and downgrade
+Version boundary: Changed in 2026.12
+
+AprilAire migrates affected thermostats to zero-padded MAC addresses on first startup and preserves entity IDs, names, areas, and history. The migration cannot be undone. On downgrade, migrated entries fail to set up with an **Invalid MAC address** error.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Bitcoin sensor types and block-size units
+Version boundary: Changed in 2026.12
+
+Automations and templates receive unrounded numbers, and the statistics timestamp is a date and time in place of epoch milliseconds. Existing block-size sensors display bytes and new setups default to megabytes. Change the display unit in entity settings. Most sensors now have long-term statistics, including the USD market price but excluding the exchange rate in the selected currency.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Universal Devices ISY/IoX button event migration
+Version boundary: Changed in 2026.12
+
+Update ISY994 event entity filters from `press_end` to `single_press` and from `multi_press_end` to `multi_press`. Read `press_count` in place of `multi_press_count` in automations, scripts, and templates.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### HomeKit Device child devices
+Version boundary: Changed in 2026.12
+
+Accessories with multiple outlets or lights of the same kind move each part's entities to a child device. Entity IDs, history, and custom entity names carry over, but `friendly_name` now includes the child device name. For a short display name, rename the child device and turn on **Main entity of the device** for its entity.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### iZone controller discovery
+Version boundary: Removed in 2026.12
+
+Remove `exclude` from iZone YAML and select **Ignore** for any discovered controller you want to hide. If a repair reports that an old multi-controller entry was removed, add the controller again. This can affect pre-2026.8 entries with multiple controllers and certain upgrade histories.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Matter outlet child devices
+Version boundary: Changed in 2026.12
+
+Repeated On/Off Plug-in Unit endpoints with a semantic tag or known label move to named child devices, along with power and energy sensors linked by Power Topology. Entity IDs and parent-device targeting still work, but `friendly_name` and device grouping change. Multi-button remotes, bridged devices, and composed appliances keep their existing layout except for parts belonging to a split outlet.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Matter cover device classes
+Version boundary: Changed in 2026.12
+
+Update automations, templates, and dashboards that relied on `awning` for Matter covers. Shutters now use `shutter`, and projector screens and unknown cover types have no device class.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### OpenDisplay button event types
+Version boundary: Deprecated in 2026.12
+
+Migrate `button_down` and `button_up` consumers to `press_start` and `press_end`, which support `button.pressed`. OpenDisplay still fires the legacy events until their removal in 2027.6, but the event entity's final `event_type` is now the standard one.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Skybeacon sensor attributes
+Version boundary: Removed in 2026.12
+
+Remove references to the `device` and `model` attributes of Skybeacon temperature and humidity sensors from templates and automations.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### System Bridge action access and failures
+Version boundary: Changed in 2026.12
+
+`power_command`, `open_path`, `open_url`, `send_keypress`, and `send_text` require an administrator. A closed connection or host error now fails the action. Replace response error checks with action failure handling, such as `continue_on_error` where the sequence should proceed.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Tessie cover device classes
+Version boundary: Changed in 2026.12
+
+The front trunk, rear trunk, and charge port covers lose the `door` device class. Use their entity IDs in automations and templates that matched that class.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Tuya long-term statistics after unit changes
+Version boundary: Changed in 2026.12
+
+Tuya removes empty measurement units on affected number and sensor entities. Existing long-term statistics pause on an affected sensor until you choose **Fix issue** in **Settings** > **Tools** > **Statistics** and update the unit of its historical values. This retains the existing statistics.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### UniFi Network port and outlet child devices
+Version boundary: Changed in 2026.12
+
+Migrate templates that use `device_entities()` on the parent or expect `device_id()` to return the parent for a port or outlet entity. These entities keep their IDs and move to child devices. Target the child device in those templates, or reference the entities directly.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Vallox preset and sensor values
+Version boundary: Changed in 2026.12
+
+For fan presets and **Current profile**, use `home`, `away`, `boost`, `fireplace`, `extra`, and `auto`. For **Cell state**, use `heat_recovery`, `cool_recovery`, `bypass`, and `defrosting`. Update comparisons and `fan.set_preset_mode` calls that use display names.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Z-Wave cover device classes
+Version boundary: Changed in 2026.12
+
+Several shutter modules now use `shutter`, `blind`, `gate`, or `shade` according to the attached cover, and venetian blind modes use `blind`. Devices using the Window Covering command class now use `blind`, `curtain`, or `shade`. Switch to the corresponding cover triggers and conditions. For Window Covering devices, set the entity's **Type** to **Window** to restore the prior behavior. Gate-mode covers are exposed as garage doors to HomeKit, Alexa, and Google Assistant.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Minimum Z-Wave JS versions
+Version boundary: Changed in 2026.12
+
+Use Z-Wave JS app 1.11.0 or later, Z-Wave JS UI Docker container 11.26.2 or later, or `zwave-js-server` 3.12.0 or later (schema 52) for a self-managed installation.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### ZHA child devices for multiple outputs
+Version boundary: Changed in 2026.12
+
+Supported Zigbee devices with identical outputs get a child device per output, with device-wide entities staying on the parent. Entity IDs stay the same and parent device targets still reach the children. The displayed `friendly_name` uses the child device name, so review device-based groupings and any use of the old names.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+## Update custom integration code
+
+### Required value for number.set_value
+Version boundary: Changed in 2025.3.3
+
+The `number.set_value` action now requires `data.value`.
+
+```yaml
+actions:
+  - action: number.set_value
+    target:
+      entity_id: number.humidity_target
+    data:
+      value: 50
+```
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### FlowResult typed dictionary
+Version boundary: Removed in 2025.8
+
+The `FlowResult` typed dictionary drops its `result` key.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Encoding of units containing μ
+Version boundary: Changed in 2025.9
+
+The encoding changes for `μSv/h` in Aranet, `μmol/s⋅m²` in FYTA, and the units `μS/cm`, `μV`, `μg/ft³`, `μg/m³`, `μg`, and `μs`. Consumers of affected sensor state data, including InfluxDB exports, see different unit strings.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Device entry suggested area
+Version boundary: Deprecated in 2025.9
+
+The `DeviceEntry.suggested_area` attribute is deprecated and will be removed.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Service helper hass argument
+Version boundary: Deprecated in 2025.10
+
+For custom integrations, the `hass` argument in service helpers is deprecated.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Target selector device filter
+Version boundary: Removed in 2025.11
+
+The target selector dropped support for device filters.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Service API translations
+Version boundary: Removed in 2025.11
+
+The WebSocket `get_services` command and the REST `/api/services` endpoint dropped service translations from their responses.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Temperature interval conversion
+Version boundary: Deprecated in 2025.11
+
+`TemperatureConverter.convert_interval` is deprecated.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### CalculatedState capability attributes
+Version boundary: Removed in 2025.12
+
+The `capability_attributes` field has been removed from `CalculatedState`.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Light color-temperature arguments and attributes
+Version boundary: Removed in 2026.3
+
+Use `color_temp_kelvin` in action data to set a light's color temperature. The former mired-based `color_temp` argument is no longer supported. For light entity state, replace `color_temp` and `kelvin` with `color_temp_kelvin`, `min_mireds` with `max_color_temp_kelvin`, and `max_mireds` with `min_color_temp_kelvin`.
+
+```yaml
+data:
+  color_temp_kelvin: 3000
+```
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Labs listener deprecation
+Version boundary: Deprecated in 2026.3
+
+The Labs `async_listen` helper is deprecated.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Legacy device tracker platform API
+Version boundary: Deprecated in 2026.5
+
+The legacy platform API for custom integrations that provide device trackers is deprecated.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Mismatched entity ID domains
+Version boundary: Deprecated in 2026.5
+
+Entity IDs whose prefix differs from their entity's domain are deprecated.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Config entry listeners with flow reload methods
+Version boundary: Deprecated in 2026.6
+
+Using a config entry listener together with reloading methods in a config flow is deprecated.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Advanced mode in data entry flows
+Version boundary: Deprecated in 2026.6
+
+Use of advanced mode in data entry flows is deprecated.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Startup flag for integration triggers
+Version boundary: Deprecated in 2026.7
+
+The `home_assistant_start` flag of `async_initialize_triggers` is deprecated.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Device entries per integration
+Version boundary: Changed in 2026.8
+
+Each device entry now belongs to one config entry and at most one subentry, and the upgrade automatically splits devices shared across integrations and moves their entities. Home Assistant still routes actions to the correct devices, and you may need to review direct device-ID references or follow a repair.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Base vacuum battery property
+Version boundary: Removed in 2026.9
+
+Custom vacuum integrations can no longer report battery level through the base vacuum entity's `battery_level` property. Expose a separate battery sensor.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### App ingress prefix header
+Version boundary: Deprecated in 2026.12
+
+Ingress now sends `X-Forwarded-Prefix` with the same value as `X-Ingress-Path`, which is scheduled for removal in Home Assistant 2027.12. Read only one of these headers to avoid applying the prefix twice.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Custom integration flow result types
+Version boundary: Removed in 2026.12
+
+A plain string `type` such as `"form"` in a config, options, or other data entry flow result raises `TypeError`. Use `FlowResultType` or the helpers `async_show_form`, `async_create_entry`, and `async_abort`.
+
+Source: <https://www.home-assistant.io/changelogs/>

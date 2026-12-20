@@ -1,11 +1,11 @@
 ---
 name: sqlite-knowledge-patch
-description: Use when checking SQLite compatibility, release-specific behavior, or documented SQL, CLI, C API, extension, and storage workflows.
+description: SQLite version-specific changes and documented behavior for SQL, the CLI, C APIs, extensions, and storage. Use when checking compatibility or choosing syntax, options, or APIs for a SQLite task.
 ---
 
-# SQLite knowledge patch
+# SQLite Knowledge Patch
 
-## Reference files
+## Reference index
 
 - [C APIs and Configuration](references/c-api-and-configuration.md)
 - [CLI, Builds, and Utilities](references/cli-build-and-utilities.md)
@@ -24,20 +24,20 @@ SQLite withdrew 3.52.0 due to backward-compatibility issues with some new featur
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Related compatibility changes
+### Upgrade checks
 
-- [CLI output defaults](references/cli-build-and-utilities.md#cli-output-defaults), [Column headers and row counts in the CLI](references/cli-build-and-utilities.md#column-headers-and-row-counts-in-the-cli), [Index-name matching in `.indexes`](references/cli-build-and-utilities.md#index-name-matching-in-indexes), [Legacy CLI statement terminators](references/cli-build-and-utilities.md#legacy-cli-statement-terminators), [Disk usage reporting](references/cli-build-and-utilities.md#disk-usage-reporting)
-- [Windows RT support](references/cli-build-and-utilities.md#windows-rt-support), [Windows build requirements](references/cli-build-and-utilities.md#windows-build-requirements), [OPFS SAHPool downgrade compatibility](references/storage-locking-and-correctness.md#opfs-sahpool-downgrade-compatibility)
-- [Default floating-point text precision](references/core-scalar-functions.md#default-floating-point-text-precision), [Special column names in `ALTER TABLE`](references/sql-language-and-schema.md#special-column-names-in-alter-table)
-- [Autosetup in the amalgamation tarball](references/cli-build-and-utilities.md#autosetup-in-the-amalgamation-tarball), [Custom page-cache configuration](references/c-api-and-configuration.md#custom-page-cache-configuration), [Built-in defaults for `synchronous`](references/storage-locking-and-correctness.md#built-in-defaults-for-synchronous)
-- [File compatibility with `SQLITE_ENABLE_NULL_TRIM`](references/storage-locking-and-correctness.md#file-compatibility-with-sqlite_enable_null_trim), [Automatic database format conversion](references/storage-locking-and-correctness.md#automatic-database-format-conversion), [Oracle8 outer joins](references/sql-language-and-schema.md#oracle8-outer-joins), [In-memory driver in SQLite 1](references/storage-locking-and-correctness.md#in-memory-driver-in-sqlite-1)
+- Database compatibility and integrity. [OPFS SAHPool downgrade compatibility](references/storage-locking-and-correctness.md#opfs-sahpool-downgrade-compatibility), [WAL-reset database corruption](references/storage-locking-and-correctness.md#wal-reset-database-corruption), [Automatic database format conversion](references/storage-locking-and-correctness.md#automatic-database-format-conversion)
+- Schema compatibility. [Generated columns in STRICT tables](references/sql-language-and-schema.md#generated-columns-in-strict-tables), [Special column names in `ALTER TABLE`](references/sql-language-and-schema.md#special-column-names-in-alter-table), [DDL during writes or statement preparation](references/sql-language-and-schema.md#ddl-during-writes-or-statement-preparation), [Oracle8 outer joins](references/sql-language-and-schema.md#oracle8-outer-joins)
+- CLI scripts and output. [CLI output defaults](references/cli-build-and-utilities.md#cli-output-defaults), [Index-name matching in `.indexes`](references/cli-build-and-utilities.md#index-name-matching-in-indexes), [Column headers and row counts in the CLI](references/cli-build-and-utilities.md#column-headers-and-row-counts-in-the-cli), [Legacy CLI statement terminators](references/cli-build-and-utilities.md#legacy-cli-statement-terminators)
+- Platform and build compatibility. [Autosetup in the amalgamation tarball](references/cli-build-and-utilities.md#autosetup-in-the-amalgamation-tarball), [Windows RT support](references/cli-build-and-utilities.md#windows-rt-support), [Windows build requirements](references/cli-build-and-utilities.md#windows-build-requirements)
+- Deprecated or removed APIs and tools. [Custom page-cache configuration](references/c-api-and-configuration.md#custom-page-cache-configuration), [Disk usage reporting](references/cli-build-and-utilities.md#disk-usage-reporting), [Final release including `sqlite3_analyzer`](references/cli-build-and-utilities.md#final-release-including-sqlite3_analyzer), [`dbdump.c` and `vtshim.c` extensions](references/fts5-sessions-and-extensions.md#dbdumpc-and-vtshimc-extensions)
 
 ## Common workflows
 
-- [Table definitions and constraints](references/sql-language-and-schema.md#table-definitions-and-constraints), [Indexes and query plans](references/sql-language-and-schema.md#indexes-and-query-plans)
-- [Statement preparation and text APIs](references/c-api-and-configuration.md#statement-preparation-and-text-apis), [Connection settings and limits](references/c-api-and-configuration.md#connection-settings-and-limits)
-- [Opening databases and running scripts](references/cli-build-and-utilities.md#opening-databases-and-running-scripts), [Output and formatting](references/cli-build-and-utilities.md#output-and-formatting), [Timing statements](references/cli-build-and-utilities.md#timing-statements)
-- [JSON input and validation](references/json-and-jsonb.md#json-input-and-validation), [JSON paths, traversal, and mutation](references/json-and-jsonb.md#json-paths-traversal-and-mutation)
-- [Formatting and quoting](references/core-scalar-functions.md#formatting-and-quoting), [Date and time modifiers](references/core-scalar-functions.md#date-and-time-modifiers)
-- [FTS5 tokenizers and table configuration](references/fts5-sessions-and-extensions.md#fts5-tokenizers-and-table-configuration), [Session changesets and changegroups](references/fts5-sessions-and-extensions.md#session-changesets-and-changegroups)
-- [Database copying with sqlite3_rsync](references/cli-build-and-utilities.md#database-copying-with-sqlite3_rsync), [Journaling, checkpoints, and recovery](references/storage-locking-and-correctness.md#journaling-checkpoints-and-recovery), [File copies, compatibility, and size](references/storage-locking-and-correctness.md#file-copies-compatibility-and-size)
+- Alter tables and maintain indexes. [Adding and removing constraints with `ALTER TABLE`](references/sql-language-and-schema.md#adding-and-removing-constraints-with-alter-table), [Indexes, statistics, and introspection](references/sql-language-and-schema.md#indexes-statistics-and-introspection)
+- Investigate query plans and results. [Query plans and optimizer fixes](references/sql-language-and-schema.md#query-plans-and-optimizer-fixes)
+- Validate and modify JSON. [Validating JSON and JSONB](references/json-and-jsonb.md#validating-json-and-jsonb), [Reading and modifying values](references/json-and-jsonb.md#reading-and-modifying-values)
+- Format SQL values. [Text formatting and escaping](references/core-scalar-functions.md#text-formatting-and-escaping), [Numeric conversion and precision](references/core-scalar-functions.md#numeric-conversion-and-precision)
+- Inspect, copy, or recover a database. [WAL checkpoints and integrity](references/storage-locking-and-correctness.md#wal-checkpoints-and-integrity), [Database copies and serialization](references/storage-locking-and-correctness.md#database-copies-and-serialization), [Dumps, archives, and recovery scripts](references/cli-build-and-utilities.md#dumps-archives-and-recovery-scripts)
+- Configure connections and validate SQL. [Connection settings and limits](references/c-api-and-configuration.md#connection-settings-and-limits), [Statement preparation and input](references/c-api-and-configuration.md#statement-preparation-and-input)
+- Configure FTS5 and apply session changesets. [FTS5 table and tokenizer configuration](references/fts5-sessions-and-extensions.md#fts5-table-and-tokenizer-configuration), [Session changesets and changegroups](references/fts5-sessions-and-extensions.md#session-changesets-and-changegroups)

@@ -1,6 +1,6 @@
 # TLS, certificates, and QUIC
 
-## Certificate and key loading
+## Certificates and client verification
 
 ### TLS certificate, key, and CRL caching
 Version boundary: Added in 1.27.2
@@ -8,20 +8,6 @@ Version boundary: Added in 1.27.2
 NGINX caches TLS certificates, secret keys, and certificate revocation lists at startup or during reconfiguration.
 
 Source: <https://nginx.org/en/CHANGES>
-
-### Private keys on hardware tokens
-Version boundary: Added in 1.29.0
-
-NGINX can load private keys from hardware tokens using an OpenSSL provider.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Hardware-token certificates and keys through OpenSSL STORE
-Version boundary: Added in freenginx 1.29.3
-
-This release can load both certificates and secret keys from hardware tokens through the OpenSSL STORE API.
-
-Source: nginx-freenginx-1.29.3-freenginx-changelog.md
 
 ### TLS object and certificate cache directives
 Version boundary: Added in 1.27.4
@@ -37,8 +23,6 @@ Version boundary: Added in 1.27.4
 
 Source: <https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_certificate_cache> <https://nginx.org/en/docs/stream/ngx_stream_ssl_module.html#ssl_certificate_cache>
 
-## Certificate verification and OCSP
-
 ### OCSP validation for stream client certificates
 Version boundary: Added in 1.27.2
 
@@ -50,20 +34,6 @@ Source: <https://nginx.org/en/CHANGES>
 Version boundary: Added in 1.27.2
 
 Stream TLS servers can staple OCSP responses for their server certificates.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Auxiliary information in client CA certificates
-Version boundary: Changed in 1.27.2
-
-The `ssl_client_certificate` directive accepts CA certificates that carry auxiliary information.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Client certificate verification with an optional CA directive
-Version boundary: Changed in 1.27.2
-
-NGINX can verify client TLS certificates when `ssl_client_certificate` is omitted.
 
 Source: <https://nginx.org/en/CHANGES>
 
@@ -83,6 +53,20 @@ ssl_ocsp_responder http://ocsp.example.com/;
 
 Source: <https://nginx.org/en/docs/http/ngx_http_ssl_module.html#directives> <https://nginx.org/en/docs/stream/ngx_stream_ssl_module.html#directives>
 
+### Auxiliary information in client CA certificates
+Version boundary: Changed in 1.27.2
+
+The `ssl_client_certificate` directive accepts CA certificates that carry auxiliary information.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Client certificate verification with an optional CA directive
+Version boundary: Changed in 1.27.2
+
+NGINX can verify client TLS certificates when `ssl_client_certificate` is omitted.
+
+Source: <https://nginx.org/en/CHANGES>
+
 ### IP addresses in TLS certificate verification
 Version boundary: Added in 1.31.7
 
@@ -97,72 +81,12 @@ Backend TLS certificate verification now supports certificates issued for IP add
 
 Source: nginx-freenginx-1.29.1-freenginx-changelog.md
 
-## TLS protocols, sessions, and handshakes
+### SHA-256 client certificate fingerprint
+Version boundary: Added in freenginx 1.27.4
 
-### TLS protocol selection in non-default virtual servers
-Version boundary: Changed in 1.29.2
+The `$ssl_client_fingerprint_sha256` variable exposes the SHA-256 fingerprint of the client TLS certificate.
 
-When using OpenSSL 1.1.1 or newer, `ssl_protocols` is honored in virtual servers other than the default server.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### TLS 1.3 handshakes with a different SNI on resumption
-Version boundary: Changed in 1.29.2
-
-This release fixes the handshake failure with OpenSSL and client certificates when a TLS 1.3 session resumption is attempted with a different SNI value. The regression began in 1.27.4.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### TLS session reuse across different trusted certificates
-Version boundary: Changed in freenginx 1.27.5
-
-When client TLS certificate verification is enabled, servers configured with different `ssl_trusted_certificate` certificates can no longer reuse each other's TLS sessions.
-
-Source: nginx-freenginx-1.27.5-freenginx-changelog.md
-
-### TLS 1.3 session isolation with OpenSSL
-Version boundary: Changed in freenginx 1.27.5
-
-With TLS 1.3 and OpenSSL 1.1.1e or newer, this release works around session reuse across virtual server contexts, including between servers with different `ssl_client_certificate` certificates.
-
-Source: nginx-freenginx-1.27.5-freenginx-changelog.md
-
-### Shared TLS session cache entry size
-Version boundary: Changed in 1.27.5
-
-The maximum size of a TLS session stored in a shared `ssl_session_cache` is 8192 bytes.
-
-Source: <https://nginx.org/en/CHANGES-1.30>
-
-### Shared TLS session cache allocation warnings
-Version boundary: Changed in 1.23.2
-
-When `ssl_session_cache` uses shared memory, NGINX lowers `could not allocate new session` from `alert` to `warn` and logs it at most once per second.
-
-Source: <https://nginx.org/en/CHANGES-1.30>
-
-### Rejecting TLS handshakes in stream
-Version boundary: Added in 1.25.5
-
-A stream default server with `ssl_reject_handshake on;` can reject unrecognized or missing SNI without loading a certificate for that default server.
-
-```nginx
-server {
-    listen 443 ssl default_server;
-    ssl_reject_handshake on;
-}
-
-server {
-    listen 443 ssl;
-    server_name example.com;
-    ssl_certificate example.com.crt;
-    ssl_certificate_key example.com.key;
-}
-```
-
-Source: <https://nginx.org/en/docs/stream/ngx_stream_ssl_module.html#ssl_reject_handshake>
-
-## Certificate compression and Encrypted ClientHello
+Source: nginx-freenginx-1.27.4-freenginx-changelog.md
 
 ### TLS certificate compression
 Version boundary: Changed in 1.29.1
@@ -177,6 +101,8 @@ Version boundary: Added in 1.29.1
 `ssl_certificate_compression` is supported with OpenSSL 3.2 or higher, and OpenSSL supplies the list of algorithms. BoringSSL's supported algorithms include `zlib` as of 1.29.3.
 
 Source: <https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_certificate_compression> <https://nginx.org/en/docs/stream/ngx_stream_ssl_module.html#ssl_certificate_compression>
+
+## ECH, signature algorithms, and curves
 
 ### Encrypted ClientHello
 Version boundary: Added in 1.29.4
@@ -200,8 +126,6 @@ Version boundary: Added in freenginx 1.29.2
 This release adds support for the TLS 1.3 Encrypted ClientHello (ECH) extension.
 
 Source: nginx-freenginx-1.29.2-freenginx-changelog.md
-
-## TLS variables and ALPN
 
 ### TLS signature algorithm variables
 Version boundary: Added in 1.29.3
@@ -231,6 +155,13 @@ In HTTP and stream, the negotiated `$ssl_curve` requires OpenSSL 3.0 or higher, 
 
 Source: <https://nginx.org/en/docs/http/ngx_http_ssl_module.html#variables> <https://nginx.org/en/docs/stream/ngx_stream_ssl_module.html#variables>
 
+### `$ssl_curve` before session establishment
+Version boundary: Changed in 1.31.11
+
+Using `$ssl_curve` before a TLS session is established could crash a worker with OpenSSL older than 3.5.0. This release fixes that case.
+
+Source: <https://nginx.org/en/CHANGES>
+
 ### X25519MLKEM768 group name in TLS variables
 Version boundary: Changed in freenginx 1.27.6
 
@@ -238,19 +169,51 @@ With OpenSSL 3.5, `$ssl_curve` and `$ssl_curves` now display the `X25519MLKEM768
 
 Source: nginx-freenginx-1.27.6-freenginx-changelog.md
 
-### SHA-256 client certificate fingerprint
-Version boundary: Added in freenginx 1.27.4
+## TLS libraries and private keys
 
-The `$ssl_client_fingerprint_sha256` variable exposes the SHA-256 fingerprint of the client TLS certificate.
+### Building with AWS-LC
+Version boundary: Added in 1.29.2
 
-Source: nginx-freenginx-1.27.4-freenginx-changelog.md
+NGINX can be built with AWS-LC.
 
-### Client-facing ALPN in stream
-Version boundary: Added in 1.21.4
+Source: <https://nginx.org/en/CHANGES>
 
-With `ssl_alpn h2 http/1.1;` in a TLS-enabled stream server, a client that uses ALPN must negotiate one of those protocols. `$ssl_alpn_protocol` exposes the selected protocol for routing and is empty if no protocol was selected.
+### OpenSSL 4.0 compatibility
+Version boundary: Added in 1.29.8
 
-Source: <https://nginx.org/en/docs/stream/ngx_stream_ssl_module.html#ssl_alpn>
+NGINX supports OpenSSL 4.0.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### OpenSSL 4.0 compatibility in freenginx
+Version boundary: Added in freenginx 1.29.7
+
+This release adds compatibility with OpenSSL 4.0.
+
+Source: nginx-freenginx-1.29.7-freenginx-changelog.md
+
+### OpenSSL configuration loading
+Version boundary: Changed in 1.25.2
+
+NGINX uses the application name `nginx` when loading OpenSSL configuration. Builds that compile OpenSSL with `--with-openssl` skip loading that configuration if `OPENSSL_CONF` is unset.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Private keys on hardware tokens
+Version boundary: Added in 1.29.0
+
+NGINX can load private keys from hardware tokens using an OpenSSL provider.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Hardware-token certificates and keys through OpenSSL STORE
+Version boundary: Added in freenginx 1.29.3
+
+This release can load both certificates and secret keys from hardware tokens through the OpenSSL STORE API.
+
+Source: nginx-freenginx-1.29.3-freenginx-changelog.md
+
+## Upstream TLS
 
 ### ALPN for stream upstream TLS
 Version boundary: Added in 1.31.0
@@ -258,8 +221,6 @@ Version boundary: Added in 1.31.0
 The stream module's `proxy_ssl_alpn` directive configures the ALPN protocols that NGINX advertises on TLS connections to upstream servers.
 
 Source: <https://nginx.org/en/CHANGES>
-
-## Upstream TLS credentials
 
 ### Upstream TLS credential cache lifetimes
 Version boundary: Added in 1.27.4
@@ -289,28 +250,35 @@ The release fixes a worker crash that could occur when `proxy_ssl_password_file`
 
 Source: nginx-freenginx-1.27.6-freenginx-changelog.md
 
-## QUIC and TLS logging
+## TLS negotiation, sessions, and logs
 
-### QUIC stateless reset limits
-Version boundary: Changed in 1.28.3
+### TLS protocol selection in non-default virtual servers
+Version boundary: Changed in 1.29.2
 
-NGINX now limits both the size and the send rate of QUIC stateless reset packets.
-
-Source: nginx-1.28.3-changelog-stable-1.28.md
-
-### QUIC logging levels
-Version boundary: Changed in 1.29.0
-
-During QUIC handshakes, critical SSL errors move from `error` to `crit` and other SSL errors move from `error` to `info`. Unsupported QUIC transport parameters move from `info` to `debug`.
+When using OpenSSL 1.1.1 or newer, `ssl_protocols` is honored in virtual servers other than the default server.
 
 Source: <https://nginx.org/en/CHANGES>
 
-### QUIC 0-RTT with OpenSSL
-Version boundary: Added in 1.29.1
+### TLS 1.3 handshakes with a different SNI on resumption
+Version boundary: Changed in 1.29.2
 
-QUIC supports 0-RTT when using OpenSSL 3.5.1 or newer.
+This release fixes the handshake failure with OpenSSL and client certificates when a TLS 1.3 session resumption is attempted with a different SNI value. The regression began in 1.27.4.
 
 Source: <https://nginx.org/en/CHANGES>
+
+### TLS session reuse across different trusted certificates
+Version boundary: Changed in freenginx 1.27.5
+
+When client TLS certificate verification is enabled, servers configured with different `ssl_trusted_certificate` certificates can no longer reuse each other's TLS sessions.
+
+Source: nginx-freenginx-1.27.5-freenginx-changelog.md
+
+### TLS 1.3 session isolation with OpenSSL
+Version boundary: Changed in freenginx 1.27.5
+
+With TLS 1.3 and OpenSSL 1.1.1e or newer, this release works around session reuse across virtual server contexts, including between servers with different `ssl_client_certificate` certificates.
+
+Source: nginx-freenginx-1.27.5-freenginx-changelog.md
 
 ### SSL alert and record-layer logging
 Version boundary: Changed in 1.31.0
@@ -319,6 +287,57 @@ The log level for `invalid alert`, `record layer failure`, and `SSL alert number
 
 Source: <https://nginx.org/en/CHANGES>
 
+### TLS shutdown without `close_notify`
+Version boundary: Changed in 1.31.7
+
+NGINX now logs `SSL_read() failed` when a TLS connection closes without `close_notify`, including when the connection is reset.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Shared TLS session cache entry size
+Version boundary: Changed in 1.27.5
+
+The maximum size of a TLS session stored in a shared `ssl_session_cache` is 8192 bytes.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### Shared TLS session cache allocation warnings
+Version boundary: Changed in 1.23.2
+
+When `ssl_session_cache` uses shared memory, NGINX lowers `could not allocate new session` from `alert` to `warn` and logs it at most once per second.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### Client-facing ALPN in stream
+Version boundary: Added in 1.21.4
+
+With `ssl_alpn h2 http/1.1;` in a TLS-enabled stream server, a client that uses ALPN must negotiate one of those protocols. `$ssl_alpn_protocol` exposes the selected protocol for routing and is empty if no protocol was selected.
+
+Source: <https://nginx.org/en/docs/stream/ngx_stream_ssl_module.html#ssl_alpn>
+
+### Rejecting TLS handshakes in stream
+Version boundary: Added in 1.25.5
+
+A stream default server with `ssl_reject_handshake on;` can reject unrecognized or missing SNI without loading a certificate for that default server.
+
+```nginx
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 443 ssl;
+    server_name example.com;
+    ssl_certificate example.com.crt;
+    ssl_certificate_key example.com.key;
+}
+```
+
+Source: <https://nginx.org/en/docs/stream/ngx_stream_ssl_module.html#ssl_reject_handshake>
+
+## QUIC connections and upgrades
+
 ### Reloads and binary upgrades with QUIC BPF
 Version boundary: Added in 1.31.7
 
@@ -326,32 +345,37 @@ QUIC BPF supports configuration reloads and live binary upgrades. This release a
 
 Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.7>
 
-## TLS library builds and configuration
+### QUIC 0-RTT with OpenSSL
+Version boundary: Added in 1.29.1
 
-### Building with AWS-LC
-Version boundary: Added in 1.29.2
-
-NGINX can be built with AWS-LC.
+QUIC supports 0-RTT when using OpenSSL 3.5.1 or newer.
 
 Source: <https://nginx.org/en/CHANGES>
 
-### OpenSSL 4.0 compatibility
-Version boundary: Added in 1.29.8
+### QUIC logging levels
+Version boundary: Changed in 1.29.0
 
-NGINX supports OpenSSL 4.0.
+During QUIC handshakes, critical SSL errors move from `error` to `crit` and other SSL errors move from `error` to `info`. Unsupported QUIC transport parameters move from `info` to `debug`.
 
 Source: <https://nginx.org/en/CHANGES>
 
-### OpenSSL 4.0 compatibility in freenginx
-Version boundary: Added in freenginx 1.29.7
+### QUIC stateless reset limits
+Version boundary: Changed in 1.28.3
 
-This release adds compatibility with OpenSSL 4.0.
+NGINX now limits both the size and the send rate of QUIC stateless reset packets.
 
-Source: nginx-freenginx-1.29.7-freenginx-changelog.md
+Source: nginx-1.28.3-changelog-stable-1.28.md
 
-### OpenSSL configuration loading
-Version boundary: Changed in 1.25.2
+### Small HTTP/3 stream buffers
+Version boundary: Changed in 1.31.7
 
-NGINX uses the application name `nginx` when loading OpenSSL configuration. Builds that compile OpenSSL with `--with-openssl` skip loading that configuration if `OPENSSL_CONF` is unset.
+Small `http3_stream_buffer_size` settings could cause QUIC connections to close with `quic flood detected`. This release fixes the regression introduced in 1.27.5.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### QUIC transport parameters on SSL connections
+Version boundary: Changed in 1.31.6
+
+NGINX now always ignores the QUIC transport parameters extension when it is received on an SSL connection.
 
 Source: <https://nginx.org/en/CHANGES>

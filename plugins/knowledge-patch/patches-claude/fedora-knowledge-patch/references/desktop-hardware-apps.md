@@ -1,6 +1,6 @@
 # Desktop, Hardware, and Applications
 
-## Desktop sessions and setup
+## GNOME sessions and Workstation applications
 
 ### GNOME X11 session on Workstation and Silverblue
 Version boundary: Changed in Fedora 41
@@ -9,12 +9,42 @@ Fedora includes only the Wayland GNOME session on Workstation installation media
 
 Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Wayland-only_GNOME_Workstation_Media>, <https://fedoramagazine.org/whats-new-for-fedora-atomic-desktops-in-fedora-41/>
 
+### Ptyxis is the Workstation terminal default
+Version boundary: Changed in Fedora 41
+
+Fedora Workstation uses Ptyxis as its default terminal. GNOME Terminal is also available.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-41/>
+
 ### GNOME X11 sessions
 Version boundary: Removed in Fedora 43
 
 Fedora removes `gnome-session-xsession` and `gnome-classic-session-xsession` and automatically moves Workstation users of GNOME on Xorg to GNOME on Wayland on upgrade. In the final release, GDM itself requires Wayland and can launch other X11 desktop sessions.
 
 Source: <https://fedoraproject.org/wiki/Changes/WaylandOnlyGNOME>, <https://fedoramagazine.org/whats-new-fedora-workstation-43/>
+
+### Workstation's default video player
+Version boundary: Changed in Fedora 43
+
+Showtime replaces Totem as the default video player on Fedora Workstation.
+
+Source: <https://fedoramagazine.org/whats-new-fedora-workstation-43/>
+
+## KDE, Budgie, Miracle, and Games Lab
+
+### KDE Plasma Mobile installation options
+Version boundary: Added in Fedora 41
+
+Fedora offers KDE Plasma Mobile as an installable Spin and as a bootable container image called Fedora Kinoite Mobile.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#KDE_Plasma_Mobile_Spin_and_Fedora_Kinoite_Mobile>
+
+### Fedora Miracle Spin
+Version boundary: Added in Fedora 41
+
+Fedora offers install media for the Miracle Spin, which uses a tiling window manager built on Mir and Wayland.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-41/>
 
 ### Plasma Setup after installation
 Version boundary: Changed in Fedora 44
@@ -51,55 +81,7 @@ Fedora Games Lab switches from Xfce to KDE Plasma to use Plasma’s Wayland stac
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
 
-## Desktop applications, printing, and gaming
-
-### Ptyxis is the Workstation terminal default
-Version boundary: Changed in Fedora 41
-
-Fedora Workstation uses Ptyxis as its default terminal. GNOME Terminal is also available.
-
-Source: <https://fedoramagazine.org/announcing-fedora-linux-41/>
-
-### Workstation's default video player
-Version boundary: Changed in Fedora 43
-
-Showtime replaces Totem as the default video player on Fedora Workstation.
-
-Source: <https://fedoramagazine.org/whats-new-fedora-workstation-43/>
-
-### LibreOffice Qt 5 integration
-Version boundary: Removed in Fedora 44
-
-Fedora drops the LibreOffice KF5 subpackage that provided Qt 5 desktop integration.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
-
-### Foomatic command allowlist
-Version boundary: Changed in Fedora 43
-
-`foomatic-rip` requires allowlisted values for the PPD options `FoomaticRIPCommandLine`, `FoomaticRIPCommandLinePDF`, and `FoomaticRIPOptionSetting`. Use `foomatic-hash` to scan installed printer drivers and generate the allowlist file.
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Foomatic-Rip_rejects_unknown_values>
-
-### NTSYNC for Wine and Steam
-Version boundary: Added in Fedora 44
-
-Fedora enables the NTSYNC kernel module through RPM recommendations for selected packages, including Wine and Steam.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Enable_NTSYNC_kernel_module_for_Wine_and_gaming_packages>
-
-### Explicit NTSYNC autoloading
-Version boundary: Added in Fedora 44
-
-To load the `ntsync` kernel module on subsequent boots, you can install the autoload package directly.
-
-```sh
-sudo dnf install ntsync-autoload
-```
-
-Source: <https://fedoramagazine.org/announcing-fedora-linux-44/>
-
-## Input methods and dictation
+## Input methods and speech recognition
 
 ### Traditional Chinese input method for Taiwan
 Version boundary: Changed in Fedora 41
@@ -129,7 +111,7 @@ Version boundary: Added in Fedora 44
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#ibus-speech-to-text_WhisperCpp_support>
 
-## Hardware, power profiles, and graphics
+## Power profiles, drivers, and GPU support
 
 ### TuneD power profiles
 Version boundary: Changed in Fedora 41
@@ -165,3 +147,39 @@ Version boundary: Changed in Fedora 42
 Updates to `intel-compute-runtime` and `intel-igc` drop support for older Intel GPUs released before 2020. `intel-media-driver` continues to support older generations for now.
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#intel-compute-runtime-upgrade>, <https://fedoraproject.org/wiki/Releases/42/ChangeSet#Intel_Compute_Runtime_-_Upgrade_with_HW_cut-off>
+
+## Printing and LibreOffice
+
+### Foomatic command allowlist
+Version boundary: Changed in Fedora 43
+
+`foomatic-rip` requires allowlisted values for the PPD options `FoomaticRIPCommandLine`, `FoomaticRIPCommandLinePDF`, and `FoomaticRIPOptionSetting`. Use `foomatic-hash` to scan installed printer drivers and generate the allowlist file.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Foomatic-Rip_rejects_unknown_values>
+
+### LibreOffice Qt 5 integration
+Version boundary: Removed in Fedora 44
+
+Fedora drops the LibreOffice KF5 subpackage that provided Qt 5 desktop integration.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
+
+## Wine and Steam
+
+### NTSYNC for Wine and Steam
+Version boundary: Added in Fedora 44
+
+Fedora enables the NTSYNC kernel module through RPM recommendations for selected packages, including Wine and Steam.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Enable_NTSYNC_kernel_module_for_Wine_and_gaming_packages>
+
+### Explicit NTSYNC autoloading
+Version boundary: Added in Fedora 44
+
+To load the `ntsync` kernel module on subsequent boots, you can install the autoload package directly.
+
+```sh
+sudo dnf install ntsync-autoload
+```
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44/>

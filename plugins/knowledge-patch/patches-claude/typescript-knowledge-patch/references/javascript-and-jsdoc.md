@@ -1,13 +1,29 @@
 # JavaScript and JSDoc Migration
 
-## JavaScript checking and declaration emit
+## Removed syntax and patterns
 
-### JavaScript strict mode
-Version boundary: Deprecated in 6.0
+### Legacy JSDoc syntax
+Version boundary: Removed in 7.0
 
-`alwaysStrict: false` is deprecated, and TypeScript assumes JavaScript strict-mode semantics. Sloppy-mode code that uses reserved words as identifiers must rename them, and code that relies on sloppy-mode `this` may need changes.
+Replace standalone `?` with `any`, Closure function types with arrow types such as `(s: string) => void`, and Closure module namepaths with types such as `import("file").id`. Put typedef names inside the tag, as in `/** @typedef {number} E */`, and replace `@enum` with a typedef plus an annotation such as `/** @type {Record<string, E>} */` on the enum object.
 
-Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
+Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
+
+### Postfix non-null syntax in JSDoc
+Version boundary: Removed in 7.0.0
+
+Replace postfix `T!` in JSDoc with plain `T`, for example `/** @type {string} */ const label = "ready";`.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
+
+### Constructor functions and class fields
+Version boundary: Removed in 7.0
+
+Rewrite constructor functions as classes, including functions tagged with `@class` or `@constructor` and those with methods assigned to their prototype. Replace a bare annotated `this.id;` in a constructor with an initialized assignment or an annotated field declaration in the class body.
+
+Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
+
+## Checked JavaScript and declaration emit
 
 ### JavaScript declaration emit
 Version boundary: Changed in 7.0
@@ -38,21 +54,28 @@ first(1, 2);
 
 Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
 
-## JSDoc syntax and signatures
+### Properties declared by assignment
+Version boundary: Changed in 7.0
 
-### Legacy JSDoc syntax
-Version boundary: Removed in 7.0
-
-Replace standalone `?` with `any`, Closure function types with arrow types such as `(s: string) => void`, and Closure module namepaths with types such as `import("file").id`. Put typedef names inside the tag, as in `/** @typedef {number} E */`, and replace `@enum` with a typedef plus an annotation such as `/** @type {Record<string, E>} */` on the enum object.
+Initialize intermediate objects explicitly (including for nested CommonJS exports), rewrite `f.x = f.x || init;` as `if (!f.x) f.x = init;`, and assign directly to `this.x` in constructors or `globalThis.x` at script scope. Assignments such as `o.y = void 0;` now declare a property with type `undefined` (`any` when `strictNullChecks` is off).
 
 Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
 
-### Postfix non-null syntax in JSDoc
-Version boundary: Removed in 7.0.0
+### CommonJS export assignments
+Version boundary: Changed in 7.0
 
-Replace postfix `T!` in JSDoc with plain `T`, for example `/** @type {string} */ const label = "ready";`.
+Assign to `module.exports` as a whole or to individual export properties, with assignments to the same property in different branches now inferring a union. Remove redundant `module.exports = {};` initializers, replace top-level `this.p` with `exports.p`, and write directly to `module.exports` properties in code that used an alias.
 
-Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
+Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
+
+### Single-property CommonJS imports
+Version boundary: Changed in 7.0
+
+For CommonJS import recognition, use destructuring to select a property from `require`, as in `const { readFile } = require("fs");`. The checker no longer gives `require("fs").readFile` the same special handling.
+
+Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
+
+## JSDoc types and signatures
 
 ### JSDoc optional parameter types
 Version boundary: Changed in 7.0
@@ -102,37 +125,5 @@ The checker ignores `@overload` on arrow functions and function expressions. Giv
  */
 const identity = x => x;
 ```
-
-Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
-
-## Classes and properties
-
-### Constructor functions and class fields
-Version boundary: Removed in 7.0
-
-Rewrite constructor functions as classes, including functions tagged with `@class` or `@constructor` and those with methods assigned to their prototype. Replace a bare annotated `this.id;` in a constructor with an initialized assignment or an annotated field declaration in the class body.
-
-Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
-
-### Properties declared by assignment
-Version boundary: Changed in 7.0
-
-Initialize intermediate objects explicitly (including for nested CommonJS exports), rewrite `f.x = f.x || init;` as `if (!f.x) f.x = init;`, and assign directly to `this.x` in constructors or `globalThis.x` at script scope. Assignments such as `o.y = void 0;` now declare a property with type `undefined` (`any` when `strictNullChecks` is off).
-
-Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
-
-## CommonJS in checked JavaScript
-
-### CommonJS export assignments
-Version boundary: Changed in 7.0
-
-Assign to `module.exports` as a whole or to individual export properties, with assignments to the same property in different branches now inferring a union. Remove redundant `module.exports = {};` initializers, replace top-level `this.p` with `exports.p`, and write directly to `module.exports` properties in code that used an alias.
-
-Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
-
-### Single-property CommonJS imports
-Version boundary: Changed in 7.0
-
-For CommonJS import recognition, use destructuring to select a property from `require`, as in `const { readFile } = require("fs");`. The checker no longer gives `require("fs").readFile` the same special handling.
 
 Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>

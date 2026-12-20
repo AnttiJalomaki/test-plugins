@@ -1,7 +1,5 @@
 # Terminal, Issuing, Tax, and Risk
 
-[Node SDK changes for Terminal, Issuing, tax, and risk](node-sdk.md#terminal-issuing-tax-and-risk).
-
 ## Terminal readers and card-present payments
 
 ### Terminal card-saving consent
@@ -46,7 +44,7 @@ A server-driven reader action failure can identify whether the error originated 
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-## Issuing cards and authorizations
+## Issuing cards, authorizations, and controls
 
 ### Physical Issuing card address validation
 Version boundary: Changed in 2024-09-30.acacia
@@ -118,7 +116,7 @@ Issuing Card creation and update requests accept `shipping.business_name`, which
 
 Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-## Tax IDs, registrations, and transactions
+## Tax IDs, transactions, and registrations
 
 ### Customer tax IDs
 Version boundary: Added in 2024-09-30.acacia
@@ -155,7 +153,7 @@ Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
 Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-## Disputes, 3D Secure, and Radar
+## Disputes, authentication, and risk
 
 ### Dispute details and notifications
 Version boundary: Added in 2024-09-30.acacia
@@ -191,3 +189,10 @@ Version boundary: Added in Node v22.4.0 and Python v15.4.0
 PaymentIntent creation and confirmation requests accept `radar_options.referrer`.
 
 Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
+
+### Account Signals APIs
+Version boundary: Added in 2026-08-26.dahlia
+
+The Account Activity, Account Evaluation, and Account Signal APIs are in public preview. You can submit login and registration activity for account-sharing and multi-accounting risk evaluation, report decision outcomes, and retrieve the resulting risk signals.
+
+Source: <https://docs.stripe.com/changelog/dahlia>

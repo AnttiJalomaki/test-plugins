@@ -1,6 +1,6 @@
 # String writes, conditions, and transactions
 
-## Conditional writes, deletes, and transactions
+## Conditional writes and deletes
 
 ### Conditional SET with IFEQ
 Version boundary: Added in 8.1.0
@@ -39,6 +39,8 @@ DELEX job:status IFEQ running
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
+## Conditional transactions
+
 ### Conditional transaction execution
 Version boundary: Added in 9.2.0
 
@@ -46,7 +48,7 @@ Version boundary: Added in 9.2.0
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Writes and increments with expiration
+## Expiration and increments
 
 ### MSETEX atomic writes with expiration
 Version boundary: Added in 9.1.0
@@ -59,16 +61,16 @@ MSETEX 2 {session}:user alice {session}:status active NX EX 3600
 
 Source: <https://valkey.io/commands/msetex/>
 
-### Relative expiration overflow
-Version boundary: Changed in 8.0.12, 8.1.11, 9.0.7, and 9.1.3
-
-`SET`, `GETEX`, `RESTORE`, and `ValkeyModule_SetExpire` reject relative TTLs that would overflow when added to the current time.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
-
 ### Atomic increments with expiration
 Version boundary: Added in 9.2.0
 
 `INCREX` atomically applies an integer or floating-point increment and can set expiration in the same call. It supports `NX` and `XX` conditions, `LBOUND`, `UBOUND`, and `SATURATE` for bounded increments, and `ENX` and `PERSIST` for expiration control.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Relative expiration overflow
+Version boundary: Changed in 8.0.12, 8.1.11, 9.0.7, and 9.1.3
+
+`SET`, `GETEX`, `RESTORE`, and `ValkeyModule_SetExpire` reject relative TTLs that would overflow when added to the current time.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>

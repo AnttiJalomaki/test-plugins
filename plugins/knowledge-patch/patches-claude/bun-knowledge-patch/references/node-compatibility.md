@@ -1,290 +1,21 @@
 # Node.js compatibility
 
-- [Documented Node.js compatibility](#documented-nodejs-compatibility)
-- [Node.js modules and VM](#nodejs-modules-and-vm)
+- [Node.js versions, modules, and VM](#nodejs-versions-modules-and-vm)
+- [Filesystem, paths, and file watching](#filesystem-paths-and-file-watching)
+- [Child processes, workers, and cluster](#child-processes-workers-and-cluster)
 - [Node-API and native addons](#node-api-and-native-addons)
-- [TypeScript declarations](#typescript-declarations)
-- [Node.js and Web Crypto](#nodejs-and-web-crypto)
-- [Node.js runtime APIs](#nodejs-runtime-apis)
+- [Crypto and Web Crypto](#crypto-and-web-crypto)
+- [Diagnostics, async context, and profiling](#diagnostics-async-context-and-profiling)
+- [Utilities, streams, and other Node APIs](#utilities-streams-and-other-node-apis)
 
-## Documented Node.js compatibility
+Related topics
 
-### Legacy assertion comparisons and messages
-Version boundary: unversioned, documented as of 2026-12-20
+- [SQLite databases and statements](databases-and-storage.md#sqlite-databases-and-statements)
+- [Node HTTP and HTTP/2 APIs](http-and-networking.md#node-http-and-http2-apis)
+- [TLS and certificates](http-and-networking.md#tls-and-certificates)
+- [Node test runner](testing.md#node-test-runner)
 
-`assert.deepEqual()` in legacy mode uses `Bun.deepEquals()` semantics even for comparisons that use loose `==` equality in Node.js. Function-valued and printf-style assertion messages receive no special formatting.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Console output capture
-Version boundary: unversioned, documented as of 2026-12-20
-
-Console output goes directly to the stdout and stderr file descriptors, so replacing `process.stdout.write` cannot capture it. Object formatting uses Bun’s inspector, `console.trace()` writes to stdout, and `console.time*()` writes to stderr.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### UDP multicast membership
-Version boundary: unversioned, documented as of 2026-12-20
-
-`addMembership()` leaves an unbound `node:dgram` socket unbound. Call `bind()` before joining a multicast group.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Diagnostic channels and subscription lifetime
-Version boundary: unversioned, documented as of 2026-12-20
-
-Keep a reference to a `Channel` because its subscribers do not keep it alive. Bun provides built-in HTTP client and UDP channels, but lacks `boundedChannel()` and built-in channels for `http.server.*`, `net`, `module`, `console`, `child_process`, and `worker_threads`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### DNS resolver limitations
-Version boundary: unversioned, documented as of 2026-12-20
-
-`node:dns` lacks `resolveTlsa()` and ignores the `Resolver` option `maxTimeout`. Only the promise-based `dns.promises.Resolver` can be subclassed.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Temporal filesystem timestamps
-Version boundary: unversioned, documented as of 2026-12-20
-
-`fs.Stats` lacks the `Temporal.Instant` timestamp getters, such as `atimeInstant`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### HTTP server listeners
-Version boundary: unversioned, documented as of 2026-12-20
-
-`http.Server` has a separate class hierarchy from `net.Server` and ignores the `listen(handle)` overload and the `fd`, `ipv6Only`, and `signal` listen options. The server’s `keepAlive` and `keepAliveInitialDelay` options have no effect.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### HTTPS server and socket APIs
-Version boundary: unversioned, documented as of 2026-12-20
-
-`https.Server` uses `http.Server` with TLS options and lacks `setSecureContext()`, `addContext()`, `SNICallback`, and `handshakeTimeout` support. HTTPS uses its own request socket type, with `encrypted`, `authorized`, and `servername` available and `getPeerCertificate()` and `getCipher()` absent.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Operating system identity values
-Version boundary: unversioned, documented as of 2026-12-20
-
-`os.userInfo()` takes `username`, `shell`, and `homedir` from the environment variables `USER`, `SHELL`, and `HOME`. On Linux arm64, `os.machine()` returns `"arm64"` where Node returns `"aarch64"`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Glob matching in node:path
-Version boundary: unversioned, documented as of 2026-12-20
-
-`path.matchesGlob()` allows `*` to match dotfiles and lacks extglob support.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Stream state checks
-Version boundary: unversioned, documented as of 2026-12-20
-
-`stream.isReadable()`, `isWritable()`, `isErrored()`, and `Readable.isDisturbed()` only understand Node.js streams.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### TTY streams on redirected descriptors
-Version boundary: unversioned, documented as of 2026-12-20
-
-`tty.ReadStream` and `tty.WriteStream` extend the filesystem stream classes. Constructing either with a valid non-TTY file descriptor returns a stream with `isTTY` set to `false`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Async hooks and context across messaging events
-Version boundary: unversioned, documented as of 2026-12-20
-
-`createHook()`, `executionAsyncId()`, `triggerAsyncId()`, and `executionAsyncResource()` are stubs except for the `init` hook for `process.nextTick`, and async IDs, including `EventEmitterAsyncResource.asyncId`, are always `0`. `AsyncLocalStorage` context does not propagate into `MessagePort`, `BroadcastChannel`, or `Worker` events.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Child process IPC and stdio
-Version boundary: unversioned, documented as of 2026-12-20
-
-Use JSON serialization for IPC between Bun and Node.js since `serialization: "advanced"` only works between Bun processes. `net.Socket`, `net.Server`, and `dgram.Socket` handles can cross that boundary, while HTTP server sockets cannot.
-
-`subprocess.channel` lacks `ref()` and `unref()`, child `stdout` or `stderr` cannot be passed as another child’s `stdio`, and `spawnSync()` omits extra `stdio` pipes from its `output`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Cluster load balancing for HTTP
-Version boundary: unversioned, documented as of 2026-12-20
-
-Each cluster worker’s HTTP or HTTPS server binds its own socket. HTTP request load balancing across workers is supported only on Linux via `SO_REUSEPORT`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Key types, ciphers, and engines in node:crypto
-Version boundary: unversioned, documented as of 2026-12-20
-
-`node:crypto` lacks the `ed448`, `x448`, `rsa-pss`, `dsa`, and `dh` key types and the CCM, OCB, XTS, and `chacha20-poly1305` ciphers. Its EC curves are limited to P-224, P-256, P-384, and P-521.
-
-`setEngine()` throws, `setFips()` has no effect, and `secureHeapUsed()` returns `undefined`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Error handling in node:domain
-Version boundary: unversioned, documented as of 2026-12-20
-
-A domain catches only synchronous errors thrown inside `run()` or `bind()` and errors emitted by emitters registered through `add()`. Timer, `process.nextTick`, promise, and other async callback errors bypass the domain, and `Domain.members` is unavailable.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Ignored HTTP/2 options
-Version boundary: unversioned, documented as of 2026-12-20
-
-`node:http2` accepts but ignores `maxDeflateDynamicTableSize`, `peerMaxConcurrentStreams`, `streamResetBurst`, `streamResetRate`, and `maxOriginSetSize`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Module hooks and source map lookup
-Version boundary: unversioned, documented as of 2026-12-20
-
-Bun supports overriding `require.cache` and `module._resolveFilename`, but `module.register()` and `syncBuiltinESMExports()` have no effect, and `registerHooks()` is unavailable. `findSourceMap()` always returns `undefined`, and Bun lacks `getSourceMapsSupport()`, `setSourceMapsSupport()`, `Module#load()`, `findPackageJSON()`, `stripTypeScriptTypes()`, and `module.isPreloading`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### TCP file descriptor handling
-Version boundary: unversioned, documented as of 2026-12-20
-
-`net.Server.listen(handle)` only accepts a handle of the form `{ fd }`. `new net.Socket({ fd })` wraps an existing descriptor for writes only, and `BlockList` lacks `toJSON()` and `fromJSON()`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Performance observers and placeholder metrics
-Version boundary: unversioned, documented as of 2026-12-20
-
-Import `node:perf_hooks` to get Node-specific additions on global `performance`, and use the module’s `PerformanceObserver` for Node-only entries such as `function`, `http`, `http2`, and `net`. Bun emits no `gc`, `dns`, or `resource` entries, and `performance.markResourceTiming()` has no effect.
-
-`eventLoopUtilization()` always returns zeros and `performance.nodeTiming` holds placeholder values.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Process diagnostics and title
-Version boundary: unversioned, documented as of 2026-12-20
-
-`process.getActiveResourcesInfo()`, `_getActiveHandles()`, and `_getActiveRequests()` always return empty arrays. `process.report.writeReport()` writes nothing, `process.setSourceMapsEnabled()` has no effect, and assigning `process.title` has no effect on macOS and Linux.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### TLS session resumption and socket methods
-Version boundary: unversioned, documented as of 2026-12-20
-
-`node:tls` lacks `pskCallback`, OCSP stapling through `requestOCSP`, and the server’s `'newSession'` and `'resumeSession'` events. Bun ignores `ticketKeys`, so resumption cannot span processes.
-
-`tlsSocket.renegotiate()` always fails, while `getEphemeralKeyInfo()` and `getSharedSigalgs()` return no information.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Debug logging and transferable abort APIs
-Version boundary: unversioned, documented as of 2026-12-20
-
-`util.debuglog()` ignores its callback and returns a function without an `enabled` property. `node:util` lacks `diff`, `transferableAbortSignal`, and `transferableAbortController`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Serialization and profiling in node:v8
-Version boundary: unversioned, documented as of 2026-12-20
-
-`serialize()` and `deserialize()` use JavaScriptCore’s wire format, so those payloads are incompatible with V8’s format. `Serializer`, `Deserializer`, `queryObjects()`, `startCpuProfile()`, `startHeapProfile()`, `takeCoverage()`, `stopCoverage()`, and `promiseHooks` are unavailable, and `setFlagsFromString()` ignores its input.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### VM dynamic import and memory reporting
-Version boundary: unversioned, documented as of 2026-12-20
-
-The VM module classes are available without `--experimental-vm-modules`. If `importModuleDynamically` returns a promise for a `vm.Module`, `import()` resolves to the `vm.Module` object itself, and `vm.measureMemory()` reports whole-heap figures for every context.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### WASI command execution and exit behavior
-Version boundary: unversioned, documented as of 2026-12-20
-
-`bun ./program.wasm` runs a WASI command directly, or use `WASI.start()` with `wasiImport` when instantiating the module yourself. `getImportObject()`, `initialize()`, and `sock_accept` are unavailable, and Bun ignores `version`, `stdin`, `stdout`, `stderr`, and `returnOnExit`, so `proc_exit` exits the Bun process.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Worker options and MessagePort methods
-Version boundary: unversioned, documented as of 2026-12-20
-
-`Worker` ignores `trackUnmanagedFds`, and `execArgv` only sets `process.execArgv` inside the worker. `worker.performance.eventLoopUtilization()` is a stub, and `moveMessagePortToContext()` and `locks` are unavailable.
-
-Loading `node:worker_threads` installs the EventEmitter-style `on()`, `once()`, and `off()` methods on `MessagePort`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Inspector session commands
-Version boundary: unversioned, documented as of 2026-12-20
-
-Inspector `Session` supports precise coverage in the `Profiler` domain, `Runtime.enable`, and `NodeTracing`. `Runtime.evaluate`, `HeapProfiler`, and `Network` are unavailable, and `inspector.open()` throws in workers.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### SQLite backups, paths, and builds
-Version boundary: unversioned, documented as of 2026-12-20
-
-`node:sqlite` `backup()` blocks the event loop until the copy completes, and database paths passed as a `Buffer` or `Uint8Array` must be valid UTF-8 to avoid `ERR_INVALID_ARG_VALUE`. `loadExtension()` requires a full SQLite build, as do `createSession()` and `applyChangeset()` on older macOS releases.
-
-Select a full build with `require("bun:sqlite").Database.setCustomSQLite(path)` before opening a database.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Node test filtering and concurrency
-Version boundary: unversioned, documented as of 2026-12-20
-
-Run in-process `node:test` files with `bun test`. In `node:test`, `test.only()` and `{ only: true }` are accepted without filtering, `--test-only` and `t.runOnly()` are unavailable, and subtests run serially even when `concurrency` is set.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Programmatic Node test runner options
-Version boundary: unversioned, documented as of 2026-12-20
-
-`node:test` `run()` requires an explicit `files` list. Options such as `globPatterns`, `watch`, `coverage`, `shard`, `only`, and `testNamePatterns` throw `ERR_NOT_IMPLEMENTED`, and test-level `signal` aborts are unavailable.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Blob construction and BYOB reads
-Version boundary: unversioned, documented as of 2026-12-20
-
-The `Blob` constructor ignores `endings`, and `blob.stream()` does not support BYOB readers.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Request options and response headers
-Version boundary: unversioned, documented as of 2026-12-20
-
-`fetch()` ignores `integrity`, and `Request` ignores `credentials`, `integrity`, `referrer`, and `referrerPolicy` and lacks `keepalive` and `duplex`. A string-backed `Response` omits the default `content-type` from its `headers`, although `Bun.serve()` still sends it.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Structured clone transfers and error causes
-Version boundary: unversioned, documented as of 2026-12-20
-
-`structuredClone()` can transfer only `ArrayBuffer` and `MessagePort`, and cloned `Error` objects lose their `cause`. `ReadableStream`, `WritableStream`, and `TransformStream` are also unavailable for transfer via `postMessage()`.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### Web Crypto algorithm support
-Version boundary: unversioned, documented as of 2026-12-20
-
-`SubtleCrypto` provides `supports()` and `getPublicKey()` and supports `ChaCha20-Poly1305`. It lacks Node’s experimental `Ed448`, `X448`, `AES-OCB`, `Argon2*`, `cSHAKE*`, `KMAC*`, `KT128`/`KT256`, `TurboSHAKE*`, and `ML-KEM-512` algorithms.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-### WebAssembly memory64 opt-in
-Version boundary: unversioned, documented as of 2026-12-20
-
-WebAssembly memory64 is disabled by default. Set `BUN_JSC_useWasmMemory64=1` to enable it.
-
-```sh
-BUN_JSC_useWasmMemory64=1 bun app.js
-```
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-## Node.js modules and VM
+## Node.js versions, modules, and VM
 
 ### createRequire from virtual paths
 Version boundary: Changed in Bun 1.2.2
@@ -313,12 +44,12 @@ Bun supports `compileFunction()` from `node:vm`. For example, `compileFunction("
 
 Source: <https://bun.sh/blog/bun-v1.2.6#implemented-vm-compilefunction-from-node-vm>
 
-### Catch-all route callbacks
+### Built-in module resolution with `node:`
 Version boundary: Changed in Bun 1.2.6
 
-The global `"/*"` route in `Bun.serve()` accepts a callback, as in `Bun.serve({ routes: { "/*": () => new Response("Hello") } })`.
+Bun preserves the `node:` prefix when resolving modules. Importing an unknown built-in such as `node:nonexistent` throws `ERR_UNKNOWN_BUILTIN_MODULE` and includes the prefixed name in the message.
 
-Source: <https://bun.sh/blog/bun-v1.2.6#fixed-global-catch-all-routes-with-callback-handlers-in-bun-serve>
+Source: <https://bun.sh/blog/bun-v1.2.6#fixed-node-prefix-consistency>
 
 ### Explicit `undefined` options in `node:vm`
 Version boundary: Changed in Bun 1.2.7
@@ -403,6 +134,13 @@ console.log(module.namespace.answer); // 42
 
 Source: <https://bun.sh/blog/bun-v1.2.16>
 
+### Reported Node.js version
+Version boundary: Changed in Bun 1.2.18
+
+Bun reports `"v24.3.0"` in `process.version` and `"24.3.0"` in `process.versions.node`. The update also changes the reported Node-API version, allowing many native addons built for Node.js 24 to run in Bun.
+
+Source: <https://bun.sh/blog/bun-v1.2.18>
+
 ### vm.constants.DONT_CONTEXTIFY
 Version boundary: Added in Bun 1.2.19
 
@@ -424,17 +162,31 @@ Version boundary: Added in Bun 1.2.19
 
 Source: <https://bun.sh/blog/bun-v1.2.19>
 
-### Dynamic imports of unavailable Node.js modules from CommonJS
-Version boundary: Changed in Bun 1.3.10
+### Node.js 26 compatibility boundary
+Version boundary: Changed in Bun 1.4.0
 
-In CommonJS, a dynamic `import()` of an unknown `node:` module now rejects at runtime, so `try`/`catch` around an awaited import can handle the failure.
+Bun reports Node.js 26 and `process.versions.modules` is `147`, so packages selecting prebuilt native addons by `NODE_MODULE_VERSION` need a build for `147`. Use `res.writeHead()` in place of the removed `res.writeHeader()`, and drain paused streams by calling size-less `read()` until it returns `null` because it now yields one buffered chunk at a time unless `setEncoding()` is in use.
 
-Source: <https://bun.sh/blog/bun-v1.3.10>
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Environment files when Bun runs as Node.js
+Version boundary: Changed in Bun 1.4.0
+
+When Bun runs as `node` through `bun --bun`, `bunx --bun`, or a `node` symlink, it skips automatic loading of `.env`, `.env.local`, and environment-specific `.env` files. Use `node --env-file=.env ./check.js` to load an explicit file in a script.
+
+Source: <https://bun.sh/blog/bun-v1.4>
 
 ### `SourceTextModule` linking and VM microtasks
 Version boundary: Added in Bun 1.4.0
 
 `vm.SourceTextModule` supports `moduleRequests`, `linkRequests()`, `instantiate()`, and `hasTopLevelAwait()`, and evaluation can resume after top-level `await`. `vm.createContext()` supports `{ microtaskMode: "afterEvaluate" }`.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Node-compatible interactive REPL
+Version boundary: Added in Bun 1.4.0
+
+Run `bun --interactive` for the Node-compatible REPL, with top-level `await`, multiline continuation, completion, and persistent history. Tools can embed it through `node:repl`.
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
@@ -448,6 +200,345 @@ NODE_COMPILE_CACHE=~/.cache/bun bun app.js
 ```
 
 Source: <https://bun.sh/blog/bun-v1.4>
+
+### Disable code generation from strings
+Version boundary: Changed in Bun 1.4.3
+
+`--disallow-code-generation-from-strings` makes `eval()` and `new Function()` throw throughout the process, including workers. Bun's `=strict` mode also blocks every other string-to-code path, including `node:vm`, `data:` imports, eval workers, `module._compile()`, plugins that return source text, `napi_run_script()`, and the inspector.
+
+```sh
+bun --disallow-code-generation-from-strings=strict ./app.js
+```
+
+Source: <https://bun.com/blog/bun-v1.4.3>
+
+### Module hooks and source map lookup
+Version boundary: unversioned, documented as of 2026-12-20
+
+Bun supports overriding `require.cache` and `module._resolveFilename`, but `module.register()` and `syncBuiltinESMExports()` have no effect, and `registerHooks()` is unavailable. `findSourceMap()` always returns `undefined`, and Bun lacks `getSourceMapsSupport()`, `setSourceMapsSupport()`, `Module#load()`, `findPackageJSON()`, `stripTypeScriptTypes()`, and `module.isPreloading`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### VM dynamic import and memory reporting
+Version boundary: unversioned, documented as of 2026-12-20
+
+The VM module classes are available without `--experimental-vm-modules`. If `importModuleDynamically` returns a promise for a `vm.Module`, `import()` resolves to the `vm.Module` object itself, and `vm.measureMemory()` reports whole-heap figures for every context.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### CommonJS loader overrides
+Version boundary: unversioned, documented as of 2026-12-21
+
+`module._load` and `module._pathCache` have no effect on module loading. The compatibility docs recommend `Bun.plugin()` for loader hooks.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### VM interrupt and code generation options
+Version boundary: unversioned, documented as of 2026-12-21
+
+`node:vm` supports `breakOnSigint` and `codeGeneration` options.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+## Filesystem, paths, and file watching
+
+### Default values in the fs.Stats constructor
+Version boundary: Changed in Bun 1.2.1
+
+Calling `new fs.Stats()` without arguments now yields `undefined` for numeric fields and invalid `Date` objects for timestamps, matching Node.js.
+
+Source: <https://bun.sh/blog/bun-v1.2.1#fs-stats>
+
+### Bigint results from fs.fstatSync()
+Version boundary: Changed in Bun 1.2.1
+
+`fs.fstatSync(fd, { bigint: true })` now honors the option and returns `BigIntStats` with bigint numeric fields, including nanosecond timestamps.
+
+Source: <https://bun.sh/blog/bun-v1.2.1#fs-fstatsync-bigint-support>
+
+### Node filesystem glob APIs
+Version boundary: Added in Bun 1.2.2
+
+Bun implements `fs.glob()`, `fs.globSync()`, and `fs.promises.glob()` with single-pattern support only. Array patterns and `withFileTypes` are reserved for later versions.
+
+```js
+import { glob } from "node:fs/promises"
+
+for await (const file of glob("**/*.js", {
+  cwd: "./src",
+  exclude: (path) => path.includes("node_modules"),
+})) {
+  console.log(file)
+}
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.2#fs-glob-fs-globsync-and-fs-promises-glob>
+
+### Recursive `mkdirSync()` return paths on Windows
+Version boundary: Changed in Bun 1.2.13
+
+When `fs.mkdirSync()` recursively creates an absolute Windows path, the returned path of the first directory created includes the `\\?\` prefix. For example, `mkdirSync("C:\\path\\to\\directory", { recursive: true })` returns `\\?\C:\path` if `C:\path` was the first directory created.
+
+Source: <https://bun.sh/blog/bun-v1.2.13>
+
+### Optional filesystem glob options
+Version boundary: Changed in Bun 1.2.17
+
+`fs.glob()`, `fs.promises.glob()`, and `fs.globSync()` accept calls without an options argument, such as `globSync("*.js")` from `node:fs`.
+
+Source: <https://bun.sh/blog/bun-v1.2.17>
+
+### Directories in filesystem glob results
+Version boundary: Changed in Bun 1.2.18
+
+The `node:fs` APIs `fs.glob()`, `fs.globSync()`, and `fs.promises.glob()` match both directories and files by default.
+
+Source: <https://bun.sh/blog/bun-v1.2.18>
+
+### StatWatcher stop event
+Version boundary: Changed in Bun 1.2.18
+
+Calling `.stop()` on the `StatWatcher` returned by `fs.watchFile()` emits its `stop` event asynchronously on the next tick.
+
+Source: <https://bun.sh/blog/bun-v1.2.18>
+
+### File watching ignores access-time changes
+Version boundary: Changed in Bun 1.2.18
+
+A change to access time (`atime`) alone does not trigger a `change` event from `fs.watchFile()`.
+
+Source: <https://bun.sh/blog/bun-v1.2.18>
+
+### Pattern arrays in Node filesystem globs
+Version boundary: Added in Bun 1.2.19
+
+`fs.glob()`, `fs.globSync()`, and `fs.promises.glob()` accept an array of input patterns. Their `exclude` option also accepts an array of glob patterns as an alternative to a callback.
+
+```js
+import { globSync } from "node:fs";
+
+const files = globSync(["**/*.js", "**/*.ts"], { exclude: ["b/**"] });
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.19>
+
+### FileHandle.readLines()
+Version boundary: Added in Bun 1.3.1
+
+On a file handle from `node:fs/promises`, iterate `file.readLines({ encoding: "utf8" })` with `for await...of`. It handles empty lines and CRLF and accepts the same options as `createReadStream()`.
+
+Source: <https://bun.sh/blog/bun-v1.3.1>
+
+### File watcher filtering and cancellation
+Version boundary: Added in Bun 1.4.0
+
+File watchers accept an `ignore` predicate. `fs.promises.watch()` also accepts an abort signal.
+
+```js
+import { watch } from "node:fs/promises";
+const controller = new AbortController();
+const watcher = watch(".", {
+  recursive: true,
+  ignore: (path) => path.includes("node_modules"),
+  signal: controller.signal,
+});
+for await (const event of watcher) console.log(event);
+```
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Disposable temporary directories and file-handle I/O
+Version boundary: Added in Bun 1.4.0
+
+Bun implements `mkdtempDisposable()` and the `FileHandle` methods `pull()` and `writer()` in its Node filesystem APIs.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### File watcher overflow notification
+Version boundary: Changed in Bun 1.4
+
+On Linux and Windows, when the kernel's event queue overflows, `fs.watch()` emits a `change` event with a `null` filename to every live watcher.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Recursive directory removal in `node:fs`
+Version boundary: Removed in Bun 1.4.0
+
+`fs.rmdir()` throws `ERR_INVALID_ARG_VALUE` for `{ recursive: true }`. Use `fs.rm()` for recursive removal.
+
+```js
+import { rm } from "node:fs/promises";
+await rm("build", { recursive: true, force: true });
+```
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Recursive `fs.rmdir()` restored
+Version boundary: Changed in Bun 1.4.1
+
+`fs.rmdir(path, { recursive: true })` removes the directory recursively again after throwing in Bun 1.4.0.
+
+Source: <https://bun.sh/blog/bun-v1.4.1#node-js-compatibility-improvements>
+
+### Temporal filesystem timestamps
+Version boundary: unversioned, documented as of 2026-12-20
+
+`fs.Stats` lacks the `Temporal.Instant` timestamp getters, such as `atimeInstant`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Glob matching in node:path
+Version boundary: unversioned, documented as of 2026-12-20
+
+`path.matchesGlob()` allows `*` to match dotfiles and lacks extglob support.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+## Child processes, workers, and cluster
+
+### Worker environment data
+Version boundary: Added in Bun 1.2.13
+
+Call `setEnvironmentData()` in the parent before creating a worker, then read the value with `getEnvironmentData()` inside the worker. Both functions come from `node:worker_threads`.
+
+```js
+// main.js
+import { Worker, setEnvironmentData } from "node:worker_threads";
+setEnvironmentData("timeout", 1000);
+new Worker("./worker.js");
+
+// worker.js
+import { getEnvironmentData } from "node:worker_threads";
+console.log(getEnvironmentData("timeout")); // 1000
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.13>
+
+### Worker creation events
+Version boundary: Added in Bun 1.2.13
+
+Creating a `node:worker_threads` worker emits a `"worker"` event on `process`. Register `process.on("worker", (worker) => console.log(worker.threadId))` to observe new workers and their thread IDs.
+
+Source: <https://bun.sh/blog/bun-v1.2.13>
+
+### Unhandled exceptions in Node.js workers
+Version boundary: Changed in Bun 1.2.14
+
+When a `node:worker_threads` worker has an unhandled exception, its `"error"` listener receives an `Error` object. The message is available as `error.message`.
+
+Source: <https://bun.sh/blog/bun-v1.2.14>
+
+### Worker heap snapshots
+Version boundary: Added in Bun 1.2.15
+
+Call `await worker.getHeapSnapshot()` on a `node:worker_threads` worker to capture its heap in V8 heap snapshot format.
+
+Source: <https://bun.sh/blog/bun-v1.2.15>
+
+### Runtime flags for `child_process.fork()`
+Version boundary: Added in Bun 1.2.17
+
+Pass runtime flags using `fork("./child.js", { execArgv: ["--smol"] })`. The forked Bun process receives them in `process.execArgv`.
+
+Source: <https://bun.sh/blog/bun-v1.2.17>
+
+### Node-compatible workers, cluster, and WebSockets
+Version boundary: Added in Bun 1.4
+
+`node:worker_threads` supports `resourceLimits`, `stdout`, `stderr`, and `eval`, and `node:cluster` can share a listening socket across workers. The `ws` client emits `"upgrade"` and `"unexpected-response"`, and Bun implements `node:repl`, `node:trace_events`, and `node:domain`.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Worker messaging, shared environment, and introspection
+Version boundary: Added in Bun 1.4.0
+
+`node:worker_threads` supports `postMessageToThread()`, the `workerMessage` event, `markAsUntransferable()`, `markAsUncloneable()`, and the worker methods `getHeapStatistics()`, `cpuUsage()`, and `startCpuProfile()`. Pass `{ env: SHARE_ENV }` with `SHARE_ENV` imported from `node:worker_threads` to share a live, writable `process.env` with the worker.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Worker exit behavior
+Version boundary: Changed in Bun 1.4.0
+
+`await worker.terminate()` resolves with the exit code after the worker and any workers it started have stopped, and messages it already posted arrive before `exit`. A worker that reaches an unsettled top-level `await` with no work left exits with code 13, and `process.abort()` in a worker ends only that worker.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### `node:cluster` scheduling and handle passing
+Version boundary: Added in Bun 1.4.0
+
+Bun supports round-robin scheduling, `cluster.SCHED_NONE` shared handles, UDP clustering, and passing a socket to a worker with `worker.send(message, socket)`.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Child process user and group IDs
+Version boundary: Added in Bun 1.4.0
+
+`Bun.spawn()`, `Bun.spawnSync()`, and `node:child_process` honor `uid` and `gid` before exec on POSIX, dropping supplementary groups before setting the IDs. Insufficient privileges surface as a synchronous `EPERM`, and Windows reports `ENOTSUP`.
+
+```js
+// Run with permission to set the child's UID and GID.
+const child = Bun.spawnSync(["id"], { uid: 65534, gid: 65534 });
+console.log(child.stdout.toString());
+```
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Worker messages arrive after `online`
+Version boundary: Changed in Bun 1.4.2
+
+A `node:worker_threads` worker now emits `online` before delivering its first message, matching Node.js. A listener registered immediately after awaiting `online` can receive that message.
+
+Source: <https://bun.sh/blog/bun-v1.4.2>
+
+### Child process IPC and stdio
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use JSON serialization for IPC between Bun and Node.js since `serialization: "advanced"` only works between Bun processes. `net.Socket`, `net.Server`, and `dgram.Socket` handles can cross that boundary, while HTTP server sockets cannot.
+
+`subprocess.channel` lacks `ref()` and `unref()`, child `stdout` or `stderr` cannot be passed as another child’s `stdio`, and `spawnSync()` omits extra `stdio` pipes from its `output`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Cluster load balancing for HTTP
+Version boundary: unversioned, documented as of 2026-12-20
+
+Each cluster worker’s HTTP or HTTPS server binds its own socket. HTTP request load balancing across workers is supported only on Linux via `SO_REUSEPORT`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Worker options and MessagePort methods
+Version boundary: unversioned, documented as of 2026-12-20
+
+`Worker` ignores `trackUnmanagedFds`, and `execArgv` only sets `process.execArgv` inside the worker. `worker.performance.eventLoopUtilization()` is a stub, and `moveMessagePortToContext()` and `locks` are unavailable.
+
+Loading `node:worker_threads` installs the EventEmitter-style `on()`, `once()`, and `off()` methods on `MessagePort`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Preload scripts in workers
+Version boundary: Added in Bun 1.1.35
+
+Set `preload` in the `Worker` constructor options to load scripts before the worker entrypoint runs.
+
+```js
+new Worker("./worker.js", { preload: ["./preload.js"] });
+```
+
+Source: <https://bun.sh/blog>
+
+### Shared cluster sockets for HTTP and HTTPS
+Version boundary: unversioned, documented as of 2026-12-21
+
+On platforms other than Windows, HTTP and HTTPS servers in cluster workers share a socket through the primary when listening on a Unix socket path, port `0`, or `listen({ fd })`. Each worker accepts connections on that socket as with `SCHED_NONE`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Worker runtime flags and resource limits
+Version boundary: unversioned, documented as of 2026-12-21
+
+Pass `--no-addons`, `--stack-trace-limit`, or `--tls-min-v1.3` in a worker's `execArgv` to apply those flags inside the worker. Flags such as `--conditions` and `--no-deprecation` only appear in the worker's `process.execArgv`. The worker ignores `resourceLimits`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
 
 ## Node-API and native addons
 
@@ -514,17 +605,17 @@ Version boundary: Changed in Bun 1.3.8
 
 Source: <https://bun.sh/blog/bun-v1.3.8>
 
-### Node-API finalizer order at exit
-Version boundary: Changed in Bun 1.3.13
-
-`napi_wrap` finalizers run in last-in, first-out order at process exit. A finalizer can call `napi_delete_reference()`.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
 ### Node-API version 10
 Version boundary: Changed in Bun 1.4.0
 
 Bun reports Node-API version 10 and ships the Node 26 public headers and five new `NAPI_EXPERIMENTAL` `node_api_*` functions.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Node-API finalizer order at exit
+Version boundary: Changed in Bun 1.3.13
+
+`napi_wrap` finalizers run in last-in, first-out order at process exit. A finalizer can call `napi_delete_reference()`.
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
@@ -535,114 +626,7 @@ Calling `process.exit()` on the main thread now skips native addon finalizers an
 
 Source: <https://bun.com/blog/bun-v1.4.1#node-js-compatibility-improvements>
 
-## TypeScript declarations
-
-### TypeScript declarations alongside Node.js and DOM types
-Version boundary: Changed in Bun 1.2.7
-
-Bun revised its TypeScript declarations for compatibility with Node.js and DOM declarations. In setups where the `Buffer` argument previously failed the `Uint8Array` type check, `Buffer.from("foo").equals(Buffer.from("bar"))` now type-checks.
-
-Source: <https://bun.sh/blog/bun-v1.2.7>
-
-### Environment variable types in `process.env`
-Version boundary: Changed in Bun 1.2.8
-
-Types declared in `Bun.Env` now apply to `process.env` as well as `Bun.env`.
-
-Source: <https://bun.sh/blog/bun-v1.2.8>
-
-### Web API declarations without DOM types
-Version boundary: Changed in Bun 1.2.8
-
-Bun's TypeScript declarations support `AbortSignal.abort()`, `AbortSignal.timeout()`, `AbortSignal.any()`, and `BroadcastChannel` without DOM types. `URLSearchParams` declarations work with `@types/node` whether the DOM library is enabled or disabled.
-
-Source: <https://bun.sh/blog/bun-v1.2.8>
-
-### `Bun.$` as a TypeScript type
-Version boundary: Added in Bun 1.2.11
-
-Use `Bun.$` as the type of a shell instance, as in `const shell: Bun.$ = Bun.$.nothrow();`.
-
-Source: <https://bun.sh/blog/bun-v1.2.11>
-
-### Node-compatible types for web globals without the DOM library
-Version boundary: Changed in Bun 1.2.19
-
-When the TypeScript DOM library is absent, `@types/bun` fills in globals such as `EventSource` and `Performance` using the corresponding Node-compatible types. When the library is present, the declarations merge with the DOM types.
-
-Source: <https://bun.sh/blog/bun-v1.2.19>
-
-### Environment variable type declarations
-Version boundary: Changed in Bun 1.2.19
-
-Augmenting the type of `import.meta.env` no longer adds those fields to the type of `process.env`.
-
-Source: <https://bun.sh/blog/bun-v1.2.19>
-
-### Writable require.main type
-Version boundary: Changed in Bun 1.2.20
-
-Bun's TypeScript declarations permit assignment to `require.main`.
-
-Source: <https://bun.sh/blog/bun-v1.2.20>
-
-### TypeScript 5.9 type compatibility
-Version boundary: Changed in Bun 1.2.20
-
-`@types/bun` supports TypeScript 5.9. The `ArrayBuffer` declaration conflict no longer requires `skipLibCheck: true`.
-
-Source: <https://bun.sh/blog/bun-v1.2.20>
-
-### DOM type precedence
-Version boundary: Changed in Bun 1.3
-
-When the TypeScript DOM library is enabled, `@types/bun` always prefers the DOM types. Bun-specific options, such as the extra options accepted by its `WebSocket` constructor, can then produce type errors.
-
-Source: <https://bun.sh/blog/bun-v1.3>
-
-### Subprocess option types
-Version boundary: Changed in Bun 1.3.2
-
-Replace the deprecated `Bun.Spawn.OptionsObject` alias with `Bun.Spawn.BaseOptions` or the specific `spawn` or `spawnSync` options type. The subprocess declarations cover `detached`, `onDisconnect` for IPC channel closure, and `lazy` to defer stdout and stderr reads until accessed.
-
-Source: <https://bun.sh/blog/bun-v1.3.2>
-
-### Loader type declarations
-Version boundary: Changed in Bun 1.3.3
-
-Bun's TypeScript `Loader` type now includes `"css"`, `"jsonc"`, `"yaml"`, and `"html"`.
-
-Source: <https://bun.sh/blog/bun-v1.3.3>
-
-### React types dependency
-Version boundary: Removed in Bun 1.3.3
-
-`@types/bun` drops its dependency on `@types/react`.
-
-Source: <https://bun.sh/blog/bun-v1.3.3>
-
-### Server protocol type declaration
-Version boundary: Changed in Bun 1.3.4
-
-The TypeScript type for the server returned by `Bun.serve()` now includes its existing `protocol` property.
-
-Source: <https://bun.sh/blog/bun-v1.3.4>
-
-### Compatibility with Node.js 25 types
-Version boundary: Changed in Bun 1.3.5
-
-`@types/bun` works with `@types/node@25`, including the changed `process.noDeprecation` type in `@types/node@25.0.2`.
-
-Source: <https://bun.sh/blog/bun-v1.3.5>
-
-### TypeScript types from import attributes
-Version boundary: Added in Bun 1.4.1
-
-With TypeScript 7.1 or later, `bun-types` uses the import's `with { type }` attribute for `text`, `file`, `md`, `markdown`, `toml`, `yaml`, `jsonc`, `json5`, `xml`, `sqlite`, and `html`. For example, `import html from "./index.html" with { type: "text" }` gives a `string`, while older TypeScript versions use the file extension.
-
-Source: <https://bun.sh/blog/bun-v1.4.1#import-attributes-are-typed-on-typescript-7-1>
-
-## Node.js and Web Crypto
+## Crypto and Web Crypto
 
 ### X25519 key generation
 Version boundary: Added in Bun 1.2.1
@@ -692,13 +676,6 @@ Version boundary: Changed in Bun 1.2.11
 With default options, `node:crypto` provides the prime from `generatePrime()` or `generatePrimeSync()` as an `ArrayBuffer`. Previous Bun releases used a `Buffer`.
 
 Source: <https://bun.sh/blog/bun-v1.2.11>
-
-### BigInt seeds for xxHash64
-Version boundary: Changed in Bun 1.2.21
-
-`Bun.hash.xxHash64` correctly handles `bigint` seeds larger than 32 bits.
-
-Source: <https://bun.sh/blog/bun-v1.2.21>
 
 ### SHA-3 in Web Crypto and `node:crypto`
 Version boundary: Added in Bun 1.3.13
@@ -758,13 +735,6 @@ console.log(verify(undefined, data, publicKey, signature));
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-### Argon2 memory cost validation
-Version boundary: Changed in Bun 1.4.0
-
-`Bun.password.hash()` requires a `memoryCost` of at least `8` for Argon2. Hashes produced by Bun 1.3 with a lower cost still verify.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
 ### Argon2 in `node:crypto`
 Version boundary: Added in Bun 1.4.1
 
@@ -799,7 +769,30 @@ RSA signatures using SHA-3, SHA-512/224, SHA-512/256, or RIPEMD-160 now work in 
 
 Source: <https://bun.sh/blog/bun-v1.4.5>
 
-## Node.js runtime APIs
+### Key types, ciphers, and engines in node:crypto
+Version boundary: unversioned, documented as of 2026-12-20
+
+`node:crypto` lacks the `ed448`, `x448`, `rsa-pss`, `dsa`, and `dh` key types and the CCM, OCB, XTS, and `chacha20-poly1305` ciphers. Its EC curves are limited to P-224, P-256, P-384, and P-521.
+
+`setEngine()` throws, `setFips()` has no effect, and `secureHeapUsed()` returns `undefined`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Key compatibility in `node:crypto`
+Version boundary: unversioned, documented as of 2026-12-21
+
+`dh` keys can be generated from a `group` or `prime` and passed to `diffieHellman()`. Importing, exporting, and cloning these keys are unavailable. `createDiffieHellman()` and `getDiffieHellman()` work. The `ml-kem-512` key type is unavailable.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Web Crypto algorithm support
+Version boundary: unversioned, documented as of 2026-12-20
+
+`SubtleCrypto` provides `supports()` and `getPublicKey()` and supports `ChaCha20-Poly1305`. It lacks Node’s experimental `Ed448`, `X448`, `AES-OCB`, `Argon2*`, `cSHAKE*`, `KMAC*`, `KT128`/`KT256`, `TurboSHAKE*`, and `ML-KEM-512` algorithms.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+## Diagnostics, async context, and profiling
 
 ### Native error checks for Bun diagnostics
 Version boundary: Changed in Bun 1.2.2
@@ -815,16 +808,12 @@ Calling `monitorEventLoopDelay()` or `createHistogram()` from `node:perf_hooks` 
 
 Source: <https://bun.sh/blog/bun-v1.2.5#fixed-behavior-in-node-perf-hooks>
 
-### Negative boolean options and default arguments in `util.parseArgs()`
-Version boundary: Added in Bun 1.2.11
+### Automatic workspace folders in Chrome DevTools
+Version boundary: Added in Bun 1.2.15
 
-Set `allowNegative: true` to make `--no-color` set the boolean option `color` to `false`. When `args` is omitted, `parseArgs()` reads the program arguments from `process.argv`.
+Bun's frontend dev server supports Chrome DevTools automatic workspace folders, so you can edit local source files from DevTools.
 
-```sh
-bun -p 'require("node:util").parseArgs({ allowNegative: true, options: { color: { type: "boolean" } } }).values.color' -- --no-color
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.11>
+Source: <https://bun.sh/blog/bun-v1.2.15>
 
 ### Recording histograms with `node:perf_hooks`
 Version boundary: Added in Bun 1.2.15
@@ -833,43 +822,6 @@ Version boundary: Added in Bun 1.2.15
 
 Source: <https://bun.sh/blog/bun-v1.2.15>
 
-### Abort controllers as promise timer options
-Version boundary: Changed in Bun 1.2.16
-
-A timer from `node:timers/promises` can take an `AbortController` directly as its options argument. The timer uses the controller's `signal` and rejects with `AbortError` on cancellation.
-
-```js
-import { setTimeout } from "node:timers/promises";
-
-const controller = new AbortController();
-const timer = setTimeout(100, undefined, controller);
-controller.abort();
-await timer.catch((error) => console.log(error.name)); // AbortError
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.16>
-
-### Reported Node.js version
-Version boundary: Changed in Bun 1.2.18
-
-Bun reports `"v24.3.0"` in `process.version` and `"24.3.0"` in `process.versions.node`. The update also changes the reported Node-API version, allowing many native addons built for Node.js 24 to run in Bun.
-
-Source: <https://bun.sh/blog/bun-v1.2.18>
-
-### Disposable promise-based readline interfaces
-Version boundary: Added in Bun 1.2.21
-
-Interfaces created by `node:readline/promises` implement `Symbol.dispose`, so they can be declared with `using`.
-
-```ts
-import { createInterface } from "node:readline/promises";
-
-using readline = createInterface({ input: process.stdin, output: process.stdout });
-console.log(await readline.question("Name? "));
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.21>
-
 ### Event loop delay histograms
 Version boundary: Added in Bun 1.2.22
 
@@ -877,31 +829,35 @@ Version boundary: Added in Bun 1.2.22
 
 Source: <https://bun.sh/blog/bun-v1.2.22>
 
-### Node-compatible workers, cluster, and WebSockets
-Version boundary: Added in Bun 1.4
+### Process diagnostic reports on Windows
+Version boundary: Added in Bun 1.2.23
 
-`node:worker_threads` supports `resourceLimits`, `stdout`, `stderr`, and `eval`, and `node:cluster` can share a listening socket across workers. The `ws` client emits `"upgrade"` and `"unexpected-response"`, and Bun implements `node:repl`, `node:trace_events`, and `node:domain`.
+On Windows, `process.report.getReport()` returns a diagnostic report object with system information, JavaScript heap statistics, stack traces, and loaded shared libraries.
 
-Source: <https://bun.sh/blog/bun-v1.4>
+Source: <https://bun.sh/blog/bun-v1.2.23>
 
-### Node.js 26 compatibility boundary
-Version boundary: Changed in Bun 1.4.0
+### CPU profiling with `node:inspector`
+Version boundary: Added in Bun 1.3.7
 
-Bun reports Node.js 26 and `process.versions.modules` is `147`, so packages selecting prebuilt native addons by `NODE_MODULE_VERSION` need a build for `147`. Use `res.writeHead()` in place of the removed `res.writeHeader()`, and drain paused streams by calling size-less `read()` until it returns `null` because it now yields one buffered chunk at a time unless `setEncoding()` is in use.
+Bun supports `Profiler.enable`, `Profiler.disable`, `Profiler.start`, `Profiler.stop`, and `Profiler.setSamplingInterval` on inspector sessions. Both `node:inspector` and `node:inspector/promises` work, and `Profiler.stop` returns the profile in Chrome DevTools Protocol format.
 
-Source: <https://bun.sh/blog/bun-v1.4>
+Source: <https://bun.sh/blog/bun-v1.3.7>
 
-### Exceptions from Node-style callbacks
-Version boundary: Changed in Bun 1.4.0
+### V8 heap snapshots as bytes
+Version boundary: Added in Bun 1.3.10
 
-Exceptions thrown in `node:fs`, `node:dns`, and `crypto.pbkdf2()` callbacks now reach `uncaughtException` in place of `unhandledRejection`. Exceptions in TLS `onread` callbacks and `secureConnection` listeners also become uncaught exceptions.
+Pass `"arraybuffer"` as the second argument to `Bun.generateHeapSnapshot("v8")` to get an `ArrayBuffer` of UTF-8 JSON that can be written directly to disk.
 
-Source: <https://bun.sh/blog/bun-v1.4>
+```js
+await Bun.write("heap.heapsnapshot", Bun.generateHeapSnapshot("v8", "arraybuffer"));
+```
 
-### `node:cluster` scheduling and handle passing
+Source: <https://bun.sh/blog/bun-v1.3.10>
+
+### Tracing and continuous profiling compatibility
 Version boundary: Added in Bun 1.4.0
 
-Bun supports round-robin scheduling, `cluster.SCHED_NONE` shared handles, UDP clustering, and passing a socket to a worker with `worker.send(message, socket)`.
+The OpenTelemetry HTTP and filesystem instrumentation packages export spans under Bun, and `shimmer` and `require-in-the-middle` can patch bundled code. `dd-trace` traces requests and `@datadog/pprof` provides continuous profiling.
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
@@ -921,3 +877,247 @@ console.log(store.getStore()); // -
 ```
 
 Source: <https://bun.sh/blog/bun-v1.4>
+
+### Chrome DevTools discovery for Bun processes
+Version boundary: Added in Bun 1.4.0
+
+`node:inspector` implements `open()`, `url()`, `close()`, and `waitForDebugger()`. Its Chrome DevTools Protocol discovery endpoints let `chrome://inspect` and VS Code attach to a running Bun process.
+
+```js
+import inspector from "node:inspector";
+inspector.open(9229, "127.0.0.1");
+console.log(inspector.url());
+inspector.waitForDebugger();
+```
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Trace event files
+Version boundary: Added in Bun 1.4.0
+
+Enable Chrome trace-format output with `--trace-events-enabled` and select timer, filesystem, or HTTP events with `--trace-event-categories`. Files default to `node_trace.${rotation}.log`, and `--trace-event-file-pattern` sets a custom pattern.
+
+```sh
+bun --trace-events-enabled --trace-event-categories=node.fs.async,node.http app.js
+```
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Console output capture
+Version boundary: unversioned, documented as of 2026-12-20
+
+Console output goes directly to the stdout and stderr file descriptors, so replacing `process.stdout.write` cannot capture it. Object formatting uses Bun’s inspector, `console.trace()` writes to stdout, and `console.time*()` writes to stderr.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Diagnostic channels and subscription lifetime
+Version boundary: unversioned, documented as of 2026-12-20
+
+Keep a reference to a `Channel` because its subscribers do not keep it alive. Bun provides built-in HTTP client and UDP channels, but lacks `boundedChannel()` and built-in channels for `http.server.*`, `net`, `module`, `console`, `child_process`, and `worker_threads`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Async hooks and context across messaging events
+Version boundary: unversioned, documented as of 2026-12-20
+
+`createHook()`, `executionAsyncId()`, `triggerAsyncId()`, and `executionAsyncResource()` are stubs except for the `init` hook for `process.nextTick`, and async IDs, including `EventEmitterAsyncResource.asyncId`, are always `0`. `AsyncLocalStorage` context does not propagate into `MessagePort`, `BroadcastChannel`, or `Worker` events.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Error handling in node:domain
+Version boundary: unversioned, documented as of 2026-12-20
+
+A domain catches only synchronous errors thrown inside `run()` or `bind()` and errors emitted by emitters registered through `add()`. Timer, `process.nextTick`, promise, and other async callback errors bypass the domain, and `Domain.members` is unavailable.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Performance observers and placeholder metrics
+Version boundary: unversioned, documented as of 2026-12-20
+
+Import `node:perf_hooks` to get Node-specific additions on global `performance`, and use the module’s `PerformanceObserver` for Node-only entries such as `function`, `http`, `http2`, and `net`. Bun emits no `gc`, `dns`, or `resource` entries, and `performance.markResourceTiming()` has no effect.
+
+`eventLoopUtilization()` always returns zeros and `performance.nodeTiming` holds placeholder values.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Process diagnostics and title
+Version boundary: unversioned, documented as of 2026-12-20
+
+`process.getActiveResourcesInfo()`, `_getActiveHandles()`, and `_getActiveRequests()` always return empty arrays. `process.report.writeReport()` writes nothing, `process.setSourceMapsEnabled()` has no effect, and assigning `process.title` has no effect on macOS and Linux.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Serialization and profiling in node:v8
+Version boundary: unversioned, documented as of 2026-12-20
+
+`serialize()` and `deserialize()` use JavaScriptCore’s wire format, so those payloads are incompatible with V8’s format. `Serializer`, `Deserializer`, `queryObjects()`, `startCpuProfile()`, `startHeapProfile()`, `takeCoverage()`, `stopCoverage()`, and `promiseHooks` are unavailable, and `setFlagsFromString()` ignores its input.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Inspector session commands
+Version boundary: unversioned, documented as of 2026-12-20
+
+Inspector `Session` supports precise coverage in the `Profiler` domain, `Runtime.enable`, and `NodeTracing`. `Runtime.evaluate`, `HeapProfiler`, and `Network` are unavailable, and `inspector.open()` throws in workers.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Built-in diagnostic channels and promise identity
+Version boundary: unversioned, documented as of 2026-12-21
+
+`node:diagnostics_channel` publishes Node's built-in channels except `locks.*`, `node:permission-model:*`, `crypto.fips.indicator`, and `quic.session.application`. `tracePromise()` returns the traced function's original promise. In a file loaded by `import`, the `module.require` channel reports `id: "node:fs"` for `require("fs")`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Fetch and WebSocket diagnostic events
+Version boundary: unversioned, documented as of 2026-12-21
+
+`fetch()` and `WebSocket` publish `undici:*` channels except `undici:proxy:connected`. The `socket` field holds connection addresses and `connector` is `undefined`. A subscriber to `undici:request:create` can change only request headers, `request.host`, and `request.reset`.
+
+Subscribe to an `undici:client:*` or `undici:request:*` channel before the request starts. Body-chunk channels must already have a subscriber when `fetch()` is called to receive chunks for that request or its redirects. Trailers are always empty. Bun omits informational responses and body chunks from followed redirects or files served with `sendfile`. `undici:websocket:socket_error` reports a failed write only when the connection to the server, or to the proxy if present, uses TLS.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Debugger commands through inspector sessions
+Version boundary: unversioned, documented as of 2026-12-21
+
+After `inspector.open()`, `Session` forwards debugger configuration commands such as `Debugger.enable` and `Debugger.setBreakpointByUrl` to the inspector server. Their results, including `breakpointId`, are unavailable through the session.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+## Utilities, streams, and other Node APIs
+
+### Zero-filled buffer allocation
+Version boundary: Added in Bun 1.2.1
+
+Run `bun --zero-fill-buffers script.js` to zero-fill all newly allocated buffers, including those from `Buffer.allocUnsafe()`.
+
+Source: <https://bun.sh/blog/bun-v1.2.1#zero-filled-buffers-with-zero-fill-buffers-flag>
+
+### Negative boolean options and default arguments in `util.parseArgs()`
+Version boundary: Added in Bun 1.2.11
+
+Set `allowNegative: true` to make `--no-color` set the boolean option `color` to `false`. When `args` is omitted, `parseArgs()` reads the program arguments from `process.argv`.
+
+```sh
+bun -p 'require("node:util").parseArgs({ allowNegative: true, options: { color: { type: "boolean" } } }).values.color' -- --no-color
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.11>
+
+### Abort controllers as promise timer options
+Version boundary: Changed in Bun 1.2.16
+
+A timer from `node:timers/promises` can take an `AbortController` directly as its options argument. The timer uses the controller's `signal` and rejects with `AbortError` on cancellation.
+
+```js
+import { setTimeout } from "node:timers/promises";
+
+const controller = new AbortController();
+const timer = setTimeout(100, undefined, controller);
+controller.abort();
+await timer.catch((error) => console.log(error.name)); // AbortError
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.16>
+
+### Zstandard in `node:zlib`
+Version boundary: Added in Bun 1.2.17
+
+`node:zlib` supports Zstandard compression and decompression through its synchronous, asynchronous, and streaming APIs.
+
+Source: <https://bun.sh/blog/bun-v1.2.17>
+
+### Async iterator on terminal and pipe output streams
+Version boundary: Changed in Bun 1.2.20
+
+`process.stdout` and `process.stderr` expose `Symbol.asyncIterator` when connected to a TTY or pipe.
+
+Source: <https://bun.sh/blog/bun-v1.2.20>
+
+### Disposable promise-based readline interfaces
+Version boundary: Added in Bun 1.2.21
+
+Interfaces created by `node:readline/promises` implement `Symbol.dispose`, so they can be declared with `using`.
+
+```ts
+import { createInterface } from "node:readline/promises";
+
+using readline = createInterface({ input: process.stdin, output: process.stdout });
+console.log(await readline.question("Name? "));
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.21>
+
+### Bounded Buffer searches
+Version boundary: Added in Bun 1.4.0
+
+`Buffer#indexOf()`, `lastIndexOf()`, and `includes()` accept an `end` parameter to limit the search.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Compression dictionaries in `node:zlib`
+Version boundary: Added in Bun 1.4.0
+
+`node:zlib` supports Brotli and Zstandard dictionaries. `zstdCompress()` also accepts explicit `undefined` or `null` options.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Legacy assertion comparisons and messages
+Version boundary: unversioned, documented as of 2026-12-20
+
+`assert.deepEqual()` in legacy mode uses `Bun.deepEquals()` semantics even for comparisons that use loose `==` equality in Node.js. Function-valued and printf-style assertion messages receive no special formatting.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Operating system identity values
+Version boundary: unversioned, documented as of 2026-12-20
+
+`os.userInfo()` takes `username`, `shell`, and `homedir` from the environment variables `USER`, `SHELL`, and `HOME`. On Linux arm64, `os.machine()` returns `"arm64"` where Node returns `"aarch64"`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Stream state checks
+Version boundary: unversioned, documented as of 2026-12-20
+
+`stream.isReadable()`, `isWritable()`, `isErrored()`, and `Readable.isDisturbed()` only understand Node.js streams.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### TTY streams on redirected descriptors
+Version boundary: unversioned, documented as of 2026-12-20
+
+`tty.ReadStream` and `tty.WriteStream` extend the filesystem stream classes. Constructing either with a valid non-TTY file descriptor returns a stream with `isTTY` set to `false`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Debug logging and transferable abort APIs
+Version boundary: unversioned, documented as of 2026-12-20
+
+`util.debuglog()` ignores its callback and returns a function without an `enabled` property. `node:util` lacks `diff`, `transferableAbortSignal`, and `transferableAbortController`.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### WASI command execution and exit behavior
+Version boundary: unversioned, documented as of 2026-12-20
+
+`bun ./program.wasm` runs a WASI command directly, or use `WASI.start()` with `wasiImport` when instantiating the module yourself. `getImportObject()`, `initialize()`, and `sock_accept` are unavailable, and Bun ignores `version`, `stdin`, `stdout`, `stderr`, and `returnOnExit`, so `proc_exit` exits the Bun process.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### String arguments to `StringDecoder.end()`
+Version boundary: unversioned, documented as of 2026-12-21
+
+`StringDecoder.end()` does not accept a string argument.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>
+
+### Experimental ZIP support in `node:zlib`
+Version boundary: unversioned, documented as of 2026-12-21
+
+The experimental ZIP API includes `ZipFile`, `ZipBuffer`, `ZipEntry`, `createZipArchive()`, and `zipFiles()`. It reads Deflate64 and ignores data before `baseOffset`. ZIP64 fields are written only for large entries and archives. The archive bytes from `ZipEntry.createStream()` can vary with source timing.
+
+Entries that exceed the size their headers can describe are unsupported. The API throws `ERR_ZIP_INVALID_ARCHIVE` for conflicting entry names in two headers unless they appear to be two encodings of the same name, for a second ASCII name in an extra field, or for multiple candidate central directories unless the last one was appended. The API also rejects archive comments that resemble the end of an archive.
+
+An entry deleted or replaced through `ZipFile` remains in the archive until `compact()` rewrites it. Readers that scan from the front, such as 7-Zip, can still find the old entry, and LibreOffice cannot open such a document.
+
+Source: <https://bun.sh/docs/runtime/nodejs-compat>

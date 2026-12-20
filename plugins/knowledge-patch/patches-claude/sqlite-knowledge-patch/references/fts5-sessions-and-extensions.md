@@ -1,6 +1,13 @@
 # FTS5, Sessions, and Extensions
 
-## FTS5 tokenizers and table configuration
+## FTS5 table and tokenizer configuration
+
+### Dropping FTS5 tables with unavailable tokenizers
+Version boundary: Changed in 3.47.0
+
+`DROP TABLE` can remove an FTS5 table even if its custom tokenizer is unavailable or has not been registered.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### Locale-aware FTS5 tokenizers
 Version boundary: Added in 3.47.0
@@ -26,10 +33,10 @@ CREATE VIRTUAL TABLE docs USING fts5(
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Dropping FTS5 tables with unavailable tokenizers
-Version boundary: Changed in 3.47.0
+### Secure-delete on contentless-delete FTS5 tables
+Version boundary: Changed in 3.55.0
 
-`DROP TABLE` can remove an FTS5 table even if its custom tokenizer is unavailable or has not been registered.
+Setting the FTS5 `secure-delete` option on a contentless-delete table now raises an error. Previously the setting had no effect on those tables.
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -40,7 +47,7 @@ FTS5 auxiliary functions can use `xInstToken()` with prefix queries. Enable this
 
 Source: <https://www.sqlite.org/changes.html>
 
-## FTS5 queries and index maintenance
+## FTS5 integrity and query behavior
 
 ### FTS5 integrity checks with secure-delete
 Version boundary: Changed in 3.46.1
@@ -86,36 +93,6 @@ A leading `^` in an FTS4 `MATCH` term requires the term to be the first token in
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Virtual table interfaces and inspection
-
-### `DISTINCT` in virtual tables
-Version boundary: Changed in 3.53.0
-
-Virtual tables can now optimize `DISTINCT` in some queries whose result set differs from the `ORDER BY` clause.
-
-Source: <https://sqlite.org/releaselog/3_53_0.html>
-
-### Invalid arguments to virtual-table IN iterators
-Version boundary: Changed in 3.41.0
-
-`sqlite3_vtab_in_first()` and `sqlite3_vtab_in_next()` return `SQLITE_ERROR` when their argument was never selected for multi-value `IN` processing via `sqlite3_vtab_in()`.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Integrity checks for virtual tables
-Version boundary: Changed in 3.44.0
-
-`PRAGMA integrity_check` uses the new `xIntegrity` method to check the contents of FTS3, FTS4, FTS5, R-Tree, and Geopoly virtual tables.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Inspecting an attached schema with `dbstat`
-Version boundary: Changed in 3.9.0
-
-Pass the schema name as the table-valued function argument. For an attached schema named `aux`, use `SELECT * FROM dbstat('aux');`. Build with `SQLITE_ENABLE_DBSTAT_VTAB` to include `dbstat` in a standard build.
-
-Source: <https://www.sqlite.org/changes.html>
-
 ## Session changesets and changegroups
 
 ### Session extension support for generated columns
@@ -146,7 +123,51 @@ The session extension adds `sqlite3changegroup_config()` as a C entry point for 
 
 Source: <https://sqlite.org/releaselog/3_53_0.html>
 
-## Array and percentile extensions
+## Virtual table APIs and inspection
+
+### `DISTINCT` in virtual tables
+Version boundary: Changed in 3.53.0
+
+Virtual tables can now optimize `DISTINCT` in some queries whose result set differs from the `ORDER BY` clause.
+
+Source: <https://sqlite.org/releaselog/3_53_0.html>
+
+### Integrity checks for virtual tables
+Version boundary: Changed in 3.44.0
+
+`PRAGMA integrity_check` uses the new `xIntegrity` method to check the contents of FTS3, FTS4, FTS5, R-Tree, and Geopoly virtual tables.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Invalid arguments to virtual-table IN iterators
+Version boundary: Changed in 3.41.0
+
+`sqlite3_vtab_in_first()` and `sqlite3_vtab_in_next()` return `SQLITE_ERROR` when their argument was never selected for multi-value `IN` processing via `sqlite3_vtab_in()`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Inspecting an attached schema with `dbstat`
+Version boundary: Changed in 3.9.0
+
+Pass the schema name as the table-valued function argument. For an attached schema named `aux`, use `SELECT * FROM dbstat('aux');`. Build with `SQLITE_ENABLE_DBSTAT_VTAB` to include `dbstat` in a standard build.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Extension loading, availability, and array binding
+
+### Changing functions and collations from an extension
+Version boundary: unversioned, documented as of 2026-12-20
+
+SQL `load_extension()` fails if the extension attempts to modify or delete an existing SQL function or collating sequence. Use the C API `sqlite3_load_extension()` to load an extension that makes those changes.
+
+Source: sqlite-core-functions.md
+
+### Percentile functions in the CLI
+Version boundary: Added in 3.47.0
+
+The SQLite CLI includes the extension functions `median()`, `percentile()`, `percentile_cont()`, and `percentile_disc()`.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### `carray` and `percentile` in the amalgamation
 Version boundary: Changed in 3.51.0
@@ -161,3 +182,40 @@ Version boundary: Added in 3.53.0
 C callers can bind arrays for `carray()` through the new `sqlite3_carray_bind_v2()` entry point.
 
 Source: <https://sqlite.org/releaselog/3_53_0.html>
+
+### `dbdump.c` and `vtshim.c` extensions
+Version boundary: Removed in 3.55.0
+
+The SQLite source tree no longer includes `dbdump.c` or `vtshim.c`. Both remain available in older repository checkouts.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Tcl interface
+
+### Tcl 9 support
+Version boundary: Added in 3.47.0
+
+The SQLite Tcl interface supports Tcl 9, and SQLite encourages users to upgrade to it. Earlier Tcl releases from 8.5 onward probably still work, with no guarantee.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Tcl query rows as dictionaries
+Version boundary: Added in 3.51.0
+
+Pass `-asdict` to Tcl's database `eval` command to bind each row as a dict instead of an array. For example, `db eval -asdict {SELECT 1 AS n} row {puts [dict get $row n]}` prints `1`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### SQL NULL from Tcl functions
+Version boundary: Changed in 3.51.0
+
+A user-defined SQL function implemented in Tcl may return SQL NULL by calling `break`. For example, `db function null_value {break}` registers a function that returns NULL when SQL calls `null_value()`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Query Result Formatter in Tcl
+Version boundary: Added in 3.53.0
+
+The Query Result Formatter (QRF) formats SQL query results for fixed-width displays. The Tcl database interface exposes it through its `format` method.
+
+Source: <https://www.sqlite.org/changes.html>

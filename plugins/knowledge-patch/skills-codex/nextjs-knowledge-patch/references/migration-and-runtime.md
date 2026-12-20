@@ -1,6 +1,56 @@
 # Migration and Runtime
 
-## Security upgrade targets
+## Removals and deprecations
+
+### Migration from `next lint` to ESLint CLI
+Version boundary: Deprecated in 15.5.0
+
+`next lint` now emits a deprecation warning ahead of its removal in Next.js 16. The migration codemod rewrites `package.json` scripts to call ESLint directly, maps `--strict` to `--max-warnings 0`, and installs the required dependencies.
+
+```bash
+npx @next/codemod@latest next-lint-to-eslint-cli .
+```
+
+Source: <https://nextjs.org/blog/next-15-5>
+
+### React 18 in the Pages Router
+Version boundary: Deprecated in 16.4.0
+
+React 18 support is deprecated for the Pages Router.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+## Upgrades and codemods
+
+### Built-in upgrade command
+Version boundary: Added in 16.1.0
+
+Run `next upgrade` from a 16.1.0 or later installation to upgrade Next.js. The release announcement lists `npx @next/codemod@canary upgrade latest` as the automated upgrade command for earlier installations.
+
+Source: <https://nextjs.org/blog/next-16-1>
+
+### Agent-assisted upgrades
+Version boundary: Added in 16.4.0
+
+Run `next upgrade --ai` for agent-assisted security upgrades, upgrades to the latest release, or adoption of future defaults. The workflow can run without Git, and agent upgrade reminders are enabled by default.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+### Non-interactive upgrade codemod
+Version boundary: Changed in 16.4.0-canary.12
+
+The upgrade codemod skips prompts when it runs in non-interactive mode.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+### Codemod support for `.mjs` files
+Version boundary: Added in 16.4.0-canary.12
+
+Next.js codemods can transform `.mjs` files.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+## Security updates
 
 ### July security upgrade targets
 Version boundary: Changed in 15.5.21
@@ -25,6 +75,13 @@ npm install next@16.3.3   # 16.3 Active LTS
 
 Source: <https://nextjs.org/blog/august-2026-security-release>
 
+### Security fix for Windows-hosted servers
+Version boundary: Changed in 15.5.24
+
+The fix addresses a critical vulnerability in applications that use both the Pages Router and App Router without Cache Components and whose Next.js server uses a Windows filesystem. There is no known workaround for affected applications.
+
+Source: <https://nextjs.org/blog/august-2026-security-release>
+
 ### September security upgrade targets
 Version boundary: Changed in 15.5.27 and 16.3.8
 
@@ -46,83 +103,11 @@ The November security fixes ship in `15.5.29` for the 15.5 release line and `16.
 
 Source: <https://github.com/vercel/next.js/releases/tag/v15.5.29>, <https://github.com/vercel/next.js/releases/tag/v16.4.5>
 
-## Upgrade commands and codemods
+## Browser support
 
-### Built-in upgrade command
-Version boundary: Added in 16.1.0
+### Browser minimums
+Version boundary: Changed in 16.0.0
 
-Run `next upgrade` from a 16.1.0 or later installation to upgrade Next.js. The release announcement lists `npx @next/codemod@canary upgrade latest` as the automated upgrade command for earlier installations.
+The minimum supported browser versions are Chrome 111, Edge 111, Firefox 111, and Safari 16.4.
 
-Source: <https://nextjs.org/blog/next-16-1>
-
-### Non-interactive upgrade codemod
-Version boundary: Changed in 16.4.0-canary.12
-
-The upgrade codemod skips prompts when it runs in non-interactive mode.
-
-Source: <https://github.com/vercel/next.js/releases>
-
-### Codemod support for `.mjs` files
-Version boundary: Added in 16.4.0-canary.12
-
-Next.js codemods can transform `.mjs` files.
-
-Source: <https://github.com/vercel/next.js/releases>
-
-### Agent-assisted upgrades
-Version boundary: Added in 16.4.0
-
-Run `next upgrade --ai` for agent-assisted security upgrades, upgrades to the latest release, or adoption of future defaults. The workflow can run without Git, and agent upgrade reminders are enabled by default.
-
-Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
-
-## Request and server behavior
-
-### HTTP 404 for unknown Server Action IDs
-Version boundary: Changed in 15.4.0
-
-A request with an unknown Server Action ID now receives HTTP 404.
-
-Source: <https://nextjs.org/blog/next-15-4>
-
-### Middleware checks with a single locale
-Version boundary: Changed in 15.5.21
-
-The update restores Middleware or Proxy checks for Turbopack-built App Router applications that configure a single entry in `i18n.locales`.
-
-Source: <https://nextjs.org/blog/july-2026-security-release>
-
-### External rewrite and redirect hostnames
-Version boundary: Changed in 15.5.21
-
-The update fixes enforcement of the destination hostname restriction for external `rewrites()` and `redirects()` whose hostname is built from request input.
-
-Source: <https://nextjs.org/blog/july-2026-security-release>
-
-### Edge Server Action request size
-Version boundary: Changed in 15.5.21
-
-The update addresses unbounded Server Action request bodies in App Router applications using the Edge runtime.
-
-Source: <https://nextjs.org/blog/july-2026-security-release>
-
-### Live request headers
-Version boundary: Changed in 16.3.1
-
-`headers()` again returns a live view of the incoming request's headers.
-
-Source: <https://github.com/vercel/next.js/releases/tag/v16.3.1>
-
-### Security fix for Windows-hosted servers
-Version boundary: Changed in 15.5.24
-
-The fix addresses a critical vulnerability in applications that use both the Pages Router and App Router without Cache Components and whose Next.js server uses a Windows filesystem. There is no known workaround for affected applications.
-
-Source: <https://nextjs.org/blog/august-2026-security-release>
-
-### Automatic Route Handler response compression
-Version boundary: Changed in 16.4.6
-
-Next.js automatically compresses uncompressed Route Handler responses.
-
-Source: <https://github.com/vercel/next.js/releases/tag/v16.4.6>
+Source: <https://nextjs.org/blog/next-16>

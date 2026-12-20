@@ -1,6 +1,6 @@
 # Utilities
 
-## Layout, spacing, and sizing
+## Layout, spacing, and scrolling
 
 ### Last-baseline alignment for individual items
 Version boundary: Added in 4.1
@@ -59,12 +59,45 @@ Version boundary: Changed in 4.2.0
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
 
+### Scrollbar width, colors, and gutters
+Version boundary: Added in 4.3.0
+
+Use `scrollbar-auto`, `scrollbar-thin`, or `scrollbar-none` to set the width, and `scrollbar-thumb-*` and `scrollbar-track-*` to set colors with optional opacity modifiers. The gutter utilities are `scrollbar-gutter-auto`, `scrollbar-gutter-stable`, and `scrollbar-gutter-both`.
+
+```html
+<div class="h-12 overflow-auto scrollbar-thin scrollbar-thumb-slate-900/60 scrollbar-track-slate-900/10 scrollbar-gutter-stable">
+  <div class="h-24">Scrollable content</div>
+</div>
+```
+
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
+
+### Size containers
+Version boundary: Added in 4.3.0
+
+Use `@container-size` to expose both axes to container queries and give units such as `cqb` and `cqh` a size container to resolve against. Use `@container-size/{name}` to name it.
+
+```html
+<div class="@container-size/preview h-40">
+  <div class="h-[50cqb]">Half the container's block size</div>
+</div>
+```
+
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
+
 ### CSS zoom
 Version boundary: Added in 4.3.0
 
 A bare number sets a percentage, as in `class="zoom-125"` for 125%. Use `zoom-[1.1]` for an arbitrary factor or `zoom-(--preview-zoom)` for a CSS variable.
 
 Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
+
+### Generated CSS for spacing utilities at zero and one
+Version boundary: Changed in 4.3.1
+
+Spacing utilities such as `m-0` and `left-0` emit a literal `0`, so they no longer depend on `--spacing`. Utilities such as `m-1` and `left-1` emit `var(--spacing)` directly.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
 
 ### Spacing-scale sizes for implicit grid tracks
 Version boundary: Changed in 4.3.2
@@ -79,13 +112,6 @@ The `auto-rows-*` and `auto-cols-*` utilities accept bare spacing-scale values t
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
 
-### Generated CSS for spacing utilities at zero and one
-Version boundary: Changed in 4.3.1
-
-Spacing utilities such as `m-0` and `left-0` emit a literal `0`, so they no longer depend on `--spacing`. Utilities such as `m-1` and `left-1` emit `var(--spacing)` directly.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
-
 ### Zero spacing in `calc()`
 Version boundary: Changed in 4.3.3
 
@@ -93,7 +119,7 @@ Tailwind optimizes `--spacing(0)` to `0px`, preserving its `<length>` type insid
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
 
-## Gradients, masks, and scrollbars
+## Gradients, shadows, masks, and opacity
 
 ### Custom hue interpolation in conic gradients
 Version boundary: Added in 4.0
@@ -105,6 +131,28 @@ A bracketed modifier on `bg-conic` can set both the color space and the hue inte
 ```
 
 Source: <https://tailwindcss.com/blog/tailwindcss-v4>
+
+### Stacking inset and outer shadows
+Version boundary: Added in 4.0.0
+
+The new `inset-shadow-*` and `inset-ring-*` utilities can stack with `shadow-*` and `ring-*`, for up to four box-shadow layers on one element.
+
+```html
+<div class="shadow-md ring-1 inset-shadow-sm inset-ring-1">Preview</div>
+```
+
+Source: <https://tailwindcss.com/blog/tailwindcss-v4#even-more-new-utilities-and-variants>
+
+### Opacity on text-shadow sizes
+Version boundary: Added in 4.1
+
+A slash modifier on a text-shadow size sets the shadow opacity. `text-shadow-lg/50` is equivalent to `text-shadow-lg text-shadow-black/50`.
+
+```html
+<p class="text-shadow-lg/50">Preview</p>
+```
+
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-1>
 
 ### Composable gradient masks
 Version boundary: Added in 4.1
@@ -129,43 +177,6 @@ The `mask-{t,r,b,l}-from-*` and `mask-{t,r,b,l}-to-*` utilities set the gradient
 ```
 
 Source: <https://tailwindcss.com/blog/tailwindcss-v4-1#mask-elements-with-the-mask-utilities>
-
-### Scrollbar width, colors, and gutters
-Version boundary: Added in 4.3.0
-
-Use `scrollbar-auto`, `scrollbar-thin`, or `scrollbar-none` to set the width, and `scrollbar-thumb-*` and `scrollbar-track-*` to set colors with optional opacity modifiers. The gutter utilities are `scrollbar-gutter-auto`, `scrollbar-gutter-stable`, and `scrollbar-gutter-both`.
-
-```html
-<div class="h-12 overflow-auto scrollbar-thin scrollbar-thumb-slate-900/60 scrollbar-track-slate-900/10 scrollbar-gutter-stable">
-  <div class="h-24">Scrollable content</div>
-</div>
-```
-
-Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
-
-## Shadows and opacity
-
-### Stacking inset and outer shadows
-Version boundary: Added in 4.0.0
-
-The new `inset-shadow-*` and `inset-ring-*` utilities can stack with `shadow-*` and `ring-*`, for up to four box-shadow layers on one element.
-
-```html
-<div class="shadow-md ring-1 inset-shadow-sm inset-ring-1">Preview</div>
-```
-
-Source: <https://tailwindcss.com/blog/tailwindcss-v4#even-more-new-utilities-and-variants>
-
-### Opacity on text-shadow sizes
-Version boundary: Added in 4.1
-
-A slash modifier on a text-shadow size sets the shadow opacity. `text-shadow-lg/50` is equivalent to `text-shadow-lg text-shadow-black/50`.
-
-```html
-<p class="text-shadow-lg/50">Preview</p>
-```
-
-Source: <https://tailwindcss.com/blog/tailwindcss-v4-1>
 
 ### Suggestions for named opacity modifiers
 Version boundary: Changed in 4.3.2
@@ -204,7 +215,7 @@ A class such as `text-[--spacing(4)]` generates a `font-size` declaration withou
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
 
-## Arbitrary values and modifiers
+## Arbitrary values and custom utilities
 
 ### Spacing calculations in arbitrary values
 Version boundary: unversioned, documented as of 2025-01-22
@@ -217,17 +228,56 @@ Tailwind can expand `--spacing()` inside an arbitrary utility value, including w
 
 Source: <https://tailwindcss.com/docs/functions-and-directives#spacing-function>
 
-### Top-level exclamation marks in arbitrary properties
-Version boundary: Changed in 4.1.18
+### Escaped custom utility names
+Version boundary: Changed in 4.2.0
 
-Tailwind skips arbitrary property utilities with a top-level `!` in the value, such as `[color:red!important]`.
+`@utility` name validation follows the scanner's rules and allows CSS escapes. For example, `@utility label\-detail { font-weight: 600; }` defines the `label-detail` class.
 
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
 
-### Unsupported and empty slash modifiers
+### Trailing dashes in functional utility names
+Version boundary: Changed in 4.2.1
+
+For backward compatibility, a functional `@utility` name can again end in a dash before the `-*` suffix. The definition below accepts `code-order--2`.
+
+```css
+@utility code-order--* {
+  order: --value(integer);
+}
+```
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.1>
+
+### Defaults for functional utilities
+Version boundary: Added in 4.3.0
+
+Pass `--default(...)` as an argument to `--value(...)` or `--modifier(...)` to handle an omitted value or modifier. This definition sets `code-tab` to 4 and `code-tab-2` to 2.
+
+```css
+@utility code-tab-* {
+  tab-size: --value(integer, --default(4));
+}
+```
+
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
+
+### Multiple definitions for a functional utility
+Version boundary: Changed in 4.3.0
+
+You can register multiple functional `@utility` definitions with the same name when they accept different value types.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
+### Whitespace in functional utility defaults
 Version boundary: Changed in 4.3.4
 
-A modifier that a utility previously ignored now prevents CSS generation, as in `rounded-sm/[5]`, `shadow-sm/foo`, and `stroke-2/50`. Candidates with an empty additional modifier also generate no CSS, as in `bg-red-500/50/` and `group-hover/foo//bar:flex`.
+Functional `@utility` definitions preserve spaces inside `--default(…)`. The bare `label` class below sets `--label` to `box alphabetic`.
+
+```css
+@utility label-* {
+  --label: --value(--default(box alphabetic));
+}
+```
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 

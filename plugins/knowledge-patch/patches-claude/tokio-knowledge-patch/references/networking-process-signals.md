@@ -2,7 +2,22 @@
 
 ## TCP and UDP sockets
 
-See also [Blocking sockets passed to `from_std`](../SKILL.md#blocking-sockets-passed-to-from_std) · [Deprecated TCP linger setters](../SKILL.md#deprecated-tcp-linger-setters).
+### Blocking sockets passed to `from_std`
+Version boundary: Changed in 1.44.0
+
+Tokio’s socket `from_std` methods panic when given a blocking socket. Set the standard-library socket to nonblocking mode before converting it.
+
+```rust
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let _listener = tokio::net::TcpListener::from_std(listener)?;
+    Ok(())
+}
+```
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
 
 ### TCP shutdown on macOS
 Version boundary: Changed in 1.46.0
@@ -32,6 +47,13 @@ Tokio’s networking APIs support the IPv6 `TCLASS` socket option for configurin
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
+### Deprecated TCP linger setters
+Version boundary: Deprecated in 1.49.0
+
+Tokio deprecates `TcpStream::set_linger` and `TcpSocket::set_linger`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
 ### UDP receive errors on Linux
 Version boundary: Changed in 1.51.1
 
@@ -39,7 +61,7 @@ On Linux, `tokio::net::UdpSocket::recv()` surfaces socket errors reported throug
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-## Unix sockets and peer credentials
+## Unix socket addresses and permissions
 
 ### Unix abstract socket addresses
 Version boundary: Changed in 1.39.3
@@ -69,19 +91,28 @@ Use `tokio::net::unix::SocketAddr::as_abstract_name()` to retrieve the name of a
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
-### Peer credentials on GNU Hurd
-Version boundary: Added in 1.51.0
-
-On GNU Hurd, Tokio can retrieve peer credentials for Unix-domain sockets.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
 ### Unix socket address methods
 Version boundary: Added in 1.53.0
 
 Unix sockets have new methods that take `tokio::net::unix::SocketAddr` values directly.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+
+### Unix socket permissions
+Version boundary: Added in 1.55.0
+
+Tokio exposes `Permissions` and `mode_t` in `tokio::net::unix`. `UnixSocket::set_permissions` is available on Linux and Android.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Unix socket peer credentials
+
+### Peer credentials on GNU Hurd
+Version boundary: Added in 1.51.0
+
+On GNU Hurd, Tokio can retrieve peer credentials for Unix-domain sockets.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Unix socket peer process IDs on FreeBSD
 Version boundary: Changed in 1.53.0
@@ -97,17 +128,26 @@ Tokio uses `getpeereid` on QNX to obtain the user and group IDs of a Unix socket
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Initial socket readiness
-Version boundary: Changed in 1.54.0
-
-Sockets from `UnixStream::pair` and `UnixDatagram::pair` are initially marked writable. Accepted sockets are initially marked readable and writable.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
-
 ### Unix peer credentials on Fuchsia
 Version boundary: Added in 1.54.0
 
 Tokio supports the Unix socket peer credential type `UCred` on Fuchsia.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
+
+### Unix peer credentials on unsupported targets
+Version boundary: Changed in 1.55.0
+
+On ESP-IDF, Fuchsia, Hurd, NuttX, and Vita, `peer_cred` returns `io::ErrorKind::Unsupported`. Earlier releases could report root credentials on those targets.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Unix socket readiness and shutdown
+
+### Initial socket readiness
+Version boundary: Changed in 1.54.0
+
+Sockets from `UnixStream::pair` and `UnixDatagram::pair` are initially marked writable. Accepted sockets are initially marked readable and writable.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
@@ -118,7 +158,7 @@ Version boundary: Changed in 1.54.0
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-## Platform networking support
+## Networking targets
 
 ### Haiku networking
 Version boundary: Added in 1.43.0
@@ -147,29 +187,6 @@ Version boundary: Added in 1.53.0
 Tokio supports networking on the NuttX target OS.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
-
-## Pipes
-
-### Read mode for message-mode Windows named pipes
-Version boundary: Changed in 1.26.0
-
-Windows named pipes configured with `PipeMode::Message` use message read mode, so reads respect message boundaries.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Pipe read-write mode on Android
-Version boundary: Added in 1.46.0
-
-Android supports `tokio::net::unix::pipe::OpenOptions::read_write` for opening a pipe in read-write mode.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Custom I/O on Unix pipes
-Version boundary: Added in 1.52.0
-
-Both `tokio::net::unix::pipe::Sender` and `Receiver` now expose `try_io` for custom operations that use Tokio's pipe readiness tracking.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ## Child processes
 
@@ -208,6 +225,36 @@ Version boundary: Changed in 1.48.0
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
+## Pipes
+
+### Read mode for message-mode Windows named pipes
+Version boundary: Changed in 1.26.0
+
+Windows named pipes configured with `PipeMode::Message` use message read mode, so reads respect message boundaries.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Pipe read-write mode on Android
+Version boundary: Added in 1.46.0
+
+Android supports `tokio::net::unix::pipe::OpenOptions::read_write` for opening a pipe in read-write mode.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Custom I/O on Unix pipes
+Version boundary: Added in 1.52.0
+
+Both `tokio::net::unix::pipe::Sender` and `Receiver` now expose `try_io` for custom operations that use Tokio's pipe readiness tracking.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Pipe writers close on shutdown
+Version boundary: Changed in 1.55.0
+
+`AsyncWriteExt::shutdown()` closes the write end for both `tokio::net::unix::pipe::Sender` and `tokio::process::ChildStdin`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
 ## Signals
 
 ### SIGINFO on illumos
@@ -228,5 +275,12 @@ Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG
 Version boundary: unversioned, documented as of 2026-03-03
 
 Tokio signal listeners guarantee that `recv()` never returns `None`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Unix signal driver initialization failure
+Version boundary: Changed in 1.55.0
+
+The Unix signal driver returns an error if it cannot create its socket pair.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>

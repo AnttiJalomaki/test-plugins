@@ -1,6 +1,6 @@
 # JSON Compatibility and Value APIs
 
-## Deserialization compatibility
+## JSON parsing and map-key errors
 
 ### Enum object key validation
 Version boundary: Changed in 1.0.150
@@ -16,7 +16,14 @@ When `serde_json` reports invalid UTF-8, the error location points to the first 
 
 Source: <https://github.com/serde-rs/json/releases/tag/v1.0.153>
 
-## Numbers and formatting
+### UTF-8 in boolean map-key errors
+Version boundary: Changed in 1.0.156
+
+When deserializing a map key as `bool`, `serde_json` now emits valid UTF-8 in the error message.
+
+Source: <https://github.com/serde-rs/json/releases>
+
+## JSON numbers
 
 ### Number formatting with `arbitrary_precision`
 Version boundary: Changed in 1.0.149
@@ -39,31 +46,14 @@ Large finite non-integer JSON numbers compare unequal to `f32::INFINITY`.
 
 Source: <https://github.com/serde-rs/json/releases/tag/v1.0.152>
 
-### Default for `CompactFormatter`
-Version boundary: Added in 1.0.143
+### Arbitrary precision when deserializing `Number` from `Value`
+Version boundary: Changed in 1.0.155
 
-`serde_json::ser::CompactFormatter` implements `Default`, so it can be used with generic code that requires a default-constructible formatter.
+With `serde_json`’s `arbitrary_precision` feature enabled, deserializing a `serde_json::Number` from a `serde_json::Value` preserves the number’s precision.
 
 Source: <https://github.com/serde-rs/json/releases>
 
-## JSON objects and borrowed values
-
-### Parse JSON objects directly into `Map`
-Version boundary: Added in 1.0.143
-
-`serde_json::Map<String, Value>` implements `FromStr`, so you can parse a JSON object string directly into a map with `.parse()`.
-
-```rust
-use serde_json::{Map, Value};
-
-fn main() -> Result<(), serde_json::Error> {
-    let object: Map<String, Value> = r#"{"enabled":true}"#.parse()?;
-    assert_eq!(object.get("enabled"), Some(&Value::Bool(true)));
-    Ok(())
-}
-```
-
-Source: <https://github.com/serde-rs/json/releases/tag/v1.0.143>
+## JSON object maps
 
 ### Deserialize directly from a JSON object map
 Version boundary: Added in 1.0.131
@@ -98,6 +88,32 @@ The shared iterator returned by `serde_json::Map::iter()` implements `Clone` and
 
 Source: <https://github.com/serde-rs/json/releases/tag/v1.0.143>
 
+### Parse JSON objects directly into `Map`
+Version boundary: Added in 1.0.143
+
+`serde_json::Map<String, Value>` implements `FromStr`, so you can parse a JSON object string directly into a map with `.parse()`.
+
+```rust
+use serde_json::{Map, Value};
+
+fn main() -> Result<(), serde_json::Error> {
+    let object: Map<String, Value> = r#"{"enabled":true}"#.parse()?;
+    assert_eq!(object.get("enabled"), Some(&Value::Bool(true)));
+    Ok(())
+}
+```
+
+Source: <https://github.com/serde-rs/json/releases/tag/v1.0.143>
+
+### Object key order in `no_std` builds
+Version boundary: Added in 1.0.154
+
+The `preserve_order` feature supports `no_std` builds, so JSON objects can retain insertion order there.
+
+Source: <https://github.com/serde-rs/json/releases/tag/v1.0.154>
+
+## Borrowed and raw JSON values
+
 ### Default for borrowed JSON values
 Version boundary: Added in 1.0.142
 
@@ -112,15 +128,6 @@ fn value_or_default(value: Option<&Value>) -> &Value {
 ```
 
 Source: <https://github.com/serde-rs/json/releases/tag/v1.0.142>
-
-### Object key order in `no_std` builds
-Version boundary: Added in 1.0.154
-
-The `preserve_order` feature supports `no_std` builds, so JSON objects can retain insertion order there.
-
-Source: <https://github.com/serde-rs/json/releases/tag/v1.0.154>
-
-## Raw JSON values
 
 ### Static `RawValue` literals
 Version boundary: Added in 1.0.134
@@ -141,3 +148,26 @@ Version boundary: Added in 1.0.151
 `serde_json::value::RawValue::from_string_unchecked` constructs a `RawValue` from a `String` without checking that the string is valid JSON.
 
 Source: <https://github.com/serde-rs/json/releases/tag/v1.0.151>
+
+### JSON validation for `RawValue` deserialized from a map
+Version boundary: Changed in 1.0.157
+
+When deserializing a `RawValue` from a `serde_json::Map`, `serde_json` validates the raw contents and rejects invalid JSON.
+
+Source: <https://github.com/serde-rs/json/releases>
+
+### Stack overflow when deserializing nested `RawValue`
+Version boundary: Changed in 1.0.157
+
+`serde_json` prevents a stack overflow that could occur when deserializing nested `RawValue` values.
+
+Source: <https://github.com/serde-rs/json/releases>
+
+## JSON formatters
+
+### Default for `CompactFormatter`
+Version boundary: Added in 1.0.143
+
+`serde_json::ser::CompactFormatter` implements `Default`, so it can be used with generic code that requires a default-constructible formatter.
+
+Source: <https://github.com/serde-rs/json/releases>

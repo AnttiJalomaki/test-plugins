@@ -1,6 +1,6 @@
 # Statistics and Graphics
 
-## Tests and model diagnostics
+## Statistical tests and sampling
 
 ### Wilcoxon inference with ties and asymptotic corrections
 Version boundary: Changed in R 4.6.0
@@ -35,6 +35,15 @@ Version boundary: Added in R 4.6.0
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
+### Hypergeometric sampling for large populations
+Version boundary: Changed in R 4.6.2
+
+`rhyper()` switches to its large-population sampling path when `m + n` exceeds `.Machine$integer.max`, avoiding integer overflow.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+## Model diagnostics and smoothing
+
 ### GLM residuals and influence measures
 Version boundary: Changed in R 4.6.0
 
@@ -49,19 +58,21 @@ The diagnostics returned by `influence.measures()` now incorporate the earlier u
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
+### Residuals-versus-leverage smoother
+Version boundary: Changed in R 4.6.0
+
+`plot.lm()` omits the smoother from the residuals-versus-leverage plot by default. Pass `panel.raw = panel.smooth` to restore it.
+
+```r
+plot(lm(mpg ~ wt, data = mtcars), which = 5, panel.raw = panel.smooth)
+```
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
 ### STL seasonal windows and robustness summaries
 Version boundary: Changed in R 4.6.1
 
 `stl()` now handles `s.window = 0` and `s.window = 1`. Its `summary()` method mentions robustness weights only if robustness iterations ran.
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-## Sampling, smoothing, and special functions
-
-### Hypergeometric sampling for large populations
-Version boundary: Changed in R 4.6.2
-
-`rhyper()` switches to its large-population sampling path when `m + n` exceeds `.Machine$integer.max`, avoiding integer overflow.
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
@@ -72,6 +83,15 @@ Explicitly passing `x.points = NULL` to `ksmooth()` now returns an empty pair of
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
+## Numerical functions
+
+### Infinite precision in `zapsmall()`
+Version boundary: Changed in R 4.6.1
+
+When `x` contains an infinite value, `zapsmall(x, digits = Inf)` now returns `x` unchanged.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
 ### Bessel functions at very large orders
 Version boundary: Changed in R 4.6.2
 
@@ -79,7 +99,14 @@ Calls such as `besselI(1, 1e11)`, `besselK(1, 1e11)`, and `besselK(1, -1e11)` no
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## Graphics
+## Graphics and devices
+
+### Graphics device API version
+Version boundary: Changed in R 4.6.0
+
+`R_GE_version` is now 17, so packages that provide devices should be reinstalled. External devices can use `GEcreateDD()` and `GEfreeDD()` for `DevDesc` allocation and release, and on-screen devices should consider `R_eval_with_gd()` to protect a drawing callback from a device closure during evaluation.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
 ### Base graphics panel hooks
 Version boundary: Added in R 4.6.0
@@ -99,17 +126,6 @@ With `lim2 = TRUE`, `plot.default()` uses only pairs in which both coordinates a
 
 ```r
 plot(c(1, 2, 100), c(1, 3, NA), lim2 = TRUE)
-```
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-### Residuals-versus-leverage smoother
-Version boundary: Changed in R 4.6.0
-
-`plot.lm()` omits the smoother from the residuals-versus-leverage plot by default. Pass `panel.raw = panel.smooth` to restore it.
-
-```r
-plot(lm(mpg ~ wt, data = mtcars), which = 5, panel.raw = panel.smooth)
 ```
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>

@@ -1,6 +1,6 @@
 # Native Compiler and Tooling
 
-## Compiler API and emit
+## Compiler installation and API compatibility
 
 ### Compiler API compatibility
 Version boundary: Changed in 7.0
@@ -8,22 +8,6 @@ Version boundary: Changed in 7.0
 The native compiler does not support the 6.0 compiler API. You can install `typescript` 6.0 alongside `@typescript/native-preview`, using 6.0 for tools that need its API or language-service plugins and `tsgo` for type-checking.
 
 Source: typescript-7-progress.md
-
-### Downlevel emit in the December native preview
-Version boundary: unversioned, documented as of 2026-07-08
-
-In the December 2025 native preview, downlevel JavaScript emit realistically went back only to `es2021`, with no support for compiling decorators.
-
-Source: typescript-7-progress.md
-
-### Native AST positions
-Version boundary: Changed in 7.0
-
-AST node positions count UTF-8 bytes from the start of the file, so an offset after non-ASCII text can differ from its UTF-16 index in a JavaScript string.
-
-Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
-
-## Installation and updates
 
 ### Side-by-side installation with TypeScript 6.0
 Version boundary: Added in 7.0.0
@@ -48,7 +32,14 @@ The 7.0 announcement says nightly builds will soon resume on the standard packag
 
 Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-## Build and migration diagnostics
+### Experimental WebAssembly package
+Version boundary: Added in 7.1 RC
+
+An experimental WebAssembly package makes it easier to run TypeScript 7.1 in browsers and WASI runtimes.
+
+Source: <https://devblogs.microsoft.com/typescript>
+
+## Build and type-checking options
 
 ### Stable type ordering for migration checks
 Version boundary: Added in 6.0
@@ -85,7 +76,36 @@ Run `npx tsc --singleThreaded` to disable parallelism across the compiler, inclu
 
 Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-## Editor and framework tooling
+## Emit and AST positions
+
+### Downlevel emit in the December native preview
+Version boundary: unversioned, documented as of 2026-07-08
+
+In the December 2025 native preview, downlevel JavaScript emit realistically went back only to `es2021`, with no support for compiling decorators.
+
+Source: typescript-7-progress.md
+
+### Native AST positions
+Version boundary: Changed in 7.0
+
+AST node positions count UTF-8 bytes from the start of the file, so an offset after non-ASCII text can differ from its UTF-16 index in a JavaScript string.
+
+Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
+
+## Editor integration
+
+### Configurable maximum hover length
+Version boundary: Added in 5.9
+
+Use `js/ts.hover.maximumLength` in VS Code to control when hover text is truncated. The default limit also increased in 5.9.
+
+```json
+{
+  "js/ts.hover.maximumLength": 1000
+}
+```
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-5-9/>
 
 ### Editor language server activation
 Version boundary: Changed in 7.0.0
@@ -100,16 +120,3 @@ Version boundary: Changed in 7.0.0
 Projects using Vue, MDX, Astro, or Svelte need to keep using TypeScript 6.0 for now. Angular projects can use 7.0’s `tsc` for project-wide error detection and 6.0 for editor support.
 
 Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
-
-### Configurable maximum hover length
-Version boundary: Added in 5.9
-
-Use `js/ts.hover.maximumLength` in VS Code to control when hover text is truncated. The default limit also increased in 5.9.
-
-```json
-{
-  "js/ts.hover.maximumLength": 1000
-}
-```
-
-Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-5-9/>

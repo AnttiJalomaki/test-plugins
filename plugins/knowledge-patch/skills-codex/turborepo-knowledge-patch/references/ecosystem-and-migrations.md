@@ -1,57 +1,6 @@
 # Ecosystem, Documentation, and Migrations
 
-## Upgrades and generators
-
-### Versioned schema upgrades
-Version boundary: Changed in 2.6.0
-
-The upgrade codemod updates `$schema` when the schema reference specifies a version.
-
-Source: <https://turborepo.dev/blog/turbo-2-6>
-
-### Scaffolding without Git initialization
-Version boundary: Added in 2.6.0
-
-Pass `--no-git` to `create-turbo` to skip Git initialization.
-
-Source: <https://turborepo.dev/blog/turbo-2-6>
-
-### Catalog-aware upgrades
-Version boundary: Changed in 2.10.0
-
-The migration codemod handles package-manager catalogs when upgrading Turborepo with `npx @turbo/codemod migrate`.
-
-Source: <https://turborepo.dev/blog/2-10>
-
-### Concurrent generator runs
-Version boundary: Changed in 2.10.11
-
-Concurrent generator runs use separate configuration bundles to avoid interference between runs.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.11>
-
-### pnpm generators and esbuild
-Version boundary: Changed in 2.11.1
-
-Generators running under pnpm allow esbuild builds.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.1>
-
-### Generator exit status
-Version boundary: Changed in 2.11.11
-
-`turbo gen` propagates its child process's exit code.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
-
-### Proxy bypass for downloads
-Version boundary: Changed in 2.11.11
-
-Downloads of examples and repositories honor `NO_PROXY`.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
-
-## CLI installation
+## Installing and upgrading the CLI
 
 ### Platform binary package names
 Version boundary: Changed in 2.9.0
@@ -59,6 +8,13 @@ Version boundary: Changed in 2.9.0
 Platform binaries are published as scoped `@turbo/{platform}` packages. The Node shim also resolves legacy unscoped binary package names.
 
 Source: <https://turborepo.dev/blog/2-9>
+
+### Catalog-aware upgrades
+Version boundary: Changed in 2.10.0
+
+The migration codemod handles package-manager catalogs when upgrading Turborepo with `npx @turbo/codemod migrate`.
+
+Source: <https://turborepo.dev/blog/2-10>
 
 ### Android support in Termux
 Version boundary: Added in 2.10.8
@@ -102,7 +58,14 @@ The standalone installers support canary releases.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-## Package managers and workspace resolution
+### glibc detection across directories
+Version boundary: Changed in 2.11.16
+
+Turborepo detects glibc when the loader and libc are installed in different directories.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+## Package-manager declarations and package resolution
 
 ### Custom package-manager version URLs
 Version boundary: Changed in 2.4.0
@@ -117,13 +80,6 @@ Version boundary: Changed in 2.4.0
 Turborepo honors `handleTransparentWorkspaces` when resolving Yarn Berry workspace dependencies.
 
 Source: <https://turborepo.dev/blog/turbo-2-4>
-
-### Stable Bun package manager support
-Version boundary: Changed in 2.6.0
-
-Turborepo understands Bun's text `bun.lock` format at `v1`. It can invalidate cached tasks by package when dependencies change, so tasks in packages with unchanged dependencies can still hit the cache.
-
-Source: <https://turborepo.dev/blog/turbo-2-6>
 
 ### pnpm workspace linking
 Version boundary: Changed in 2.6.0
@@ -146,52 +102,10 @@ Turborepo supports GitHub and Git dependencies when using Bun.
 
 Source: <https://turborepo.dev/blog/2-8>
 
-### Peer dependencies in the package graph
-Version boundary: Changed in 2.10.0
-
-Turborepo excludes peer dependency declarations when building the package graph.
-
-Source: <https://turborepo.dev/blog/2-10>
-
-### pnpm 11 lockfiles
-Version boundary: Added in 2.10.0
-
-Turborepo supports pnpm 11 multi-document lockfiles and flat patch lockfiles.
-
-Source: <https://turborepo.dev/blog/2-10>
-
-### `nub.lock` support
-Version boundary: Added in 2.10.10
-
-Turborepo supports repositories that use a `nub.lock` lockfile.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
-
-### Workspace discovery without a package graph
-Version boundary: Added in 2.10.13
-
-Pass the `skipPackageGraph: true` option to `Workspace.find` in `@turbo/repository` to discover the workspace without building its package graph.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
-
-### pnpm 6 single-package lockfiles
-Version boundary: Changed in 2.10.13
-
-Turborepo accepts pnpm 6 lockfiles from single-package projects.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
-
 ### Yarn resolution order
 Version boundary: Changed in 2.10.13
 
 Turborepo preserves the declaration order of Yarn `resolutions`.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
-
-### Nested Bun package keys
-Version boundary: Changed in 2.10.13
-
-Turborepo preserves nested package keys when processing Bun lockfiles.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
@@ -217,31 +131,10 @@ Use `devEngines.packageManager` in `package.json`, including in workspace packag
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-### Package-manager discovery in `@turbo/repository`
-Version boundary: Changed in 2.11.0
-
-When a repository does not declare a package manager, `@turbo/repository` falls back to detecting it from the lockfile.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
-
 ### nub and aube support
 Version boundary: Added in 2.11.0
 
 Turborepo recognizes nub and aube as JavaScript package managers. `create-turbo` offers nub as a scaffolding option.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
-
-### Bun lockfile version 2
-Version boundary: Added in 2.11.0
-
-Turborepo accepts Bun lockfiles with `lockfileVersion: 2`.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
-
-### Repository lockfile metadata
-Version boundary: Added in @turbo/repository 0.0.1-canary.25
-
-The repository library exposes a flat list of lockfile packages for uses such as dependency metrics. Version 0.0.1-canary.26 expands the metadata available for those packages.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
@@ -251,6 +144,78 @@ Version boundary: Changed in 2.11.5
 Package-manager errors report the source path so you can locate the file associated with the error.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
+
+### pnpm 12 catalog entries
+Version boundary: Changed in 2.11.15
+
+Turborepo reads pnpm 12 catalog entries from `catalog.entries` in `pnpm-workspace.yaml`.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+### Literal asterisks in package entry targets
+Version boundary: Changed in 2.11.17
+
+Turborepo preserves literal `*` characters in targets of exact `exports` and `imports` entries.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+### Direct dependencies rewritten by pnpm range overrides
+Version boundary: Changed in 2.11.17-canary.1
+
+Turborepo resolves pnpm direct dependencies even when a range override rewrites them.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+## Lockfile support
+
+### Stable Bun package manager support
+Version boundary: Changed in 2.6.0
+
+Turborepo understands Bun's text `bun.lock` format at `v1`. It can invalidate cached tasks by package when dependencies change, so tasks in packages with unchanged dependencies can still hit the cache.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### pnpm 11 lockfiles
+Version boundary: Added in 2.10.0
+
+Turborepo supports pnpm 11 multi-document lockfiles and flat patch lockfiles.
+
+Source: <https://turborepo.dev/blog/2-10>
+
+### `nub.lock` support
+Version boundary: Added in 2.10.10
+
+Turborepo supports repositories that use a `nub.lock` lockfile.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
+
+### Bun lockfiles and pruning
+Version boundary: Changed in 2.10.10
+
+Turborepo accepts Bun lockfiles with `lockfileVersion: 3`. For Bun workspaces, `turbo prune` preserves object-valued `overrides`, `trustedDependencies`, workspace binaries, and Git dependency integrity metadata.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
+
+### pnpm 6 single-package lockfiles
+Version boundary: Changed in 2.10.13
+
+Turborepo accepts pnpm 6 lockfiles from single-package projects.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Nested Bun package keys
+Version boundary: Changed in 2.10.13
+
+Turborepo preserves nested package keys when processing Bun lockfiles.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Bun lockfile version 2
+Version boundary: Added in 2.11.0
+
+Turborepo accepts Bun lockfiles with `lockfileVersion: 2`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
 ### pnpm 8 single-project lockfiles
 Version boundary: Changed in 2.11.10
@@ -266,12 +231,12 @@ Turborepo accepts pnpm v13 lockfiles.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
 
-### Root JavaScript dependency scope
-Version boundary: Changed in 2.11.13
+### Registry fields in Yarn Classic lockfiles
+Version boundary: Changed in 2.11.17-canary.1
 
-Root JavaScript dependencies apply only to JavaScript tasks and root tasks.
+Turborepo preserves the `registry` field when it writes Yarn v1 lockfile entries.
 
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
+Source: <https://github.com/vercel/turborepo/releases>
 
 ## Pruning workspaces
 
@@ -317,6 +282,13 @@ Set `futureFlags.pruneIncludesGlobalFiles` to `true` so `turbo prune` copies fil
 
 Source: <https://turborepo.dev/blog/2-9>
 
+### Deprecated prune scope flag
+Version boundary: Deprecated in 2.9.0
+
+Pass the package as a positional argument, as in `turbo prune web`, to replace `turbo prune --scope=web`.
+
+Source: <https://turborepo.dev/blog/2-9>
+
 ### Pruning pnpm workspaces with separate lockfiles
 Version boundary: Changed in 2.9.0
 
@@ -330,13 +302,6 @@ Version boundary: Changed in 2.10.7
 `turbo prune` preserves pnpm workspace-root dependencies and aliased dependencies.
 
 Source: <https://github.com/vercel/turborepo/commit/ee509650ddcb3ab8aa8f5c20e64eef28879fc39b>
-
-### Bun lockfiles and pruning
-Version boundary: Changed in 2.10.10
-
-Turborepo accepts Bun lockfiles with `lockfileVersion: 3`. For Bun workspaces, `turbo prune` preserves object-valued `overrides`, `trustedDependencies`, workspace binaries, and Git dependency integrity metadata.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
 
 ### Production pruning
 Version boundary: Added in 2.11.0
@@ -366,6 +331,13 @@ Version boundary: Changed in 2.11.6
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>
 
+### Setup in pruned workspaces
+Version boundary: Added in 2.11.8
+
+`turbo prune` preserves setup lock declarations. As of 2.11.9, `turbo setup` can run in pruned output without a Git repository.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
 ### npm and pnpm pruning
 Version boundary: Changed in 2.11.8
 
@@ -373,9 +345,67 @@ Pruned npm workspaces support npm patches and omit optional peers from the prune
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>
 
-## Cargo workspaces
+## Scaffolding and generators
 
-See [removal of the experimental Cargo compile cache](../SKILL.md#experimental-cargo-compile-cache).
+### Scaffolding without Git initialization
+Version boundary: Added in 2.6.0
+
+Pass `--no-git` to `create-turbo` to skip Git initialization.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Concurrent generator runs
+Version boundary: Changed in 2.10.11
+
+Concurrent generator runs use separate configuration bundles to avoid interference between runs.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.11>
+
+### pnpm generators and esbuild
+Version boundary: Changed in 2.11.1
+
+Generators running under pnpm allow esbuild builds.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.1>
+
+### Generator exit status
+Version boundary: Changed in 2.11.11
+
+`turbo gen` propagates its child process's exit code.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### Proxy bypass for downloads
+Version boundary: Changed in 2.11.11
+
+Downloads of examples and repositories honor `NO_PROXY`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Repository library
+
+### Workspace discovery without a package graph
+Version boundary: Added in 2.10.13
+
+Pass the `skipPackageGraph: true` option to `Workspace.find` in `@turbo/repository` to discover the workspace without building its package graph.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Package-manager discovery in `@turbo/repository`
+Version boundary: Changed in 2.11.0
+
+When a repository does not declare a package manager, `@turbo/repository` falls back to detecting it from the lockfile.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Repository lockfile metadata
+Version boundary: Added in @turbo/repository 0.0.1-canary.25
+
+The repository library exposes a flat list of lockfile packages for uses such as dependency metrics. Version 0.0.1-canary.26 expands the metadata available for those packages.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+## Cargo and Go workspaces
 
 ### Cargo-only repositories
 Version boundary: Added in 2.10.6
@@ -391,17 +421,17 @@ Turborepo provides a native formatting task for Cargo workspaces.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
 
+### Experimental native Go workspaces
+Version boundary: Added in 2.10.13
+
+Turborepo can discover Go workspaces, track Go changes, and plan pruning for Go workspaces. It provides native Go task tables with input and output contracts, and task caching accounts for external dependency resolution and the Go toolchain environment.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
 ### Cargo root packages
 Version boundary: Added in 2.10.13
 
 Turborepo can discover Cargo packages declared in the root `Cargo.toml`.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
-
-### Cargo tasks without compiler identity
-Version boundary: Changed in 2.10.13
-
-Cargo tasks can still run when Turborepo cannot identify the compiler. Turborepo explains why Cargo task caching is disabled or why a Cargo library build is uncached.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
@@ -419,12 +449,19 @@ With experimental Cargo workspace support, you must declare a name for the works
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-### Native Cargo task caching
+### Native Go task behavior
 Version boundary: Changed in 2.11.0
 
-Cargo `run` tasks are excluded from caching. Cacheable Cargo tasks require a current Cargo lockfile, and their cache entries are isolated by host platform.
+Experimental Go workspace support runs formatting and verification per module. Go task outputs follow Go's default binary output paths.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Secondary Go workspace files
+Version boundary: Changed in 2.11.4
+
+In experimental Go workspaces, Turborepo rejects secondary `go.work` files only when Go reads them for workspace members.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
 
 ## Python and uv workspaces
 
@@ -434,13 +471,6 @@ Version boundary: Added in 2.10.10
 Turborepo can discover `pytest` tasks.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
-
-### Native uv tool task caching
-Version boundary: Added in 2.10.11
-
-Turborepo can cache native uv tool tasks.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.11>
 
 ### uv workspace support
 Version boundary: Added in 2.10.8
@@ -463,26 +493,12 @@ Turborepo supports Python virtual environments for native Python tasks.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
-### Native uv task diagnostics
-Version boundary: Changed in 2.10.13
-
-Turborepo reports why uv task caching is disabled or why its uv identity probe failed.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
-
 ### Dependency-driven Python quality tasks
 Version boundary: Added in 2.11.0
 
 Turborepo can derive native Python quality tasks from declared tool dependencies in uv workspaces and hash their inputs for caching.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
-
-### Linux host versions in Python caching
-Version boundary: Changed in 2.11.11
-
-Python cache fingerprints omit the Linux host version.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
 ### uv workspace exclusions
 Version boundary: Changed in 2.11.11
@@ -491,32 +507,30 @@ A uv workspace keeps members nested under excluded directories.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-## Go workspaces
+## Mixed-toolchain workspaces
 
-### Experimental native Go workspaces
-Version boundary: Added in 2.10.13
-
-Turborepo can discover Go workspaces, track Go changes, and plan pruning for Go workspaces. It provides native Go task tables with input and output contracts, and task caching accounts for external dependency resolution and the Go toolchain environment.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
-
-### Native Go task behavior
+### Packages sharing a directory
 Version boundary: Changed in 2.11.0
 
-Experimental Go workspace support runs formatting and verification per module. Go task outputs follow Go's default binary output paths.
+When multiple packages share the current directory, Turborepo infers all of them. Affected detection can attribute changes to every package that owns the changed path, and task logs stay separate for each package.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-### Secondary Go workspace files
-Version boundary: Changed in 2.11.4
+### Root JavaScript dependency scope
+Version boundary: Changed in 2.11.13
 
-In experimental Go workspaces, Turborepo rejects secondary `go.work` files only when Go reads them for workspace members.
+Root JavaScript dependencies apply only to JavaScript tasks and root tasks.
 
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
+
+### Shared package names across toolchains
+Version boundary: Added in 2.11.15-canary.7
+
+Packages from different toolchains can use the same name in one repository.
+
+Source: <https://github.com/vercel/turborepo/releases>
 
 ## Managed toolchain setup
-
-See [removed setup requirements and policy](../SKILL.md#removed-setup-requirements-and-policy).
 
 ### Experimental repository setup
 Version boundary: Added in 2.11.8
@@ -524,6 +538,13 @@ Version boundary: Added in 2.11.8
 An experimental future flag enables `turbo setup` to provision repository tools. In 2.11.9, setup policy can be set only in the root `turbo.json`, with overrides at the CLI.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Removed setup requirements and policy
+Version boundary: Removed in 2.11.11
+
+`turbo setup` drops the `verify-system` policy and the requirement to Git-ignore `.turbo/`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
 ### JavaScript toolchain setup
 Version boundary: Added in 2.11.8
@@ -581,31 +602,10 @@ The root setup policy can declare additional tools. Setup locks and verifies the
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
-### Commands with managed tools
-Version boundary: Added in 2.11.9
-
-`turbo exec` runs a command in the managed environment, and `turbo run` and `turbo watch` can activate managed tools for tasks. The `verify-system` policy can lock and verify system Node.js and pnpm for use by `turbo run` and `turbo exec`, including on musl hosts.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
-
 ### Setup platforms
 Version boundary: Added in 2.11.9
 
 Managed setup supports native Windows x64 and refuses Windows ARM64 hosts, even with an emulated x64 Turbo binary. Linux setup selects artifacts based on the host's libc.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
-
-### Setup in pruned workspaces
-Version boundary: Added in 2.11.8
-
-`turbo prune` preserves setup lock declarations. As of 2.11.9, `turbo setup` can run in pruned output without a Git repository.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
-
-### Shell activation for managed tools
-Version boundary: Added in 2.11.9
-
-A shell hook activates managed tools and exports runtime variables in Bash, Zsh, fish, and PowerShell. The Unix installer leaves the hook uninstalled by default.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
@@ -629,6 +629,50 @@ Version boundary: Changed in 2.11.11
 Setup reports `turbo.lock` progress. Starting in 2.11.12, setup can install dependencies in parallel, and `turbo setup --verbose` enables verbose output.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>, <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
+
+### Host-provided setup tools
+Version boundary: Added in 2.11.15
+
+`TURBO_SETUP_HOST_TOOLS` lets setup use host-provided tools.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+### Python setup plans
+Version boundary: Changed in 2.11.15
+
+Setup plans skip downloading and running uv when planning Python setup.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+### Managed runtimes when host tools do not match
+Version boundary: Changed in 2.11.17
+
+Setup provisions managed runtimes when host tools are unavailable or incompatible.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+### Dated Rust toolchains in setup
+Version boundary: Changed in 2.11.17
+
+Setup validates dated Rust channels against the selected toolchain.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+## Managed tools in tasks
+
+### Commands with managed tools
+Version boundary: Added in 2.11.9
+
+`turbo exec` runs a command in the managed environment, and `turbo run` and `turbo watch` can activate managed tools for tasks. The `verify-system` policy can lock and verify system Node.js and pnpm for use by `turbo run` and `turbo exec`, including on musl hosts.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Shell activation for managed tools
+Version boundary: Added in 2.11.9
+
+A shell hook activates managed tools and exports runtime variables in Bash, Zsh, fish, and PowerShell. The Unix installer leaves the hook uninstalled by default.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
 ### Package managers in managed runs
 Version boundary: Changed in 2.11.12

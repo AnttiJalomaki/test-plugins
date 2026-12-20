@@ -1,6 +1,6 @@
 # Containers
 
-## Podman runtime and storage migration
+## Podman migration and command output
 
 ### Podman runtime migration
 Version boundary: Removed in 10.0
@@ -16,24 +16,17 @@ Podman 5.8.2 attempts to migrate BoltDB databases to SQLite on reboot. If the au
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Container storage configuration and partial pulls
+### Podman connections and farms
 Version boundary: Changed in 10.0
 
-The shipped `storage.conf` is now under `/usr/share/containers/`. To try partial pulls of `zstd:chunked` images, which are a Technology Preview, add `enable_partial_images = "true"` to `/etc/containers/storage.conf`.
+Podman writes CLI-managed connections and farms to `podman.connections.json`. It still reads manually defined `[engine.service_destinations]` and `[farms]` entries in `containers.conf`, but `podman system connection rm` cannot delete entries from that file.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### composefs support for container images
+### Single-pod inspection output
 Version boundary: Changed in 10.0
 
-The read-only `composefs` filesystem is fully supported. It is currently intended generally only for bootc/ostree and Podman, which can use it for read-only images with shared data and runtime validation.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### Podman test package repository
-Version boundary: Deprecated in 10.0
-
-`podman-tests` is deprecated in AppStream and is available from CodeReady Linux Builder (CRB).
+`podman pod inspect` always returns a JSON array, including when inspecting one pod. Update scripts that expect a top-level object for a single pod.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
@@ -53,7 +46,7 @@ Version boundary: Added in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Container builds, images, and artifacts
+## Image builds, storage, and verification
 
 ### VOLUME handling in container builds
 Version boundary: Changed in 10.0
@@ -62,12 +55,19 @@ Builds now retain changes from `RUN` inside directories declared by `VOLUME`. Fo
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### OCI artifacts in Podman
-Version boundary: Added in 10.1
+### Container storage configuration and partial pulls
+Version boundary: Changed in 10.0
 
-The `podman artifact` CLI is a Technology Preview. Podman 5.6 adds `podman artifact extract` and allows artifacts to be mounted with `--mount type=artifact`. The Libpod API can list artifacts at `GET /libpod/artifacts/json` and add or append to an artifact with a tar request body at `POST /libpod/artifacts/add`.
+The shipped `storage.conf` is now under `/usr/share/containers/`. To try partial pulls of `zstd:chunked` images, which are a Technology Preview, add `enable_partial_images = "true"` to `/etc/containers/storage.conf`.
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### composefs support for container images
+Version boundary: Changed in 10.0
+
+The read-only `composefs` filesystem is fully supported. It is currently intended generally only for bootc/ostree and Podman, which can use it for read-only images with shared data and runtime validation.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
 ### OpenPGP container image verification
 Version boundary: Changed in 10.2
@@ -75,6 +75,8 @@ Version boundary: Changed in 10.2
 Podman and Skopeo use Sequoia-PGP for OpenPGP signature verification. Existing GnuPG signing workflows remain supported, and `--sign-by-sq-fingerprint` selects a Sequoia key for signing. Podman with `podman-sequoia` can also create and verify signatures using ML-DSA-65+Ed25519 and ML-DSA-87+Ed448.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Container images and packages
 
 ### MySQL 8.0 and Python 3.11 container images
 Version boundary: Deprecated in 10.2
@@ -90,21 +92,14 @@ Version boundary: Changed in 10.0
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Podman management and Quadlet
+### Podman test package repository
+Version boundary: Deprecated in 10.0
 
-### Podman connections and farms
-Version boundary: Changed in 10.0
-
-Podman writes CLI-managed connections and farms to `podman.connections.json`. It still reads manually defined `[engine.service_destinations]` and `[farms]` entries in `containers.conf`, but `podman system connection rm` cannot delete entries from that file.
+`podman-tests` is deprecated in AppStream and is available from CodeReady Linux Builder (CRB).
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Single-pod inspection output
-Version boundary: Changed in 10.0
-
-`podman pod inspect` always returns a JSON array, including when inspecting one pod. Update scripts that expect a top-level object for a single pod.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+## Quadlet and OCI artifacts
 
 ### Quadlet keys and dependency names
 Version boundary: Added in 10.1
@@ -132,9 +127,9 @@ Exec=sleep infinity
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### TOML formatter in the podman system role
+### OCI artifacts in Podman
 Version boundary: Added in 10.1
 
-Set `podman_use_new_toml_formatter: true` to opt in to a formatter that can generate TOML tables and inline tables for Podman configuration. The role keeps the old formatter by default.
+The `podman artifact` CLI is a Technology Preview. Podman 5.6 adds `podman artifact extract` and allows artifacts to be mounted with `--mount type=artifact`. The Libpod API can list artifacts at `GET /libpod/artifacts/json` and add or append to an artifact with a tar request body at `POST /libpod/artifacts/add`.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>

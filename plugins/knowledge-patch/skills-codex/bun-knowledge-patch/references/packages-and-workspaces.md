@@ -1,37 +1,6 @@
 # Packages and workspaces
 
-- [Lockfiles and installation layouts](#lockfiles-and-installation-layouts)
-- [Workspaces and catalogs](#workspaces-and-catalogs)
-- [Dependency selection and updates](#dependency-selection-and-updates)
-- [Dependency sources and patches](#dependency-sources-and-patches)
-- [Lifecycle scripts and security](#lifecycle-scripts-and-security)
-- [Registries and publishing](#registries-and-publishing)
-- [Package commands and manifests](#package-commands-and-manifests)
-
-## Lockfiles and installation layouts
-
-### Text lockfile opt-in in `bunfig.toml`
-Version boundary: Added in Bun 1.1.40
-
-In Bun 1.1.40, set `install.saveTextLockfile` to make `bun install` write the text `bun.lock` format by default.
-
-```toml
-[install]
-saveTextLockfile = true
-```
-
-Source: <https://bun.sh/blog>
-
-### Importing the text lockfile
-Version boundary: Added in Bun 1.1.44
-
-Bun can read `bun.lock` through a JavaScript import, so scripts can inspect the lockfile directly.
-
-```js
-import lockfile from "./bun.lock";
-```
-
-Source: <https://bun.sh/blog>
+## Installing packages, linkers, and lockfiles
 
 ### Frozen lockfiles with dependency overrides
 Version boundary: Changed in Bun 1.2.8
@@ -40,10 +9,29 @@ Bun records even unused `package.json` overrides in the text lockfile and compar
 
 Source: <https://bun.sh/blog/bun-v1.2.8>
 
+### Workspace package linking in `bunfig.toml`
+Version boundary: Added in Bun 1.2.16
+
+Set `install.linkWorkspacePackages` to `false` to install workspace dependencies from the registry. It defaults to `true` for local linking, and explicit `workspace:*` dependencies still use the workspace package when the setting is disabled.
+
+```toml
+[install]
+linkWorkspacePackages = false
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.16>
+
 ### Isolated dependency installs
 Version boundary: Added in Bun 1.2.19
 
 Run `bun install --linker=isolated` to opt into a pnpm-style, symlinked `node_modules` layout.
+
+Source: <https://bun.sh/blog/bun-v1.2.19>
+
+### Workspace linking and exact versions in .npmrc
+Version boundary: Added in Bun 1.2.19
+
+`bun install` and `bun add` honor `link-workspace-packages` and `save-exact` in the project's `.npmrc`. Setting `save-exact=true` makes `bun add` save the exact version without a caret prefix.
 
 Source: <https://bun.sh/blog/bun-v1.2.19>
 
@@ -60,6 +48,25 @@ Version boundary: Added in Bun 1.2.23
 Run `bun install` in a pnpm project to migrate `pnpm-lock.yaml` to `bun.lock`, preserving resolved dependency versions, including workspace and `catalog:` dependencies. If the project has `pnpm-workspace.yaml`, Bun also writes a `workspaces` array to `package.json`.
 
 Source: <https://bun.sh/blog/bun-v1.2.23>
+
+### Target-specific optional dependencies
+Version boundary: Added in Bun 1.2.23
+
+Use `bun install --os linux --cpu arm64` to select platform-specific optional dependencies for another target. Repeat a flag to select multiple values, as in `bun install --os darwin --os linux --cpu x64`, or use `bun install --os '*' --cpu '*'` to include all supported targets.
+
+Source: <https://bun.sh/blog/bun-v1.2.23>
+
+### Workspace installs default to the isolated linker
+Version boundary: Changed in Bun 1.3
+
+When `package.json` defines `workspaces`, Bun defaults to isolated installs. Each package can access only its declared dependencies. To opt out, run `bun install --linker=hoisted` or set the linker in `bunfig.toml`.
+
+```toml
+[install]
+linker = "hoisted"
+```
+
+Source: <https://bun.sh/blog/bun-v1.3>
 
 ### Lockfile-only downloads
 Version boundary: Changed in Bun 1.3
@@ -90,12 +97,39 @@ Isolated installs symlink self-referencing workspace dependencies declared with 
 
 Source: <https://bun.sh/blog/bun-v1.3.1>
 
+### Default linker selection
+Version boundary: Changed in Bun 1.3.2
+
+`bun install` records `configVersion` in `bun.lock` or `bun.lockb`, using `1` for new projects and pnpm migrations and `0` for existing Bun lockfiles with no version and for npm or Yarn migrations. Only workspaces with version `1` default to isolated installs, and all other combinations default to hoisted installs unless overridden in `bunfig.toml` or with `--linker=isolated`.
+
+```toml
+# bunfig.toml
+[install]
+linker = "isolated"
+```
+
+Source: <https://bun.sh/blog/bun-v1.3.2>
+
 ### Optional peers in isolated installs
 Version boundary: Changed in Bun 1.3.2
 
 With the isolated linker, an optional peer dependency resolves to an installed package when one is available.
 
 Source: <https://bun.sh/blog/bun-v1.3.2>
+
+### Tarball symlinks during package installation
+Version boundary: Changed in Bun 1.3.6
+
+Tarball extraction during `bun install` rejects absolute symlink targets and relative symlink targets that would escape the extraction directory.
+
+Source: <https://bun.sh/blog/bun-v1.3.6>
+
+### Integrity checks for tarball dependencies
+Version boundary: Changed in Bun 1.3.10
+
+`bun install` now generates and verifies integrity hashes for GitHub and HTTPS tarball dependencies.
+
+Source: <https://bun.sh/blog/bun-v1.3.10>
 
 ### Streaming tarball extraction during installs
 Version boundary: Changed in Bun 1.3.13
@@ -118,6 +152,27 @@ Eligible packages are symlinked into the shared cache's `links/` directory. A pa
 
 Source: <https://bun.sh/blog/bun-v1.3.14>
 
+### Implicit optional peer dependencies
+Version boundary: Changed in Bun 1.3.14
+
+A package name listed only in `peerDependenciesMeta` now creates an implicit optional peer dependency with the range `"*"`.
+
+Source: <https://bun.sh/blog/bun-v1.3.14>
+
+### Deduplicate compatible locked versions
+Version boundary: Added in Bun 1.4.0
+
+`bun dedupe` merges duplicate versions in `bun.lock` when one version satisfies the relevant ranges and leaves `package.json` unchanged. `bun dedupe --check` fails the check when it finds duplicates.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Prune installed dependencies
+Version boundary: Added in Bun 1.4.0
+
+`bun prune` removes packages from `node_modules` when they are absent from `bun.lock`. Run `bun prune --production` after a build to remove dev dependencies too.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
 ### Shared store when opting into the isolated linker
 Version boundary: Changed in Bun 1.4.0
 
@@ -125,10 +180,31 @@ Selecting `bun install --linker=isolated` opts into the shared global virtual st
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
+### Lockfile versions 2 and 3
+Version boundary: Changed in Bun 1.4.0
+
+New `bun.lock` files use `lockfileVersion: 2`, which requires an integrity hash for npm tarballs outside the configured registry and rejects `/`, `\`, and `..` in git dependency entries. Bun still loads v0/v1 without those checks and `bun install` migrates them, while lockfiles using nested or version-scoped overrides use version 3 and require a Bun version that can read it.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Package configuration precedence
+Version boundary: Changed in Bun 1.4.0
+
+For the same key, the project's `bunfig.toml` takes precedence over any `.npmrc`.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
 ### Catalog and frozen-lockfile updates
 Version boundary: Changed in Bun 1.4.0
 
 Without package names, `bun update` rewrites the root `catalog` and `catalogs` while preserving workspace `catalog:` references, and a `--recursive` or `--filter` update touches the root catalog only if the root is selected. `--frozen-lockfile --lockfile-only` writes nothing, and overrides or catalog changes fail frozen installs.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Workspace ranges in downloaded packages
+Version boundary: Changed in Bun 1.4.0
+
+`workspace:` ranges resolve only in the root or workspace manifests and fail as unknown ranges in downloaded packages.
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
@@ -151,12 +227,49 @@ hoist = false
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
+### musl selection in npm installs
+Version boundary: Changed in Bun 1.4.0
+
+On musl-based Linux, the `bun` npm package tries the musl binary first, including on distributions other than Alpine. Its Linux optional dependencies declare `libc` so npm can select the right ABI.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Exit status when dependency manifests are unavailable
+Version boundary: Changed in Bun 1.4
+
+`bun outdated` and `bun update -i` report the fetch error and exit with status 1 when a dependency manifest cannot be fetched.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
 ### Suppressing the slow filesystem warning
 Version boundary: Added in Bun 1.4
 
 `BUN_DISABLE_SLOW_FILESYSTEM_WARNING=1 bun install` suppresses the slow filesystem notice.
 
 Source: <https://bun.sh/blog/bun-v1.4>
+
+### Native binary linking for nested packages and on Windows
+Version boundary: Changed in Bun 1.4
+
+The `nativeDependencies` postinstall shortcut also applies to nested copies of a package. On Windows, the package's `.bin` entry now redirects to the platform binary as it does on POSIX.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Self-contained workspace dependencies
+Version boundary: Added in Bun 1.4.1
+
+List workspace directories under `workspaces.selfContained` in the root `package.json` to give them self-contained `node_modules` directories. Bun also accepts `"installConfig": { "hoistingLimits": "workspaces" }` in the workspace's own manifest.
+
+```json
+{
+  "workspaces": {
+    "packages": ["apps/*"],
+    "selfContained": ["apps/desktop"]
+  }
+}
+```
+
+Source: <https://bun.sh/blog/bun-v1.4.1#self-contained-node-modules-for-workspace-packages>
 
 ### Offline installs
 Version boundary: Added in Bun 1.4.1
@@ -172,6 +285,13 @@ Version boundary: Added in Bun 1.4.1
 
 Source: <https://bun.sh/blog/bun-v1.4.1#bun-install-prefer-offline>
 
+### Wildcard dependencies on versionless or prerelease workspaces
+Version boundary: Changed in Bun 1.4.1
+
+A dependency such as `"pkg": "*"` can point to a local workspace with no `version` or a prerelease version without forcing resolution on every `bun install`. `bun prune` and `bun dedupe` now accept the resulting lockfile.
+
+Source: <https://bun.com/blog/bun-v1.4.1#bun-install>
+
 ### Tarball downloads without a lockfile
 Version boundary: Changed in Bun 1.4.3
 
@@ -186,7 +306,86 @@ Version boundary: Added in Bun 1.4.4
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
-## Workspaces and catalogs
+### Linux optional dependencies by libc
+Version boundary: Changed in Bun 1.4.4
+
+On Linux, `bun install` uses `"libc": ["glibc"]` or `"libc": ["musl"]` to select the matching optional native package. Existing lockfiles pick up the `libc` field when those packages are updated or the lockfile is regenerated.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Peer dependency version selection
+Version boundary: Changed in Bun 1.4.4
+
+A peer supplied by the project, workspace or an ancestor takes precedence even if it is outside the peer's range. Otherwise Bun tries to share a version that satisfies every dependent, preferring an installed version and then the newest registry version. If there is no version that satisfies all ranges, each dependent uses an installed version in its range when available and otherwise uses the shared version.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Deprecated package versions
+Version boundary: Changed in Bun 1.4.4
+
+`bun install` warns about deprecated packages and prefers non-deprecated versions when resolving a range. `bun add pkg` skips a deprecated `latest`. Versions in `bun.lock` stay pinned until `bun update`.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Flags from npm, Yarn and pnpm
+Version boundary: Changed in Bun 1.4.4
+
+`bun install`, `bun ci`, `bun add`, `bun remove` and `bun update` reject unknown flags and translate recognized equivalents. For example, `--immutable` maps to `--frozen-lockfile`, `--package-lock-only` to `--lockfile-only`, `--save-dev` to `--dev`, `--no-optional` and `--ignore-optional` to `--omit=optional`, and `--node-linker=isolated` to `--linker=isolated`. Recognized flags with no equivalent, such as `--network-timeout 100000`, are ignored along with their values.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Check for prunable packages
+Version boundary: Added in Bun 1.4.4
+
+`bun prune --check` previews removals without deleting packages and exits with status 1 if it would remove anything.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Native package binary shims on Windows ARM64
+Version boundary: Added in Bun 1.3.11
+
+Bun provides native Windows ARM64 `.bin` shims to launch executables exposed by installed packages.
+
+Source: <https://bun.sh/blog>
+
+### Importing the text lockfile
+Version boundary: Added in Bun 1.1.44
+
+Bun can read `bun.lock` through a JavaScript import, so scripts can inspect the lockfile directly.
+
+```js
+import lockfile from "./bun.lock";
+```
+
+Source: <https://bun.sh/blog>
+
+### Text lockfile opt-in in `bunfig.toml`
+Version boundary: Added in Bun 1.1.40
+
+In Bun 1.1.40, set `install.saveTextLockfile` to make `bun install` write the text `bun.lock` format by default.
+
+```toml
+[install]
+saveTextLockfile = true
+```
+
+Source: <https://bun.sh/blog>
+
+### Package fetching from the CLI
+Version boundary: Added in Bun 1.4.4
+
+Fetch packages with `bun pm fetch`.
+
+Source: <https://bun.sh/blog>
+
+## Managing dependencies, catalogs, and overrides
+
+### Dependency discovery from source files
+Version boundary: Added in Bun 1.2.3
+
+Run `bun install --analyze src/**/*.ts` to scan JavaScript or TypeScript imports and add missing packages to `package.json`.
+
+Source: <https://bun.sh/blog/bun-v1.2.3#new-bun-install-analyze>
 
 ### Overrides to differently named workspace packages
 Version boundary: Changed in Bun 1.2.5
@@ -210,18 +409,6 @@ Define shared versions in `workspaces.catalog` in the root `package.json` and us
 
 Source: <https://bun.sh/blog/bun-v1.2.14>
 
-### Workspace package linking in `bunfig.toml`
-Version boundary: Added in Bun 1.2.16
-
-Set `install.linkWorkspacePackages` to `false` to install workspace dependencies from the registry. It defaults to `true` for local linking, and explicit `workspace:*` dependencies still use the workspace package when the setting is disabled.
-
-```toml
-[install]
-linkWorkspacePackages = false
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.16>
-
 ### Catalog dependencies in `bun outdated`
 Version boundary: Added in Bun 1.2.16
 
@@ -236,10 +423,10 @@ When a package appears in multiple groups, Bun resolves it in descending priorit
 
 Source: <https://bun.sh/blog/bun-v1.2.19>
 
-### Workspace linking and exact versions in .npmrc
+### Trace installed dependencies with bun why
 Version boundary: Added in Bun 1.2.19
 
-`bun install` and `bun add` honor `link-workspace-packages` and `save-exact` in the project's `.npmrc`. Setting `save-exact=true` makes `bun add` save the exact version without a caret prefix.
+`bun why <package>` reports the dependency chain that led to a package being installed. A quoted glob such as `bun why "@types/*"` queries multiple packages, and `--depth` and `--top` control output verbosity.
 
 Source: <https://bun.sh/blog/bun-v1.2.19>
 
@@ -265,106 +452,12 @@ Run `bun outdated --recursive` or `bun update -i -r` across all workspaces, or u
 
 Source: <https://bun.sh/blog/bun-v1.2.20>
 
-### Run scripts across all workspaces
-Version boundary: Added in Bun 1.2.22
+### Git dependency resolution
+Version boundary: Changed in Bun 1.3.2
 
-Run `bun run --workspaces build` to run the `build` script from each workspace package's `package.json`.
+Bun can install GitHub shorthand such as `github:owner/repo#v1.2.3` and tagged URLs such as `git+https://github.com/owner/repo#v1.2.3` through HTTP tarballs. It also recognizes bare `owner/repo` and `owner/repo#branch` shorthands and resolves and records protocol variants such as `git+ssh` and `git+https` separately for the same repository.
 
-Source: <https://bun.sh/blog/bun-v1.2.22>
-
-### Run multiple package scripts
-Version boundary: Added in Bun 1.3.9
-
-`bun run --parallel` starts the selected scripts immediately, and `bun run --sequential` runs them one at a time in order. Both accept script-name globs and work with `--filter` and `--workspaces`, prefix output with the script name and applicable package name, and schedule scripts independently of workspace dependency order while preserving each script's `pre` and `post` hook order.
-
-```sh
-bun run --parallel build test
-bun run --parallel 'build:*'
-# Keep going after a failure, which stops the remaining scripts by default.
-bun run --parallel --no-exit-on-error --filter '*' test
-# Skip packages that lack the build script.
-bun run --sequential --workspaces --if-present build
-```
-
-Source: <https://bun.sh/blog/bun-v1.3.9>
-
-### Workspace filtering for dependency commands
-Version boundary: Added in Bun 1.4.0
-
-Target a workspace from the repository root with `bun add zod --filter api`, or use `--filter` with `bun remove` or `bun update`. In workspace filters, `web...` selects `web` and its dependencies, while `...web` selects workspaces that depend on `web`.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Adding a dependency through the default catalog
-Version boundary: Added in Bun 1.4.0
-
-`bun add react --catalog` records the package in the root catalog and writes `"catalog:"` as the dependency version in the workspace manifest. Plain `bun add` automatically uses an existing entry in the default catalog.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Workspace ranges in downloaded packages
-Version boundary: Changed in Bun 1.4.0
-
-`workspace:` ranges resolve only in the root or workspace manifests and fail as unknown ranges in downloaded packages.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Updates across multiple workspaces
-Version boundary: Changed in Bun 1.4.0
-
-`bun update --recursive` and `bun update --filter` update dependencies and write the `package.json` in every selected workspace. Both `bun update` and `bun outdated` accept repeated `--filter` flags, so you can combine positive patterns and exclude workspaces with `!`.
-
-```sh
-bun update --filter 'pkg-*' --filter '!pkg-c'
-```
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Self-contained workspace dependencies
-Version boundary: Added in Bun 1.4.1
-
-List workspace directories under `workspaces.selfContained` in the root `package.json` to give them self-contained `node_modules` directories. Bun also accepts `"installConfig": { "hoistingLimits": "workspaces" }` in the workspace's own manifest.
-
-```json
-{
-  "workspaces": {
-    "packages": ["apps/*"],
-    "selfContained": ["apps/desktop"]
-  }
-}
-```
-
-Source: <https://bun.sh/blog/bun-v1.4.1#self-contained-node-modules-for-workspace-packages>
-
-### Wildcard dependencies on versionless or prerelease workspaces
-Version boundary: Changed in Bun 1.4.1
-
-A dependency such as `"pkg": "*"` can point to a local workspace with no `version` or a prerelease version without forcing resolution on every `bun install`. `bun prune` and `bun dedupe` now accept the resulting lockfile.
-
-Source: <https://bun.com/blog/bun-v1.4.1#bun-install>
-
-## Dependency selection and updates
-
-### Dependency discovery from source files
-Version boundary: Added in Bun 1.2.3
-
-Run `bun install --analyze src/**/*.ts` to scan JavaScript or TypeScript imports and add missing packages to `package.json`.
-
-Source: <https://bun.sh/blog/bun-v1.2.3#new-bun-install-analyze>
-
-### Trace installed dependencies with bun why
-Version boundary: Added in Bun 1.2.19
-
-`bun why <package>` reports the dependency chain that led to a package being installed. A quoted glob such as `bun why "@types/*"` queries multiple packages, and `--depth` and `--top` control output verbosity.
-
-Source: <https://bun.sh/blog/bun-v1.2.19>
-
-### Target-specific optional dependencies
-Version boundary: Added in Bun 1.2.23
-
-Use `bun install --os linux --cpu arm64` to select platform-specific optional dependencies for another target. Repeat a flag to select multiple values, as in `bun install --os darwin --os linux --cpu x64`, or use `bun install --os '*' --cpu '*'` to include all supported targets.
-
-Source: <https://bun.sh/blog/bun-v1.2.23>
+Source: <https://bun.sh/blog/bun-v1.3.2>
 
 ### Interactive dependency updates
 Version boundary: Changed in Bun 1.3.2
@@ -373,24 +466,22 @@ Version boundary: Changed in Bun 1.3.2
 
 Source: <https://bun.sh/blog/bun-v1.3.2>
 
-### Implicit optional peer dependencies
+### Scoped packages in `bunx`
 Version boundary: Changed in Bun 1.3.14
 
-A package name listed only in `peerDependenciesMeta` now creates an implicit optional peer dependency with the range `"*"`.
+`bunx @scope/name` no longer runs an unrelated executable from `PATH` when it matches the unscoped name inferred from the package.
 
 Source: <https://bun.sh/blog/bun-v1.3.14>
 
-### Deduplicate compatible locked versions
+### Compare package contents with `bun pm diff`
 Version boundary: Added in Bun 1.4.0
 
-`bun dedupe` merges duplicate versions in `bun.lock` when one version satisfies the relevant ranges and leaves `package.json` unchanged. `bun dedupe --check` fails the check when it finds duplicates.
+A package name alone compares the locked version with the latest release, and the summary flags new install scripts and imports of `child_process`, `fs`, `net`, or `vm`. You can also compare two published versions or a local directory with a published version, with an optional file glob.
 
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Prune installed dependencies
-Version boundary: Added in Bun 1.4.0
-
-`bun prune` removes packages from `node_modules` when they are absent from `bun.lock`. Run `bun prune --production` after a build to remove dev dependencies too.
+```sh
+bun pm diff react-dom@18.2.0 18.3.1 '*.min.js'
+bun pm diff ./vendored-pkg pkg@2.1.0
+```
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
@@ -405,6 +496,20 @@ Source: <https://bun.sh/blog/bun-v1.4>
 Version boundary: Changed in Bun 1.4.0
 
 `bun update` now updates transitive dependencies. `bun update <name>` updates the package wherever it appears, and quoted patterns such as `bun update '@types/*' --latest` select multiple packages.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Workspace filtering for dependency commands
+Version boundary: Added in Bun 1.4.0
+
+Target a workspace from the repository root with `bun add zod --filter api`, or use `--filter` with `bun remove` or `bun update`. In workspace filters, `web...` selects `web` and its dependencies, while `...web` selects workspaces that depend on `web`.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Adding a dependency through the default catalog
+Version boundary: Added in Bun 1.4.0
+
+`bun add react --catalog` records the package in the root catalog and writes `"catalog:"` as the dependency version in the workspace manifest. Plain `bun add` automatically uses an existing entry in the default catalog.
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
@@ -424,17 +529,35 @@ Scope an override to a dependency's child with npm's nested form, Yarn's `a/b`, 
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-### musl selection in npm installs
+### Updates across multiple workspaces
 Version boundary: Changed in Bun 1.4.0
 
-On musl-based Linux, the `bun` npm package tries the musl binary first, including on distributions other than Alpine. Its Linux optional dependencies declare `libc` so npm can select the right ABI.
+`bun update --recursive` and `bun update --filter` update dependencies and write the `package.json` in every selected workspace. Both `bun update` and `bun outdated` accept repeated `--filter` flags, so you can combine positive patterns and exclude workspaces with `!`.
+
+```sh
+bun update --filter 'pkg-*' --filter '!pkg-c'
+```
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-### Exit status when dependency manifests are unavailable
+### Reapplying dependency patches on upgrade
+Version boundary: Changed in Bun 1.4.0
+
+The next install reapplies `patchedDependencies` in existing `node_modules` once. Shared install caches now distinguish patches using the entire patch file.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Patching Git and tarball dependencies
+Version boundary: Added in Bun 1.4
+
+`bun patch` supports dependencies installed from Git repositories and tarballs.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Dependencies from local Git repositories
 Version boundary: Changed in Bun 1.4
 
-`bun outdated` and `bun update -i` report the fetch error and exit with status 1 when a dependency manifest cannot be fetched.
+`bun install` resolves `git+file://` dependencies, such as a package declared with the specifier `git+file:///path/to/repository`.
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
@@ -459,24 +582,17 @@ Version boundary: Changed in Bun 1.4.0
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-### Linux optional dependencies by libc
-Version boundary: Changed in Bun 1.4.4
+### Local paths in `link:` dependencies
+Version boundary: Added in Bun 1.4.4
 
-On Linux, `bun install` uses `"libc": ["glibc"]` or `"libc": ["musl"]` to select the matching optional native package. Existing lockfiles pick up the `libc` field when those packages are updated or the lockfile is regenerated.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-### Peer dependency version selection
-Version boundary: Changed in Bun 1.4.4
-
-A peer supplied by the project, workspace or an ancestor takes precedence even if it is outside the peer's range. Otherwise Bun tries to share a version that satisfies every dependent, preferring an installed version and then the newest registry version. If there is no version that satisfies all ranges, each dependent uses an installed version in its range when available and otherwise uses the shared version.
+A dependency value such as `"link:./dir"` symlinks the directory into `node_modules`. The path is relative to the declaring `package.json` and requires no prior `bun link` registration.
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
-### Release-age units and per-version exclusions
-Version boundary: Changed in Bun 1.4.4
+### Package selection and lifecycle scripts in `bunx`
+Version boundary: Added in Bun 1.4.4
 
-`minimumReleaseAge` accepts durations with units and still interprets plain numbers as seconds. Use a `name@version` exclusion to exempt one release while keeping the age requirement for other versions of the package.
+`bunx --minimum-release-age <seconds>` applies the age requirement to packages it downloads. `bunx --trust` runs lifecycle scripts for the package and all its dependencies. Use `bunx --cwd <dir>` to run the tool from another directory or `bunx -p pkg cmd` to run `cmd` with `pkg`'s binaries first in `PATH`.
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
@@ -487,10 +603,10 @@ Version boundary: Added in Bun 1.4.4
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
-### Check for prunable packages
-Version boundary: Added in Bun 1.4.4
+### Dry runs for package operations
+Version boundary: Changed in Bun 1.4.4
 
-`bun prune --check` previews removals without deleting packages and exits with status 1 if it would remove anything.
+`--dry-run` prevents writes in `bun link`, `bun unlink`, `bun pm version`, `bun pm cache rm`, `bun pm trust`, `bun pm pkg` and `bun pm migrate`. A dry run of `bun install` also skips the project's lifecycle scripts.
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
@@ -501,51 +617,14 @@ Runtime auto-install honors versions pinned in `bun.lock` or `bun.lockb` and rea
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
-## Dependency sources and patches
+## Lifecycle scripts, registries, and dependency auditing
 
-### Git dependency resolution
-Version boundary: Changed in Bun 1.3.2
+### Publish tokens from the environment
+Version boundary: Added in Bun 1.2.5
 
-Bun can install GitHub shorthand such as `github:owner/repo#v1.2.3` and tagged URLs such as `git+https://github.com/owner/repo#v1.2.3` through HTTP tarballs. It also recognizes bare `owner/repo` and `owner/repo#branch` shorthands and resolves and records protocol variants such as `git+ssh` and `git+https` separately for the same repository.
+Set the `NPM_CONFIG_TOKEN` environment variable to authenticate `bun publish`, including when invoking it from CI.
 
-Source: <https://bun.sh/blog/bun-v1.3.2>
-
-### Integrity checks for tarball dependencies
-Version boundary: Changed in Bun 1.3.10
-
-`bun install` now generates and verifies integrity hashes for GitHub and HTTPS tarball dependencies.
-
-Source: <https://bun.sh/blog/bun-v1.3.10>
-
-### Reapplying dependency patches on upgrade
-Version boundary: Changed in Bun 1.4.0
-
-The next install reapplies `patchedDependencies` in existing `node_modules` once. Shared install caches now distinguish patches using the entire patch file.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Patching Git and tarball dependencies
-Version boundary: Added in Bun 1.4
-
-`bun patch` supports dependencies installed from Git repositories and tarballs.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Dependencies from local Git repositories
-Version boundary: Changed in Bun 1.4
-
-`bun install` resolves `git+file://` dependencies, such as a package declared with the specifier `git+file:///path/to/repository`.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Local paths in `link:` dependencies
-Version boundary: Added in Bun 1.4.4
-
-A dependency value such as `"link:./dir"` symlinks the directory into `node_modules`. The path is relative to the declaring `package.json` and requires no prior `bun link` registration.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-## Lifecycle scripts and security
+Source: <https://bun.sh/blog/bun-v1.2.5#npm-config-token-support-in-bun-publish>
 
 ### Postinstall scripts for trusted global packages
 Version boundary: Changed in Bun 1.2.12
@@ -553,6 +632,13 @@ Version boundary: Changed in Bun 1.2.12
 Globally installed packages can now run their `postinstall` scripts when explicitly allowed through `trustedDependencies`.
 
 Source: <https://bun.sh/blog/bun-v1.2.12>
+
+### Byte order marks in `.npmrc`
+Version boundary: Changed in Bun 1.2.13
+
+Bun handles byte order marks when reading `.npmrc`, including UTF-16 files with a BOM.
+
+Source: <https://bun.sh/blog/bun-v1.2.13>
 
 ### Proxy settings for `bun audit`
 Version boundary: Changed in Bun 1.2.17
@@ -591,12 +677,52 @@ When a configured package security scanner reports a `warn` finding, Bun prompts
 
 Source: <https://bun.sh/blog/bun-v1.3>
 
-### Lifecycle hook timeout arguments
-Version boundary: Changed in Bun 1.3.2
+### Registry email in .npmrc
+Version boundary: Added in Bun 1.3.1
 
-`beforeAll`, `beforeEach`, `afterAll`, and `afterEach` in `bun:test` accept an options object or a numeric timeout as the second argument after the callback.
+`bun install` reads and forwards a registry's `:email` from `.npmrc` for both default and scoped registries. Set it alongside the username and password or token when the registry requires an email.
 
-Source: <https://bun.sh/blog/bun-v1.3.2>
+```ini
+//registry.example.com/:email=user@example.com
+//registry.example.com/:_authToken=YOUR_TOKEN
+```
+
+Source: <https://bun.sh/blog/bun-v1.3.1>
+
+### Workspace dependencies in install security scans
+Version boundary: Changed in Bun 1.3.4
+
+The configured install security scanner now receives dependencies from workspace packages as part of the full dependency tree.
+
+Source: <https://bun.sh/blog/bun-v1.3.4>
+
+### Environment variable expansion in .npmrc
+Version boundary: Changed in Bun 1.3.5
+
+Bun expands `${VAR}` in unquoted, single-quoted, and double-quoted `.npmrc` values. For an undefined variable, `${VAR}` stays literal and `${VAR?}` expands to an empty string, as in `//registry.npmjs.org/:_authToken="${NPM_TOKEN?}"`.
+
+Source: <https://bun.sh/blog/bun-v1.3.5>
+
+### Lifecycle scripts for non-registry dependencies
+Version boundary: Changed in Bun 1.3.5
+
+Dependencies installed via `file:`, `link:`, `git:`, or `github:` now require an explicit `trustedDependencies` entry to run lifecycle scripts.
+
+Source: <https://bun.sh/blog/bun-v1.3.5>
+
+### Registry paths in npm auth token matching
+Version boundary: Changed in Bun 1.3.11
+
+Bun now considers the registry path as well as the hostname when matching auth tokens from `.npmrc`.
+
+Source: <https://bun.sh/blog/bun-v1.3.11>
+
+### Apply dependency audit fixes
+Version boundary: Added in Bun 1.4.0
+
+`bun audit fix` upgrades vulnerable packages to safe versions and installs them. Use `--dry-run` to preview changes or `--latest` to permit upgrades that require a new major version.
+
+Source: <https://bun.sh/blog/bun-v1.4>
 
 ### Per-package lifecycle script controls
 Version boundary: Added in Bun 1.3.2
@@ -612,34 +738,6 @@ In `package.json`, `nativeDependencies` tells Bun to link a package's platform-s
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-### Workspace dependencies in install security scans
-Version boundary: Changed in Bun 1.3.4
-
-The configured install security scanner now receives dependencies from workspace packages as part of the full dependency tree.
-
-Source: <https://bun.sh/blog/bun-v1.3.4>
-
-### Lifecycle scripts for non-registry dependencies
-Version boundary: Changed in Bun 1.3.5
-
-Dependencies installed via `file:`, `link:`, `git:`, or `github:` now require an explicit `trustedDependencies` entry to run lifecycle scripts.
-
-Source: <https://bun.sh/blog/bun-v1.3.5>
-
-### Tarball symlinks during package installation
-Version boundary: Changed in Bun 1.3.6
-
-Tarball extraction during `bun install` rejects absolute symlink targets and relative symlink targets that would escape the extraction directory.
-
-Source: <https://bun.sh/blog/bun-v1.3.6>
-
-### Apply dependency audit fixes
-Version boundary: Added in Bun 1.4.0
-
-`bun audit fix` upgrades vulnerable packages to safe versions and installs them. Use `--dry-run` to preview changes or `--latest` to permit upgrades that require a new major version.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
 ### Exact package names for lifecycle script trust
 Version boundary: Changed in Bun 1.4.0
 
@@ -647,138 +745,17 @@ Version boundary: Changed in Bun 1.4.0
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-### List dependencies allowed to run lifecycle scripts
-Version boundary: Added in Bun 1.4.0
-
-`bun pm ls --trusted` filters the tree to dependencies permitted to run lifecycle scripts by `trustedDependencies` or Bun's default trusted list. It can be combined with `--all`.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Native binary linking for nested packages and on Windows
-Version boundary: Changed in Bun 1.4
-
-The `nativeDependencies` postinstall shortcut also applies to nested copies of a package. On Windows, the package's `.bin` entry now redirects to the platform binary as it does on POSIX.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Package selection and lifecycle scripts in `bunx`
-Version boundary: Added in Bun 1.4.4
-
-`bunx --minimum-release-age <seconds>` applies the age requirement to packages it downloads. `bunx --trust` runs lifecycle scripts for the package and all its dependencies. Use `bunx --cwd <dir>` to run the tool from another directory or `bunx -p pkg cmd` to run `cmd` with `pkg`'s binaries first in `PATH`.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-## Registries and publishing
-
-### Custom output paths for package tarballs
-Version boundary: Added in Bun 1.2.4
-
-Use `bun pm pack --filename build/my-package.tgz` to set the output tarball path. The path is relative to the project root and can include subdirectories.
-
-Source: <https://bun.sh/blog/bun-v1.2.4#bun-pm-pack-filename>
-
-### Publish tokens from the environment
-Version boundary: Added in Bun 1.2.5
-
-Set the `NPM_CONFIG_TOKEN` environment variable to authenticate `bun publish`, including when invoking it from CI.
-
-Source: <https://bun.sh/blog/bun-v1.2.5#npm-config-token-support-in-bun-publish>
-
-### Nested exclusions in `bun pack`
-Version boundary: Changed in Bun 1.2.8
-
-An exclusion pattern can filter files or subdirectories inside an included directory.
-
-```sh
-bun pack --exclude "src/**/test/**" --include "src/**"
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.8>
-
-### Byte order marks in `.npmrc`
-Version boundary: Changed in Bun 1.2.13
-
-Bun handles byte order marks when reading `.npmrc`, including UTF-16 files with a BOM.
-
-Source: <https://bun.sh/blog/bun-v1.2.13>
-
-### Tarball filename on stdout
-Version boundary: Added in Bun 1.2.19
-
-`bun pm pack --quiet` prints only the resulting tarball's filename to stdout so scripts can capture it directly.
-
-Source: <https://bun.sh/blog/bun-v1.2.19>
-
-### Registry email in .npmrc
-Version boundary: Added in Bun 1.3.1
-
-`bun install` reads and forwards a registry's `:email` from `.npmrc` for both default and scoped registries. Set it alongside the username and password or token when the registry requires an email.
-
-```ini
-//registry.example.com/:email=user@example.com
-//registry.example.com/:_authToken=YOUR_TOKEN
-```
-
-Source: <https://bun.sh/blog/bun-v1.3.1>
-
-### Executables in package tarballs
-Version boundary: Changed in Bun 1.3.1
-
-`bun pm pack` always includes files and directories declared in `bin` and `directories.bin`, even when omitted from `files`. Paths listed in both places appear only once.
-
-Source: <https://bun.sh/blog/bun-v1.3.1>
-
-### Environment variable expansion in .npmrc
-Version boundary: Changed in Bun 1.3.5
-
-Bun expands `${VAR}` in unquoted, single-quoted, and double-quoted `.npmrc` values. For an undefined variable, `${VAR}` stays literal and `${VAR?}` expands to an empty string, as in `//registry.npmjs.org/:_authToken="${NPM_TOKEN?}"`.
-
-Source: <https://bun.sh/blog/bun-v1.3.5>
-
-### Manifest changes from pack hooks
-Version boundary: Changed in Bun 1.3.7
-
-`bun pm pack` re-reads `package.json` after running `prepack`, `prepare`, and `prepublishOnly`, so changes those scripts make to the manifest are reflected in the tarball.
-
-Source: <https://bun.sh/blog/bun-v1.3.7>
-
-### Registry paths in npm auth token matching
-Version boundary: Changed in Bun 1.3.11
-
-Bun now considers the registry path as well as the hostname when matching auth tokens from `.npmrc`.
-
-Source: <https://bun.sh/blog/bun-v1.3.11>
-
-### Package names and versions changed by lifecycle hooks
-Version boundary: Changed in Bun 1.3.11
-
-When `prepublishOnly`, `prepack`, or `prepare` changes the `name` or `version` in `package.json`, `bun pack` uses the updated values in the tarball filename and `bun publish` uses them in the registry metadata.
-
-Source: <https://bun.sh/blog/bun-v1.3.11>
-
-### README metadata from `bun publish`
-Version boundary: Changed in Bun 1.3.14
-
-Workspace and tarball publishes now populate the registry's `readme` and `readmeFilename` metadata from the first `README` or `README.*` file, matched case-insensitively. A `readme` field in `package.json` takes precedence.
-
-Source: <https://bun.sh/blog/bun-v1.3.14>
-
-### Compare package contents with `bun pm diff`
-Version boundary: Added in Bun 1.4.0
-
-A package name alone compares the locked version with the latest release, and the summary flags new install scripts and imports of `child_process`, `fs`, `net`, or `vm`. You can also compare two published versions or a local directory with a published version, with an optional file glob.
-
-```sh
-bun pm diff react-dom@18.2.0 18.3.1 '*.min.js'
-bun pm diff ./vendored-pkg pkg@2.1.0
-```
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
 ### `.npmrc` credentials for registries configured in `bunfig.toml`
 Version boundary: Changed in Bun 1.4.0
 
 Registry settings present only in `.npmrc`, such as `//host/:_authToken`, also apply to registries declared in `bunfig.toml`.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### List dependencies allowed to run lifecycle scripts
+Version boundary: Added in Bun 1.4.0
+
+`bun pm ls --trusted` filters the tree to dependencies permitted to run lifecycle scripts by `trustedDependencies` or Bun's default trusted list. It can be combined with `--all`.
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
@@ -796,10 +773,10 @@ When `XDG_CONFIG_HOME` is set and `$XDG_CONFIG_HOME/.npmrc` is absent, `bun inst
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-### Publishing multiple workspaces
-Version boundary: Added in Bun 1.4.4
+### Release-age units and per-version exclusions
+Version boundary: Changed in Bun 1.4.4
 
-Use `bun publish --recursive` for workspace publishing, or `bun publish --filter "@acme/*"` to select matching workspaces. Bun packs all selected packages before publishing any and skips private packages and versions already on the registry, so a failed run can be retried.
+`minimumReleaseAge` accepts durations with units and still interprets plain numbers as seconds. Use a `name@version` exclusion to exempt one release while keeping the age requirement for other versions of the package.
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
@@ -810,21 +787,7 @@ Version boundary: Added in Bun 1.4.4
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
-### Publishing tags, registries and provenance
-Version boundary: Changed in Bun 1.4.4
-
-A prerelease package version requires `--tag` or `publishConfig.tag`. Set `publishConfig.registry` or `publishConfig["@scope:registry"]` to choose the publication registry. Requests for provenance through `--provenance`, `publishConfig.provenance` or `NPM_CONFIG_PROVENANCE` now raise an error.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-### Workspace dependencies in packed packages
-Version boundary: Changed in Bun 1.4.4
-
-`workspace:*` can refer to the root package during install, pack and publish. When packing or publishing, Bun resolves `workspace:` and `catalog:` versions from the `package.json` files, including catalog entries that point to another workspace.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-## Package commands and manifests
+## Manifests, scripts, and project setup
 
 ### JSONC in package manifests
 Version boundary: Added in Bun 1.2
@@ -846,6 +809,27 @@ Version boundary: Added in Bun 1.2.15
 Use `bun pm view express@4.18.2` to inspect a specific version, `bun pm view next property.path` to select a nested metadata field, or `bun pm view bun --json` for JSON output.
 
 Source: <https://bun.sh/blog/bun-v1.2.15>
+
+### Cursor rules in `bun init`
+Version boundary: Added in Bun 1.2.15
+
+`bun init` detects when you're using Cursor and adds a rule that guides its agent to use Bun's CLI and APIs.
+
+Source: <https://bun.sh/blog/bun-v1.2.15>
+
+### Package metadata command rename
+Version boundary: Changed in Bun 1.2.17
+
+Use `bun info` to query registry package metadata. `bun pm view` still works as an alias.
+
+Source: <https://bun.sh/blog/bun-v1.2.17>
+
+### Claude Code instructions in `bun init`
+Version boundary: Added in Bun 1.2.17
+
+`bun init` generates `CLAUDE.md` when it detects the `claude` CLI on `PATH` and, when Cursor is also in use, symlinks the Cursor rule under `.cursor/rules/` to that file. Set `BUN_AGENT_RULE_DISABLED` or `CLAUDE_CODE_AGENT_RULE_DISABLED` to disable this behavior.
+
+Source: <https://bun.sh/blog/bun-v1.2.17>
 
 ### Set the package version with bun pm version
 Version boundary: Added in Bun 1.2.18
@@ -874,19 +858,35 @@ bun pm pkg delete 'contributors[0]'
 
 Source: <https://bun.sh/blog/bun-v1.2.19>
 
+### Run scripts across all workspaces
+Version boundary: Added in Bun 1.2.22
+
+Run `bun run --workspaces build` to run the `build` script from each workspace package's `package.json`.
+
+Source: <https://bun.sh/blog/bun-v1.2.22>
+
+### Run multiple package scripts
+Version boundary: Added in Bun 1.3.9
+
+`bun run --parallel` starts the selected scripts immediately, and `bun run --sequential` runs them one at a time in order. Both accept script-name globs and work with `--filter` and `--workspaces`, prefix output with the script name and applicable package name, and schedule scripts independently of workspace dependency order while preserving each script's `pre` and `post` hook order.
+
+```sh
+bun run --parallel build test
+bun run --parallel 'build:*'
+# Keep going after a failure, which stops the remaining scripts by default.
+bun run --parallel --no-exit-on-error --filter '*' test
+# Skip packages that lack the build script.
+bun run --sequential --workspaces --if-present build
+```
+
+Source: <https://bun.sh/blog/bun-v1.3.9>
+
 ### Fallback for an invalid NODE executable
 Version boundary: Changed in Bun 1.3.11
 
 `bun run --filter` and `bun run --workspaces` use `NODE` only if it points to an executable. Otherwise Bun searches `PATH` or creates its own `node` symlink.
 
 Source: <https://bun.sh/blog/bun-v1.3.11>
-
-### Native package binary shims on Windows ARM64
-Version boundary: Added in Bun 1.3.11
-
-Bun provides native Windows ARM64 `.bin` shims to launch executables exposed by installed packages.
-
-Source: <https://bun.sh/blog>
 
 ### `--elide-lines` in non-interactive output
 Version boundary: Changed in Bun 1.3.12
@@ -895,45 +895,17 @@ Bun silently ignores `--elide-lines` when stdout is not a TTY, so the same comma
 
 Source: <https://bun.sh/blog/bun-v1.3.12>
 
-### Scoped packages in `bunx`
-Version boundary: Changed in Bun 1.3.14
-
-`bunx @scope/name` no longer runs an unrelated executable from `PATH` when it matches the unscoped name inferred from the package.
-
-Source: <https://bun.sh/blog/bun-v1.3.14>
-
-### Package configuration precedence
+### Defaults for `bun init` in new projects and CI
 Version boundary: Changed in Bun 1.4.0
 
-For the same key, the project's `bunfig.toml` takes precedence over any `.npmrc`.
+`bun init` generates projects with a TypeScript `^7` dependency. When stdin is not a TTY, it behaves like `bun init -y`.
 
 Source: <https://bun.sh/blog/bun-v1.4>
-
-### Package manifest extensions
-Version boundary: Added in Bun 1.4.4
-
-Set `packageExtensions` in the root `package.json` to supply a dependency that a third-party package uses but fails to declare. This lets that package resolve the dependency with the isolated linker.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
 
 ### Environment files for package commands
 Version boundary: Added in Bun 1.4.4
 
 Every package manager command honors `--env-file <file>`, `--no-env-file` and `env = false` in `bunfig.toml`.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-### Flags from npm, Yarn and pnpm
-Version boundary: Changed in Bun 1.4.4
-
-`bun install`, `bun ci`, `bun add`, `bun remove` and `bun update` reject unknown flags and translate recognized equivalents. For example, `--immutable` maps to `--frozen-lockfile`, `--package-lock-only` to `--lockfile-only`, `--save-dev` to `--dev`, `--no-optional` and `--ignore-optional` to `--omit=optional`, and `--node-linker=isolated` to `--linker=isolated`. Recognized flags with no equivalent, such as `--network-timeout 100000`, are ignored along with their values.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-### Dry runs for package operations
-Version boundary: Changed in Bun 1.4.4
-
-`--dry-run` prevents writes in `bun link`, `bun unlink`, `bun pm version`, `bun pm cache rm`, `bun pm trust`, `bun pm pkg` and `bun pm migrate`. A dry run of `bun install` also skips the project's lifecycle scripts.
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
@@ -945,5 +917,95 @@ Version boundary: Added in Bun 1.4.4
 ```sh
 bun pm pkg set 'keywords[]=cli'
 ```
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Local template creation
+Version boundary: Changed in Bun 1.4.4
+
+`bun create <local-template> <dir>` merges into an existing directory, lists conflicts and requires `--force` to overwrite files. `--ignore-scripts` skips template scripts, and `ignoreScripts = true` in `bunfig.toml` or `ignore-scripts=true` in `.npmrc` skips the template's preinstall and postinstall tasks.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+## Packing and publishing
+
+### Custom output paths for package tarballs
+Version boundary: Added in Bun 1.2.4
+
+Use `bun pm pack --filename build/my-package.tgz` to set the output tarball path. The path is relative to the project root and can include subdirectories.
+
+Source: <https://bun.sh/blog/bun-v1.2.4#bun-pm-pack-filename>
+
+### Nested exclusions in `bun pack`
+Version boundary: Changed in Bun 1.2.8
+
+An exclusion pattern can filter files or subdirectories inside an included directory.
+
+```sh
+bun pack --exclude "src/**/test/**" --include "src/**"
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.8>
+
+### Tarball filename on stdout
+Version boundary: Added in Bun 1.2.19
+
+`bun pm pack --quiet` prints only the resulting tarball's filename to stdout so scripts can capture it directly.
+
+Source: <https://bun.sh/blog/bun-v1.2.19>
+
+### Executables in package tarballs
+Version boundary: Changed in Bun 1.3.1
+
+`bun pm pack` always includes files and directories declared in `bin` and `directories.bin`, even when omitted from `files`. Paths listed in both places appear only once.
+
+Source: <https://bun.sh/blog/bun-v1.3.1>
+
+### Manifest changes from pack hooks
+Version boundary: Changed in Bun 1.3.7
+
+`bun pm pack` re-reads `package.json` after running `prepack`, `prepare`, and `prepublishOnly`, so changes those scripts make to the manifest are reflected in the tarball.
+
+Source: <https://bun.sh/blog/bun-v1.3.7>
+
+### Package names and versions changed by lifecycle hooks
+Version boundary: Changed in Bun 1.3.11
+
+When `prepublishOnly`, `prepack`, or `prepare` changes the `name` or `version` in `package.json`, `bun pack` uses the updated values in the tarball filename and `bun publish` uses them in the registry metadata.
+
+Source: <https://bun.sh/blog/bun-v1.3.11>
+
+### README metadata from `bun publish`
+Version boundary: Changed in Bun 1.3.14
+
+Workspace and tarball publishes now populate the registry's `readme` and `readmeFilename` metadata from the first `README` or `README.*` file, matched case-insensitively. A `readme` field in `package.json` takes precedence.
+
+Source: <https://bun.sh/blog/bun-v1.3.14>
+
+### Publishing multiple workspaces
+Version boundary: Added in Bun 1.4.4
+
+Use `bun publish --recursive` for workspace publishing, or `bun publish --filter "@acme/*"` to select matching workspaces. Bun packs all selected packages before publishing any and skips private packages and versions already on the registry, so a failed run can be retried.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Package manifest extensions
+Version boundary: Added in Bun 1.4.4
+
+Set `packageExtensions` in the root `package.json` to supply a dependency that a third-party package uses but fails to declare. This lets that package resolve the dependency with the isolated linker.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Publishing tags, registries and provenance
+Version boundary: Changed in Bun 1.4.4
+
+A prerelease package version requires `--tag` or `publishConfig.tag`. Set `publishConfig.registry` or `publishConfig["@scope:registry"]` to choose the publication registry. Requests for provenance through `--provenance`, `publishConfig.provenance` or `NPM_CONFIG_PROVENANCE` now raise an error.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Workspace dependencies in packed packages
+Version boundary: Changed in Bun 1.4.4
+
+`workspace:*` can refer to the root package during install, pack and publish. When packing or publishing, Bun resolves `workspace:` and `catalog:` versions from the `package.json` files, including catalog entries that point to another workspace.
 
 Source: <https://bun.com/blog/bun-v1.4.4>

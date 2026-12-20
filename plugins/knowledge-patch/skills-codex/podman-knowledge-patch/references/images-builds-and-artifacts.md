@@ -1,6 +1,6 @@
 # Images, builds, and artifacts
 
-## Image builds
+## Build images
 
 ### Squashing builds with layers disabled
 Version boundary: Changed in 5.2.0
@@ -65,7 +65,7 @@ For remote image builds, the Podman service uses the server-configured temporary
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.1>
 
-## Image pulls, pushes, and transfers
+## List, import, and transfer images
 
 ### Partial pulls of chunked images
 Version boundary: Changed in 5.4.0
@@ -109,6 +109,20 @@ Version boundary: Changed in 6.1.0
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
 
+### Tar extraction outside the destination
+Version boundary: Changed in 6.1.1
+
+Podman fixes CVE-2026-17106, which could let a crafted tar archive write outside the extraction directory.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.1>
+
+### Host file protection during image and volume imports
+Version boundary: Changed in 5.8.7 and 6.1.2
+
+Podman fixes CVE-2025-11395 in `podman load` and `podman volume import`. Importing a crafted image or volume archive could overwrite files on the host.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.7>, <https://github.com/podman-container-tools/podman/releases/tag/v6.1.2>
+
 ### Single-platform image pushes
 Version boundary: Added in 6.2.0
 
@@ -123,44 +137,7 @@ Set `--compression-format` and `--compression-level` on `podman image scp` to co
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-## Registry access, trust, and image signing
-
-### Registry credentials and certificate settings
-Version boundary: Added in 5.7.0
-
-`podman run` and `podman create` accept `--creds` and `--cert-dir` for registry image pulls. For VM image pulls, `podman machine init --tls-verify` controls whether the registry must present a trusted TLS certificate and defaults to `true`.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
-
-### Optional Sequoia-PGP image signing
-Version boundary: Added in 5.7.0
-
-Podman builds with optional Sequoia-PGP support can use `--sign-by-sq-fingerprint FINGERPRINT` to sign images with a Sequoia-PGP key.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
-
-### TLS details and image trust policy
-Version boundary: Added in 6.0.0
-
-Where supported, pass `--tls-details=./tls-details.yaml` to customize TLS settings with a file in the `containers-tls-details.yaml(5)` format. The `podman image trust` commands accept `--signature-policy`, which is mandatory for `podman image trust set`.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
-
-### Image digest and signature validation
-Version boundary: Changed in 5.8.10 and 6.2.0
-
-Podman fixes CVE-2026-111361 in container image digest and signature validation.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.10>, <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
-
-### Signing options on remote pushes
-Version boundary: Changed in 6.2.0
-
-The remote client now fails `podman push`, `podman artifact push`, and `podman manifest push` when passed `--sign-by` or `--sign-by-sigstore-private-key`. Earlier versions could complete the push unsigned.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
-
-## OCI artifacts
+## Manage OCI artifacts
 
 ### OCI artifact preview
 Version boundary: Added in 5.4.0
@@ -203,3 +180,40 @@ Version boundary: Added in 5.7.0
 Podman sets the `org.opencontainers.image.created` annotation by default on new artifacts, and `podman artifact list` shows their creation time. Use `podman artifact list --format '{{.VirtualSize}} {{.CreatedAt}}'` to get sizes in integer bytes and creation times as RFC3339 timestamps.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+## Registry access, trust, and signing
+
+### Registry credentials and certificate settings
+Version boundary: Added in 5.7.0
+
+`podman run` and `podman create` accept `--creds` and `--cert-dir` for registry image pulls. For VM image pulls, `podman machine init --tls-verify` controls whether the registry must present a trusted TLS certificate and defaults to `true`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### Optional Sequoia-PGP image signing
+Version boundary: Added in 5.7.0
+
+Podman builds with optional Sequoia-PGP support can use `--sign-by-sq-fingerprint FINGERPRINT` to sign images with a Sequoia-PGP key.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### TLS details and image trust policy
+Version boundary: Added in 6.0.0
+
+Where supported, pass `--tls-details=./tls-details.yaml` to customize TLS settings with a file in the `containers-tls-details.yaml(5)` format. The `podman image trust` commands accept `--signature-policy`, which is mandatory for `podman image trust set`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Image digest and signature validation
+Version boundary: Changed in 5.8.10 and 6.2.0
+
+Podman fixes CVE-2026-111361 in container image digest and signature validation.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.10>, <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Signing options on remote pushes
+Version boundary: Changed in 6.2.0
+
+The remote client now fails `podman push`, `podman artifact push`, and `podman manifest push` when passed `--sign-by` or `--sign-by-sigstore-private-key`. Earlier versions could complete the push unsigned.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>

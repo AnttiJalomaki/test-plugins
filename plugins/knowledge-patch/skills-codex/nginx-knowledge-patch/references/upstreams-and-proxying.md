@@ -1,6 +1,50 @@
 # Upstreams and proxying
 
-## Upstream selection, affinity, and discovery
+## Proxy versions and connection reuse
+
+### Upstream keepalive and HTTP proxy defaults
+Version boundary: Changed in 1.29.7
+
+Upstream keepalive is enabled by default, and the upstream `keepalive` directive accepts the `local` parameter. The HTTP proxy now defaults to `proxy_http_version 1.1` and no longer sends the `Connection` proxy header by default.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Upstream keepalive cache sharing
+Version boundary: Changed in 1.29.7
+
+The default `keepalive 32 local;` caches up to 32 idle connections per worker and keeps reuse within each location. An explicit `keepalive 32;` allows reuse across locations for matching upstream addresses, `keepalive 0;` disables caching, and a non-default balancer can now be declared after `keepalive`.
+
+Source: <https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive>
+
+### HTTP/2 to proxied upstreams
+Version boundary: Added in 1.29.4
+
+`ngx_http_proxy_module` can use HTTP/2 when communicating with upstream servers.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### HTTP/2 backend connection reuse with proxy body directives
+Version boundary: Changed in 1.30.1
+
+1.30.1 fixes a case where HTTP/2 backend connections could fail to be cached when using `proxy_set_body` or `proxy_pass_request_body`.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### HTTP/0.9 responses from upstreams
+Version boundary: Changed in freenginx 1.29.1
+
+The proxy rejects HTTP/0.9 upstream responses as invalid by default. `proxy_allow_http09` allows the proxy to process them.
+
+Source: nginx-freenginx-1.29.1-freenginx-changelog.md
+
+### Interim responses from upstreams
+Version boundary: Changed in freenginx 1.29.1
+
+The proxy ignores interim `1xx` responses from proxied servers.
+
+Source: nginx-freenginx-1.29.1-freenginx-changelog.md
+
+## Discovery, balancing, and failure handling
 
 ### DNS SRV discovery for upstreams
 Version boundary: Changed in 1.27.3
@@ -17,6 +61,41 @@ upstream backend {
 
 Source: <https://nginx.org/en/docs/http/ngx_http_upstream_module.html#server>
 
+### State files for dynamically managed upstreams
+Version boundary: Added in 1.9.7
+
+On the commercial subscription, `state /var/lib/nginx/state/servers.conf;` stores the server list and parameters for an API-managed upstream and cannot appear alongside `server` directives in that group. You should avoid editing the file directly, and changes made during a reload or binary upgrade can be lost.
+
+Source: <https://nginx.org/en/docs/http/ngx_http_upstream_module.html#state>
+
+### Response-time upstream balancing
+Version boundary: Added in 1.31.0
+
+Use `least_time` in an `upstream` block to select backends based on response time.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Empty upstream hash keys
+Version boundary: Changed in 1.17.1
+
+An empty key in an upstream `hash` directive triggers round-robin balancing. With `hash $http_x_route;`, this applies when the `X-Route` request header is absent.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Recovery when all upstream servers are unavailable
+Version boundary: Changed in 1.11.5
+
+When an upstream has no available servers, NGINX keeps their failure counts and waits for `fail_timeout` to expire.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### Sticky upstream module build flag
+Version boundary: Changed in 1.31.0
+
+Use `--without-http_upstream_sticky_module` to disable the sticky upstream module at build time. The previous flag, `--without-http_upstream_sticky`, is deprecated.
+
+Source: <https://nginx.org/en/CHANGES>
+
 ### HTTP upstream session affinity
 Version boundary: Added in 1.29.6
 
@@ -30,20 +109,6 @@ Version boundary: Changed in 1.29.6
 `sticky route $cookie_route;` matches the first nonempty route variable to the upstream server's `route=` value. To learn affinities from an application cookie, use `sticky learn create=$upstream_cookie_session lookup=$cookie_session zone=client_sessions:1m;` in the upstream, where `create` reads the response cookie and `lookup` reads it from later requests, with a commercial subscription required to synchronize the session zone using `sync`.
 
 Source: <https://nginx.org/en/docs/http/ngx_http_upstream_module.html#sticky>
-
-### Response-time upstream balancing
-Version boundary: Added in 1.31.0
-
-Use `least_time` in an `upstream` block to select backends based on response time.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### State files for dynamically managed upstreams
-Version boundary: Added in 1.9.7
-
-On the commercial subscription, `state /var/lib/nginx/state/servers.conf;` stores the server list and parameters for an API-managed upstream and cannot appear alongside `server` directives in that group. You should avoid editing the file directly, and changes made during a reload or binary upgrade can be lost.
-
-Source: <https://nginx.org/en/docs/http/ngx_http_upstream_module.html#state>
 
 ### Upstream queue limits and failures
 Version boundary: Added in 1.5.12
@@ -63,143 +128,6 @@ proxy_ssl_name $upstream_last_server_name;
 ```
 
 Source: <https://nginx.org/en/docs/http/ngx_http_upstream_module.html#variables>
-
-### Empty upstream hash keys
-Version boundary: Changed in 1.17.1
-
-An empty key in an upstream `hash` directive triggers round-robin balancing. With `hash $http_x_route;`, this applies when the `X-Route` request header is absent.
-
-Source: <https://nginx.org/en/CHANGES>
-
-## Connection reuse, retries, and upstream limits
-
-### Upstream keepalive cache sharing
-Version boundary: Changed in 1.29.7
-
-The default `keepalive 32 local;` caches up to 32 idle connections per worker and keeps reuse within each location. An explicit `keepalive 32;` allows reuse across locations for matching upstream addresses, `keepalive 0;` disables caching, and a non-default balancer can now be declared after `keepalive`.
-
-Source: <https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive>
-
-### HTTP/2 backend connection reuse with proxy body directives
-Version boundary: Changed in 1.30.1
-
-1.30.1 fixes a case where HTTP/2 backend connections could fail to be cached when using `proxy_set_body` or `proxy_pass_request_body`.
-
-Source: <https://nginx.org/en/CHANGES-1.30>
-
-### Upstream failure accounting when a retry is unavailable
-Version boundary: Changed in freenginx 1.29.5
-
-An upstream response with status `500`, `502`, `503`, `504`, or `429` now counts as a server failure if that status is listed in `proxy_next_upstream`, even when switching to another server is impossible.
-
-Source: nginx-freenginx-1.29.5-freenginx-changelog.md
-
-### Retries to the next gRPC upstream
-Version boundary: Changed in freenginx 1.29.6
-
-This release fixes cases where retrying a request on the next gRPC upstream server could fail to work correctly.
-
-Source: nginx-freenginx-1.29.6-freenginx-changelog.md
-
-### Upstream socket buffer sizes
-Version boundary: Added in 1.31.3
-
-The `proxy`, `fastcgi`, `grpc`, `scgi`, `uwsgi`, and `tunnel` directive families each add `_socket_sndbuf` and `_socket_rcvbuf` settings for the upstream socket. For example, `proxy_socket_rcvbuf 65536;` sets the proxy socket receive buffer.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Bracketed IPv6 addresses without ports
-Version boundary: Changed in 1.27.3
-
-`proxy_bind`, `fastcgi_bind`, `grpc_bind`, `memcached_bind`, `scgi_bind`, and `uwsgi_bind` accept a bracketed IPv6 address without a port, as in `proxy_bind [2001:db8::10];`. The HTTP real-IP module accepts the same form for the client address.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Variable upstream read limits
-Version boundary: Added in 1.27.0
-
-`proxy_limit_rate $backend_rate;` accepts a variable giving the upstream response read limit in bytes per second per request. The limit requires response buffering, and a value of `0` disables it.
-
-Source: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_limit_rate>
-
-### gRPC retries with buffered request bodies
-Version boundary: Changed in 1.29.7
-
-This release fixes a case where `ngx_http_grpc_module` could send an invalid HTTP/2 request when switching to the next upstream with a buffered request body.
-
-Source: <https://nginx.org/en/CHANGES-1.30>
-
-### Variable read limits for FastCGI, SCGI, and uWSGI
-Version boundary: Added in 1.27.0
-
-`fastcgi_limit_rate`, `scgi_limit_rate`, and `uwsgi_limit_rate` accept variables. For example, `fastcgi_limit_rate $backend_rate;` takes the FastCGI response read limit from `$backend_rate`.
-
-Source: <https://nginx.org/en/CHANGES-1.30>
-
-### Recovery when all upstream servers are unavailable
-Version boundary: Changed in 1.11.5
-
-When an upstream has no available servers, NGINX keeps their failure counts and waits for `fail_timeout` to expire.
-
-Source: <https://nginx.org/en/CHANGES-1.30>
-
-### Per-server upstream failure settings
-Version boundary: Changed in 0.5.0
-
-NGINX removed the module-level `max_fails` and `fail_timeout` directives with the `proxy_upstream_`, `fastcgi_upstream_`, and `memcached_upstream_` prefixes. Set these parameters on each upstream `server`, for example `server 127.0.0.1:8080 max_fails=3 fail_timeout=10s;` inside an `upstream` block.
-
-Source: <https://nginx.org/en/CHANGES-1.30>
-
-## Backend requests and headers
-
-### HTTP/2 to proxied upstreams
-Version boundary: Added in 1.29.4
-
-`ngx_http_proxy_module` can use HTTP/2 when communicating with upstream servers.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Streaming chunked uploads to HTTP/2 backends
-Version boundary: Added in 1.29.4
-
-An HTTP/1.1 chunked upload is buffered even with `proxy_request_buffering off` unless the upstream protocol is HTTP/1.1 or HTTP/2. For an HTTP/2 backend, set `proxy_http_version 2;` and include `ngx_http_v2_module` in the build.
-
-Source: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering> <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_http_version>
-
-### Combining `try_files` with `proxy_pass` that includes a URI
-Version boundary: Changed in 1.28.1
-
-1.28.1 fixes a worker crash that could occur when `try_files` and `proxy_pass` with a URI were used together.
-
-Source: nginx-1.28.1-changelog-stable-1.28.md
-
-### HTTP tunneling and proxy authentication
-Version boundary: Added in 1.31.0
-
-NGINX adds `ngx_http_tunnel_module` for HTTP tunneling. The `auth_basic`, `satisfy`, and `auth_delay` directives now support authentication to proxies.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Authority headers on backend requests
-Version boundary: Changed in 1.31.4
-
-NGINX always sends the `:authority` pseudo-header on HTTP/2 and gRPC requests to backends. It always sends the `Host` header on HTTP/1.1 requests to backends.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### FastCGI and uWSGI parameter name lengths
-Version boundary: Added in 1.31.5
-
-NGINX can send FastCGI and uWSGI parameters whose name length requires a multibyte encoding.
-
-Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.5>
-
-### Proxy content length while discarding a request body
-Version boundary: Changed in 1.31.9
-
-NGINX uses `Content-Length: 0` for the upstream request while discarding the client request body.
-
-Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
 
 ### Upstream access rule evaluation
 Version boundary: Added in 1.29.3
@@ -222,6 +150,50 @@ server {
 
 Source: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_allow_upstream> <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream>
 
+### Upstream failure accounting when a retry is unavailable
+Version boundary: Changed in freenginx 1.29.5
+
+An upstream response with status `500`, `502`, `503`, `504`, or `429` now counts as a server failure if that status is listed in `proxy_next_upstream`, even when switching to another server is impossible.
+
+Source: nginx-freenginx-1.29.5-freenginx-changelog.md
+
+### Per-server upstream failure settings
+Version boundary: Changed in 0.5.0
+
+NGINX removed the module-level `max_fails` and `fail_timeout` directives with the `proxy_upstream_`, `fastcgi_upstream_`, and `memcached_upstream_` prefixes. Set these parameters on each upstream `server`, for example `server 127.0.0.1:8080 max_fails=3 fail_timeout=10s;` inside an `upstream` block.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+## Requests to backends
+
+### Combining `try_files` with `proxy_pass` that includes a URI
+Version boundary: Changed in 1.28.1
+
+1.28.1 fixes a worker crash that could occur when `try_files` and `proxy_pass` with a URI were used together.
+
+Source: nginx-1.28.1-changelog-stable-1.28.md
+
+### Streaming chunked uploads to HTTP/2 backends
+Version boundary: Added in 1.29.4
+
+An HTTP/1.1 chunked upload is buffered even with `proxy_request_buffering off` unless the upstream protocol is HTTP/1.1 or HTTP/2. For an HTTP/2 backend, set `proxy_http_version 2;` and include `ngx_http_v2_module` in the build.
+
+Source: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering> <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_http_version>
+
+### Proxy content length while discarding a request body
+Version boundary: Changed in 1.31.9
+
+NGINX uses `Content-Length: 0` for the upstream request while discarding the client request body.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
+
+### Authority headers on backend requests
+Version boundary: Changed in 1.31.4
+
+NGINX always sends the `:authority` pseudo-header on HTTP/2 and gRPC requests to backends. It always sends the `Host` header on HTTP/1.1 requests to backends.
+
+Source: <https://nginx.org/en/CHANGES>
+
 ### Per-peer Host headers
 Version boundary: Added in 1.29.3
 
@@ -234,12 +206,47 @@ proxy_set_header Host $upstream_last_server_name;
 
 Source: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_dynamic>
 
+### Upstream socket buffer sizes
+Version boundary: Added in 1.31.3
+
+The `proxy`, `fastcgi`, `grpc`, `scgi`, `uwsgi`, and `tunnel` directive families each add `_socket_sndbuf` and `_socket_rcvbuf` settings for the upstream socket. For example, `proxy_socket_rcvbuf 65536;` sets the proxy socket receive buffer.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Bracketed IPv6 addresses without ports
+Version boundary: Changed in 1.27.3
+
+`proxy_bind`, `fastcgi_bind`, `grpc_bind`, `memcached_bind`, `scgi_bind`, and `uwsgi_bind` accept a bracketed IPv6 address without a port, as in `proxy_bind [2001:db8::10];`. The HTTP real-IP module accepts the same form for the client address.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### FastCGI and uWSGI parameter name lengths
+Version boundary: Added in 1.31.5
+
+NGINX can send FastCGI and uWSGI parameters whose name length requires a multibyte encoding.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.5>
+
 ### Chunked uploads to SCGI
 Version boundary: Changed in 1.29.6
 
 This release fixes a case where proxying a request with chunked transfer encoding to an SCGI backend could fail when `scgi_request_buffering` was used.
 
 Source: <https://nginx.org/en/CHANGES-1.30>
+
+### gRPC retries with buffered request bodies
+Version boundary: Changed in 1.29.7
+
+This release fixes a case where `ngx_http_grpc_module` could send an invalid HTTP/2 request when switching to the next upstream with a buffered request body.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### Retries to the next gRPC upstream
+Version boundary: Changed in freenginx 1.29.6
+
+This release fixes cases where retrying a request on the next gRPC upstream server could fail to work correctly.
+
+Source: nginx-freenginx-1.29.6-freenginx-changelog.md
 
 ### Variable paths for upstream Unix sockets
 Version boundary: Changed in 0.7.29
@@ -255,7 +262,30 @@ NGINX forwards FastCGI parameters whose values are empty. For example, `fastcgi_
 
 Source: <https://nginx.org/en/CHANGES-1.30>
 
-## Backend responses, trailers, and redirects
+### Conditional Memcached handlers
+Version boundary: Added in 0.6.23
+
+`memcached_pass` can be used inside an `if` block in a location.
+
+```nginx
+location /cache/ {
+    set $memcached_key $uri;
+    if ($request_method = GET) {
+        memcached_pass 127.0.0.1:11211;
+    }
+}
+```
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Memcached key escaping
+Version boundary: Changed in 0.6.8
+
+NGINX escapes percent signs in `$memcached_key` before sending the key to Memcached. Space escaping was added in 0.6.5.
+
+Source: <https://nginx.org/en/CHANGES>
+
+## Responses from backends
 
 ### Forwarding upstream response trailers
 Version boundary: Added in 1.27.2
@@ -271,10 +301,31 @@ proxy_pass_trailers on;
 
 Source: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass_trailers>
 
+### Variable upstream read limits
+Version boundary: Added in 1.27.0
+
+`proxy_limit_rate $backend_rate;` accepts a variable giving the upstream response read limit in bytes per second per request. The limit requires response buffering, and a value of `0` disables it.
+
+Source: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_limit_rate>
+
+### Variable read limits for FastCGI, SCGI, and uWSGI
+Version boundary: Added in 1.27.0
+
+`fastcgi_limit_rate`, `scgi_limit_rate`, and `uwsgi_limit_rate` accept variables. For example, `fastcgi_limit_rate $backend_rate;` takes the FastCGI response read limit from `$backend_rate`.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
 ### HTTP/2 backend response header and trailer limits
 Version boundary: Changed in 1.31.3
 
 `proxy_buffer_size` limits the size of HTTP/2 response headers and trailers in `ngx_http_proxy_v2_module`. `grpc_buffer_size` sets the corresponding limit in `ngx_http_grpc_module`.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Incomplete gRPC responses with `Content-Length`
+Version boundary: Changed in 1.31.4
+
+NGINX treats an incomplete gRPC response as malformed if it has a nonzero `Content-Length` header.
 
 Source: <https://nginx.org/en/CHANGES>
 
@@ -284,27 +335,6 @@ Version boundary: Changed in 1.30.1
 1.30.1 fixes incorrect transfer of proxied HTTP/0.9, SCGI, or uWSGI responses when the first line was only partially read.
 
 Source: <https://nginx.org/en/CHANGES-1.30>
-
-### Incomplete gRPC responses with `Content-Length`
-Version boundary: Changed in 1.31.4
-
-NGINX treats an incomplete gRPC response as malformed if it has a nonzero `Content-Length` header.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### HTTP/0.9 responses from upstreams
-Version boundary: Changed in freenginx 1.29.1
-
-The proxy rejects HTTP/0.9 upstream responses as invalid by default. `proxy_allow_http09` allows the proxy to process them.
-
-Source: nginx-freenginx-1.29.1-freenginx-changelog.md
-
-### Interim responses from upstreams
-Version boundary: Changed in freenginx 1.29.1
-
-The proxy ignores interim `1xx` responses from proxied servers.
-
-Source: nginx-freenginx-1.29.1-freenginx-changelog.md
 
 ### Duplicate chunked transfer coding in proxy responses
 Version boundary: Added in freenginx 1.29.1
@@ -334,14 +364,14 @@ Among internal redirects, `X-Accel-Redirect` changes the request method to `GET`
 
 Source: <https://nginx.org/en/CHANGES-1.30>
 
-## Response caching and Memcached
+## Response caching
 
-### Legacy proxy cache cleanup parameter
-Version boundary: Removed in 0.7.45
+### Disk cleanup after wildcard cache purges
+Version boundary: Added in 1.7.12
 
-The preliminary proxy cache dropped the `clean_time` parameter from `proxy_cache_path`. The same release added the `max_size` parameter.
+Wildcard purges on the commercial subscription remove matching entries from the cache, but their files remain until inactivity cleanup, a client access attempt, or removal by the cache purger. Enable the purger with `proxy_cache_path /data/nginx/cache keys_zone=cache_zone:10m purger=on;`.
 
-Source: <https://nginx.org/en/CHANGES-1.30>
+Source: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#purger> <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_cache_purge>
 
 ### Direct I/O for cached responses
 Version boundary: Changed in freenginx 1.29.0
@@ -364,36 +394,6 @@ The `stale-if-error` cache-control extension can now apply when a backend return
 
 Source: nginx-freenginx-1.29.5-freenginx-changelog.md
 
-### Conditional Memcached handlers
-Version boundary: Added in 0.6.23
-
-`memcached_pass` can be used inside an `if` block in a location.
-
-```nginx
-location /cache/ {
-    set $memcached_key $uri;
-    if ($request_method = GET) {
-        memcached_pass 127.0.0.1:11211;
-    }
-}
-```
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Memcached key escaping
-Version boundary: Changed in 0.6.8
-
-NGINX escapes percent signs in `$memcached_key` before sending the key to Memcached. Space escaping was added in 0.6.5.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Disk cleanup after wildcard cache purges
-Version boundary: Added in 1.7.12
-
-Wildcard purges on the commercial subscription remove matching entries from the cache, but their files remain until inactivity cleanup, a client access attempt, or removal by the cache purger. Enable the purger with `proxy_cache_path /data/nginx/cache keys_zone=cache_zone:10m purger=on;`.
-
-Source: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#purger> <https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_cache_purge>
-
 ### Stale cache behavior for upstream error statuses
 Version boundary: Changed in 1.19.3
 
@@ -405,5 +405,12 @@ Source: <https://nginx.org/en/CHANGES-1.30>
 Version boundary: Changed in 1.7.9
 
 NGINX only revalidates cached responses with status `200` or `206`.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### Legacy proxy cache cleanup parameter
+Version boundary: Removed in 0.7.45
+
+The preliminary proxy cache dropped the `clean_time` parameter from `proxy_cache_path`. The same release added the `max_size` parameter.
 
 Source: <https://nginx.org/en/CHANGES-1.30>

@@ -1,6 +1,64 @@
 # Packages, toolchains, and desktops
 
-## Package builds and toolchains
+## Package availability and co-installation
+
+### util-linux-extra command changes
+Version boundary: Changed in Debian 13 (trixie)
+
+The `util-linux-extra` package drops `mesg` and `write` and adds `exch` and `waitpid`.
+
+Source: debian-13-trixie-wiki.md
+
+### RTMP commands supplied by rtmpdump
+Version boundary: Removed in Debian 13.1
+
+`flvstreamer` no longer installs `rtmpsrv` or `rtmpsuck`. Both commands are supplied by `rtmpdump`.
+
+Source: <https://www.debian.org/News/2025/20250906>
+
+### Guix removed from stable
+Version boundary: Removed in Debian 13.1
+
+Debian removed the `guix` package from stable because of supportability and security issues.
+
+Source: <https://www.debian.org/News/2025/20250906>
+
+### rust-profiling-procmacros availability
+Version boundary: Removed in Debian 13.2
+
+Debian removed `rust-profiling-procmacros` from stable.
+
+Source: <https://www.debian.org/News/2025/20251115>
+
+### Multi-Arch co-installation
+Version boundary: Changed in Debian 13.5
+
+`nautilus-wipe` and `python-mapbox-earcut` drop `Multi-Arch: same`, so different architecture builds of each package are no longer co-installable.
+
+Source: <https://www.debian.org/News/2026/20260516>
+
+### dav4tbsync removed from stable
+Version boundary: Removed in Debian 13.5
+
+Debian removed `dav4tbsync` from stable because Thunderbird 140 supersedes it.
+
+Source: <https://www.debian.org/News/2026/20260516>
+
+### GNUstep SQL client co-installation
+Version boundary: Changed in Debian 13.6
+
+`gnustep-sqlclient` drops `Multi-Arch: same`, removing support for co-installing builds of the same package for different architectures.
+
+Source: <https://www.debian.org/News/2026/20260711>
+
+### libc++-18-dev co-installation failure
+Version boundary: unversioned, documented as of 2026-12-21
+
+Debian bug #1104177 reports a co-installation failure for `libc++-18-dev`. Debian also lists `libunwind-18-dev`, `libc++abi1-18`, `libc++abi-18-dev`, and `libunwind-18` under that bug.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+## Build tools, runtimes, and libraries
 
 ### Reproducible-build checks
 Version boundary: Added in Debian 13 (trixie)
@@ -34,20 +92,6 @@ Version boundary: Changed in Debian 13.1
 
 Source: <https://www.debian.org/News/2025/20250906>
 
-### debos requires systemd-resolved
-Version boundary: Changed in Debian 13.3
-
-`debos` moves `systemd-resolved` from `Recommends` to `Depends`, making it a required package dependency.
-
-Source: <https://www.debian.org/News/2026/20260110>
-
-### R gh response objects and pagination
-Version boundary: Changed in Debian 13.3
-
-The `gh` R package no longer exposes request headers in returned response objects. Pagination now carries the authentication context to subsequent requests.
-
-Source: <https://www.debian.org/News/2026/20260110>
-
 ### sbuild temporary directories for tests
 Version boundary: Changed in Debian 13.3
 
@@ -62,24 +106,31 @@ The `yorick-gy` source package now build-depends on the Multi-Arch-friendly `lib
 
 Source: <https://www.debian.org/News/2026/20260110>
 
-### policyd-rate-limit Python compatibility
-Version boundary: Changed in Debian 13.4
+### Debusine upload permissions and metadata validation
+Version boundary: Changed in Debian 13.6
 
-`policyd-rate-limit` now works with Python 3.12 and later.
+Debusine enforces file upload permissions and restricts who can create or delete artifact relations. It rejects unsafe paths in the checksum lists of `.dsc` and `.changes` files.
 
-Source: <https://www.debian.org/News/2026/20260314>
+Source: <https://www.debian.org/News/2026/20260711>
+
+### MATLAB bundled library filenames
+Version boundary: Changed in Debian 13.3
+
+`matlab-support` no longer renames MATLAB’s bundled Vulkan and FreeType libraries.
+
+Source: <https://www.debian.org/News/2026/20260110>
+
+### R gh response objects and pagination
+Version boundary: Changed in Debian 13.3
+
+The `gh` R package no longer exposes request headers in returned response objects. Pagination now carries the authentication context to subsequent requests.
+
+Source: <https://www.debian.org/News/2026/20260110>
 
 ### Ubuntu 26.10 in distro-info-data
 Version boundary: Added in Debian 13.5
 
 `distro-info-data` now includes Ubuntu 26.10, Stonking Stingray.
-
-Source: <https://www.debian.org/News/2026/20260516>
-
-### Multi-Arch co-installation
-Version boundary: Changed in Debian 13.5
-
-`nautilus-wipe` and `python-mapbox-earcut` drop `Multi-Arch: same`, so different architecture builds of each package are no longer co-installable.
 
 Source: <https://www.debian.org/News/2026/20260516>
 
@@ -97,20 +148,6 @@ Composer now accepts the new GitHub token format.
 
 Source: <https://www.debian.org/News/2026/20260711>
 
-### Debusine upload permissions and metadata validation
-Version boundary: Changed in Debian 13.6
-
-Debusine enforces file upload permissions and restricts who can create or delete artifact relations. It rejects unsafe paths in the checksum lists of `.dsc` and `.changes` files.
-
-Source: <https://www.debian.org/News/2026/20260711>
-
-### GNUstep SQL client co-installation
-Version boundary: Changed in Debian 13.6
-
-`gnustep-sqlclient` drops `Multi-Arch: same`, removing support for co-installing builds of the same package for different architectures.
-
-Source: <https://www.debian.org/News/2026/20260711>
-
 ### glibc word expansion on error
 Version boundary: Changed in Debian 13.8
 
@@ -118,79 +155,7 @@ When called with `WRDE_APPEND`, `wordexp()` preserves the existing word expansio
 
 Source: <https://www.debian.org/News/2026/20261121>
 
-## Applications and package availability
-
-### util-linux-extra command changes
-Version boundary: Changed in Debian 13 (trixie)
-
-The `util-linux-extra` package drops `mesg` and `write` and adds `exch` and `waitpid`.
-
-Source: debian-13-trixie-wiki.md
-
-### RTMP commands supplied by rtmpdump
-Version boundary: Removed in Debian 13.1
-
-`flvstreamer` no longer installs `rtmpsrv` or `rtmpsuck`. Both commands are supplied by `rtmpdump`.
-
-Source: <https://www.debian.org/News/2025/20250906>
-
-### Guix removed from stable
-Version boundary: Removed in Debian 13.1
-
-Debian removed the `guix` package from stable because of supportability and security issues.
-
-Source: <https://www.debian.org/News/2025/20250906>
-
-### StarDict network dictionary packaging
-Version boundary: Changed in Debian 13.2
-
-StarDict ships the network dictionary plugin separately in `stardict-plugin-network-dictionary`. It disables the `stardict_dictdotcn.so` plugin.
-
-Source: <https://www.debian.org/News/2025/20251115>
-
-### rust-profiling-procmacros availability
-Version boundary: Removed in Debian 13.2
-
-Debian removed `rust-profiling-procmacros` from stable.
-
-Source: <https://www.debian.org/News/2025/20251115>
-
-### Oversized PDF page sizes in pdftoraster
-Version boundary: Changed in Debian 13.3
-
-`pdftoraster` now clamps oversized page dimensions derived from the PDF `MediaBox`.
-
-Source: <https://www.debian.org/News/2026/20260110>
-
-### MATLAB bundled library filenames
-Version boundary: Changed in Debian 13.3
-
-`matlab-support` no longer renames MATLAB’s bundled Vulkan and FreeType libraries.
-
-Source: <https://www.debian.org/News/2026/20260110>
-
-### TexMaths rendering dependencies
-Version boundary: Changed in Debian 13.5
-
-The `libreoffice-texmaths` package now declares a dependency on the `dvipng`/`dvisvgm` rendering tools.
-
-Source: <https://www.debian.org/News/2026/20260516>
-
-### OSD Lyrics runtime dependency
-Version boundary: Changed in Debian 13.5
-
-`osdlyrics` now depends on `python3-pycurl` at runtime.
-
-Source: <https://www.debian.org/News/2026/20260516>
-
-### dav4tbsync removed from stable
-Version boundary: Removed in Debian 13.5
-
-Debian removed `dav4tbsync` from stable because Thunderbird 140 supersedes it.
-
-Source: <https://www.debian.org/News/2026/20260516>
-
-## Desktop environments, audio, and display
+## Desktop sessions and applications
 
 ### Hunspell dictionaries for Qt WebEngine
 Version boundary: Added in Debian 13 (trixie)
@@ -213,6 +178,20 @@ The packaged FluidSynth service defaults to a sample rate of 48,000 Hz and a buf
 
 Source: <https://www.debian.org/News/2025/20251115>
 
+### StarDict network dictionary packaging
+Version boundary: Changed in Debian 13.2
+
+StarDict ships the network dictionary plugin separately in `stardict-plugin-network-dictionary`. It disables the `stardict_dictdotcn.so` plugin.
+
+Source: <https://www.debian.org/News/2025/20251115>
+
+### Oversized PDF page sizes in pdftoraster
+Version boundary: Changed in Debian 13.3
+
+`pdftoraster` now clamps oversized page dimensions derived from the PDF `MediaBox`.
+
+Source: <https://www.debian.org/News/2026/20260110>
+
 ### qiv uses the X11 backend
 Version boundary: Changed in Debian 13.3
 
@@ -226,6 +205,20 @@ Version boundary: Changed in Debian 13.4
 The Qt 5 base package uses 96 as the fallback logical DPI on X11.
 
 Source: <https://www.debian.org/News/2026/20260314>
+
+### SLiM foreground mode under runit
+Version boundary: Changed in Debian 13.4
+
+The `runit-services` package starts SLiM in the foreground with `slim -n`.
+
+Source: <https://www.debian.org/News/2026/20260314>
+
+### OSD Lyrics runtime dependency
+Version boundary: Changed in Debian 13.5
+
+`osdlyrics` now depends on `python3-pycurl` at runtime.
+
+Source: <https://www.debian.org/News/2026/20260516>
 
 ### Xwayland environment under Lomiri
 Version boundary: Changed in Debian 13.6
@@ -248,7 +241,7 @@ Version boundary: Changed in Debian 13.8
 
 Source: <https://www.debian.org/News/2026/20261121>
 
-## Locales and time zones
+## Office applications and numeric locales
 
 ### LibreOffice euro support for Bulgaria
 Version boundary: Added in Debian 13.1
@@ -256,13 +249,6 @@ Version boundary: Added in Debian 13.1
 LibreOffice adds euro (EUR) support for Bulgaria.
 
 Source: <https://www.debian.org/News/2025/20250906>
-
-### Console keyboard layout names
-Version boundary: Changed in Debian 13.2
-
-In `console-setup`, the Algerian entries `dz(la)` and `dz(azerty-oss/deadkeys)` become `dz(azerty-oss)` and `dz`, respectively. The Canadian variant previously listed as `ca/multi` is now `ca/multix`.
-
-Source: <https://www.debian.org/News/2025/20251115>
 
 ### LibreOffice currency default for Bulgaria
 Version boundary: Changed in Debian 13.3
@@ -278,17 +264,10 @@ The glibc locale `bg_BG` now uses the euro sign (€) as its currency symbol.
 
 Source: <https://www.debian.org/News/2026/20260314>
 
-### Moldova time zone transitions
-Version boundary: Changed in Debian 13.4
-
-`tzdata` reflects Moldova's use of EU clock transition times since 2022.
-
-Source: <https://www.debian.org/News/2026/20260314>
-
-### GLib timezone symlinks
+### TexMaths rendering dependencies
 Version boundary: Changed in Debian 13.5
 
-GLib now handles the timezone symlinks used by Debian and Ubuntu.
+The `libreoffice-texmaths` package now declares a dependency on the `dvipng`/`dvisvgm` rendering tools.
 
 Source: <https://www.debian.org/News/2026/20260516>
 
@@ -298,10 +277,3 @@ Version boundary: Changed in Debian 13.6
 Fldigi forces `LC_NUMERIC=C.UTF-8` so that its API and ADIF logs use a decimal point regardless of the user's locale.
 
 Source: <https://www.debian.org/News/2026/20260711>
-
-### Time zone data for Cuba and Canada
-Version boundary: Changed in Debian 13.8
-
-`tzdata` records year-round daylight saving time for Cuba and updates time zone data for Manitoba and the Northwest Territories. `libdatetime-timezone-perl` incorporates the Manitoba update and uses Olson database `2026f`.
-
-Source: <https://www.debian.org/News/2026/20261121>

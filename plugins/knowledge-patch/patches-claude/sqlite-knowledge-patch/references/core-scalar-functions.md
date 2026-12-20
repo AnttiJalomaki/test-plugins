@@ -1,6 +1,6 @@
 # Core Scalar Functions
 
-## Formatting and quoting
+## Text formatting and escaping
 
 ### Missing arguments and special conversions in SQL `format()`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -13,20 +13,6 @@ Source: sqlite-core-functions.md
 Version boundary: Changed in 3.50.0
 
 Use `%#Q` or `%#q` with SQLite's SQL `format()` function or C `sqlite3_mprintf()` API to convert control characters to backslash escapes suitable for `unistr()`. For example, `SELECT format('%#Q', char(27));` quotes and escapes the ESC character.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Minus signs on floating-point values displayed as zero
-Version boundary: Changed in 3.51.0
-
-SQLite's built-in `printf()` and SQL `format()` omit the minus sign when the `#` flag is present, the `+` flag is absent, and every displayed digit of the negative floating-point value is zero. For example, `SELECT format('%#.2f', -0.001);` returns `0.00`.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Default floating-point text precision
-Version boundary: Changed in 3.53.0
-
-The default when converting floating-point values to text rises from 15 to 17 significant digits. Use `SQLITE_DBCONFIG_FP_DIGITS` with `sqlite3_db_config()` to change the precision.
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -44,37 +30,35 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: sqlite-core-functions.md
 
-## Numeric conversion and calculations
+### Minus signs on floating-point values displayed as zero
+Version boundary: Changed in 3.51.0
 
-### Text-to-floating-point conversion on x64 and i386
-Version boundary: Changed in 3.47.2
-
-On x64 and i386, 3.47.0 introduced a conversion error for some numeric text values whose first 16 significant digits are `1844674407370955`. SQLite corrected the conversion in 3.47.2.
+SQLite's built-in `printf()` and SQL `format()` omit the minus sign when the `#` flag is present, the `+` flag is absent, and every displayed digit of the negative floating-point value is zero. For example, `SELECT format('%#.2f', -0.001);` returns `0.00`.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Negative precision in `round()`
-Version boundary: unversioned, documented as of 2026-12-20
+### `printf()` field width with the `#` flag
+Version boundary: Changed in 3.55.0
 
-`round(X,Y)` treats negative precision as zero and returns a floating-point result. For example, `SELECT round(125.4, -1);` returns `125.0`.
-
-Source: sqlite-core-functions.md
-
-### Input conversion in `sign()`
-Version boundary: unversioned, documented as of 2026-12-20
-
-`sign()` returns NULL for BLOBs, NULL, and text that cannot be losslessly converted to a number. For example, `SELECT sign('-12'), sign('12x');` returns `-1` and NULL.
-
-Source: sqlite-core-functions.md
-
-### Exact floating-point expansion in the decimal extension
-Version boundary: Changed in 3.43.0
-
-For floating-point input, the decimal extension's `decimal(X)` renders the exact decimal value of the stored number. For example, `SELECT decimal(0.1);` expands the binary floating-point approximation of one tenth.
+The built-in `printf()` counts the `0` or `0x` prefix toward the field width for these `#` conversions. For example, `SELECT printf('[%#6x]', 42);` returns `[  0x2a]`.
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Strings and binary values
+## String functions, collation, and BLOBs
+
+### Large separators in `concat_ws()`
+Version boundary: Changed in 3.49.1
+
+SQLite fixes a memory error in `concat_ws()` that could occur when the separator string exceeds two megabytes.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Empty strings in `concat_ws()`
+Version boundary: Changed in 3.50.2
+
+`concat_ws()` includes empty strings in the concatenation. For example, `SELECT concat_ws(',', 'a', '', 'b');` returns `a,,b`.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### Collation selection in `nullif()`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -104,50 +88,51 @@ The optional second argument to `unhex()` lists non-hex characters the function 
 
 Source: sqlite-core-functions.md
 
-## Record offsets
+## Numeric conversion and precision
 
-### Table and index offsets from `sqlite_offset()`
+### Text-to-floating-point conversion on x64 and i386
+Version boundary: Changed in 3.47.2
+
+On x64 and i386, 3.47.0 introduced a conversion error for some numeric text values whose first 16 significant digits are `1844674407370955`. SQLite corrected the conversion in 3.47.2.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Negative precision in `round()`
 Version boundary: unversioned, documented as of 2026-12-20
 
-With the `SQLITE_ENABLE_OFFSET_SQL_FUNC` compile-time option, `sqlite_offset(X)` returns the byte offset of the record used to read an ordinary table column, which may be a table or index record depending on the query. Other arguments return NULL.
+`round(X,Y)` treats negative precision as zero and returns a floating-point result. For example, `SELECT round(125.4, -1);` returns `125.0`.
 
 Source: sqlite-core-functions.md
 
-## Concatenation and aggregation
+### Input conversion in `sign()`
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Empty strings in windowed `group_concat()`
-Version boundary: Changed in 3.46.1
+`sign()` returns NULL for BLOBs, NULL, and text that cannot be losslessly converted to a number. For example, `SELECT sign('-12'), sign('12x');` returns `-1` and NULL.
 
-A window frame whose only input is `''` now yields an empty string from `group_concat()`.
+Source: sqlite-core-functions.md
 
-Source: <https://www.sqlite.org/changes.html>
+### Exact floating-point expansion in the decimal extension
+Version boundary: Changed in 3.43.0
 
-### A single empty string in aggregate `group_concat()`
-Version boundary: Changed in 3.47.0
-
-An ordinary `group_concat()` aggregate with a single input of `''` returns `''`.
-
-```sql
-SELECT group_concat('');
-```
+For floating-point input, the decimal extension's `decimal(X)` renders the exact decimal value of the stored number. For example, `SELECT decimal(0.1);` expands the binary floating-point approximation of one tenth.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Large separators in `concat_ws()`
-Version boundary: Changed in 3.49.1
+### Default floating-point text precision
+Version boundary: Changed in 3.53.0
 
-SQLite fixes a memory error in `concat_ws()` that could occur when the separator string exceeds two megabytes.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Empty strings in `concat_ws()`
-Version boundary: Changed in 3.50.2
-
-`concat_ws()` includes empty strings in the concatenation. For example, `SELECT concat_ws(',', 'a', '', 'b');` returns `a,,b`.
+The default when converting floating-point values to text rises from 15 to 17 significant digits. Use `SQLITE_DBCONFIG_FP_DIGITS` with `sqlite3_db_config()` to change the precision.
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Date and time modifiers
+### Floating-point precision option
+Version boundary: Changed in 3.55.0
+
+`SQLITE_DBCONFIG_FP_DIGITS` is now a no-op. Passing it to `sqlite3_db_config()` no longer changes conversion precision.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Dates and time zones
 
 ### Repeated time zone conversion
 Version boundary: Changed in 3.46.0
@@ -162,3 +147,19 @@ Version boundary: Added in 3.54.0
 Use `weekday -N` to shift backward to a weekday and `end of` to move to a period end. For example, `SELECT date('2026-10-16', 'weekday -1'), date('2026-10-16', 'end of month');` selects a Monday and a month end.
 
 Source: <https://www.sqlite.org/releaselog/current.html>
+
+### End-of-month dates in December 9999
+Version boundary: Changed in 3.55.0
+
+`SELECT date('9999-12-01', 'end of month');` now returns `9999-12-31` instead of `NULL`.
+
+Source: <https://sqlite.org/news.html>
+
+## Table and index record offsets
+
+### Table and index offsets from `sqlite_offset()`
+Version boundary: unversioned, documented as of 2026-12-20
+
+With the `SQLITE_ENABLE_OFFSET_SQL_FUNC` compile-time option, `sqlite_offset(X)` returns the byte offset of the record used to read an ordinary table column, which may be a table or index record depending on the query. Other arguments return NULL.
+
+Source: sqlite-core-functions.md

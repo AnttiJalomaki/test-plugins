@@ -1,6 +1,6 @@
 # Images, builds, and artifacts
 
-## Image builds
+## Build contexts and options
 
 ### Squashing builds with layers disabled
 Version boundary: Changed in 5.2.0
@@ -65,7 +65,7 @@ For remote image builds, the Podman service uses the server-configured temporary
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.1>
 
-## Image transfer
+## Image pulls, pushes, and signing
 
 ### Partial pulls of chunked images
 Version boundary: Changed in 5.4.0
@@ -73,57 +73,6 @@ Version boundary: Changed in 5.4.0
 Partial pulls of `zstd:chunked` images require the layer's DiffID in the image's OCI configuration, and the layer contents must match it.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
-
-### Image imports with compression other than gzip
-Version boundary: Changed in 5.4.2
-
-`podman import` can import images using compression formats beyond gzip.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.4.2>
-
-### Saving images to directories from a Linux remote client
-Version boundary: Changed in 5.8.4
-
-The remote Podman client on Linux can save images using either `podman save -f oci-dir` or `podman save -f docker-dir`.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.8.4>
-
-### Image listing and transfer
-Version boundary: Added in 6.0.0
-
-`podman image list --format json` includes `Repository` and `Tag` fields for each image. `podman image scp --format` selects the archive format used for the transfer.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
-
-### Manifest push retries
-Version boundary: Added in 6.1.0
-
-Set `--retry` and `--retry-delay` on `podman manifest push` to retry failed pushes automatically. For example, `podman manifest push --retry=3 --retry-delay=2s app docker://quay.io/example/app:latest`.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
-
-### Image copies with @ in usernames
-Version boundary: Changed in 6.1.0
-
-`podman image scp` accepts usernames containing `@`.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
-
-### Single-platform image pushes
-Version boundary: Added in 6.2.0
-
-Use `podman push --platform=linux/arm64 registry.example.com/team/app:latest` to push only the selected platform's manifest from a manifest list. The Compat image push endpoint supports the same selection through the `platform` query parameter.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
-
-### Compression for image transfers
-Version boundary: Added in 6.2.0
-
-Set `--compression-format` and `--compression-level` on `podman image scp` to control compression during the transfer.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
-
-## Registry credentials and image trust
 
 ### Registry credentials and certificate settings
 Version boundary: Added in 5.7.0
@@ -146,12 +95,26 @@ Where supported, pass `--tls-details=./tls-details.yaml` to customize TLS settin
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
+### Manifest push retries
+Version boundary: Added in 6.1.0
+
+Set `--retry` and `--retry-delay` on `podman manifest push` to retry failed pushes automatically. For example, `podman manifest push --retry=3 --retry-delay=2s app docker://quay.io/example/app:latest`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
 ### Image digest and signature validation
 Version boundary: Changed in 5.8.10 and 6.2.0
 
 Podman fixes CVE-2026-111361 in container image digest and signature validation.
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.10>, <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Single-platform image pushes
+Version boundary: Added in 6.2.0
+
+Use `podman push --platform=linux/arm64 registry.example.com/team/app:latest` to push only the selected platform's manifest from a manifest list. The Compat image push endpoint supports the same selection through the `platform` query parameter.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
 ### Signing options on remote pushes
 Version boundary: Changed in 6.2.0
@@ -160,7 +123,58 @@ The remote client now fails `podman push`, `podman artifact push`, and `podman m
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-## OCI artifacts
+## Archive handling and image transfer
+
+### Image imports with compression other than gzip
+Version boundary: Changed in 5.4.2
+
+`podman import` can import images using compression formats beyond gzip.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.2>
+
+### Saving images to directories from a Linux remote client
+Version boundary: Changed in 5.8.4
+
+The remote Podman client on Linux can save images using either `podman save -f oci-dir` or `podman save -f docker-dir`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.8.4>
+
+### Image listing and transfer
+Version boundary: Added in 6.0.0
+
+`podman image list --format json` includes `Repository` and `Tag` fields for each image. `podman image scp --format` selects the archive format used for the transfer.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Image copies with @ in usernames
+Version boundary: Changed in 6.1.0
+
+`podman image scp` accepts usernames containing `@`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
+### Tar extraction outside the destination
+Version boundary: Changed in 6.1.1
+
+Podman fixes CVE-2026-17106, which could let a crafted tar archive write outside the extraction directory.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.1>
+
+### Host file protection during image and volume imports
+Version boundary: Changed in 5.8.7 and 6.1.2
+
+Podman fixes CVE-2025-11395 in `podman load` and `podman volume import`. Importing a crafted image or volume archive could overwrite files on the host.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.7>, <https://github.com/podman-container-tools/podman/releases/tag/v6.1.2>
+
+### Compression for image transfers
+Version boundary: Added in 6.2.0
+
+Set `--compression-format` and `--compression-level` on `podman image scp` to control compression during the transfer.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+## Artifact commands and mounts
 
 ### OCI artifact preview
 Version boundary: Added in 5.4.0

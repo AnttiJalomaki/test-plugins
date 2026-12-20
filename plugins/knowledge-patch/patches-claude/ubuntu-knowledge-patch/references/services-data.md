@@ -1,6 +1,6 @@
 # Services, Data Stores, and Administration
 
-## Databases, caches, and queues
+## Database and data store upgrades
 
 ### Redis-to-Valkey migration guard
 Version boundary: Added in Ubuntu 24.10
@@ -48,6 +48,15 @@ Version boundary: Removed in Ubuntu 26.04 LTS
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
+## RabbitMQ storage and upgrades
+
+### RabbitMQ package upgrade limits
+Version boundary: unversioned, documented as of 2026-12-21
+
+The Ubuntu 24.10 release notes report that some `rabbitmq-server` version hops may be unsupported because of RabbitMQ feature flags (LP #2074309).
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
 ### RabbitMQ storage and partition settings
 Version boundary: Removed in Ubuntu 26.10 with RabbitMQ 4.3.2
 
@@ -55,7 +64,7 @@ RabbitMQ removes Mnesia, partition handling strategies, and Classic Queues v1 (C
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Samba
+## Samba file sharing and domain controllers
 
 ### Samba VFS package layout
 Version boundary: Changed in Ubuntu 24.10
@@ -136,13 +145,6 @@ Nginx caches TLS certificates, private keys, and certificate revocation lists at
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### PHP-FPM systemd packaging
-Version boundary: Changed in Ubuntu 26.10 with PHP 8.5.9
-
-The `php-fpm` systemd unit drops `PrivateTmp=true` as part of aligning with upstream hardening. The obsolete PID file is no longer created, and `php-fpm-reopenlogs` no longer requires it.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
 ### Squid time-quota helper
 Version boundary: Removed in Squid 6.13 in Ubuntu 25.04
 
@@ -157,7 +159,14 @@ Squid rejects HTTP/1.1 messages with `Transfer-Encoding: identity`. It also appl
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Mail and reporting
+### PHP-FPM systemd packaging
+Version boundary: Changed in Ubuntu 26.10 with PHP 8.5.9
+
+The `php-fpm` systemd unit drops `PrivateTmp=true` as part of aligning with upstream hardening. The obsolete PID file is no longer created, and `php-fpm-reopenlogs` no longer requires it.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Mail services and reporting
 
 ### Dovecot 2.4 migration
 Version boundary: Changed in Ubuntu 25.10 with Dovecot 2.4
@@ -194,7 +203,7 @@ Use `dmarc_sqlite_to_mysql` to migrate a SQLite report store to MySQL. `dmarc_re
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Backup and system administration
+## Backup, fencing, and troubleshooting
 
 ### Bacula 15 upgrade requirements
 Version boundary: Changed in Ubuntu 25.10 with Bacula 15.0.3
@@ -223,3 +232,12 @@ Version boundary: Changed in Ubuntu 25.10 with sos 4.10.0
 `sos` now uses `/var/tmp` as its temporary directory.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+## Ubuntu Server documentation
+
+### Ubuntu Server documentation move
+Version boundary: unversioned, documented as of 2026-12-21
+
+The Ubuntu Server documentation will move to the Ubuntu OS documentation in early 2027. After December 12, all updates to Server content will appear in the Ubuntu OS documentation. Update bookmarks and links to <https://ubuntu.com/os/docs/latest/>.
+
+Source: <https://documentation.ubuntu.com/server/>

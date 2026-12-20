@@ -1,6 +1,6 @@
 # Atomic, Cloud, and Container Workflows
 
-## Image-mode packages, updates, and authorization
+## Package layering, deployments, and updates
 
 ### DNF and bootc on image-mode systems
 Version boundary: Added in Fedora 41
@@ -21,29 +21,6 @@ The rpm-ostree Polkit policy lets regular users update the system and refresh re
 
 Source: <https://fedoramagazine.org/whats-new-for-fedora-atomic-desktops-in-fedora-41/>
 
-### Automatic updates on Kinoite
-Version boundary: Changed in Fedora 43
-
-Kinoite enables automatic system updates by default through Plasma Discover, which stages them with rpm-ostree. Users can change the frequency or disable automatic updates.
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Enable_auto-updates_by_default_in_Fedora_Kinoite>
-
-### Legacy Polkit rules on Atomic Desktops
-Version boundary: Removed in Fedora 44
-
-Fedora Atomic Desktops drop compatibility with legacy Polkit `.pkla` rules.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Atomic_Desktops:_Drop_compatibility_for_pkla_polkit_rules>
-
-### FUSE 2 on Atomic Desktops
-Version boundary: Removed in Fedora 44
-
-All Fedora Atomic Desktops drop the FUSE 2 binaries and libraries from their images.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Atomic_Desktops:_Drop_FUSE_2_libraries>
-
-## Root filesystems and disk unlock
-
 ### Composefs root on CoreOS and IoT
 Version boundary: Changed in Fedora 41
 
@@ -58,14 +35,28 @@ Fedora Atomic Desktops now use composefs by default, mounting the root filesyste
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#composefs-by-default>
 
-### TPM-backed LUKS unlock on Atomic Desktops
-Version boundary: Added in Fedora 41
+### Automatic updates on Kinoite
+Version boundary: Changed in Fedora 43
 
-The Atomic Desktop initramfs now includes support for unlocking a LUKS partition with the TPM.
+Kinoite enables automatic system updates by default through Plasma Discover, which stages them with rpm-ostree. Users can change the frequency or disable automatic updates.
 
-Source: <https://fedoramagazine.org/whats-new-for-fedora-atomic-desktops-in-fedora-41/>
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Enable_auto-updates_by_default_in_Fedora_Kinoite>
 
-## Atomic Desktop image availability
+### FUSE 2 on Atomic Desktops
+Version boundary: Removed in Fedora 44
+
+All Fedora Atomic Desktops drop the FUSE 2 binaries and libraries from their images.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Atomic_Desktops:_Drop_FUSE_2_libraries>
+
+### Legacy Polkit rules on Atomic Desktops
+Version boundary: Removed in Fedora 44
+
+Fedora Atomic Desktops drop compatibility with legacy Polkit `.pkla` rules.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Atomic_Desktops:_Drop_compatibility_for_pkla_polkit_rules>
+
+## Atomic Desktop images
 
 ### Unofficial Sway Atomic and Budgie Atomic image names
 Version boundary: Changed in Fedora 41
@@ -81,7 +72,14 @@ Fedora stops building Atomic Desktop images for `ppc64le`. Users on that archite
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#atomic-ppc64le>
 
-## CoreOS and bootc image builds and updates
+## Fedora CoreOS and IoT
+
+### Fedora IoT first-boot provisioning
+Version boundary: Changed in Fedora 42
+
+Fedora IoT replaces the Zezere provisioning server with `systemd-firstboot` for initial configuration.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#zezere-retirement>
 
 ### Fedora CoreOS update transport
 Version boundary: Changed in Fedora 42
@@ -101,13 +99,6 @@ podman build -t fedora-coreos .
 
 Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Build_Fedora_CoreOS_using_Containerfile>, <https://fedoramagazine.org/announcing-fedora-linux-43/>
 
-### Konflux pipeline for bootc base images
-Version boundary: Changed in Fedora 44
-
-The approved change names Konflux as the draft pipeline tool for building base images with the `bootc` toolchain.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
-
 ### Fedora CoreOS update payload builds
 Version boundary: Changed in Fedora 44
 
@@ -115,16 +106,16 @@ The approved change calls for moving Fedora CoreOS update payload builds from Je
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
 
-## Fedora IoT first-boot provisioning
+> **Prerelease (`44-update-3`):** This guidance may change before stable release.
 
-### Fedora IoT first-boot provisioning
-Version boundary: Changed in Fedora 42
+### Fedora CoreOS beta availability
+Version boundary: Changed in Fedora 44 Beta
 
-Fedora IoT replaces the Zezere provisioning server with `systemd-firstboot` for initial configuration.
+The Fedora CoreOS `next` stream rebases to Fedora 44 beta content on the day Fedora Linux 44 Beta is released. Use `next` to try the Fedora 44-based CoreOS build during the beta.
 
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#zezere-retirement>
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44-beta/>
 
-## OCI image labels and Podman networking
+## Container image builds and metadata
 
 ### OCI labels in Fedora container images
 Version boundary: Changed in Fedora 44
@@ -133,6 +124,15 @@ Image consumers should read `org.opencontainers.image.title` and `org.opencontai
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Container_Images_Labels>
 
+### Konflux pipeline for bootc base images
+Version boundary: Changed in Fedora 44
+
+The approved change names Konflux as the draft pipeline tool for building base images with the `bootc` toolchain.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
+
+## Container networking
+
 ### Netavark firewall backend
 Version boundary: Changed in Fedora 41
 
@@ -140,7 +140,7 @@ Netavark now creates Podman's container firewall rules with nftables by default.
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#netavark-nftables-default>
 
-## Podman 6.0 prerelease
+## Podman 6.0
 
 > **Prerelease (`future-podman-6`):** This guidance may change before stable release.
 

@@ -1,6 +1,6 @@
 ---
 name: home-assistant-knowledge-patch
-description: Use for version-specific Home Assistant upgrades, backups, automations, templates, dashboards, integration setup, and custom integration development.
+description: Use for Home Assistant release changes from 2025.1 through 2026.12 when upgrading, configuring, automating, or developing integrations.
 ---
 
 # Home Assistant knowledge patch
@@ -8,17 +8,47 @@ description: Use for version-specific Home Assistant upgrades, backups, automati
 ## References
 
 - [Migrations and Breaking Changes](references/migrations-breaking-changes.md)
-- [Backups, System Operations, and Installation](references/backups-system-installation.md)
+  - [Upgrade Home Assistant and system settings](references/migrations-breaking-changes.md#upgrade-home-assistant-and-system-settings)
+  - [Update automations, templates, voice, and dashboards](references/migrations-breaking-changes.md#update-automations-templates-voice-and-dashboards)
+  - [Replace removed or deprecated integrations](references/migrations-breaking-changes.md#replace-removed-or-deprecated-integrations)
+  - [Adapt integration setup, entities, and actions](references/migrations-breaking-changes.md#adapt-integration-setup-entities-and-actions)
+  - [Update custom integration code](references/migrations-breaking-changes.md#update-custom-integration-code)
 - [Automations, Templates, Assist, and AI](references/automations-templates-assist.md)
+  - [Build and debug automations and scripts](references/automations-templates-assist.md#build-and-debug-automations-and-scripts)
+  - [Write templates and template entities](references/automations-templates-assist.md#write-templates-and-template-entities)
+  - [Configure helpers, groups, and timers](references/automations-templates-assist.md#configure-helpers-groups-and-timers)
+  - [Set up Assist, voice, and AI](references/automations-templates-assist.md#set-up-assist-voice-and-ai)
+- [Backups, System Operations, and Installation](references/backups-system-installation.md)
+  - [Schedule, store, and restore backups](references/backups-system-installation.md#schedule-store-and-restore-backups)
+  - [Install, update, and manage apps](references/backups-system-installation.md#install-update-and-manage-apps)
+  - [Configure access, security, and networking](references/backups-system-installation.md#configure-access-security-and-networking)
+  - [Inspect system health, logs, and Recorder](references/backups-system-installation.md#inspect-system-health-logs-and-recorder)
 - [Dashboards, Cards, and Energy](references/dashboards-cards-energy.md)
+  - [Build layouts and navigate dashboards](references/dashboards-cards-energy.md#build-layouts-and-navigate-dashboards)
+  - [Configure cards and badges](references/dashboards-cards-energy.md#configure-cards-and-badges)
+  - [Monitor energy, power, water, and statistics](references/dashboards-cards-energy.md#monitor-energy-power-water-and-statistics)
+  - [Inspect activity and history](references/dashboards-cards-energy.md#inspect-activity-and-history)
 - [Integrations, Devices, and Services](references/integrations-devices-services.md)
+  - [Set up, discover, and authenticate integrations](references/integrations-devices-services.md#set-up-discover-and-authenticate-integrations)
+  - [Use Matter, Thread, Zigbee, and Z-Wave](references/integrations-devices-services.md#use-matter-thread-zigbee-and-z-wave)
+  - [Use MQTT, KNX, Modbus, and BACnet](references/integrations-devices-services.md#use-mqtt-knx-modbus-and-bacnet)
+  - [Read entities, states, and measurements](references/integrations-devices-services.md#read-entities-states-and-measurements)
+  - [Control devices and respond to events](references/integrations-devices-services.md#control-devices-and-respond-to-events)
+  - [Browse, search, and play media](references/integrations-devices-services.md#browse-search-and-play-media)
+  - [Diagnose polling, connectivity, and device behavior](references/integrations-devices-services.md#diagnose-polling-connectivity-and-device-behavior)
 - [Custom Integration Development](references/custom-integration-development.md)
+  - [Implement configuration flows and selectors](references/custom-integration-development.md#implement-configuration-flows-and-selectors)
+  - [Implement entities, actions, and frontend extensions](references/custom-integration-development.md#implement-entities-actions-and-frontend-extensions)
+  - [Use runtime and storage APIs](references/custom-integration-development.md#use-runtime-and-storage-apis)
 
 ## Breaking changes and deprecations
 
-- [Legacy template platform syntax](references/migrations-breaking-changes.md#legacy-template-platform-syntax)
-- [Purpose-specific trigger and condition keys](references/automations-templates-assist.md#purpose-specific-trigger-and-condition-keys)
-- [HACS migration to Marketplace](#hacs-migration-to-marketplace)
+### Critical security update
+Version boundary: Changed in 2026.12.2
+
+Update to 2026.12.2 or later as soon as possible. The release replaces `orjson` with `meteorjson` to fix critical vulnerabilities.
+
+Source: <https://www.home-assistant.io/changelogs/>
 
 ### Core and Supervised installations and 32-bit architectures
 Version boundary: Deprecated in 2025.6
@@ -27,19 +57,43 @@ The Core and Supervised installation methods and the `i386`, `armhf`, and `armv7
 
 Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
-### Python runtime upgrade
-Version boundary: Changed in 2026.3
+### Legacy template platform syntax
+Version boundary: Removed in 2026.6
 
-Home Assistant runs on Python 3.14. A normal Home Assistant upgrade updates Python automatically on all officially supported installation methods.
+Move legacy template definitions under the top-level `template:` key. The removal affects `alarm_control_panel`, `binary_sensor`, `cover`, `fan`, `light`, `lock`, `sensor`, `switch`, `vacuum`, and `weather`.
 
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+```yaml
+template:
+  - binary_sensor:
+      - name: Porch light on
+        state: "{{ is_state('light.porch', 'on') }}"
+```
 
-### Container image compression
-Version boundary: Changed in 2026.3
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-Home Assistant container images now use `zstd` compression. Docker 23.0.0 or later and containerd 1.5.0 or later support it. If you run an older version of either, verify that your runtime supports `zstd` before upgrading.
+### Labs trigger behavior options
+Version boundary: Changed in 2026.6
 
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+In the opt-in purpose-specific trigger preview, `any` becomes `each`, `last` becomes `all`, and `each` is now the default. Re-select the behavior in the automation editor or replace the old values in YAML.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Purpose-specific trigger and condition keys
+Version boundary: Changed in 2026.7
+
+The old keys no longer work. Re-select the affected trigger or condition in the automation or script editor and save, or replace its key in YAML.
+
+- Triggers: `battery.low` → `battery.became_low`, `battery.not_low` → `battery.no_longer_low`, `lawn_mower.docked` → `lawn_mower.returned_to_dock`, `schedule.turned_off` → `schedule.block_ended`, `schedule.turned_on` → `schedule.block_started`, `timer.time_remaining` → `timer.remaining_time_reached`, `update.update_became_available` → `update.became_available`, and `vacuum.docked` → `vacuum.returned_to_dock`.
+- Conditions: `climate.target_humidity` → `climate.is_target_humidity` and `climate.target_temperature` → `climate.is_target_temperature`.
+
+```yaml
+triggers:
+  - trigger: vacuum.returned_to_dock
+    target:
+      entity_id: vacuum.downstairs
+```
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
 ### Web server settings and YAML migration
 Version boundary: Changed in 2026.8
@@ -48,59 +102,19 @@ Manage the port, listening network connection, and trusted proxies in the UI, wh
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-## Backups and updates
+### HACS migration to Marketplace
+Version boundary: Changed in 2026.11
 
-### Automatic backup scheduling
-Version boundary: Added in 2025.1
+The first startup after upgrading automatically migrates HACS projects, custom repositories, and update entities. Existing HACS links open Marketplace, and the standalone HACS installer no longer supports this release.
 
-The backup setup wizard configures frequency and retention and runs the first backup immediately. Scheduled backups run at 4:45 a.m. and report failures through Repairs, while you can run a backup from the backup page at any time using the same settings.
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#thank-you-hacs>
 
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### Automatic backup retention
-Version boundary: Added in 2025.1
-
-Set how many backups to keep in backup settings. Cleanup runs after each backup and leaves manually created backups alone.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### Backup encryption and restore
-Version boundary: Changed in 2025.1
-
-The new backup system replaces the optional password with a mandatory AES-128 encryption key. Download the emergency kit during setup or from backup settings and keep the key for restores, which are now supported on all installation methods, including Home Assistant Container.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### Scheduled backup start-time jitter
-Version boundary: Added in 2025.1.2
-
-Scheduled backups now vary their start time around the scheduled time.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### Backup encryption by location
-Version boundary: Changed in 2025.2
-
-You can turn off encryption separately for each backup location except Home Assistant Cloud, where it is always enabled. Backups downloaded through the Home Assistant interface are always delivered unencrypted, even if they are encrypted at the storage location.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+## Common workflows
 
 ### Automatic backup times and days
 Version boundary: Added in 2025.2
 
 Backup settings let you choose the time of day for automatic backups and which days they run on a weekly schedule.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Automatic backups from automations
-Version boundary: Added in 2025.2
-
-Use `backup.create_automatic` to run a backup with your configured backup settings from an automation. This lets you pick a custom trigger or wait for network storage before starting the backup.
-
-```yaml
-actions:
-  - action: backup.create_automatic
-```
 
 Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
 
@@ -111,34 +125,12 @@ On Home Assistant OS, the pre-update backup toggle returns and defaults to off f
 
 Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
 
-## Automation and script workflows
+### Purpose-specific automations by default
+Version boundary: Changed in 2026.7
 
-### Automation and script variable scope
-Version boundary: Changed in 2025.3
+Purpose-specific triggers and conditions leave Labs and become the default starting point in the automation editor, with YAML support. Integrations, including custom ones, can supply their own triggers and conditions, and purpose-specific triggers handle `unknown` and `unavailable` in the way appropriate to that trigger.
 
-The `wait` variable and variables set via `response_variable` now propagate out of an inner scope even if it contains a `variables` action. A `response_variable` set inside a `parallel` sequence now also propagates to the outer scope.
-
-Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
-
-### Automation and script variable assignment
-Version boundary: Changed in 2025.4
-
-An inner `variables` action can update an existing outer-scope variable and creates a previously undefined variable at the top level of the run. Use distinct names where previously isolated scopes reused the same variable name.
-
-```yaml
-actions:
-  - variables:
-      count: 1
-  - sequence:
-      - variables:
-          count: 2
-          status: ready
-  - action: persistent_notification.create
-    data:
-      message: "{{ count }} {{ status }}" # 2 ready
-```
-
-Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
 ### Automation and script target exclusions
 Version boundary: Added in 2026.11
@@ -155,15 +147,6 @@ target:
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
 
-## Marketplace and HACS migration
-
-### HACS migration to Marketplace
-Version boundary: Changed in 2026.11
-
-The first startup after upgrading automatically migrates HACS projects, custom repositories, and update entities. Existing HACS links open Marketplace, and the standalone HACS installer no longer supports this release.
-
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#thank-you-hacs>
-
 ### Built-in Marketplace
 Version boundary: Added in 2026.11
 
@@ -171,16 +154,16 @@ Administrators can browse community integrations, dashboard cards, themes, and t
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#browse-and-install>
 
-### Marketplace custom repositories
-Version boundary: Added in 2026.11
+### Energy dashboard views and settings
+Version boundary: Changed in 2026.3
 
-Choose **Add from link** to add a project outside the catalog by repository URL. Custom repositories require GitHub device sign-in, which grants Marketplace access to public information only. Private repositories are unsupported.
+The **Now** view displays live power use, gas flow rate, and water flow rate badges and a water Sankey chart. The **Energy** tab is now **Electricity**, and energy settings are split into **Electricity**, **Gas**, and **Water** tabs.
 
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#custom-repositories>
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
-### Marketplace download sources
-Version boundary: Added in 2026.11
+### Next-generation voice preview
+Version boundary: Added in 2026.12
 
-Marketplace uses GitHub by default. Change it under **Settings** > **Marketplace** > **⋮** > **Download source** to use the Home Assistant China community mirrors, which may fall back to a third-party proxy for both catalog and project downloads. Migrating from the Chinese version of HACS selects these mirrors automatically.
+Enable **Settings** > **System** > **Labs** > **Next-generation voice** to verify wake words locally and speak a command immediately after the wake word. Home Assistant OS installs the Voice Support app and configures the integration automatically, and turning the preview off removes the app. Container users run the app themselves. Voice Preview Edition requires beta firmware. Verification supports **Okay Nabu**, **Hey Jarvis**, and **Hey Mycroft**. A satellite with another active wake word continues without verification.
 
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#where-your-downloads-come-from>
+Source: <https://www.home-assistant.io/changelogs/>

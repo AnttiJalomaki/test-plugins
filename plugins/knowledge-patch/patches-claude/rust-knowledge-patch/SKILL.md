@@ -1,13 +1,13 @@
 ---
 name: rust-knowledge-patch
-description: Consult for Rust and Cargo version changes, Rust 2024 migration, and toolchain compatibility.
+description: Version-specific Rust and Cargo guidance for Rust 2024 migration, compiler and standard library changes, and build, testing, and target workflows.
 ---
 
-# rust-knowledge-patch
+# Rust knowledge patch
 
-Load this skill when migrating to Rust 2024, checking which release changed a Rust or Cargo behavior, or choosing compiler, target, or library options.
+Load this skill when migrating Rust editions, checking behavior across Rust or Cargo releases, or diagnosing version-specific compiler, library, or toolchain behavior.
 
-## References
+## Reference index
 
 - [Rust 2024 Edition](references/edition-2024.md)
 - [Cargo](references/cargo.md)
@@ -19,26 +19,53 @@ Load this skill when migrating to Rust 2024, checking which release changed a Ru
 
 ## Breaking changes and deprecations
 
-- [Rust 2024 patterns and temporary scopes](references/edition-2024.md#patterns-and-temporary-scopes)
-- [Rust 2024 manifest and workspace changes](references/edition-2024.md#cargo-migration)
-- [Never-type fallback across editions](references/edition-2024.md#never-type-fallback)
-- [Missing macro fragment specifiers](references/language-and-macros.md#missing-macro-fragment-specifiers)
-- [Implicit references through raw pointers](references/safety-ffi-and-low-level.md#implicit-references-through-raw-pointers)
+- [Rust 2024 temporary scopes](references/edition-2024.md#temporary-scopes)
+- [Never type and fallback](references/edition-2024.md#never-type-and-fallback)
+- [Removed Cargo manifest aliases](references/edition-2024.md#removed-cargo-manifest-aliases)
+- [Unsupported calling conventions are hard errors](references/safety-ffi-and-low-level.md#unsupported-calling-conventions-are-hard-errors)
 - [Undefined WebAssembly symbols are link errors](references/targets-and-toolchains.md#undefined-webassembly-symbols-are-link-errors)
-- [Positional token in cargo login](references/cargo.md#positional-token-in-cargo-login)
-- [Test output capture flag](references/docs-tests-and-formatting.md#test-output-capture-flag)
-- [Deprecation of `Eq::assert_receiver_is_total_eq`](references/standard-library.md#deprecation-of-eqassert_receiver_is_total_eq)
-- [Compiler regressions](references/targets-and-toolchains.md#compiler-regressions)
+- [i586 Windows MSVC target](references/targets-and-toolchains.md#i586-windows-msvc-target)
+
+### v0 symbol mangling by default
+Version boundary: Changed in 1.97.0
+
+Stable rustc now uses v0 symbol mangling by default. Backtrace formatting may change, and some debuggers and profilers may fail to demangle the new names. The legacy scheme can only be enabled on nightly.
+
+Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
+
+### Gcov-style coverage flag
+Version boundary: Removed in 1.84.0
+
+The unstable `-Zprofile` flag for gcov-style coverage instrumentation is gone.
+
+Source: <https://releases.rs/docs/1.84.0/#compatibility-notes>
+
+### Test output capture flag
+Version boundary: Deprecated in 1.88.0
+
+Libtest deprecates `--nocapture` in favor of `--no-capture`, as in `cargo test -- --no-capture`.
+
+Source: <https://releases.rs/docs/1.88.0/>
 
 ## Common workflows
 
-- [Configure Cargo](references/cargo.md#configuration-and-environment)
-- [Update manifests and resolve dependencies](references/cargo.md#manifests-and-dependency-resolution)
-- [Configure build scripts and manage artifacts](references/cargo.md#build-scripts-and-artifacts)
-- [Package and publish crates](references/cargo.md#registries-packaging-and-publishing)
-- [Select tests and benchmarks](references/docs-tests-and-formatting.md#tests-benchmarks-and-assertions)
-- [Set up doctests](references/docs-tests-and-formatting.md#doctests)
-- [Configure Rust 2024 doctests and formatting](references/edition-2024.md#doctests-and-formatting)
-- [Check library APIs for use in const code](references/standard-library.md#const-library-operations)
-- [Check target support and requirements](references/targets-and-toolchains.md#target-support-and-requirements)
-- [Troubleshoot linking and unwinding](references/targets-and-toolchains.md#linking-unwinding-and-system-libraries)
+- [Setting the edition of an individual Cargo target](references/edition-2024.md#setting-the-edition-of-an-individual-cargo-target)
+- [Workspace migration and dependencies](references/edition-2024.md#workspace-migration-and-dependencies)
+- [Cargo workspace publishing](references/cargo.md#cargo-workspace-publishing)
+- [Workspace-only dependency trees](references/cargo.md#workspace-only-dependency-trees)
+- [Cross-compiled doctests](references/docs-tests-and-formatting.md#cross-compiled-doctests)
+- [Custom allocators](references/safety-ffi-and-low-level.md#custom-allocators-for-box-and-vec)
+
+### Manifest path shorthand
+Version boundary: Added in 1.97.0
+
+Use `-m` in place of `--manifest-path`, as in `cargo check -m crates/app/Cargo.toml`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo fix target selection
+Version boundary: Changed in 1.89.0
+
+`cargo fix` and `cargo clippy --fix` now default to the same target selection as other Cargo build commands. `cargo fix --edition` still applies fixes to all targets.
+
+Source: <https://releases.rs/docs/1.89.0/>

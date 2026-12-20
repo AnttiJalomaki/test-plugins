@@ -1,18 +1,59 @@
 # Custom Integration Development
 
-- [Config flows and registries](#config-flows-and-registries)
-- [Integration and entity APIs](#integration-and-entity-apis)
-- [Actions events and selectors](#actions-events-and-selectors)
-- [Frontend and tooling](#frontend-and-tooling)
+- [Implement configuration flows and selectors](#implement-configuration-flows-and-selectors)
+- [Implement entities, actions, and frontend extensions](#implement-entities-actions-and-frontend-extensions)
+- [Use runtime and storage APIs](#use-runtime-and-storage-apis)
 
-## Config flows and registries
+## Implement configuration flows and selectors
 
-### FlowResult typed dictionary
-Version boundary: Removed in 2025.8
+### Integration entry selectors
+Version boundary: Changed in 2025.2.2
 
-The `FlowResult` typed dictionary drops its `result` key.
+The config entry selectors for Habitica, Nord Pool, and Transmission now list only entries for the respective integration.
 
-Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Device selector model ID filter
+Version boundary: Added in 2025.4
+
+Blueprint device selectors can filter devices by model ID.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Integration sub-entries
+Version boundary: Added in 2025.7
+
+Add a sub-entry on the integration page to reuse its parent configuration entry's credentials, and use that page to see the devices and services belonging to each entry or sub-entry. Anthropic, Google Generative AI, MQTT, Ollama, OpenAI Conversation, and Telegram Bot support sub-entries, including separate AI agents and MQTT devices configured through the UI.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Object selector fields and multiple selections
+Version boundary: Added in 2025.7
+
+Object selectors in blueprints and integrations can define fields and allow multiple selections.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Discovery events for immediate setup
+Version boundary: Changed in 2025.11.2
+
+A discovery flow skips the discovery event when it creates a configuration entry immediately.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Device identification button category
+Version boundary: Changed in 2025.12
+
+Device identification buttons are now classified as diagnostic.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Choose selector
+Version boundary: Added in 2026.1
+
+Integration developers can use the choose selector to let users pick among different input types in the UI.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
 ### Config entry unique IDs
 Version boundary: Changed in 2026.1.3
@@ -21,21 +62,28 @@ Config entries are migrated to string unique IDs.
 
 Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-### Config entry listeners with flow reload methods
-Version boundary: Deprecated in 2026.6
+### BrowseMediaSource domain
+Version boundary: Changed in 2026.6
 
-Using a config entry listener together with reloading methods in a config flow is deprecated.
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Advanced mode in data entry flows
-Version boundary: Deprecated in 2026.6
-
-Use of advanced mode in data entry flows is deprecated.
+Custom integration code that constructs a `BrowseMediaSource` must supply its domain.
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-## Integration and entity APIs
+### Conditional configuration fields and blueprint inputs
+Version boundary: Added in 2026.11
+
+An integration form field can depend on another field's value. While hidden, it is optional and its value is not saved. Blueprint inputs and whole input groups can also depend on earlier answers.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
+
+## Implement entities, actions, and frontend extensions
+
+### Milliwatts for power number entities
+Version boundary: Changed in 2025.3.3
+
+Power number entities accept `mW` as a unit of measurement.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
 
 ### Frozen UnitSystem
 Version boundary: Changed in 2025.4
@@ -44,26 +92,154 @@ The `UnitSystem` dataclass is now frozen, so custom integrations cannot assign t
 
 Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
 
-### Device entry suggested area
-Version boundary: Deprecated in 2025.9
+### Sensor device class and units
+Version boundary: Added in 2025.6
 
-The `DeviceEntry.suggested_area` attribute is deprecated and will be removed.
+Sensors have a reactive energy device class with corresponding units. Energy distance accepts `Wh/km`, concentration accepts `mg/m³`, and gas volume accepts liters.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Range-based icon translations
+Version boundary: Added in 2025.6
+
+Custom integrations can use ranges in their icon translations.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Default sensor display precision
+Version boundary: Added in 2025.6
+
+Sensor device classes now provide a default display precision.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Initial entity IDs
+Version boundary: Changed in 2025.7.2
+
+An entity's `object_id` is used as the basis for its `entity_id` when the entity is first added.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Absolute humidity device class
+Version boundary: Added in 2025.8
+
+Absolute humidity is available as a device class for sensor and number entities.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Cubic meters per minute
+Version boundary: Added in 2025.9
+
+Home Assistant supports `m³/min` as a volume flow rate unit.
 
 Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-### Temperature interval conversion
-Version boundary: Deprecated in 2025.11
+### Additional volume, speed, and pressure units
+Version boundary: Added in 2025.10
 
-`TemperatureConverter.convert_interval` is deprecated.
+Supported units now include `MCF` for volume (1,000 cubic feet), `m/min` for speed sensors, and `inH₂O` for pressure.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Climate state reproduction with an unset temperature
+Version boundary: Changed in 2025.11.2
+
+Home Assistant can reproduce a climate entity’s state when its target temperature is `None`.
 
 Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
-### Update coordinator retriggering
-Version boundary: Changed in 2025.11
+### Service action description placeholders
+Version boundary: Added in 2025.12
 
-A custom integration can now retrigger an update through its update coordinator.
+Custom integrations can use placeholders in translations of service action descriptions.
 
-Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Gallons per day for volume flow rate
+Version boundary: Added in 2026.1
+
+Volume flow rate sensors can use gallons per day.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Blueprint WebSocket permissions
+Version boundary: Changed in 2026.1.2
+
+Blueprint WebSocket commands now require administrator permissions.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Parts per billion for sulfur dioxide
+Version boundary: Added in 2026.2
+
+Sulfur dioxide sensors and number entities can use `ppb` as their unit of measurement.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Brand images in custom integrations
+Version boundary: Added in 2026.3
+
+Custom integrations can ship their own brand images.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Area selector ordering
+Version boundary: Added in 2026.3.2
+
+The area selector supports reordering selected areas.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Custom dashboard strategy registration
+Version boundary: Added in 2026.5
+
+Register a custom dashboard strategy from a custom integration or a frontend module to generate a dashboard dynamically.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Frequency and current sensor units
+Version boundary: Added in 2026.5
+
+Frequency sensors support units from `mHz` through `GHz` with automatic conversion, and electric current sensors support `µA`.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Projector media player device class
+Version boundary: Added in 2026.7
+
+Media players can use the `projector` device class, which is also surfaced through Google Assistant, HomeKit, and SmartThings.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Radon device class
+Version boundary: Added in 2026.8
+
+Sensor and number entities can now use the radon device class.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Custom panel safe area
+Version boundary: Added in 2026.8.2
+
+Set `handle_safe_area: false` on a `panel_custom` panel to opt out of automatic safe-area handling.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### hassfest Docker manifest discovery
+Version boundary: Changed in 2026.8.2
+
+hassfest limits Docker `manifest.json` discovery to documented locations.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### aiohttp client header limits
+Version boundary: Changed in 2026.10.4
+
+The aiohttp client header limits in Home Assistant increase to 64 KiB.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.4>
+
+## Use runtime and storage APIs
 
 ### MQTT subscription status callback
 Version boundary: Added in 2025.12
@@ -85,186 +261,3 @@ Version boundary: Changed in 2025.12
 Serializing `Store` data in a worker thread now requires opting in.
 
 Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### CalculatedState capability attributes
-Version boundary: Removed in 2025.12
-
-The `capability_attributes` field has been removed from `CalculatedState`.
-
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### Labs listener deprecation
-Version boundary: Deprecated in 2026.3
-
-The Labs `async_listen` helper is deprecated.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
-### Serial library migration
-Version boundary: Changed in 2026.5
-
-Home Assistant moved its serial handling from `pyserial` to the async-first `serialx`. Custom integrations that communicate over serial can migrate to `serialx` to support the new connection types, including ESPHome serial proxies.
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
-
-### Legacy device tracker platform API
-Version boundary: Deprecated in 2026.5
-
-The legacy platform API for custom integrations that provide device trackers is deprecated.
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
-
-### BrowseMediaSource domain
-Version boundary: Changed in 2026.6
-
-Custom integration code that constructs a `BrowseMediaSource` must supply its domain.
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Zeroconf discovery announcement
-Version boundary: Removed in 2026.7
-
-The `_home-assistant._tcp` mDNS announcement omits `requires_api_password`. Third-party discovery clients that read it need to tolerate its absence.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-### Vacuum battery property removals
-Version boundary: Removed in 2026.8
-
-The `battery_level` vacuum property has been removed from LG ThinQ, Neato, Romy, Shark IQ, SwitchBot Cloud, Template, TP-Link, and Xiaomi Miio. Use the vacuum’s battery sensor in automations, scripts, and dashboards that relied on the property.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
-
-### Base vacuum battery property
-Version boundary: Removed in 2026.9
-
-Custom vacuum integrations can no longer report battery level through the base vacuum entity's `battery_level` property. Expose a separate battery sensor.
-
-Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
-## Actions events and selectors
-
-### Integration entry selectors
-Version boundary: Changed in 2025.2.2
-
-The config entry selectors for Habitica, Nord Pool, and Transmission now list only entries for the respective integration.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Device selector model ID filter
-Version boundary: Added in 2025.4
-
-Blueprint device selectors can filter devices by model ID.
-
-Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
-
-### Object selector fields and multiple selections
-Version boundary: Added in 2025.7
-
-Object selectors in blueprints and integrations can define fields and allow multiple selections.
-
-Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
-
-### Service helper hass argument
-Version boundary: Deprecated in 2025.10
-
-For custom integrations, the `hass` argument in service helpers is deprecated.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Target selector device filter
-Version boundary: Removed in 2025.11
-
-The target selector dropped support for device filters.
-
-Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
-
-### Service API translations
-Version boundary: Removed in 2025.11
-
-The WebSocket `get_services` command and the REST `/api/services` endpoint dropped service translations from their responses.
-
-Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
-
-### Service action description placeholders
-Version boundary: Added in 2025.12
-
-Custom integrations can use placeholders in translations of service action descriptions.
-
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### Choose selector
-Version boundary: Added in 2026.1
-
-Integration developers can use the choose selector to let users pick among different input types in the UI.
-
-Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
-
-### Blueprint WebSocket permissions
-Version boundary: Changed in 2026.1.2
-
-Blueprint WebSocket commands now require administrator permissions.
-
-Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
-
-### Area selector ordering
-Version boundary: Added in 2026.3.2
-
-The area selector supports reordering selected areas.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
-### Startup flag for integration triggers
-Version boundary: Deprecated in 2026.7
-
-The `home_assistant_start` flag of `async_initialize_triggers` is deprecated.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-## Frontend and tooling
-
-### Theme CSS tokens after Polymer removal
-Version boundary: Changed in 2025.5
-
-Home Assistant removes Polymer components and their `--paper-*` CSS variables. Update custom cards and themes to the replacement tokens where available, with new typography tokens in use in parts of the UI in this release.
-
-- Replace `--paper-item-icon-color` with `--state-icon-color` and `--code-font-family` with `--ha-font-family-code`.
-- For legacy `display1`, `headline`, `title`, `subhead`, and `body1` typography, use `--ha-font-family-body` and sizes `--ha-font-size-4xl`, `--ha-font-size-2xl`, `--ha-font-size-xl`, `--ha-font-size-l`, and `--ha-font-size-m`, respectively.
-- Use `--ha-font-weight-medium` for `title` and `--ha-font-weight-normal` for the other four. Use `--ha-line-height-condensed` for `display1` and `headline`, `--ha-line-height-normal` for the other three, and `--ha-font-smoothing` for their font smoothing tokens.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### Range-based icon translations
-Version boundary: Added in 2025.6
-
-Custom integrations can use ranges in their icon translations.
-
-Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
-
-### Brand images in custom integrations
-Version boundary: Added in 2026.3
-
-Custom integrations can ship their own brand images.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
-### Custom dashboard strategy registration
-Version boundary: Added in 2026.5
-
-Register a custom dashboard strategy from a custom integration or a frontend module to generate a dashboard dynamically.
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
-
-### Custom panel safe area
-Version boundary: Added in 2026.8.2
-
-Set `handle_safe_area: false` on a `panel_custom` panel to opt out of automatic safe-area handling.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
-
-### hassfest Docker manifest discovery
-Version boundary: Changed in 2026.8.2
-
-hassfest limits Docker `manifest.json` discovery to documented locations.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>

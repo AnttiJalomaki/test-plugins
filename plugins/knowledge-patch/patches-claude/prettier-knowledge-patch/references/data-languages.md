@@ -2,11 +2,7 @@
 
 ## JSON and JSONC
 
-- [Parser inference for `tsconfig.json`](configuration.md#parser-inference-for-tsconfigjson)
-- [JSONC package configuration under Bun](configuration.md#jsonc-package-configuration-under-bun)
-
 ### Comment-only JSONC files
-
 Version boundary: Changed in 3.6.0
 
 The `jsonc` parser accepts files containing only comments, such as a file whose sole line is `// Comment`.
@@ -14,7 +10,6 @@ The `jsonc` parser accepts files containing only comments, such as a file whose 
 Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
 ### Parenthesized JSON values
-
 Version boundary: Changed in 3.6.0
 
 Formatting JSON with a parenthesized value such as `[1, (2)]` raises a syntax error. Prettier 3.5 silently removed the parentheses.
@@ -22,7 +17,6 @@ Formatting JSON with a parenthesized value such as `[1, (2)]` raises a syntax er
 Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
 ### JSON number and string literals
-
 Version boundary: Changed in 3.9.0
 
 The `json-stringify` parser preserves the original number and string representations, including exponent notation, very large integers, and Unicode escapes. For example, `["\u00FF", 1e9999, -9223372036854775809, 1e3]` retains those spellings when formatted.
@@ -32,7 +26,6 @@ Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 ## GraphQL
 
 ### GraphQL executable descriptions
-
 Version boundary: Added in 3.7.0
 
 Prettier formats executable descriptions introduced in GraphQL 16.12, such as a description immediately before a query.
@@ -49,7 +42,6 @@ query {
 Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
 ### GraphQL.js v17 syntax
-
 Version boundary: Added in 3.9.0
 
 Prettier formats fragment spread arguments, directives on directive definitions such as `directive @a @b on QUERY`, and directive extensions such as `extend directive @a @b`.
@@ -63,7 +55,6 @@ fragment variableProfilePic on User {
 Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
 ### GraphQL selection sets containing only comments
-
 Version boundary: Changed in 3.10.1
 
 Prettier corrects the formatting of GraphQL selection sets that contain only comments.
@@ -73,7 +64,6 @@ Source: <https://github.com/prettier/prettier/releases/tag/3.10.1>
 ## YAML
 
 ### YAML document end markers
-
 Version boundary: Changed in 3.7.0
 
 Prettier preserves explicit YAML document end markers (`...`).

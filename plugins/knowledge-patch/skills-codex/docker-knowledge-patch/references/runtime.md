@@ -1,6 +1,20 @@
 # Engine Runtime, Daemon, and Platform
 
-## Daemon configuration and containerd
+## Daemon setup, logging, and reloads
+
+### Daemon OOM score adjustment flag
+Version boundary: Removed in 25.0.0
+
+`dockerd` no longer accepts `--oom-score-adjust`.
+
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
+
+### Logentries logging driver
+Version boundary: Removed in 25.0.0
+
+The `logentries` logging driver has been removed. This affects both the daemon’s default logging driver and per-container logging configuration when set to `logentries`.
+
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
 ### Daemon configuration reload failures
 Version boundary: Changed in 25.0.0
@@ -22,12 +36,19 @@ Set `default-stop-timeout` in the daemon configuration to assign a stop timeout 
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### systemd reload notifications
-Version boundary: Added in 29.3.0
+### CloudWatch entities for container logs
+Version boundary: Added in 29.8.0
 
-`dockerd` sends `RELOADING` through `sd_notify` when signaled to reload its configuration and supports the `Type=notify-reload` service protocol introduced in systemd 253.
+The `awslogs` driver can attach service names, environments, and custom CloudWatch entity attributes to container logs.
 
-Source: <https://docs.docker.com/engine/release-notes/#2930>
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+### Security fixes in Engine and BuildKit
+Version boundary: Changed in 29.8.2
+
+Docker Engine 29.8.2 fixes Engine vulnerabilities and includes BuildKit 0.33.1, which ships additional security fixes.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
 ### Preflight system checks with dockerd
 Version boundary: Changed in 29.2.0
@@ -35,6 +56,52 @@ Version boundary: Changed in 29.2.0
 `dockerd --validate` also checks system requirements, so it can verify prerequisites before daemon startup.
 
 Source: <https://docs.docker.com/engine/release-notes/#2920>
+
+### systemd reload notifications
+Version boundary: Added in 29.3.0
+
+`dockerd` sends `RELOADING` through `sd_notify` when signaled to reload its configuration and supports the `Type=notify-reload` service protocol introduced in systemd 253.
+
+Source: <https://docs.docker.com/engine/release-notes/#2930>
+
+## Host packages and platform support
+
+### Packages for 32-bit ARM and Raspbian
+Version boundary: Changed in 29.0.0
+
+Debian `armhf` packages require ARMv7, and official 32-bit Raspbian packages are discontinued. Use Debian `arm64` packages for 64-bit devices or Debian `armhf` packages for 32-bit ARMv7 devices.
+
+Source: <https://docs.docker.com/engine/release-notes/#2900>
+
+### Idempotent Windows service unregistration
+Version boundary: Changed in 29.9.0
+
+On Windows, `dockerd --unregister-service` is idempotent and can be repeated after the service has been removed.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+### Packages for AlmaLinux, Oracle Linux, and Rocky Linux
+Version boundary: Added in 29.10.0
+
+Docker Engine packages are available for AlmaLinux, Oracle Linux, and Rocky Linux.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+## Containerd and storage drivers
+
+### Experimental GraphDriver plugins
+Version boundary: Deprecated in 27.0.1
+
+The deprecation applies to experimental storage-driver plugins that use the GraphDriver interface.
+
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
+
+### External graph-driver plugins
+Version boundary: Removed in 28.0.0
+
+Docker removes support for deprecated external storage-driver plugins that use the GraphDriver interface.
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
 ### Experimental embedded containerd
 Version boundary: Added in 29.7.0
@@ -57,18 +124,18 @@ Put configuration files in `/etc/docker/containerd.d/` to customize the daemon's
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Experimental daemon-managed jobs
-Version boundary: Added in 29.10.0
+## Container lifecycle and mounts
 
-The experimental jobs extension lets the daemon run one-shot and cron-scheduled workloads. It is built in and opt-in.
+### Nonrecursive bind mount option
+Version boundary: Removed in Docker Engine v29.0
+
+`--mount` now rejects `bind-nonrecursive`. Use `bind-recursive=disabled` to exclude submounts.
 
 ```sh
-dockerd --enable-extension org.mobyproject.jobs.v0
+docker run --mount type=bind,src=/srv/app,dst=/app,bind-recursive=disabled alpine
 ```
 
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-## Container lifecycle and logging
+Source: <https://docs.docker.com/engine/deprecated/>
 
 ### Auto-removal and health checks with live restore
 Version boundary: Changed in 25.0.0
@@ -76,29 +143,6 @@ Version boundary: Changed in 25.0.0
 With live restore enabled, a daemon restart no longer forces removal of containers started with `docker run --rm`. Live-restored containers get another health-check start period when the daemon restarts.
 
 Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
-
-### Logentries logging driver
-Version boundary: Removed in 25.0.0
-
-The `logentries` logging driver has been removed. This affects both the daemon’s default logging driver and per-container logging configuration when set to `logentries`.
-
-Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
-
-### CloudWatch entities for container logs
-Version boundary: Added in 29.8.0
-
-The `awslogs` driver can attach service names, environments, and custom CloudWatch entity attributes to container logs.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-### Checkpoint ID validation
-Version boundary: Changed in 29.8.0
-
-Docker rejects checkpoint IDs containing path separators.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-## Mounts and filesystem behavior
 
 ### Mount an image or an image subdirectory
 Version boundary: Added in 28.0.0
@@ -119,16 +163,19 @@ The `image` mount type is no longer experimental.
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Nonrecursive bind mount option
-Version boundary: Removed in Docker Engine v29.0
+### Mount order on forced Swarm updates
+Version boundary: Changed in 29.8.0
 
-`--mount` now rejects `bind-nonrecursive`. Use `bind-recursive=disabled` to exclude submounts.
+A forced Swarm service update preserves the service's mount order, so the order alone does not trigger a rollout on the next stack deploy.
 
-```sh
-docker run --mount type=bind,src=/srv/app,dst=/app,bind-recursive=disabled alpine
-```
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-Source: <https://docs.docker.com/engine/deprecated/>
+### Checkpoint ID validation
+Version boundary: Changed in 29.8.0
+
+Docker rejects checkpoint IDs containing path separators.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
 ### Create missing bind-mount source directories
 Version boundary: Added in 29.3.0
@@ -152,35 +199,7 @@ docker run --rm --mount type=volume,target=/data,readonly alpine ls /data
 
 Source: <https://docs.docker.com/engine/release-notes/#2920>
 
-### Absolute symlinks in container copy destinations
-Version boundary: Changed in 29.7.1
-
-`CopyToContainer` accepts destination paths inside the container that traverse absolute symlinks.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-### Mount order on forced Swarm updates
-Version boundary: Changed in 29.8.0
-
-A forced Swarm service update preserves the service's mount order, so the order alone does not trigger a rollout on the next stack deploy.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-## Isolation and resource controls
-
-### Daemon OOM score adjustment flag
-Version boundary: Removed in 25.0.0
-
-`dockerd` no longer accepts `--oom-score-adjust`.
-
-Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
-
-### Custom seccomp profiles on privileged containers
-Version boundary: Changed in 27.0.1
-
-Docker applies an explicitly supplied custom seccomp profile even when the container uses `--privileged`.
-
-Source: <https://docs.docker.com/engine/release-notes/27/#2701>
+## Security profiles, cgroups, and container defaults
 
 ### cgroup v1 support window
 Version boundary: Deprecated in Docker Engine v29.0
@@ -188,6 +207,13 @@ Version boundary: Deprecated in Docker Engine v29.0
 At least one maintained Engine branch will support cgroup v1 until May 2029, though the latest release at that point may have dropped it. Check the `Cgroup Version` reported by `docker info`.
 
 Source: <https://docs.docker.com/engine/deprecated/>
+
+### Custom seccomp profiles on privileged containers
+Version boundary: Changed in 27.0.1
+
+Docker applies an explicitly supplied custom seccomp profile even when the container uses `--privileged`.
+
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
 ### Container open-file limits
 Version boundary: Changed in 29.0.0
@@ -203,41 +229,6 @@ With the bundled containerd v2.1.5, containers use systemd's default `LimitNOFIL
 ```
 
 Source: <https://docs.docker.com/engine/release-notes/#2900>
-
-### CDI selection for GPU requests
-Version boundary: Changed in 29.2.0
-
-`--gpus` uses CDI for NVIDIA devices if possible. In 29.3.0, `--gpus` also uses CDI-based injection for AMD GPUs.
-
-Source: <https://docs.docker.com/engine/release-notes/#2920>
-
-### CDI search paths in rootless mode
-Version boundary: Added in 29.2.0
-
-Rootless Docker also checks `$XDG_CONFIG_HOME/cdi` and `$XDG_RUNTIME_DIR/cdi` when looking for CDI devices.
-
-Source: <https://docs.docker.com/engine/release-notes/#2920>
-
-### Experimental NRI support
-Version boundary: Added in 29.2.0
-
-Engine adds experimental NRI support. `docker info` includes an `NRI` section.
-
-Source: <https://docs.docker.com/engine/release-notes/#2920>
-
-### Executable in NRI container arguments
-Version boundary: Changed in 29.8.0
-
-NRI container metadata includes the resolved executable as `argv[0]` in `Container.Args`, so the argument vector matches the process launched in the container.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
-### Rootless cgroup mounts with host networking
-Version boundary: Changed in 29.7.0
-
-Rootless containers started with `--net=host` keep their cgroup mount.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
 
 ### Container umask
 Version boundary: Added in 29.8.0
@@ -264,13 +255,6 @@ Docker extends its AppArmor and SELinux restrictions on `AF_VSOCK` sockets to co
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Container domain names in user namespaces and rootless mode
-Version boundary: Changed in 29.9.1
-
-`--domainname` works with user namespaces and in rootless mode. It requires an OCI runtime that supports the `domainname` field, such as runc 1.2.0 or later.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
 ### AppArmor rules for signalling and tracing within a container
 Version boundary: Changed in 29.10.1
 
@@ -278,32 +262,64 @@ On hosts with `kernel.apparmor_restrict_unprivileged_unconfined=1`, such as rece
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-## Platform support and security fixes
+## Rootless mode, devices, and extensions
 
-### Packages for 32-bit ARM and Raspbian
-Version boundary: Changed in 29.0.0
+### Rootless cgroup mounts with host networking
+Version boundary: Changed in 29.7.0
 
-Debian `armhf` packages require ARMv7, and official 32-bit Raspbian packages are discontinued. Use Debian `arm64` packages for 64-bit devices or Debian `armhf` packages for 32-bit ARMv7 devices.
-
-Source: <https://docs.docker.com/engine/release-notes/#2900>
-
-### Security fixes in Engine and BuildKit
-Version boundary: Changed in 29.8.2
-
-Docker Engine 29.8.2 fixes Engine vulnerabilities and includes BuildKit 0.33.1, which ships additional security fixes.
+Rootless containers started with `--net=host` keep their cgroup mount.
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Idempotent Windows service unregistration
-Version boundary: Changed in 29.9.0
+### Container domain names in user namespaces and rootless mode
+Version boundary: Changed in 29.9.1
 
-On Windows, `dockerd --unregister-service` is idempotent and can be repeated after the service has been removed.
+`--domainname` works with user namespaces and in rootless mode. It requires an OCI runtime that supports the `domainname` field, such as runc 1.2.0 or later.
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Packages for AlmaLinux, Oracle Linux, and Rocky Linux
+### Experimental daemon-managed jobs
 Version boundary: Added in 29.10.0
 
-Docker Engine packages are available for AlmaLinux, Oracle Linux, and Rocky Linux.
+The experimental jobs extension lets the daemon run one-shot and cron-scheduled workloads. It is built in and opt-in.
+
+```sh
+dockerd --enable-extension org.mobyproject.jobs.v0
+```
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+### Rootless overlay2 with SELinux
+Version boundary: Changed in 29.10.0
+
+Rootless Docker allows the `overlay2` storage driver when SELinux is enabled.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+### CDI selection for GPU requests
+Version boundary: Changed in 29.2.0
+
+`--gpus` uses CDI for NVIDIA devices if possible. In 29.3.0, `--gpus` also uses CDI-based injection for AMD GPUs.
+
+Source: <https://docs.docker.com/engine/release-notes/#2920>
+
+### Experimental NRI support
+Version boundary: Added in 29.2.0
+
+Engine adds experimental NRI support. `docker info` includes an `NRI` section.
+
+Source: <https://docs.docker.com/engine/release-notes/#2920>
+
+### CDI search paths in rootless mode
+Version boundary: Added in 29.2.0
+
+Rootless Docker also checks `$XDG_CONFIG_HOME/cdi` and `$XDG_RUNTIME_DIR/cdi` when looking for CDI devices.
+
+Source: <https://docs.docker.com/engine/release-notes/#2920>
+
+### Executable in NRI container arguments
+Version boundary: Changed in 29.8.0
+
+NRI container metadata includes the resolved executable as `argv[0]` in `Container.Args`, so the argument vector matches the process launched in the container.
 
 Source: <https://docs.docker.com/engine/release-notes/29/>

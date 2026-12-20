@@ -37,7 +37,7 @@ Version boundary: Added in 8.10.0
 
 Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-## Arrays, hashes, and lists
+## Arrays, hashes, lists, and sets
 
 ### Array data type
 Version boundary: Added in 8.8.0
@@ -60,14 +60,12 @@ Version boundary: Added in 8.10.0
 
 Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-## Sets and counters
+### Set union and difference counts
+Version boundary: Added in 8.10.0
 
-### Bounded window counters
-Version boundary: Added in 8.8.0
+`SUNIONCARD` returns the number of members in the union of multiple sets. `SDIFFCARD` returns the number of members in the difference between sets.
 
-For rate-limit counters, `INCREX` combines the increment operations of `INCR`, `INCRBY`, and `INCRBYFLOAT` with bounds and expiration in one command.
-
-Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
 ### Sorted-set count aggregation
 Version boundary: Added in 8.8.0
@@ -76,18 +74,11 @@ Version boundary: Added in 8.8.0
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
 
-### Set union and difference counts
-Version boundary: Added in 8.10.0
+## Counters
 
-`SUNIONCARD` returns the number of members in the union of multiple sets. `SDIFFCARD` returns the number of members in the difference between sets.
+### Bounded window counters
+Version boundary: Added in 8.8.0
 
-Source: <https://github.com/redis/redis/releases/tag/8.10.0>
+For rate-limit counters, `INCREX` combines the increment operations of `INCR`, `INCRBY`, and `INCRBYFLOAT` with bounds and expiration in one command.
 
-## Vector sets
-
-### Vector-set result options
-Version boundary: Added in 8.0.3, 8.0.4, and 8.2.2
-
-In 8.0.3, `VSIM WITHATTRIBS` can return each result's associated JSON attribute. The `EPSILON` argument sets a maximum distance starting in 8.0.4 and 8.2.2.
-
-Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes>
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>

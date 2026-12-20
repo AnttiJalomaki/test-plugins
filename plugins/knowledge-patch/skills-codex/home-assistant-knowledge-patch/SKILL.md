@@ -3,36 +3,31 @@ name: home-assistant-knowledge-patch
 description: "Home Assistant"
 ---
 
-# Home Assistant Knowledge Patch
+# Home Assistant knowledge patch
+
+Use this skill when a Home Assistant task depends on release-specific behavior. Match each item to its version boundary.
 
 ## Reference index
 
-- [Breaking Changes and Migrations](references/breaking-changes.md)
-- [Backups, Installation, and System Operations](references/backup-system.md)
-- [Automations, Scripts, and Templates](references/automation-templates.md)
-- [Assist, Voice, and AI](references/assist-ai.md)
-- [Dashboards and User Interface](references/dashboards-ui.md)
-- [Integrations, Devices, and Protocols](references/integrations-devices.md)
-- [Custom Integration and Frontend Development](references/integration-development.md)
+- [Breaking changes and migrations](references/breaking-changes.md)
+- [Automations, scripts, and templates](references/automation-templates.md)
+- [Backups, installation, and system operations](references/backup-system.md)
+- [Dashboards and user interface](references/dashboards-ui.md)
+- [Assist, voice, and AI](references/assist-ai.md)
+- [Integrations, devices, and protocols](references/integrations-devices.md)
+- [Custom integration and frontend development](references/integration-development.md)
 
-## Breaking changes and deprecations
+## Upgrades and migrations
 
-- [Core and Supervised installations and 32-bit architectures](references/breaking-changes.md#core-and-supervised-installations-and-32-bit-architectures) · [Python dependency installation for standalone Core](references/breaking-changes.md#python-dependency-installation-for-standalone-core)
-- [Legacy template platform syntax](references/breaking-changes.md#legacy-template-platform-syntax) · [Purpose-specific trigger and condition keys](references/breaking-changes.md#purpose-specific-trigger-and-condition-keys) · [Signed sun and calendar trigger offsets](references/breaking-changes.md#signed-sun-and-calendar-trigger-offsets)
-- [Light color-temperature arguments and attributes](references/breaking-changes.md#light-color-temperature-arguments-and-attributes) · [Legacy Telegram notifications](references/breaking-changes.md#legacy-telegram-notifications)
-- [HACS migration to Marketplace](references/breaking-changes.md#hacs-migration-to-marketplace) · [Minimum frontend browser versions](references/breaking-changes.md#minimum-frontend-browser-versions)
-- [Custom integration and frontend APIs](references/breaking-changes.md#custom-integration-and-frontend-apis) · [Removed integrations](references/breaking-changes.md#removed-integrations) · [Integration setup and compatibility](references/breaking-changes.md#integration-setup-and-compatibility) · [Connectivity and protocol compatibility](references/breaking-changes.md#connectivity-and-protocol-compatibility)
+- [Critical security update](references/breaking-changes.md#critical-security-update)
+- [Deprecations](references/breaking-changes.md#deprecations) and [Core and Supervised installations and 32-bit architectures](references/breaking-changes.md#core-and-supervised-installations-and-32-bit-architectures)
+- [Legacy template platform syntax](references/breaking-changes.md#legacy-template-platform-syntax) and [purpose-specific trigger and condition keys](references/automation-templates.md#purpose-specific-trigger-and-condition-keys)
+- [Web server settings and YAML migration](references/breaking-changes.md#web-server-settings-and-yaml-migration) and [HACS migration to Marketplace](references/breaking-changes.md#hacs-migration-to-marketplace)
 
 ## Common workflows
 
-- [Schedule and retain backups](references/backup-system.md#backup-scheduling-and-retention)
-- [Choose backup destinations and encryption settings](references/backup-system.md#backup-destinations-and-encryption)
-- [Restore or monitor backups](references/backup-system.md#backup-restore-and-monitoring)
-- [Configure automation triggers and conditions](references/automation-templates.md#triggers-and-conditions)
-- [Configure template entities](references/automation-templates.md#template-entities)
-- [Edit dashboard layouts](references/dashboards-ui.md#dashboard-layouts-and-editing)
-- [Configure the Energy dashboard](references/dashboards-ui.md#energy-dashboard)
-- [Set up and troubleshoot integrations](references/integrations-devices.md#discover-configure-and-diagnose-integrations)
-- [Publish MQTT messages and discover devices](references/integrations-devices.md#mqtt-publishing-and-device-discovery)
-- [Set up Assist and satellites](references/assist-ai.md#assist-setup-and-satellites)
-- [Configure MCP and LLM tools](references/assist-ai.md#mcp-and-llm-tools)
+- Schedule backups, choose locations, and restore. [Backup setup, scheduling, and retention](references/backup-system.md#backup-setup-scheduling-and-retention) · [Backup storage and restoration](references/backup-system.md#backup-storage-and-restoration)
+- Build and troubleshoot automations, scripts, and template entities. [Purpose-specific triggers and conditions](references/automation-templates.md#purpose-specific-triggers-and-conditions) · [Automation and script editors and traces](references/automation-templates.md#automation-and-script-editors-and-traces) · [Template entities and migration](references/automation-templates.md#template-entities-and-migration)
+- Configure dashboards, cards, and Energy. [Dashboard defaults, views, and layouts](references/dashboards-ui.md#dashboard-defaults-views-and-layouts) · [Cards, badges, and entity dialogs](references/dashboards-ui.md#cards-badges-and-entity-dialogs) · [Energy dashboard and statistics](references/dashboards-ui.md#energy-dashboard-and-statistics)
+- Configure Assist and conversation agents. [Assist setup, exposure, and commands](references/assist-ai.md#assist-setup-exposure-and-commands) · [Conversation agents and AI actions](references/assist-ai.md#conversation-agents-and-ai-actions)
+- Set up devices and community integrations. [Integrations, devices, and protocols](references/integrations-devices.md) · [Marketplace setup and updates](references/backup-system.md#marketplace-setup-and-updates)

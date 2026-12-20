@@ -1,6 +1,6 @@
 # File Transfer
 
-## Transfer multiplexing
+## Transfer sessions and scp
 
 ### Multiplexing in `scp` and `sftp`
 Version boundary: Changed in 10.0
@@ -9,7 +9,12 @@ Version boundary: Changed in 10.0
 
 Source: <https://www.openssh.org/txt/release-10.0>
 
-## Remote-to-remote copies
+### Permissions on `scp` transfers
+Version boundary: Changed in 10.3
+
+Root downloads using legacy `scp -O` clear setuid and setgid bits unless `-p` is set. SFTP-mode directory uploads apply source modes to directories they create, and to existing directories only when `-p` is set.
+
+Source: <https://www.openssh.org/txt/release-10.3>
 
 ### Remote-to-remote scp destinations
 Version boundary: Changed in 10.4
@@ -25,14 +30,7 @@ Version boundary: Deprecated in 10.6
 
 Source: <https://www.openssh.com/releasenotes.html>
 
-## Transfer paths and permissions
-
-### Permissions on `scp` transfers
-Version boundary: Changed in 10.3
-
-Root downloads using legacy `scp -O` clear setuid and setgid bits unless `-p` is set. SFTP-mode directory uploads apply source modes to directories they create, and to existing directories only when `-p` is set.
-
-Source: <https://www.openssh.org/txt/release-10.3>
+## SFTP commands and server behavior
 
 ### Command-line SFTP download destinations
 Version boundary: Changed in 10.4
@@ -40,15 +38,6 @@ Version boundary: Changed in 10.4
 `sftp` keeps downloads requested on the command line within the intended local destination, as in `sftp host:/path .`.
 
 Source: <https://www.openssh.com/txt/release-10.4>
-
-### Recursive SFTP download paths
-Version boundary: Changed in 10.6
-
-`sftp` applies stricter checks to server-returned paths during recursive copies to help keep writes inside the intended local destination.
-
-Source: <https://www.openssh.com/releasenotes.html>
-
-## SFTP commands and server behavior
 
 ### Long internal-sftp command lines
 Version boundary: Changed in 10.4
@@ -68,5 +57,12 @@ Source: <https://www.openssh.com/txt/release-10.4>
 Version boundary: Added in 10.6
 
 The interactive SFTP commands `mkdir -p releases/2026/10` and `lmkdir -p downloads/2026/10` create missing parent directories on the remote or local side, respectively. Existing directories are accepted.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+### Recursive SFTP download paths
+Version boundary: Changed in 10.6
+
+`sftp` applies stricter checks to server-returned paths during recursive copies to help keep writes inside the intended local destination.
 
 Source: <https://www.openssh.com/releasenotes.html>

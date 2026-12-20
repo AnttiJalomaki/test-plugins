@@ -1,6 +1,6 @@
 # JSON and JSONB
 
-## JSON input and validation
+## Parsing JSON and JSON5
 
 ### Literal control characters in JSON5 strings
 Version boundary: Changed in 3.46.0
@@ -13,6 +13,13 @@ SELECT json('"' || char(9) || '"');
 
 Source: <https://www.sqlite.org/changes.html>
 
+### Digits after a JSON5 null escape
+Version boundary: Changed in 3.50.0
+
+SQLite now enforces the JSON5 rule that the `\0` escape must not be followed by a digit, so `"\01"` is rejected as JSON5.
+
+Source: <https://www.sqlite.org/changes.html>
+
 ### Unquoted JSON5 object keys
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -20,10 +27,10 @@ SQLite allows any non-whitespace Unicode character above U+007F in an unquoted J
 
 Source: sqlite-json-functions.md
 
-### Digits after a JSON5 null escape
-Version boundary: Changed in 3.50.0
+### Large JSON integers and JSON5 labels
+Version boundary: Changed in 3.55.0
 
-SQLite now enforces the JSON5 rule that the `\0` escape must not be followed by a digit, so `"\01"` is rejected as JSON5.
+The JSON SQL functions accept integer literals outside the signed 64-bit range and treat them as the nearest floating-point value. JSON5 also accepts keywords as unquoted object labels, as in `SELECT json('{Infinity:1}');`.
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -41,12 +48,7 @@ Whether `json(X)` preserves duplicate object labels is undefined. It currently p
 
 Source: sqlite-json-functions.md
 
-### NULL inputs and out-of-range flags in `json_valid()`
-Version boundary: unversioned, documented as of 2026-12-20
-
-`json_valid(X, Y)` returns SQL `NULL` if either argument is SQL `NULL`. The current implementation raises an error for flag values below `1` or above `15`.
-
-Source: sqlite-json-functions.md
+## Validating JSON and JSONB
 
 ### Validation of a JSONB input to `jsonb()`
 Version boundary: Added in 3.45.0
@@ -62,7 +64,14 @@ For a well-formed JSONB BLOB, `json_error_position(X)` returns `0`. A positive r
 
 Source: sqlite-json-functions.md
 
-## JSON paths, traversal, and mutation
+### NULL inputs and out-of-range flags in `json_valid()`
+Version boundary: unversioned, documented as of 2026-12-20
+
+`json_valid(X, Y)` returns SQL `NULL` if either argument is SQL `NULL`. The current implementation raises an error for flag values below `1` or above `15`.
+
+Source: sqlite-json-functions.md
+
+## Reading and modifying values
 
 ### Numeric-looking JSON object keys
 Version boundary: Changed in 3.46.0
@@ -105,14 +114,14 @@ SELECT json_remove('[1,2]', '$') IS NULL, json_remove('[ 1, 2 ]'); -- 1, [1,2]
 
 Source: sqlite-json-functions.md
 
-## JSON aggregation and formatting
-
 ### NULL labels in `json_group_object()`
 Version boundary: Changed in 3.50.0
 
 `json_group_object(label, value)` omits entries whose label is SQL `NULL`. For example, `SELECT json_group_object(NULL, 1);` returns `{}`.
 
 Source: <https://www.sqlite.org/changes.html>
+
+## Formatting JSON
 
 ### Custom indentation with `json_pretty()`
 Version boundary: Added in 3.46.0

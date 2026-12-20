@@ -1,25 +1,11 @@
 # Networking, Identity, Time, and Security
 
-## Netplan and host networking
+## Network configuration and readiness
 
 ### DHCP search domains with systemd-networkd
 Version boundary: Changed in Ubuntu 24.10
 
 `systemd-networkd` stops enabling `UseDomains=true` by default, so DHCP search domains are omitted from `/etc/resolv.conf` unless the default is overridden. Administrators can override it globally or per interface.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### DHCP search domains on cloud images
-Version boundary: Changed in Ubuntu 25.04
-
-Cloud images set `UseDomains=true` in `/etc/systemd/networkd.conf.d/50-cloudimg-settings.conf`, so DHCP-provided search domains are again added to `/etc/resolv.conf`.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
-
-### Netplan wait-online and Raspberry Pi provisioning
-Version boundary: Changed in Netplan 1.1
-
-Netplan’s new `systemd-networkd-wait-online` logic waits for link-local addresses and one routable interface. On Raspberry Pi Server images whose first-boot cloud-init tasks require networking, at least one interface must have `optional: false` in `network-config` on the boot partition.
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
@@ -37,7 +23,7 @@ Netplan supports Open vSwitch in nonstandard environments, such as inside snaps.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-## Time synchronization and time zones
+## Time synchronization and timezone
 
 ### Chrony default pool configuration
 Version boundary: Changed in Ubuntu 24.10
@@ -45,6 +31,13 @@ Version boundary: Changed in Ubuntu 24.10
 The default Ubuntu NTP pools move from `/etc/chrony/chrony.conf` into `/etc/chrony/sources.d/ubuntu-ntp-pools.sources`. An upgrade with a modified `chrony.conf` prompts for a configuration choice, and keeping the old file still enables the pools from the new snippet.
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Timezone file creation
+Version boundary: Changed in tzdata 2024b-5 in Ubuntu 25.04
+
+`tzdata` stops creating `/etc/timezone` automatically but still updates it when it exists. Read the zone from the `/etc/localtime` symlink, which points into `/usr/share/zoneinfo`.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
 ### Chrony uses Network Time Security by default
 Version boundary: Changed in chrony 4.5-3ubuntu4 in Ubuntu 25.04
@@ -64,14 +57,7 @@ apt-mark auto systemd-timesyncd && apt install chrony
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### Timezone file creation
-Version boundary: Changed in tzdata 2024b-5 in Ubuntu 25.04
-
-`tzdata` stops creating `/etc/timezone` automatically but still updates it when it exists. Read the zone from the `/etc/localtime` symlink, which points into `/usr/share/zoneinfo`.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
-
-## SSH
+## SSH configuration and package selection
 
 ### Local socket activation for SSH in systemd
 Version boundary: Added in Ubuntu 24.10
@@ -101,13 +87,6 @@ Version boundary: Changed in Ubuntu 25.10 with OpenSSH 10.0
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### Google Compute Engine browser SSH
-Version boundary: Changed in Ubuntu 25.10
-
-The Google Cloud console’s browser SSH fails on 25.10 because it relies on `diffie-hellman-group-exchange-sha256` and `diffie-hellman-group14-sha1`, which the release deprecates.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
 ### OpenSSH packages for Kerberos
 Version boundary: Changed in Ubuntu 26.10
 
@@ -122,7 +101,7 @@ Switching between OpenSSH variants can leave the removed package in `rc` state. 
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Login, identity, and policy
+## Local access and confinement
 
 ### Legacy login accounting
 Version boundary: Removed in Ubuntu 25.04
@@ -138,6 +117,15 @@ The `bwrap-userns-restrict` profile lets Bubblewrap create a user namespace and 
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
+### Sudo provider and LDAP migration
+Version boundary: Changed in Ubuntu 25.10
+
+Ubuntu defaults to sudo-rs, whose 0.2.8 release supports `sudoedit`, `NOEXEC`, and AppArmor profile switching, and ships the original sudo binaries with a `.ws` suffix, as in `sudo.ws`. The `sudo-ldap` package is removed, so switch to LDAP authentication via PAM.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+## Directory services and sign-in
+
 ### SSSD primary server retries
 Version boundary: Added in SSSD 2.9.5
 
@@ -152,19 +140,19 @@ Version boundary: Changed in Ubuntu 25.04 with SSSD 2.10.1
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### Sudo provider and LDAP migration
-Version boundary: Changed in Ubuntu 25.10
-
-Ubuntu defaults to sudo-rs, whose 0.2.8 release supports `sudoedit`, `NOEXEC`, and AppArmor profile switching, and ships the original sudo binaries with a `.ws` suffix, as in `sudo.ws`. The `sudo-ldap` package is removed, so switch to LDAP authentication via PAM.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
 ### authd device registration
 Version boundary: Added in Ubuntu 25.10
 
 `authd` supports Microsoft Entra ID device registration and can be managed with the new `authctl` command.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### FreeRADIUS secret suppression
+Version boundary: Changed in Ubuntu 26.10 with FreeRADIUS 3.2.10
+
+New installations suppress secrets by default.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
 ### authd Entra sign-in
 Version boundary: Added in Ubuntu 26.10 with authd 0.7.1
@@ -194,14 +182,7 @@ GPO values can use `${USER}`, `${HOSTNAME}`, and `${DOMAIN}`, which ADSys expand
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### FreeRADIUS secret suppression
-Version boundary: Changed in Ubuntu 26.10 with FreeRADIUS 3.2.10
-
-New installations suppress secrets by default.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
-## TLS, VPNs, and security tooling
+## TLS configuration and key management
 
 ### OpenSSL configuration drop-ins
 Version boundary: Added in Ubuntu 24.10
@@ -231,6 +212,8 @@ New keys generated by `make-ssl-cert` default to 3072 bits. Existing 2048-bit ke
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
+## VPN configuration
+
 ### strongSwan NTRU support
 Version boundary: Removed in Ubuntu 25.10 with strongSwan 6.0.1
 
@@ -244,6 +227,8 @@ Version boundary: Changed in Ubuntu 26.10 with strongSwan 6.0.7
 strongSwan now enforces validity for pre-trusted self-signed certificates and the last certificate in an incomplete trust chain. The `list-conn` event includes IKE/IPsec proposals, and `swanctl --list-conns` accepts the `--ike` filter.
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Malware scanning and OpenPGP
 
 ### ClamAV archive support
 Version boundary: Added in ClamAV 1.4.0, shipped in Ubuntu 25.04

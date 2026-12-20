@@ -1,13 +1,6 @@
 # Cargo
 
-## Configuration and environment
-
-### Raw identifiers in Cargo cfg expressions
-Version boundary: Changed in 1.85.0
-
-Cargo accepts raw identifiers in `cfg` expressions, as in `cfg(r#async)`. Unescaped keywords in those expressions trigger a future-incompatibility warning.
-
-Source: <https://releases.rs/docs/1.85.0/#cargo>
+## Configuration and command-line options
 
 ### Higher precedence for trailing Cargo flags
 Version boundary: Changed in 1.85.0
@@ -22,18 +15,6 @@ Version boundary: Changed in 1.86.0
 When merging configuration keys that specify a program path and its arguments, Cargo replaces the entire value with the higher-precedence setting.
 
 Source: <https://releases.rs/docs/1.86.0/>
-
-### Cargo proxy certificate configuration
-Version boundary: Added in 1.90.0
-
-Set `http.proxy-cainfo` in Cargo's configuration to use a CA certificate file for the proxy.
-
-```toml
-[http]
-proxy-cainfo = "/path/to/proxy-ca.pem"
-```
-
-Source: <https://releases.rs/docs/1.90.0/>
 
 ### Including files in Cargo configuration
 Version boundary: Added in 1.94.0
@@ -64,17 +45,6 @@ serde = {
 
 Source: <https://blog.rust-lang.org/2026/03/05/Rust-1.94.0/>
 
-### Cargo warning policy
-Version boundary: Added in 1.97.0
-
-Cargo’s `build.warnings` controls lint warnings from local packages. Set it to `allow` to hide them, `warn` to display them without failing the build (the default), or `deny` to fail the build. Changing the setting preserves the build cache.
-
-```sh
-CARGO_BUILD_WARNINGS=deny cargo check --keep-going
-```
-
-Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
-
 ### Relative environment paths in included configuration
 Version boundary: Changed in 1.97.0
 
@@ -91,13 +61,6 @@ Set `build.jobs` to `"default"` to reset a previously configured job count to Ca
 [build]
 jobs = "default"
 ```
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Forwarding an existing `CARGO` value
-Version boundary: Changed in 1.67.0
-
-If `CARGO` is already set in the environment, Cargo reuses that value and forwards it to external subcommands and build scripts.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -120,29 +83,6 @@ c = "check --all-targets"
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Package and target selection
-
-### Missing Cargo package with workspace selection
-Version boundary: Changed in 1.86.0
-
-When given both `--workspace` and `--package`, Cargo now errors if the requested package is missing.
-
-Source: <https://releases.rs/docs/1.86.0/>
-
-### Cargo fix target selection
-Version boundary: Changed in 1.89.0
-
-`cargo fix` and `cargo clippy --fix` now default to the same target selection as other Cargo build commands. `cargo fix --edition` still applies fixes to all targets.
-
-Source: <https://releases.rs/docs/1.89.0/>
-
-### Selecting Cargo’s host target
-Version boundary: Added in 1.91.0
-
-Cargo substitutes the host machine’s target triple for the literal `host-tuple` in `cargo build --target host-tuple` or `build.target = "host-tuple"` in Cargo config.
-
-Source: <https://releases.rs/docs/1.91.0/>
-
 ### Manifest path shorthand
 Version boundary: Added in 1.97.0
 
@@ -164,10 +104,10 @@ Version boundary: Changed in 1.94.0
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Partial versions in package selectors
-Version boundary: Added in 1.74.0
+### Combining message format options
+Version boundary: unversioned, documented as of 2026-12-20
 
-Flags such as `--package` accept an incomplete package version when the selection is unambiguous. For example, `cargo check --package widget@1.2` works when only one matching version of `widget` can be selected.
+Cargo accepts repeated `--message-format` flags or a comma-separated list. In JSON mode, `json-diagnostic-short` and `json-diagnostic-rendered-ansi` control how rustc renders diagnostics, as in `cargo check --message-format=json,json-diagnostic-rendered-ansi`.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -178,6 +118,57 @@ Use `cargo metadata --filter-platform x86_64-unknown-linux-gnu` to limit the res
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
+### Metadata edges for dependencies without a library
+Version boundary: unversioned, documented as of 2026-12-20
+
+Cargo omits dependencies without a library from `resolve.nodes[].deps` in `cargo metadata` output.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Workspaces, features, and migration commands
+
+### Raw identifiers in Cargo cfg expressions
+Version boundary: Changed in 1.85.0
+
+Cargo accepts raw identifiers in `cfg` expressions, as in `cfg(r#async)`. Unescaped keywords in those expressions trigger a future-incompatibility warning.
+
+Source: <https://releases.rs/docs/1.85.0/#cargo>
+
+### Missing Cargo package with workspace selection
+Version boundary: Changed in 1.86.0
+
+When given both `--workspace` and `--package`, Cargo now errors if the requested package is missing.
+
+Source: <https://releases.rs/docs/1.86.0/>
+
+### Partial versions in package selectors
+Version boundary: Added in 1.74.0
+
+Flags such as `--package` accept an incomplete package version when the selection is unambiguous. For example, `cargo check --package widget@1.2` works when only one matching version of `widget` can be selected.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Combining `--features` with `--all-features`
+Version boundary: Changed in 1.60.0
+
+Cargo honors explicit `--features` selections alongside `--all-features`, so the same command can enable features from other packages. For an `app` package that depends on `serde`, use `cargo build -p app --all-features --features serde/derive`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Workspace-only dependency trees
+Version boundary: Added in 1.85.0
+
+Use `cargo tree --depth workspace` to show only dependencies that are workspace members.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo fix target selection
+Version boundary: Changed in 1.89.0
+
+`cargo fix` and `cargo clippy --fix` now default to the same target selection as other Cargo build commands. `cargo fix --edition` still applies fixes to all targets.
+
+Source: <https://releases.rs/docs/1.89.0/>
+
 ### Edits retained by `cargo fix --broken-code`
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -185,14 +176,14 @@ If compilation fails after `cargo fix --broken-code` applies fixes, Cargo leaves
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Build scripts, artifacts, and diagnostics
+## Build output, cleaning, and analysis
 
-### Feature cfgs in Cargo build scripts
-Version boundary: Changed in 1.85.0
+### Automatic Cargo cache cleaning
+Version boundary: Added in 1.88.0
 
-Cargo now passes `CARGO_CFG_FEATURE` to build scripts, making the crate's feature cfg values available there.
+Cargo now cleans its home-directory cache automatically, removing network downloads after three months without access and locally obtained files after one month, except when run with `--offline` or `--frozen`. Cargo versions before 1.78 do not track access, so you can set `cache.auto-clean-frequency = "never"` in Cargo's configuration to retain files used only by those versions.
 
-Source: <https://releases.rs/docs/1.85.0/#cargo>
+Source: <https://blog.rust-lang.org/2025/06/26/Rust-1.88.0/>
 
 ### Cargo directory for intermediate artifacts
 Version boundary: Added in 1.91.0
@@ -201,12 +192,12 @@ Set `build.build-dir = "build-cache"` in Cargo config to choose where Cargo and 
 
 Source: <https://releases.rs/docs/1.91.0/>
 
-### Debug assertions in Cargo build scripts
-Version boundary: Changed in 1.93.0
+### Cargo's intermediate build directory layout
+Version boundary: Changed in 1.100.0
 
-Cargo now sets `CARGO_CFG_DEBUG_ASSERTIONS` in build scripts when the profile enables debug assertions. Crates depending on `static-init` 1.0.1 through 1.0.3 fail to compile with an unresolved `parking_lot` error in the newly affected configurations.
+Cargo now groups `build-dir` content by build step and puts the build-configuration hash in the parent directory name. Build processes and tests that depend on the old layout may break.
 
-Source: <https://releases.rs/docs/1.93.0/>
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
 
 ### Validation of `cargo clean --target-dir`
 Version boundary: Changed in 1.97.0
@@ -215,17 +206,10 @@ Version boundary: Changed in 1.97.0
 
 Source: <https://releases.rs/docs/1.97.0/>
 
-### Cargo's intermediate build directory layout
-Version boundary: Changed in 1.100.0
+### Cleaning workspace members
+Version boundary: Added in 1.93.0
 
-Cargo now groups `build-dir` content by build step and puts the build-configuration hash in the parent directory name. Build processes and tests that depend on the old layout may break.
-
-Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
-
-### Host runner configuration
-Version boundary: Added in 1.95.0
-
-With unstable `-Zhost-config`, `host.runner` configures a wrapper for executions of host build targets.
+Use `cargo clean --workspace` to remove build artifacts for the workspace members.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -235,6 +219,50 @@ Version boundary: Removed in 1.95.0
 Build commands that used the deprecated unstable `--out-dir` flag must use the unstable `--artifact-dir` spelling, as in `cargo +nightly build -Z unstable-options --artifact-dir dist`.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Removal of Cargo’s build plan
+Version boundary: Removed in 1.93.0
+
+Cargo removed the unstable `--build-plan` feature. The changelog points to Cargo plumbing commands, `--unit-graph`, and `-Zbuild-analysis` structured logs as potential alternatives.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Removal of explicit timing formats
+Version boundary: Removed in 1.94.0
+
+Cargo removed `--timings=<FMT>` and recommends unstable `-Zbuild-analysis` logging for machine-readable timing data. It writes one JSONL log per invocation under `~/.cargo/log/`, and its unstable `cargo report sessions`, `cargo report rebuilds`, and `cargo report timings` commands list session IDs, analyze rebuild reasons, and replay HTML timing reports, respectively.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Build run identifiers in Cargo analysis logs
+Version boundary: unversioned, documented as of 2026-12-21
+
+Cargo's unstable `-Zbuild-analysis` emits a `build-started` JSON message with a `run_id` field.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Build scripts, profiles, and compiler settings
+
+### Feature cfgs in Cargo build scripts
+Version boundary: Changed in 1.85.0
+
+Cargo now passes `CARGO_CFG_FEATURE` to build scripts, making the crate's feature cfg values available there.
+
+Source: <https://releases.rs/docs/1.85.0/#cargo>
+
+### Debug assertions in Cargo build scripts
+Version boundary: Changed in 1.93.0
+
+Cargo now sets `CARGO_CFG_DEBUG_ASSERTIONS` in build scripts when the profile enables debug assertions. Crates depending on `static-init` 1.0.1 through 1.0.3 fail to compile with an unresolved `parking_lot` error in the newly affected configurations.
+
+Source: <https://releases.rs/docs/1.93.0/>
+
+### Cargo binary paths at runtime
+Version boundary: Changed in 1.94.0
+
+Cargo makes `CARGO_BIN_EXE_<crate>` available at runtime, so a test can look up the path to a binary named `my_app` with `std::env::var("CARGO_BIN_EXE_my_app")`.
+
+Source: <https://releases.rs/docs/1.94.0/>
 
 ### Metadata from any build script
 Version boundary: Added in 1.94.0
@@ -249,27 +277,6 @@ fn main() {
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Removal of explicit timing formats
-Version boundary: Removed in 1.94.0
-
-Cargo removed `--timings=<FMT>` and recommends unstable `-Zbuild-analysis` logging for machine-readable timing data. It writes one JSONL log per invocation under `~/.cargo/log/`, and its unstable `cargo report sessions`, `cargo report rebuilds`, and `cargo report timings` commands list session IDs, analyze rebuild reasons, and replay HTML timing reports, respectively.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Cleaning workspace members
-Version boundary: Added in 1.93.0
-
-Use `cargo clean --workspace` to remove build artifacts for the workspace members.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Removal of Cargo’s build plan
-Version boundary: Removed in 1.93.0
-
-Cargo removed the unstable `--build-plan` feature. The changelog points to Cargo plumbing commands, `--unit-graph`, and `-Zbuild-analysis` structured logs as potential alternatives.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
 ### Output directories for multiple build scripts
 Version boundary: Changed in 1.92.0
 
@@ -277,14 +284,68 @@ Cargo’s unstable `multiple-build-scripts` feature exposes each script’s outp
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Combining message format options
-Version boundary: unversioned, documented as of 2026-12-20
+### Forwarding an existing `CARGO` value
+Version boundary: Changed in 1.67.0
 
-Cargo accepts repeated `--message-format` flags or a comma-separated list. In JSON mode, `json-diagnostic-short` and `json-diagnostic-rendered-ansi` control how rustc renders diagnostics, as in `cargo check --message-format=json,json-diagnostic-rendered-ansi`.
+If `CARGO` is already set in the environment, Cargo reuses that value and forwards it to external subcommands and build scripts.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Dependency resolution and inspection
+### Built-in Cargo debug profile
+Version boundary: unversioned, documented as of 2026-12-21
+
+`cargo build --profile debug` selects the new built-in `debug` profile, which currently has the same settings as `dev`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Incremental compilation in CI
+Version boundary: unversioned, documented as of 2026-12-21
+
+Cargo uses the `CI` environment variable to detect CI and disables incremental compilation by default in that environment.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Metadata embedding on nightly Cargo
+Version boundary: unversioned, documented as of 2026-12-21
+
+Nightly Cargo defaults to `-Zembed-metadata=no`. This spelling replaces `-Zno-embed-metadata`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### MSRV-aware compiler diagnostics
+Version boundary: unversioned, documented as of 2026-12-21
+
+Run `cargo +nightly -Zhint-msrv check` to pass the package's `rust-version` to rustc for MSRV-aware diagnostics. The flag is unstable.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Path remapping in build scripts
+Version boundary: unversioned, documented as of 2026-12-21
+
+With unstable `-Ztrim-paths`, Cargo exports `CARGO_TRIM_PATHS_REMAP` to build scripts so they can forward the remap pairs to compilers that embed local paths.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Reverse path mappings for final artifacts
+Version boundary: unversioned, documented as of 2026-12-21
+
+With unstable `-Ztrim-paths`, Cargo emits unremap files for final artifacts. In the new build directory layout, `cargo clean -p` also removes the package's unremap file.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Dependency resolution, registries, and lockfiles
+
+### Cargo proxy certificate configuration
+Version boundary: Added in 1.90.0
+
+Set `http.proxy-cainfo` in Cargo's configuration to use a CA certificate file for the proxy.
+
+```toml
+[http]
+proxy-cainfo = "/path/to/proxy-ca.pem"
+```
+
+Source: <https://releases.rs/docs/1.90.0/>
 
 ### Publication times in Cargo registry indexes
 Version boundary: Added in 1.94.0
@@ -318,18 +379,6 @@ lockfile-path = "/tmp/build/Cargo.lock"
 
 Source: <https://releases.rs/docs/1.97.0/>
 
-### Cargo's unused-dependency lint
-Version boundary: Added in 1.100.0
-
-`cargo::unused_dependencies` warns by default and can be configured in `Cargo.toml` under `[lints.cargo]`. Cargo reports an unused entry only when it builds every target that could use that entry, and skips unused `[dev-dependencies]`.
-
-```toml
-[lints.cargo]
-unused_dependencies = "warn"
-```
-
-Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
-
 ### Cargo dependency cooldowns
 Version boundary: Added in 1.100.0
 
@@ -351,75 +400,10 @@ The unstable `--publish-time` option on `cargo generate-lockfile` excludes packa
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Filtering the dependency tree to public dependencies
-Version boundary: Changed in 1.92.0
+### Minimum publish age with an explicit cutoff
+Version boundary: unversioned, documented as of 2026-12-21
 
-With unstable `-Zpublic-dependency`, the public dependency filter moved from `--depth public` to `--edges public`. Use `cargo +nightly -Zpublic-dependency tree --edges public`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Workspace-only dependency trees
-Version boundary: Added in 1.85.0
-
-Use `cargo tree --depth workspace` to show only dependencies that are workspace members.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Skipping submodules in Git dependencies
-Version boundary: Changed in 1.63.0
-
-Cargo skips fetching a Git dependency’s submodule when the dependency’s `.gitmodules` sets `update = none` for that submodule.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Combining `--features` with `--all-features`
-Version boundary: Changed in 1.60.0
-
-Cargo honors explicit `--features` selections alongside `--all-features`, so the same command can enable features from other packages. For an `app` package that depends on `serde`, use `cargo build -p app --all-features --features serde/derive`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Metadata edges for dependencies without a library
-Version boundary: unversioned, documented as of 2026-12-20
-
-Cargo omits dependencies without a library from `resolve.nodes[].deps` in `cargo metadata` output.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-## Packaging, publishing, and registries
-
-### Positional token in cargo login
-Version boundary: Deprecated in 1.86.0
-
-The positional token argument in `cargo login` is deprecated because it can expose the token in shell history.
-
-Source: <https://releases.rs/docs/1.86.0/>
-
-### Omitting the lockfile from a Cargo package
-Version boundary: Added in 1.87.0
-
-Use `cargo package --exclude-lockfile` to leave `Cargo.lock` out of the generated package.
-
-Source: <https://releases.rs/docs/1.87.0/>
-
-### Cargo workspace publishing
-Version boundary: Added in 1.90.0
-
-`cargo publish --workspace` publishes crates in dependency order. Cargo verifies the selected crates together as if they were already published, including during dry runs, and network or server failures can leave a workspace partially published.
-
-Source: <https://blog.rust-lang.org/2025/09/18/Rust-1.90.0/>
-
-### Tarballs from cargo publish
-Version boundary: Changed in 1.93.0
-
-`cargo publish` now also omits the final `.crate` artifact when `build.build-dir` is unset.
-
-Source: <https://releases.rs/docs/1.93.0/>
-
-### Workspace lockfiles during packaging
-Version boundary: Changed in 1.68.0
-
-`cargo package` and `cargo publish` respect the workspace’s `Cargo.lock` when packaging a member.
+With unstable `-Zmin-publish-age`, Cargo measures the minimum publish age relative to `--publish-time` when supplied. Cargo removed support for the experimental `registry.min-publish-age` key.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -438,12 +422,77 @@ index = "https://example.com/index"
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
+### Skipping submodules in Git dependencies
+Version boundary: Changed in 1.63.0
+
+Cargo skips fetching a Git dependency’s submodule when the dependency’s `.gitmodules` sets `update = none` for that submodule.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo's unstable breaking dependency updates removed
+Version boundary: unversioned, documented as of 2026-12-21
+
+Cargo removed the experimental `--breaking` option from `cargo update`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Git CLI fetch behavior
+Version boundary: unversioned, documented as of 2026-12-21
+
+With `net.git-fetch-with-cli` enabled, Cargo avoids using Git's `core.fsmonitor` setting and hides Git fetch output unless progress is being shown.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Source-qualified Cargo package IDs
+Version boundary: unversioned, documented as of 2026-12-21
+
+Cargo package ID specs accept `git+` and `path+` schemes and Git ref queries such as `?branch=dev` and `?tag=1.69.0`. For a matching dependency, use a selector such as `cargo pkgid 'git+https://example.com/widget.git?branch=dev#widget'`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Filtering the dependency tree to public dependencies
+Version boundary: Changed in 1.92.0
+
+With unstable `-Zpublic-dependency`, the public dependency filter moved from `--depth public` to `--edges public`. Use `cargo +nightly -Zpublic-dependency tree --edges public`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Packaging, publishing, and installation
+
+### Omitting the lockfile from a Cargo package
+Version boundary: Added in 1.87.0
+
+Use `cargo package --exclude-lockfile` to leave `Cargo.lock` out of the generated package.
+
+Source: <https://releases.rs/docs/1.87.0/>
+
+### Workspace lockfiles during packaging
+Version boundary: Changed in 1.68.0
+
+`cargo package` and `cargo publish` respect the workspace’s `Cargo.lock` when packaging a member.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
 ### Workspace resolver in published packages
 Version boundary: Changed in 1.64.0
 
 Published packages carry the workspace’s resolver setting so that the package uses the same resolver when built outside its workspace.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo workspace publishing
+Version boundary: Added in 1.90.0
+
+`cargo publish --workspace` publishes crates in dependency order. Cargo verifies the selected crates together as if they were already published, including during dry runs, and network or server failures can leave a workspace partially published.
+
+Source: <https://blog.rust-lang.org/2025/09/18/Rust-1.90.0/>
+
+### Tarballs from cargo publish
+Version boundary: Changed in 1.93.0
+
+`cargo publish` now also omits the final `.crate` artifact when `build.build-dir` is unset.
+
+Source: <https://releases.rs/docs/1.93.0/>
 
 ### Publishing with one allowed registry
 Version boundary: Changed in 1.47.0
@@ -480,14 +529,12 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Installation and cache management
+### Positional token in cargo login
+Version boundary: Deprecated in 1.86.0
 
-### Automatic Cargo cache cleaning
-Version boundary: Added in 1.88.0
+The positional token argument in `cargo login` is deprecated because it can expose the token in shell history.
 
-Cargo now cleans its home-directory cache automatically, removing network downloads after three months without access and locally obtained files after one month, except when run with `--offline` or `--frozen`. Cargo versions before 1.78 do not track access, so you can set `cache.auto-clean-frequency = "never"` in Cargo's configuration to retain files used only by those versions.
-
-Source: <https://blog.rust-lang.org/2025/06/26/Rust-1.88.0/>
+Source: <https://releases.rs/docs/1.86.0/>
 
 ### Relative Cargo install roots
 Version boundary: Deprecated in 1.93.0
@@ -500,5 +547,44 @@ Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 Version boundary: Changed in 1.51.0
 
 `cargo install --locked` emits a warning if it cannot find `Cargo.lock`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Cargo lints and diagnostic settings
+
+### Cargo warning policy
+Version boundary: Added in 1.97.0
+
+Cargo’s `build.warnings` controls lint warnings from local packages. Set it to `allow` to hide them, `warn` to display them without failing the build (the default), or `deny` to fail the build. Changing the setting preserves the build cache.
+
+```sh
+CARGO_BUILD_WARNINGS=deny cargo check --keep-going
+```
+
+Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
+
+### Cargo's unused-dependency lint
+Version boundary: Added in 1.100.0
+
+`cargo::unused_dependencies` warns by default and can be configured in `Cargo.toml` under `[lints.cargo]`. Cargo reports an unused entry only when it builds every target that could use that entry, and skips unused `[dev-dependencies]`.
+
+```toml
+[lints.cargo]
+unused_dependencies = "warn"
+```
+
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
+
+### Hyphens in Cargo manifest lint names
+Version boundary: unversioned, documented as of 2026-12-21
+
+Cargo warns about hyphenated names in the manifest's `[lints]` table. Use underscores, such as `unexpected_cfgs` in place of `unexpected-cfgs`, because a future edition will stop accepting hyphenated names.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Unstable Cargo lint names and groups
+Version boundary: unversioned, documented as of 2026-12-21
+
+Under `-Zcargo-lints`, Cargo removed the `complexity`, `perf`, and `nursery` groups and the `new_implicit_minimum_version_req` lint. The `redundant_readme` lint is now `manual_readme`, and `blanket_hint_mostly_unused` requires `-Zprofile-hint-mostly-unused`.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

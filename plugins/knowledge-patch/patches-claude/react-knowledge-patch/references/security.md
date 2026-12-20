@@ -1,6 +1,6 @@
 # React Server Components Security
 
-## Advisories and affected deployments
+## Advisory and affected deployments
 
 ### React Server Components security upgrade
 Version boundary: Changed in 19.0.1, 19.1.2, and 19.2.1

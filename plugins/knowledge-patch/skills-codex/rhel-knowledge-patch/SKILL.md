@@ -3,37 +3,47 @@ name: rhel-knowledge-patch
 description: "RHEL"
 ---
 
-# RHEL knowledge patch
+# RHEL Knowledge Patch
+
+Load this skill when planning a RHEL upgrade, adapting installation or administration workflows, or checking release-specific behavior.
 
 ## References
 
-- [Installation and Image Mode](references/installation-and-image-mode.md)
+- [Clustering and System Roles](references/clustering-and-system-roles.md)
 - [Compatibility, Lifecycle, and Support](references/compatibility-lifecycle-and-support.md)
+- [Containers](references/containers.md)
+- [Identity and Directory Services](references/identity-and-directory-services.md)
+- [Installation and Image Mode](references/installation-and-image-mode.md)
+- [Kernel, Storage, and Hardware](references/kernel-storage-and-hardware.md)
+- [Networking](references/networking.md)
 - [Packages, Runtimes, and Development](references/packages-runtimes-and-development.md)
 - [Security and Compliance](references/security-and-compliance.md)
-- [Networking](references/networking.md)
-- [Kernel, Storage, and Hardware](references/kernel-storage-and-hardware.md)
-- [Identity and Directory Services](references/identity-and-directory-services.md)
-- [Clustering and System Roles](references/clustering-and-system-roles.md)
-- [Containers](references/containers.md)
-- [Virtualization and Cloud](references/virtualization-and-cloud.md)
 - [System Services and Operations](references/system-services-and-operations.md)
+- [Virtualization and Cloud](references/virtualization-and-cloud.md)
 
-## Breaking changes and deprecations
+## Breaking changes
 
-- The hardware corrections list POWER10 for the supported IBM Power upgrade paths to RHEL 10.0 and 10.1. [RHEL 10.0 correction](references/installation-and-image-mode.md#ibm-power-minimum-for-rhel-100) · [RHEL 10.1 correction](references/installation-and-image-mode.md#ibm-power-minimum-for-rhel-101)
-- Installer changes include [Kickstart syntax removals in 10.0](references/installation-and-image-mode.md#kickstart-syntax-removals), [the Anaconda disk label option deprecation in 10.1](references/installation-and-image-mode.md#anaconda-disk-label-boot-option), and [the Kickstart module command deprecation in 10.1](references/installation-and-image-mode.md#kickstart-module-command).
-- Review [network team migration before a 10.0 upgrade](references/networking.md#network-team-migration-before-upgrade), [legacy firewall package deprecations in 10.0](references/networking.md#legacy-firewall-packages), and [XFS V4 mount removal in 10.0](references/kernel-storage-and-hardware.md#xfs-v4-mounts).
-- Check [FIPS activation and detection in 10.0](references/security-and-compliance.md#fips-activation-and-detection), [the FUTURE key exchange restriction in 10.2](references/security-and-compliance.md#key-exchange-in-the-future-policy), and [the certificate bundle paths restored in 10.2](references/security-and-compliance.md#certificate-bundle-paths-restored).
-- For container and image builds, review [the Podman runtime migration in 10.0](references/containers.md#podman-runtime-migration), [Podman network backend changes in 10.0](references/containers.md#podman-network-backend), and [the bootc disk image builder deprecation in 10.2](references/installation-and-image-mode.md#bootc-disk-image-builder).
-- For identity services, review [the SSSD files provider removal in 10.0](references/identity-and-directory-services.md#local-identities-and-the-sssd-files-provider), [the Directory Server LMDB migration in 10.0](references/identity-and-directory-services.md#directory-server-lmdb-migration), and [the IdM NIS server emulation removal in 10.2](references/identity-and-directory-services.md#idm-nis-server-emulation).
-- For virtual machines, check [the live dump option removal in 10.1](references/virtualization-and-cloud.md#live-vm-dumps), [qcow2-v2 deprecation in 10.1](references/virtualization-and-cloud.md#qcow2-v2-image-compatibility), and [i440fx machine type deprecation in RHEL 10](references/virtualization-and-cloud.md#i440fx-machine-type-and-live-migration).
+- [Kickstart syntax removals](references/installation-and-image-mode.md#kickstart-syntax-removals) and [Graphical Anaconda installation over RDP](references/installation-and-image-mode.md#graphical-anaconda-installation-over-rdp)
+- [Network team migration before upgrade](references/networking.md#network-team-migration-before-upgrade) and [DNF filelists metadata](references/packages-runtimes-and-development.md#dnf-filelists-metadata)
+- [FIPS activation and detection](references/security-and-compliance.md#fips-activation-and-detection) and [Key exchange in the FUTURE policy](references/security-and-compliance.md#key-exchange-in-the-future-policy)
+- [Local identities and the SSSD files provider](references/identity-and-directory-services.md#local-identities-and-the-sssd-files-provider) and [Directory Server LMDB migration](references/identity-and-directory-services.md#directory-server-lmdb-migration)
+- [XFS V4 mounts](references/kernel-storage-and-hardware.md#xfs-v4-mounts) and [CVE data for OpenSCAP workflows](references/security-and-compliance.md#cve-data-for-openscap-workflows)
+- [Podman runtime migration](references/containers.md#podman-runtime-migration) and [Podman network backend](references/containers.md#podman-network-backend)
+
+## Deprecations
+
+- [Anaconda disk label boot option](references/installation-and-image-mode.md#anaconda-disk-label-boot-option) and [Kickstart module command](references/installation-and-image-mode.md#kickstart-module-command) and [Bootc disk image builder](references/installation-and-image-mode.md#bootc-disk-image-builder)
+- [Legacy firewall packages](references/networking.md#legacy-firewall-packages) and [FTP packages](references/system-services-and-operations.md#ftp-packages)
+- [qcow2-v2 image compatibility](references/virtualization-and-cloud.md#qcow2-v2-image-compatibility) and [i440fx machine type and live migration](references/virtualization-and-cloud.md#i440fx-machine-type-and-live-migration)
+- [MySQL 8.0 and Python 3.11 container images](references/containers.md#mysql-80-and-python-311-container-images)
 
 ## Common workflows
 
-- Check the supported source release and Leapp requirements for [in-place upgrades](references/installation-and-image-mode.md#in-place-upgrades).
-- Configure [Anaconda and Kickstart](references/installation-and-image-mode.md#anaconda-and-kickstart) and consult the release-specific [DNS over TLS guidance](references/networking.md#name-resolution-and-dns-over-tls).
-- Build a disk image with [Image Builder](references/installation-and-image-mode.md#image-builder-and-disk-images) or manage [bootable containers and image-mode updates](references/installation-and-image-mode.md#bootable-containers-and-image-mode-administration).
-- Configure [registration features](references/packages-runtimes-and-development.md#feature-selection-during-registration), check [DNF transaction and metadata behavior](references/packages-runtimes-and-development.md#dnf-transactions-and-repository-metadata), or select an [Extended Update Support repository release](references/compatibility-lifecycle-and-support.md#eus-repository-release-selection).
-- Validate or query [cluster configuration and resources](references/clustering-and-system-roles.md#cluster-configuration-and-resource-management).
-- Look up [general availability dates, kernel builds, and errata](references/compatibility-lifecycle-and-support.md#general-availability-and-errata).
+- [RHEL 10.0 in-place upgrade](references/installation-and-image-mode.md#in-place-upgrade-and-legacy-cloud-network-profiles) and [IBM Power minimum for RHEL 10.0](references/installation-and-image-mode.md#ibm-power-minimum-for-rhel-100)
+- [In-place upgrade to 10.1](references/installation-and-image-mode.md#in-place-upgrade-to-101), [IBM Power minimum for RHEL 10.1](references/installation-and-image-mode.md#ibm-power-minimum-for-rhel-101), and [Leapp LiveMode](references/installation-and-image-mode.md#leapp-livemode)
+- [In-place upgrade to 10.2](references/installation-and-image-mode.md#in-place-upgrade-to-102)
+- [Bootable containers in Kickstart](references/installation-and-image-mode.md#bootable-containers-in-kickstart) and [Separate boot partition for ostreecontainer](references/installation-and-image-mode.md#separate-boot-partition-for-ostreecontainer)
+- [Bootc update finalization](references/installation-and-image-mode.md#bootc-update-finalization) and [Transient DNF on image-mode hosts](references/installation-and-image-mode.md#transient-dnf-on-image-mode-hosts)
+- [EUS repository release selection](references/compatibility-lifecycle-and-support.md#eus-repository-release-selection) and [Release dates, errata, and kernel builds](references/compatibility-lifecycle-and-support.md#release-dates-errata-and-kernel-builds)
+- [Pacemaker CIB schema on upgrade](references/clustering-and-system-roles.md#pacemaker-cib-schema-on-upgrade) and [pcs waits and resource queries](references/clustering-and-system-roles.md#pcs-waits-and-resource-queries)
+- [IdM-to-IdM migration](references/identity-and-directory-services.md#idm-to-idm-migration) and [SSH public keys in IdM migrations](references/identity-and-directory-services.md#ssh-public-keys-in-idm-migrations)

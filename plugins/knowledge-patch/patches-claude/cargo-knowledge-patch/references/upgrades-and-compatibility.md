@@ -1,20 +1,36 @@
 # Upgrades and compatibility
 
-## Project creation and manifest syntax
+## Edition migration and automatic fixes
 
-### Versionless local packages
-Version boundary: Changed in 1.75.0
+### Edition migration for virtual workspace manifests
+Version boundary: Changed in 1.85.0
 
-A manifest may omit `package.version`, in which case Cargo uses `0.0.0`. Publishing still requires an explicit `package.version`.
+`cargo fix --edition` also migrates workspace dependencies declared in virtual manifests when migrating to Rust 2024.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Target-specific edition warnings
+Version boundary: Changed in 1.87.0
+
+Cargo now reports the deprecation of the `<target>.edition` manifest key.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Experimental manifest schema
-Version boundary: Added in 1.84.0
+### Staged changes with `cargo fix --allow-dirty`
+Version boundary: Changed in 1.86.0
 
-Cargo’s source tree includes the experimental `crates/cargo-util-schemas/manifest.schema.json` for tools that validate or autocomplete `Cargo.toml`.
+`cargo fix --allow-dirty` now implies `--allow-staged`, so it also permits staged changes.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Default targets for automatic fixes
+Version boundary: Changed in 1.89.0
+
+`cargo fix` and `cargo clippy --fix` now select the same default targets as `cargo check`. Pass `--all-targets` to fix all Cargo targets. Edition flags such as `--edition` and `--edition-idioms` still imply `--all-targets`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Manifest and configuration syntax
 
 ### Keyword identifiers in Cargo cfg expressions
 Version boundary: Changed in 1.85.0
@@ -41,14 +57,7 @@ Cargo parses TOML 1.1 in manifests and configuration files. Using its new syntax
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### `cargo init` in the home directory
-Version boundary: Changed in 1.95.0
-
-Cargo rejects `cargo init` in the user's home directory to avoid interfering with manifest discovery.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-## Toolchain and platform compatibility
+## Platform and initialization changes
 
 ### UTF-8 and long paths for Windows MSVC Cargo
 Version boundary: Changed in 1.76.0
@@ -64,39 +73,9 @@ Cargo now depends on OpenSSL 3. Cargo in the official Rust distribution conseque
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Installing and uninstalling
+### `cargo init` in the home directory
+Version boundary: Changed in 1.95.0
 
-### Uninstalling the current package
-Version boundary: Changed in 1.30.0
-
-Run `cargo uninstall` from within a package to uninstall it without passing its name.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Configuration for local installations
-Version boundary: Changed in 1.35
-
-`cargo install --path ./tool` loads `./tool/.cargo/config` from the directory being installed.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Locked installation without a lockfile
-Version boundary: Changed in 1.51.0
-
-`cargo install --locked` warns when it cannot find `Cargo.lock`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Obsolete binaries during installation upgrades
-Version boundary: unversioned, documented as of 2026-12-20
-
-When `cargo install` replaces an older package version, it deletes previously installed binaries that the new version no longer provides.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Installation with a non-default toolchain
-Version boundary: Changed in 1.96.0
-
-`cargo install` now warns when it runs with a non-default toolchain.
+Cargo rejects `cargo init` in the user's home directory to avoid interfering with manifest discovery.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

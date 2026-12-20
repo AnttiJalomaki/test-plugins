@@ -1,8 +1,13 @@
 # Compatibility and upgrade floors
 
-## Rust versions and dependencies
+## Tokio releases, Rust versions, and dependencies
 
-See also [Yanked release](../SKILL.md#yanked-release).
+### Yanked release
+Version boundary: Changed in 1.39.0
+
+Tokio 1.39.0 was yanked. The upstream changelog directs users to 1.39.1 instead.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Minimum Rust version and dependency upgrades
 Version boundary: Changed in 1.39.0
@@ -46,7 +51,14 @@ Tokio now requires Rust 1.85 or newer.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-## Cargo features and build configuration
+### `parking_lot` is opt-in with `full`
+Version boundary: Changed in 1.55.0
+
+The `full` Cargo feature no longer enables `parking_lot`. To keep using it, enable `parking_lot` explicitly. With that feature enabled, the update to `parking_lot` 0.13 raises the minimum supported Rust version to 1.95.
+
+Source: <https://github.com/tokio-rs/tokio/releases>
+
+## Cargo features and configuration
 
 ### Selecting Mio's poll backend
 Version boundary: Added in 1.30.0
@@ -78,7 +90,7 @@ Tokio can build with `--all-features` without setting the `tokio_unstable` cfg.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-## Target support
+## WASI and Emscripten
 
 ### Multithreaded runtime on WASI Preview 1
 Version boundary: Added in 1.38.0
@@ -93,3 +105,10 @@ Version boundary: Added in 1.54.0
 Tokio supports the `wasm32-unknown-emscripten` target, including JavaScript Promise Integration (JSPI) on that target.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
+
+### WebAssembly target support
+Version boundary: Added in 1.55.0
+
+Tokio supports the `net` Cargo feature on Emscripten and adds support for the `wasm32-wasip3` target.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>

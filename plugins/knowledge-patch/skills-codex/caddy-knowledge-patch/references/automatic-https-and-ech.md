@@ -1,20 +1,15 @@
 # Automatic HTTPS and ECH
 
-## Certificate automation and wildcard selection
+## Certificate automation
 
-### Wildcard certificate preference
-Version boundary: Added in 2.9.0
+See [Wildcard certificate preference](../SKILL.md#wildcard-certificate-preference) and [Wildcard certificate selection](../SKILL.md#wildcard-certificate-selection) for the release-specific rules.
 
-Set `auto_https prefer_wildcard` in the global options block to prefer a configured wildcard certificate for a covered hostname.
+### Certificate automation in JSON
+Version boundary: unversioned, documented as of 2026-12-20
 
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
+Top-level HTTP route `host` matchers and the `apps.tls.certificates.automate` loader can supply names for automatic HTTPS. Set `automatic_https.ignore_loaded_certificates` to `true` on an HTTP server to keep names eligible for automation when their certificates were loaded manually.
 
-### Wildcard certificate selection
-Version boundary: Changed in 2.10.0
-
-Caddy now uses configured wildcard certificates for covered subdomains by default. To obtain an individual certificate, set `force_automate` in the site's `tls` block. The experimental `auto_https prefer_wildcard` option was removed.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
+Source: <https://caddyserver.com/docs/automatic-https>
 
 ### Certificate management without a site block
 Version boundary: Added in 2.11.6
@@ -29,17 +24,17 @@ Use the global `tls_automate_names` option to manage certificates for names with
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
-### Certificate automation in JSON
-Version boundary: unversioned, documented as of 2026-12-20
-
-Top-level HTTP route `host` matchers and the `apps.tls.certificates.automate` loader can supply names for automatic HTTPS. Set `automatic_https.ignore_loaded_certificates` to `true` on an HTTP server to keep names eligible for automation when their certificates were loaded manually.
-
-Source: <https://caddyserver.com/docs/automatic-https>
-
 ### Tailscale certificate retrieval
 Version boundary: unversioned, documented as of 2026-12-20
 
 Caddy leaves certificate management for `.ts.net` names to Tailscale and attempts to fetch the certificate from the local Tailscale instance during the TLS handshake. Tailscale HTTPS must be enabled, and Caddy must run as root or have permission from `tailscaled` to fetch certificates.
+
+Source: <https://caddyserver.com/docs/automatic-https>
+
+### Local names and automatic root trust
+Version boundary: unversioned, documented as of 2026-12-20
+
+Caddy uses its local CA by default for names ending in `.localhost`, `.local`, `.internal`, or `.home.arpa`. In JSON, set `"install_trust": false` on a PKI CA to disable automatic installation of its root in the local trust store.
 
 Source: <https://caddyserver.com/docs/automatic-https>
 
@@ -99,7 +94,7 @@ Use the `http_redirect` listener wrapper to redirect plaintext HTTP requests tha
 
 Source: <https://caddyserver.com/docs/caddyfile/options#http-redirect>
 
-## ACME DNS providers and resolvers
+## ACME providers and challenges
 
 ### Global DNS provider
 Version boundary: Added in 2.10.0
@@ -135,12 +130,12 @@ Set `tls_resolvers` in the global options block to choose DNS resolvers for ACME
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
 
-### Placeholders in the DNS challenge override domain
-Version boundary: Changed in 2.11.3
+### ACME challenge selection
+Version boundary: unversioned, documented as of 2026-12-20
 
-Caddy expands placeholders in `dns_challenge_override_domain` before using it as the challenge target.
+When multiple challenges are enabled, Caddy initially chooses one at random, then learns which succeeds most often and prefers it while retaining fallback. HTTP-01 and TLS-ALPN-01 are enabled by default, and enabling DNS-01 disables the other challenges by default.
 
-Source: <https://github.com/caddyserver/caddy/releases>
+Source: <https://caddyserver.com/docs/automatic-https>
 
 ### Delegating an ACME DNS challenge
 Version boundary: unversioned, documented as of 2026-12-20
@@ -158,14 +153,12 @@ example.com {
 
 Source: <https://caddyserver.com/docs/caddyfile/directives/tls#syntax>
 
-## ACME issuer settings, challenges, and retries
+### Placeholders in the DNS challenge override domain
+Version boundary: Changed in 2.11.3
 
-### TLS automation rate-limit fields
-Version boundary: Removed in 2.9.0
+Caddy expands placeholders in `dns_challenge_override_domain` before using it as the challenge target.
 
-The deprecated `rate_limit` and `burst` configuration fields have been removed from TLS automation.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
+Source: <https://github.com/caddyserver/caddy/releases>
 
 ### ACME settings inherited by TLS shortcuts
 Version boundary: Changed in 2.11.3
@@ -174,12 +167,51 @@ Caddyfile `tls` shortcuts that configure an ACME issuer inherit the global ACME 
 
 Source: <https://github.com/caddyserver/caddy/releases>
 
-### ACME challenge selection
+## Certificate issuance and renewal
+
+See [TLS automation rate-limit fields](../SKILL.md#tls-automation-rate-limit-fields) for the removal.
+
+### ACME certificate profiles
+Version boundary: Added in 2.10.0
+
+Caddy can select an ACME profile to request issuer-defined certificate properties, such as a shorter lifetime. ACME profiles are an experimental draft feature.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
+
+### Certificate renewal settings
+Version boundary: Added in 2.11.1
+
+The global Caddyfile option `renewal_window_ratio` sets the fraction of a certificate's lifetime during which it can renew. Each internal PKI CA can also set its own `maintenance_interval` and `renewal_window_ratio`.
+
+```caddyfile
+{
+    renewal_window_ratio 0.3
+}
+```
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### Requested ACME certificate lifetime
 Version boundary: unversioned, documented as of 2026-12-20
 
-When multiple challenges are enabled, Caddy initially chooses one at random, then learns which succeeds most often and prefers it while retaining fallback. HTTP-01 and TLS-ALPN-01 are enabled by default, and enabling DNS-01 disables the other challenges by default.
+The experimental global option `cert_lifetime 30d` requests a validity period through the ACME order's `notAfter` field, so the server clock must be reasonably synchronized. Support varies by CA, and the default `0` leaves the lifetime to the CA.
 
-Source: <https://caddyserver.com/docs/automatic-https>
+Source: <https://caddyserver.com/docs/caddyfile/options#cert-lifetime>
+
+### Preferred certificate chains
+Version boundary: unversioned, documented as of 2026-12-20
+
+When the CA offers multiple chains, `preferred_chains smallest` prefers the fewest bytes, and `root_common_name` or `any_common_name` selects the first chain with a matching root or issuer, respectively. An issuer's own `preferred_chains` overrides the global setting.
+
+```caddyfile
+{
+    preferred_chains {
+        root_common_name "ISRG Root X2"
+    }
+}
+```
+
+Source: <https://caddyserver.com/docs/caddyfile/options#preferred-chains>
 
 ### Background certificate retries
 Version boundary: unversioned, documented as of 2026-12-20
@@ -222,20 +254,6 @@ example.com {
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
 
-### ECH key rotation and status
-Version boundary: Changed in 2.11.1
-
-Caddy rotates Encrypted ClientHello keys automatically. It also exposes ECH status in logs and through a request placeholder.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
-
-### ECH retry configurations
-Version boundary: Changed in 2.11.8
-
-When Caddy rejects an ECH offer, it sends retry configurations so clients with stale configurations can recover.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
-
 ### ECH public name in JSON
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -257,6 +275,20 @@ Version boundary: unversioned, documented as of 2026-12-20
 If protected sites use only a wildcard DNS record, the wildcard name must also appear in Caddy's config for automatic ECH publication.
 
 Source: <https://caddyserver.com/docs/automatic-https>
+
+### ECH key rotation and status
+Version boundary: Changed in 2.11.1
+
+Caddy rotates Encrypted ClientHello keys automatically. It also exposes ECH status in logs and through a request placeholder.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### ECH retry configurations
+Version boundary: Changed in 2.11.8
+
+When Caddy rejects an ECH offer, it sends retry configurations so clients with stale configurations can recover.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
 ### Resetting ECH publication state
 Version boundary: unversioned, documented as of 2026-12-20

@@ -1,18 +1,11 @@
 # Networking
 
-## Connections, interfaces, and routing
+## Connection profiles and interfaces
 
 ### Network team migration before upgrade
 Version boundary: Removed in 10.0
 
 The `teamd` service and `libteam` library were removed. Migrate existing network teams to bonds on RHEL 9 before upgrading.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### Activation checks in the network system role
-Version boundary: Added in 10.0
-
-Set `network_connections[].ip.wait_ip` to `any`, `ipv4`, `ipv6`, or `ipv4+ipv6` to declare which stacks must be configured before the connection counts as activated. Set `autoconnect_retries` on the connection to control NetworkManager’s automatic retries.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
@@ -74,14 +67,7 @@ Use the `tcp_rto_max_ms` sysctl to lower the default maximum TCP retransmission 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Name resolution and DNS over TLS
-
-### systemd-resolved support
-Version boundary: Changed in 10.0
-
-`systemd-resolved` is fully supported for local name resolution. DNSSEC validation in `systemd-resolved` remains a Technology Preview.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+## Name resolution and encrypted DNS
 
 ### Encrypted DNS during installation
 Version boundary: Added in 10.0
@@ -97,7 +83,14 @@ System-wide DNS over TLS is generally available. To enable it on an existing ins
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## VPN and Wi-Fi authentication
+### systemd-resolved support
+Version boundary: Changed in 10.0
+
+`systemd-resolved` is fully supported for local name resolution. DNSSEC validation in `systemd-resolved` remains a Technology Preview.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+## IPsec and wireless authentication
 
 ### Libreswan defaults in NetworkManager profiles
 Version boundary: Added in 10.1
@@ -127,7 +120,7 @@ Version boundary: Changed in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Firewall rules and sets
+## Firewall rules and hooks
 
 ### Legacy firewall packages
 Version boundary: Deprecated in 10.0
@@ -147,12 +140,5 @@ Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/ht
 Version boundary: Changed in 10.2
 
 Flowtable and netdev chain hooks can bind to names or suffix wildcards even if no matching interface exists at rule load time, then activate when one appears. Run `nft list hooks` to inspect active hooks.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### IPv6 ipsets in the firewall system role
-Version boundary: Added in 10.2
-
-Use IPv6 addresses in `ipset_entries` for `hash:ip` or `hash:net` sets, with additional options in `ipset_options`. Keep IPv4, IPv6, and MAC addresses in separate `ipset_entries` lists.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>

@@ -1,166 +1,6 @@
 # Queries, Observability, and Terminal UI
 
-## Affected detection and filters
-
-### Renamed paths in affected detection
-Version boundary: Changed in 2.4.0
-
-Affected detection treats both the old and new paths of a renamed file as changed.
-
-Source: <https://turborepo.dev/blog/turbo-2-4>
-
-### Tasks omitted by filters
-Version boundary: Changed in 2.5.0
-
-When a filter omits a requested task, the run skips that task without raising an error for the omission.
-
-Source: <https://turborepo.dev/blog/turbo-2-5>
-
-### Directory filters
-Version boundary: Changed in 2.8.0
-
-Turborepo applies an explicit directory filter without injecting a package name.
-
-Source: <https://turborepo.dev/blog/2-8>
-
-### Task-level change detection and filtering
-Version boundary: Added in 2.9.0
-
-Enable these flags independently under `futureFlags` in `turbo.json`.
-
-- `affectedUsingTaskInputs` makes `--affected` select at task granularity using `inputs` globs.
-- `watchUsingTaskInputs` makes `turbo watch` rerun only tasks whose `inputs` match changed files.
-- `filterUsingTasks` makes `--filter` use task `inputs` globs for Git-range filters and traverse the task graph for `...` selectors.
-
-Source: <https://turborepo.dev/blog/2-9>
-
-### Root package changes in affected runs
-Version boundary: Changed in 2.9.0
-
-A change to the root `package.json` no longer automatically marks the entire repository affected under `--affected`.
-
-Source: <https://turborepo.dev/blog/2-9>
-
-### Combining affected and filtered scopes
-Version boundary: Changed in 2.10.0
-
-`--affected` and `--filter` can be used together to intersect the two scopes. For example, `turbo run build --affected --filter=web` selects `web` only if affected, and `turbo query ls --affected --filter=web` applies the same intersection to package listings.
-
-Source: <https://turborepo.dev/blog/2-10>
-
-### Two-dot Git ranges in filters
-Version boundary: Added in 2.10.0
-
-Filter selectors accept a two-dot Git range, as in `turbo run build --filter='[main..HEAD]'`.
-
-Source: <https://turborepo.dev/blog/2-10>
-
-### Just-in-time inputs in affected detection
-Version boundary: Changed in 2.10.6
-
-Task-level affected detection checks changed files against the globs in just-in-time input objects.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.6>
-
-### Affected detection across toolchains
-Version boundary: Added in 2.10.10
-
-Repository-level affected detection can account for changes across toolchains in the same repository.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
-
-### Remote base refs in GitHub Actions
-Version boundary: Added in 2.10.8
-
-In GitHub Actions, Turborepo can resolve remote base refs when the corresponding future flag is enabled.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
-
-### Invalid globs in affected task detection
-Version boundary: Changed in 2.10.12
-
-Affected task detection identifies the invalid glob in its diagnostic.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.12>
-
-### Affected detection for uv lockfile changes
-Version boundary: Changed in 2.10.13
-
-Affected detection can mark individual workspace members when `uv.lock` changes.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
-
-### Packages sharing a directory
-Version boundary: Changed in 2.11.0
-
-When multiple packages share the current directory, Turborepo infers all of them. Affected detection can attribute changes to every package that owns the changed path, and task logs stay separate for each package.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
-
-### Static affected-package discovery
-Version boundary: Added in 2.11.0
-
-Static repository discovery can produce affected-package candidates. Turborepo can infer which Cargo and uv packages are affected from their static package inputs.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
-
-### Root dependency changes in affected detection
-Version boundary: Changed in 2.11.3
-
-Affected detection treats changes to the root package's internal dependencies as global changes.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.3>
-
-### Negated global dependencies in affected detection
-Version boundary: Changed in 2.11.4
-
-Affected detection honors negated globs in `globalDependencies` when deciding whether a changed file affects the entire repository.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
-
-### Directory glob validation in filters
-Version boundary: Changed in 2.11.5
-
-Turborepo validates the base path of a directory glob in a scope selector passed to `--filter`.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
-
-### Cargo lockfile changes in affected detection
-Version boundary: Changed in 2.11.9
-
-Affected detection attributes `Cargo.lock` changes to the crates whose dependencies changed.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
-
-### Task-level affected inputs
-Version boundary: Changed in 2.11.10
-
-Task-level affected detection matches changes to package configuration files and directory inputs.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
-
-### Lockfile changes in affected detection
-Version boundary: Changed in 2.11.11
-
-Lockfile comparisons honor the selected head ref, and Turborepo scopes `patchedDependencies` changes in pnpm v9 lockfiles to consuming packages and pnpm `overrides` changes to affected packages. In 2.11.12, task-level affected detection narrows task selection for lockfile changes.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>, <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
-
-### Global inputs in affected runs
-Version boundary: Changed in 2.11.12
-
-Affected detection checks `globalDependencies` before mapping changes to packages or lockfiles. A change to the root `.gitattributes` selects all tasks in affected runs.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
-
-### Exclude-self location filters
-Version boundary: Changed in 2.11.12
-
-Location filters preserve exclude-self behavior when the location is unbraced.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
-
-## Repository queries and listings
+## Repository queries and package listings
 
 ### Query schema flag
 Version boundary: Added in 2.5.0
@@ -180,13 +20,6 @@ Source: <https://turborepo.dev/blog/turbo-2-5>
 Version boundary: Changed in 2.6.0
 
 The JSON output of `turbo ls` includes package dependents.
-
-Source: <https://turborepo.dev/blog/turbo-2-6>
-
-### Sidecars in run inspection
-Version boundary: Changed in 2.6.0
-
-Dry-run output and run summaries include the task's `with` field.
 
 Source: <https://turborepo.dev/blog/turbo-2-6>
 
@@ -218,10 +51,10 @@ Version boundary: Added in 2.9.0
 
 Source: <https://turborepo.dev/blog/2-9>
 
-### Cache provenance in run summaries
-Version boundary: Added in 2.9.0
+### Deprecated commands
+Version boundary: Deprecated in 2.9.0
 
-Run summaries can surface the Git SHA and dirty hash recorded in cache metadata.
+Use `turbo query affected` in place of `turbo-ignore`. The functionality of `turbo scan` is obsolete. Both deprecated commands warn when used.
 
 Source: <https://turborepo.dev/blog/2-9>
 
@@ -281,7 +114,14 @@ Version boundary: Added in 2.11.11
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-## Graphs and diagnostics
+## Graphs and run inspection
+
+### Sidecars in run inspection
+Version boundary: Changed in 2.6.0
+
+Dry-run output and run summaries include the task's `with` field.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
 ### DOT graph export
 Version boundary: Changed in 2.6.0
@@ -297,10 +137,24 @@ Run `turbo devtools` to explore the package and task graphs. Both graphs reload 
 
 Source: <https://turborepo.dev/blog/turbo-2-7>
 
+### Deprecated graph export formats
+Version boundary: Deprecated in 2.9.0
+
+For `.png`, `.jpg`, or `.pdf` graph exports, switch to `.svg`, `.html`, `.mermaid`, or `.dot`. SVG rendering is native, as in `turbo run build --graph=tasks.svg`. Use `turbo query` in place of `--graph` with a `.json` filename.
+
+Source: <https://turborepo.dev/blog/2-9>
+
 ### Profile filenames
 Version boundary: Changed in 2.9.0
 
 `--profile` and `--anon-profile` accept an omitted filename, as in `turbo run build --profile`. The `--profile` flag also writes a Markdown report alongside the trace.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Cache provenance in run summaries
+Version boundary: Added in 2.9.0
+
+Run summaries can surface the Git SHA and dirty hash recorded in cache metadata.
 
 Source: <https://turborepo.dev/blog/2-9>
 
@@ -311,14 +165,7 @@ Version boundary: Changed in 2.11.11
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-### Experimental trace command
-Version boundary: Added in 2.11.12
-
-Turborepo provides an experimental `turbo trace` command. As of 2.11.13, its graph directory is subject to `cacheMaxAge` and `cacheMaxSize`.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>, <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
-
-## Logs and telemetry
+## Observability and task logs
 
 ### Logs for non-cached tasks
 Version boundary: Changed in 2.6.0
@@ -382,6 +229,13 @@ Version boundary: Changed in 2.11.12
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
 
+### Structured log destinations
+Version boundary: Changed in 2.11.15
+
+Structured log paths must stay within the repository.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
 ## Terminal UI
 
 ### Persistent terminal UI controls
@@ -425,3 +279,10 @@ Version boundary: Added in 2.11.0
 During a run, toggle between the terminal UI and streamed logs or click a task row to select it. Releasing the mouse after making a text selection copies it to the clipboard.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Interactive task picker
+Version boundary: Added in 2.11.16
+
+`turbo run` offers an interactive picker for selecting tasks to run.
+
+Source: <https://github.com/vercel/turborepo/releases>

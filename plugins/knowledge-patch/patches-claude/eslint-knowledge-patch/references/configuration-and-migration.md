@@ -1,20 +1,13 @@
 # Configuration and Migration
 
-## Check version support and dependencies
+## Migration and runtime requirements
 
-### ESLint 9 maintenance deadline
-Version boundary: unversioned, documented as of 2026-02-06
+### Legacy configuration APIs
+Version boundary: Removed in 10.0.0
 
-ESLint 9.x reaches end of life on 2026-08-06. For continued support after that date, upgrade or consider long-term support options.
+`loadESLint()` always returns `ESLint`, and `new Linter({ configType: "eslintrc" })` throws because `"flat"` is the only supported value. `Linter` drops `defineParser()`, `defineRule()`, `defineRules()`, and `getRules()`, while `eslint/use-at-your-own-risk` drops `LegacyESLint` and `FileEnumerator` and its `shouldUseFlatConfig()` always returns `true`.
 
-Source: <https://eslint.org/version-support/>
-
-### Node.js ICU support
-Version boundary: unversioned, documented as of 2026-08-19
-
-Node.js must be built with ICU support to run ESLint.
-
-Source: <https://github.com/eslint/eslint/releases?page=1>
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
 ### Jiti minimum for TypeScript configuration
 Version boundary: Changed in 10.0.0
@@ -22,6 +15,13 @@ Version boundary: Changed in 10.0.0
 When loading TypeScript configuration files with Jiti, ESLint requires `jiti` 2.2.0 or later.
 
 Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Node.js ICU support
+Version boundary: unversioned, documented as of 2026-08-19
+
+Node.js must be built with ICU support to run ESLint.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
 ### Minimum supported TypeScript version
 Version boundary: unversioned, documented as of 2026-08-19
@@ -51,12 +51,12 @@ ESLint requires `minimatch` 11.0.1 or later.
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-## Write flat config
+## Flat config and AST selectors
 
-### `ConfigObject` from `eslint/config`
-Version boundary: Added in 10.8.0
+### Parser option precedence
+Version boundary: unversioned, documented as of 2026-08-19
 
-Use `import type { ConfigObject } from "eslint/config"` to type an individual flat config object.
+When the same setting is supplied both ways, `languageOptions.parserOptions` takes precedence over `languageOptions`.
 
 Source: <https://github.com/eslint/eslint/releases?page=1>
 
@@ -76,10 +76,10 @@ export default [
 
 Source: <https://github.com/eslint/eslint/releases?page=1>
 
-### Parser option precedence
-Version boundary: unversioned, documented as of 2026-08-19
+### `ConfigObject` from `eslint/config`
+Version boundary: Added in 10.8.0
 
-When the same setting is supplied both ways, `languageOptions.parserOptions` takes precedence over `languageOptions`.
+Use `import type { ConfigObject } from "eslint/config"` to type an individual flat config object.
 
 Source: <https://github.com/eslint/eslint/releases?page=1>
 
@@ -98,14 +98,14 @@ export default [{
 
 Source: <https://github.com/eslint/eslint/releases?page=2>
 
-## Use the CLI and programmatic API
+### Serializable rule options
+Version boundary: unversioned, documented as of 2026-11-27
 
-### Delegated command failures
-Version boundary: Changed in 10.4.1
+ESLint's documentation discourages non-serializable values in rule options.
 
-ESLint's CLI propagates failures from commands it delegates to.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-Source: <https://github.com/eslint/eslint/releases?page=1>
+## CLI and ESLint API
 
 ### Programmatic bulk suppressions
 Version boundary: Added in 10.1.0
@@ -113,6 +113,13 @@ Version boundary: Added in 10.1.0
 ESLint's programmatic API now supports bulk suppressions.
 
 Source: <https://github.com/eslint/eslint/releases?page=2>
+
+### Delegated command failures
+Version boundary: Changed in 10.4.1
+
+ESLint's CLI propagates failures from commands it delegates to.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
 ### `ESLint.CalculatedConfig` type
 Version boundary: Added in 10.16.0
@@ -127,3 +134,19 @@ const config: ESLint.CalculatedConfig | undefined =
 ```
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
+
+## Release support
+
+### ESLint 9 maintenance deadline
+Version boundary: unversioned, documented as of 2026-02-06
+
+ESLint 9.x reaches end of life on 2026-08-06. For continued support after that date, upgrade or consider long-term support options.
+
+Source: <https://eslint.org/version-support/>
+
+### ESLint release status and commercial support
+Version boundary: unversioned, documented as of 2026-12-21
+
+ESLint 10.x is the current release line, with maintenance and end-of-life dates listed as TBD. For end-of-life release lines, including `v9.0.0` through `v9.39.5`, commercial support provides drop-in replacements kept up to date for security and compliance issues.
+
+Source: <https://eslint.org/version-support/>

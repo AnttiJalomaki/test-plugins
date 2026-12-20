@@ -1,6 +1,13 @@
 # Routing and Rendering
 
-## Route matching and URL handling
+## Route matching and Proxy
+
+### Strict App Router matching
+Version boundary: Changed in 16.4.0
+
+Strict route matching is enabled by default. Interception routes require a canonical route, incompatible parallel route slots are reported, and app pages that match no route cause errors.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
 
 ### Middleware checks with a single locale
 Version boundary: Changed in 15.5.21
@@ -23,14 +30,14 @@ Next.js rolls back the i18n localization change for dynamic Pages Router API rou
 
 Source: <https://github.com/vercel/next.js/releases/tag/v16.3.1>
 
-### Strict App Router matching
-Version boundary: Changed in 16.4.0
+### Repeated query values in Proxy matchers
+Version boundary: Changed in 16.6.0-canary.21
 
-Strict route matching is enabled by default. Interception routes require a canonical route, incompatible parallel route slots are reported, and app pages that match no route cause errors.
+Proxy matchers test every value when a query key appears more than once.
 
-Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+Source: <https://github.com/vercel/next.js/releases>
 
-## Root parameters
+## Route files and root parameters
 
 ### Client Component restriction for `unstable_rootParams`
 Version boundary: Changed in 15.4.0
@@ -62,87 +69,58 @@ export default async function Page() {
 
 Source: <https://nextjs.org/blog/next-16-3>
 
-## Prerendering and route segments
+### `pageExtensions` priority for App Router special files
+Version boundary: Changed in 16.6.0-canary.25
 
-### Partial Prerendering for intercepted dynamic routes
-Version boundary: Added in 15.4.0
+When App Router special files differ only by extension, Next.js chooses among them in the configured `pageExtensions` order.
 
-Intercepted dynamic routes can now use Partial Prerendering.
+Source: <https://github.com/vercel/next.js/releases>
+
+### Deployment exports on the global not-found entry
+Version boundary: Changed in 16.6.0-canary.24
+
+Next.js ignores deployment exports on the global not-found entry.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+## Server Actions and Route Handlers
+
+### HTTP 404 for unknown Server Action IDs
+Version boundary: Changed in 15.4.0
+
+A request with an unknown Server Action ID now receives HTTP 404.
 
 Source: <https://nextjs.org/blog/next-15-4>
 
-### Loading shells during first-visit ISR
-Version boundary: Changed in 16.3
+### Live request headers
+Version boundary: Changed in 16.3.1
 
-With the opt-in Instant Navigations setup, a path omitted from `generateStaticParams` serves an instant loading shell on its first visit while the full page prerenders in the background. Later visitors get the prerendered content from the cache.
+`headers()` again returns a live view of the incoming request's headers.
 
-Source: <https://nextjs.org/blog/next-16-3>
+Source: <https://github.com/vercel/next.js/releases/tag/v16.3.1>
 
-### Static rendering requirements for route segments
-Version boundary: Added in 16.4.0
+### Automatic Route Handler response compression
+Version boundary: Changed in 16.4.6
 
-Use the stable `ensureStatic` segment option to declare which stage must remain static. For example, set `export const ensureStatic = 'shell'`. The other levels are `'prefetch'` and `'navigation'`.
+Next.js automatically compresses uncompressed Route Handler responses.
 
-Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.6>
 
-## Navigation, offline recovery, and scroll behavior
+### Go Route Handlers
+Version boundary: Added in 16.5
 
-### View Transition types on links
-Version boundary: Added in 16.2.0
+Next.js 16.5 introduces experimental Go Route Handlers through the `route.go` file convention.
 
-In the App Router, `next/link` accepts a `transitionTypes` array of strings and passes each string to `React.addTransitionType` during navigation. The Pages Router silently ignores the prop.
+Source: <https://nextjs.org/blog>
 
-```tsx
-import Link from 'next/link'
+### `after()` during development validation
+Version boundary: Changed in 16.6.0-canary.23
 
-export default function AboutLink() {
-  return (
-    <Link href="/about" transitionTypes={['slide']}>
-      About
-    </Link>
-  )
-}
-```
+Next.js skips `after()` callbacks registered during background validation renders in development.
 
-Source: <https://nextjs.org/blog/next-16-2>
+Source: <https://github.com/vercel/next.js/releases>
 
-### Experimental App Router scroll and focus handler
-Version boundary: Added in 16.2.0
-
-Set `experimental.appNewScrollHandler: true` in `next.config.ts` to opt in to the new App Router handler, which blurs the active element on navigation to match browser behavior.
-
-Source: <https://nextjs.org/blog/next-16-2>
-
-### Experimental offline recovery
-Version boundary: Added in 16.3
-
-Opt in with `experimental.useOffline: true` to keep soft navigations, data fetches, and Server Actions pending when connectivity drops and retry them on reconnect. With Partial Prefetching, a prefetched route still renders its shell offline and streams its data on reconnect, while `useOffline()` reports offline status to Client Components.
-
-```ts
-// next.config.ts
-export default { experimental: { useOffline: true } }
-```
-
-```tsx
-'use client'
-
-import { useOffline } from 'next/offline'
-
-export function OfflineBanner() {
-  return useOffline() ? <p>Offline. Retrying when you reconnect.</p> : null
-}
-```
-
-Source: <https://nextjs.org/blog/next-16-3>
-
-### App Router scroll option
-Version boundary: Removed in 16.4.0
-
-The `experimental.appNewScrollHandler` opt-in is removed from Next.js configuration.
-
-Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
-
-## Error boundaries and retry
+## Error boundaries and recovery
 
 ### Component-level error boundaries
 Version boundary: Added in 16.2.0
@@ -206,3 +184,54 @@ export default catchError(Fallback)
 ```
 
 Source: <https://nextjs.org/blog/next-16-3>
+
+## Scroll, focus, and View Transitions
+
+### App Router scroll option
+Version boundary: Removed in 16.4.0
+
+The `experimental.appNewScrollHandler` opt-in is removed from Next.js configuration.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+### View Transition types on links
+Version boundary: Added in 16.2.0
+
+In the App Router, `next/link` accepts a `transitionTypes` array of strings and passes each string to `React.addTransitionType` during navigation. The Pages Router silently ignores the prop.
+
+```tsx
+import Link from 'next/link'
+
+export default function AboutLink() {
+  return (
+    <Link href="/about" transitionTypes={['slide']}>
+      About
+    </Link>
+  )
+}
+```
+
+Source: <https://nextjs.org/blog/next-16-2>
+
+### Experimental App Router scroll and focus handler
+Version boundary: Added in 16.2.0
+
+Set `experimental.appNewScrollHandler: true` in `next.config.ts` to opt in to the new App Router handler, which blurs the active element on navigation to match browser behavior.
+
+Source: <https://nextjs.org/blog/next-16-2>
+
+## Content Security Policy nonces
+
+### CSP nonces for loading and template scripts
+Version boundary: Changed in 16.3.5
+
+When a CSP nonce is present, Next.js applies it to script tags for App Router `loading` and `template` files.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.3.5>
+
+### CSP nonce on resumed Turbopack pages
+Version boundary: Changed in 16.4.4
+
+When Partial Prerendering resumes a page in a Turbopack build, the shared-runtime bootstrap receives the CSP nonce if one is present.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.4>

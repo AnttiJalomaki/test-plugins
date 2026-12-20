@@ -1,57 +1,6 @@
 # Identity and Directory Services
 
-## IdM migration and Active Directory integration
-
-### IdM-to-IdM migration
-Version boundary: Changed in 10.1
-
-The `ipa-migrate` command is fully supported for moving IdM data between IdM servers, including sudo and HBAC rules, DNA ranges, hosts, and services.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### SSH public keys in IdM migrations
-Version boundary: unversioned, documented as of 2026-05-20
-
-`ipa-migrate` omits SSH public keys attached to users and ID overrides. For user accounts, retrieve their keys on the source with `ipa user-find --all` or `ldapsearch` and re-add them with `ipa user-mod --sshpubkey` on the destination.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### IdM POSIX IDs above the default range
-Version boundary: Added in 10.1
-
-IdM can allocate user and group IDs above 2,147,483,647 for legacy environments, provided no subordinate IDs have been allocated. To use the higher range, disable subordinate IDs with `ipa config-mod --addattr ipaconfigstring=SubID:Disable`, remove existing subordinate ID ranges with `ipa idrange-del`, run `ipa-server-upgrade` on the IdM server, and add a local ID range with RID bases for SID generation.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### IdM Active Directory trust versions
-Version boundary: Changed in 10.2
-
-IdM can establish cross-forest trusts with Active Directory forests whose domain controllers run Windows Server 2025. Support for trusts with Windows Server 2012 R2 was removed.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### IdM NIS server emulation
-Version boundary: Removed in 10.2
-
-IdM 4.13 removes NIS server emulation. The Schema Compatibility Tree plugin is deprecated and might be removed in a future major release.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### AD integration role domain section names
-Version boundary: Added in 10.1
-
-The `ad_integration` role defaults to the lowercase spelling of `ad_integration_realm` when naming the SSSD section. Set `ad_integration_sssd_realm_preserve_case: true` to retain the supplied case, and use `ad_integration_sssd_remove_duplicate_sections` to consolidate settings from duplicate sections into the selected section.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Package installation in the AD integration role
-Version boundary: Added in 10.1
-
-Set `ad_integration_manage_packages: false` when the required packages are already provisioned and the `ad_integration` role only needs to join the domain. The default `true` lets the role install those packages.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## IdM certificate and password management
+## IdM certificates and encrypted DNS
 
 ### IdM certificate retention on new replicas
 Version boundary: Changed in 10.0
@@ -74,22 +23,6 @@ Version boundary: Changed in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### IdM external password reset agents
-Version boundary: Added in 10.2
-
-A dedicated LDAP-authenticated IdM system account can reset user passwords without setting the password-change-required flag. In Ansible, manage the account with `ipasysaccount` and assign it to a role with the necessary password-management privileges using `iparole`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### IdM password character credits
-Version boundary: Added in 10.2
-
-Use `--dcredit`, `--ucredit`, `--lcredit`, and `--ocredit` for digits, uppercase letters, lowercase letters, and other characters in IdM password policies. Negative values require that many characters of the class. Positive values credit the class toward minimum length. These options are mutually exclusive with `--minclasses`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-## IdM DNS over TLS
-
 ### Encrypted DNS in Ansible-managed IdM deployments
 Version boundary: Added in 10.1
 
@@ -104,7 +37,60 @@ For this Technology Preview, install `ipa-server-encrypted-dns` on servers and r
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Directory Server migration and configuration
+## IdM migration and interoperability
+
+### IdM-to-IdM migration
+Version boundary: Changed in 10.1
+
+The `ipa-migrate` command is fully supported for moving IdM data between IdM servers, including sudo and HBAC rules, DNA ranges, hosts, and services.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### SSH public keys in IdM migrations
+Version boundary: unversioned, documented as of 2026-05-20
+
+`ipa-migrate` omits SSH public keys attached to users and ID overrides. For user accounts, retrieve their keys on the source with `ipa user-find --all` or `ldapsearch` and re-add them with `ipa user-mod --sshpubkey` on the destination.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### IdM NIS server emulation
+Version boundary: Removed in 10.2
+
+IdM 4.13 removes NIS server emulation. The Schema Compatibility Tree plugin is deprecated and might be removed in a future major release.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### IdM Active Directory trust versions
+Version boundary: Changed in 10.2
+
+IdM can establish cross-forest trusts with Active Directory forests whose domain controllers run Windows Server 2025. Support for trusts with Windows Server 2012 R2 was removed.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## IdM password policies and ID ranges
+
+### IdM POSIX IDs above the default range
+Version boundary: Added in 10.1
+
+IdM can allocate user and group IDs above 2,147,483,647 for legacy environments, provided no subordinate IDs have been allocated. To use the higher range, disable subordinate IDs with `ipa config-mod --addattr ipaconfigstring=SubID:Disable`, remove existing subordinate ID ranges with `ipa idrange-del`, run `ipa-server-upgrade` on the IdM server, and add a local ID range with RID bases for SID generation.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### IdM external password reset agents
+Version boundary: Added in 10.2
+
+A dedicated LDAP-authenticated IdM system account can reset user passwords without setting the password-change-required flag. In Ansible, manage the account with `ipasysaccount` and assign it to a role with the necessary password-management privileges using `iparole`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### IdM password character credits
+Version boundary: Added in 10.2
+
+Use `--dcredit`, `--ucredit`, `--lcredit`, and `--ocredit` for digits, uppercase letters, lowercase letters, and other characters in IdM password policies. Negative values require that many characters of the class. Positive values credit the class toward minimum length. These options are mutually exclusive with `--minclasses`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Directory Server storage and administration
 
 ### Directory Server LMDB migration
 Version boundary: Changed in 10.0
@@ -120,6 +106,20 @@ Version boundary: Changed in 10.2
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
+### Directory Server referral-only startup
+Version boundary: Removed in 10.1
+
+Directory Server can no longer start in referral mode. The `nsslapd-referralmode` and `nsslapd-referral` attributes can still be used to return referrals for DNs outside the server's suffixes.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Deleting one Directory Server configuration value
+Version boundary: unversioned, documented as of 2026-12-20
+
+Deleting a single value with `ldapmodify` under `cn=config` can leave the value in place until restart. Use `dsconf INSTANCE config delete ATTRIBUTE=VALUE` to remove it without restarting.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
 ### Directory Server JSON logs
 Version boundary: Added in 10.1
 
@@ -132,12 +132,14 @@ dsconf localhost logging error set log-format json
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Directory Server referral-only startup
-Version boundary: Removed in 10.1
+### Refreshing Directory Server TLS certificates online
+Version boundary: Added in 10.2
 
-Directory Server can no longer start in referral mode. The `nsslapd-referralmode` and `nsslapd-referral` attributes can still be used to return referrals for DNs outside the server's suffixes.
+After deploying certificates, run `dsconf localhost config refresh-certs` to activate them for new TLS connections without restarting `dirsrv`. If the CA changed, some existing LDAPS clients might terminate their connections with `SERVER_DOWN`.
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Directory Server groups and access controls
 
 ### Directory Server subtree rename restrictions
 Version boundary: Removed in 10.1
@@ -145,31 +147,6 @@ Version boundary: Removed in 10.1
 The `nsslapd-subtree-rename-switch` setting was removed. Use an access control instruction (ACI) to restrict moving entries between subtrees.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Directory Server uniqueness matching and subtree exclusions
-Version boundary: Added in 10.1
-
-Use `--exclude-subtree` with `dsconf plugin attr-uniq set` or set **Excluded Subtrees** in the web console to skip Attribute Uniqueness checks under a specified DN. The plugin also accepts a custom matching rule, as in this setting for case-insensitive comparison of `cn` values.
-
-```ldif
-uniqueness-attribute-name: cn:caseIgnoreMatch:
-```
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Deleting one Directory Server configuration value
-Version boundary: unversioned, documented as of 2026-12-20
-
-Deleting a single value with `ldapmodify` under `cn=config` can leave the value in place until restart. Use `dsconf INSTANCE config delete ATTRIBUTE=VALUE` to remove it without restarting.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Refreshing Directory Server TLS certificates online
-Version boundary: Added in 10.2
-
-After deploying certificates, run `dsconf localhost config refresh-certs` to activate them for new TLS connections without restarting `dirsrv`. If the CA changed, some existing LDAPS clients might terminate their connections with `SERVER_DOWN`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
 ### Directory Server dynamic groups
 Version boundary: Added in 10.2
@@ -185,7 +162,18 @@ In `cn=MemberOf Plugin,cn=plugins,cn=config`, use the multivalued `memberOfSpeci
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Local authentication and SSSD
+### Directory Server uniqueness matching and subtree exclusions
+Version boundary: Added in 10.1
+
+Use `--exclude-subtree` with `dsconf plugin attr-uniq set` or set **Excluded Subtrees** in the web console to skip Attribute Uniqueness checks under a specified DN. The plugin also accepts a custom matching rule, as in this setting for case-insensitive comparison of `cn` values.
+
+```ldif
+uniqueness-attribute-name: cn:caseIgnoreMatch:
+```
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## SSSD, PAM, and login
 
 ### authselect configuration ownership
 Version boundary: Changed in 10.0

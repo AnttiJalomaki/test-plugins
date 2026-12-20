@@ -1,6 +1,6 @@
 # HTML and component templates
 
-## HTML
+## HTML and embedded HTML
 
 ### HTML inline event handlers
 Version boundary: Added in 3.7.0
@@ -17,21 +17,6 @@ In JavaScript HTML template literals, Prettier preserves quotes around interpola
 Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
 ## Handlebars and Glimmer
-
-### Block parameters on custom Glimmer else branches
-Version boundary: Changed in 2.8.2
-
-The Glimmer printer preserves block parameters on custom `else` branches, so the branch keeps its local bindings.
-
-```handlebars
-{{#when isAtWork}}
-  Ship it!
-{{else when isReading as |book|}}
-  Finish {{book}}.
-{{/when}}
-```
-
-Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
 ### Handlebars and Glimmer `<pre>` and `<style>` elements
 Version boundary: Changed in 3.5.0
@@ -54,7 +39,22 @@ title: My page title
 
 Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-## Vue, MJML, and LWC
+### Block parameters on custom Glimmer else branches
+Version boundary: Changed in 2.8.2
+
+The Glimmer printer preserves block parameters on custom `else` branches, so the branch keeps its local bindings.
+
+```handlebars
+{{#when isAtWork}}
+  Ship it!
+{{else when isReading as |book|}}
+  Finish {{book}}.
+{{/when}}
+```
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+## Vue, MJML, and Lightning Web Components
 
 ### Vue property binding shorthand
 Version boundary: Added in 3.5.0

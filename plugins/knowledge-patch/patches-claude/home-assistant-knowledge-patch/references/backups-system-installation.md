@@ -1,18 +1,46 @@
 # Backups, System Operations, and Installation
 
-- [Backup scheduling and restore](#backup-scheduling-and-restore)
-- [Backup storage and retention](#backup-storage-and-retention)
-- [Installation and updates](#installation-and-updates)
-- [Apps and Marketplace](#apps-and-marketplace)
-- [Network and access](#network-and-access)
-- [Storage logs and maintenance](#storage-logs-and-maintenance)
-- [Settings and navigation](#settings-and-navigation)
-- [Backup setup and pre-update backups](../SKILL.md#backups-and-updates)
-- [Installation deprecations and web server migration](../SKILL.md#breaking-changes-and-deprecations)
-- [Marketplace setup and HACS migration](../SKILL.md#marketplace-and-hacs-migration)
-- [Installation and system upgrades](migrations-breaking-changes.md#installation-and-system-upgrades)
+- [Schedule, store, and restore backups](#schedule-store-and-restore-backups)
+- [Install, update, and manage apps](#install-update-and-manage-apps)
+- [Configure access, security, and networking](#configure-access-security-and-networking)
+- [Inspect system health, logs, and Recorder](#inspect-system-health-logs-and-recorder)
 
-## Backup scheduling and restore
+## Schedule, store, and restore backups
+
+### Automatic backup scheduling
+Version boundary: Added in 2025.1
+
+The backup setup wizard configures frequency and retention and runs the first backup immediately. Scheduled backups run at 4:45 a.m. and report failures through Repairs, while you can run a backup from the backup page at any time using the same settings.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### Automatic backup retention
+Version boundary: Added in 2025.1
+
+Set how many backups to keep in backup settings. Cleanup runs after each backup and leaves manually created backups alone.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### Backup encryption and restore
+Version boundary: Changed in 2025.1
+
+The new backup system replaces the optional password with a mandatory AES-128 encryption key. Download the emergency kit during setup or from backup settings and keep the key for restores, which are now supported on all installation methods, including Home Assistant Container.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### Cloud and integration backup locations
+Version boundary: Added in 2025.1
+
+Home Assistant Cloud subscribers can store their latest encrypted backup within a 5 GB allowance and download it from Home Assistant or their Cloud account page. The backup system can accept storage locations from integrations, though none provide additional locations in 2025.1.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### Scheduled backup start-time jitter
+Version boundary: Added in 2025.1.2
+
+Scheduled backups now vary their start time around the scheduled time.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
 
 ### SSL folder in backups
 Version boundary: Changed in 2025.1.3
@@ -21,10 +49,85 @@ Backups now always include the SSL folder.
 
 Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
 
+### Backup encryption by location
+Version boundary: Changed in 2025.2
+
+You can turn off encryption separately for each backup location except Home Assistant Cloud, where it is always enabled. Backups downloaded through the Home Assistant interface are always delivered unencrypted, even if they are encrypted at the storage location.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Automatic backups from automations
+Version boundary: Added in 2025.2
+
+Use `backup.create_automatic` to run a backup with your configured backup settings from an automation. This lets you pick a custom trigger or wait for network storage before starting the backup.
+
+```yaml
+actions:
+  - action: backup.create_automatic
+```
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Integration-provided backup locations
+Version boundary: Added in 2025.2
+
+Google Drive and OneDrive can store backups through their new integrations, and the existing Synology DSM integration can now provide a backup location.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Backup filenames on storage locations
+Version boundary: Changed in 2025.2
+
+Filenames at backup storage locations now include the date and time the backup was created, so you can identify a backup from its filename outside Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Backup retention per location
+Version boundary: Changed in 2025.2.2
+
+When applying the retention policy, Home Assistant preserves at least one existing backup per backup location.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Google Drive setup redirect URL
+Version boundary: Changed in 2025.2.2
+
+If My Home Assistant is disabled, Google Drive setup instructions use the external URL from **Settings** → **System** → **Network** as the redirect URL.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Resumable Google Drive backup uploads
+Version boundary: Changed in 2025.2.2
+
+The Google Drive integration uses resumable uploads for backups.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Minimum backup retention
+Version boundary: Changed in 2025.2.5
+
+Backup retention settings no longer accept zero days or zero copies.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Azure Storage and WebDAV backup locations
+Version boundary: Added in 2025.3
+
+Configure the Azure Storage or WebDAV integration to use Azure Storage or a WebDAV-compatible service as a backup location.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
 ### Backup creation requires a running instance
 Version boundary: Changed in 2025.3.2
 
 Home Assistant must be running for backup creation to be allowed.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Spaces in WebDAV backup paths
+Version boundary: Changed in 2025.3.2
+
+WebDAV now escapes spaces correctly in backup paths.
 
 Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
 
@@ -41,6 +144,20 @@ Version boundary: Added in 2025.4
 The Backup integration exposes sensors for backup monitoring, including when the last backup ran.
 
 Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### WebDAV backup metadata filenames
+Version boundary: Changed in 2025.4.2
+
+The WebDAV backup integration loads metadata only from files whose names end in `.metadata.json`.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Configurable backup retention by location
+Version boundary: Added in 2025.5
+
+Set a separate backup retention policy for each configured storage location, such as three backups in Google Drive and 25 on a local NAS.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
 ### Backup before a Home Assistant OS upgrade
 Version boundary: Added in 2025.5
@@ -60,6 +177,13 @@ Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 Version boundary: Changed in 2025.5
 
 When you request a Home Assistant restart during a backup, the restart waits for the backup to finish.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Amazon S3 backup location
+Version boundary: Added in 2025.5
+
+Use the AWS S3 integration to store Home Assistant backups in an Amazon S3 bucket.
 
 Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
@@ -90,99 +214,6 @@ Version boundary: Added in 2025.6
 The Backup integration provides an event entity for tracking automatic backups made by Home Assistant.
 
 Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
-
-### Supervisor archive encryption in backup rewrites
-Version boundary: Changed in 2026.9.3
-
-When a backup rewrite applies or removes encryption, it now applies that change to `supervisor.tar` as well.
-
-Source: <https://github.com/home-assistant/core/releases/tag/2026.9.3>
-
-## Backup storage and retention
-
-### Cloud and integration backup locations
-Version boundary: Added in 2025.1
-
-Home Assistant Cloud subscribers can store their latest encrypted backup within a 5 GB allowance and download it from Home Assistant or their Cloud account page. The backup system can accept storage locations from integrations, though none provide additional locations in 2025.1.
-
-Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
-
-### Integration-provided backup locations
-Version boundary: Added in 2025.2
-
-Google Drive and OneDrive can store backups through their new integrations, and the existing Synology DSM integration can now provide a backup location.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Backup retention per location
-Version boundary: Changed in 2025.2.2
-
-When applying the retention policy, Home Assistant preserves at least one existing backup per backup location.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Google Drive setup redirect URL
-Version boundary: Changed in 2025.2.2
-
-If My Home Assistant is disabled, Google Drive setup instructions use the external URL from **Settings** → **System** → **Network** as the redirect URL.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Minimum backup retention
-Version boundary: Changed in 2025.2.5
-
-Backup retention settings no longer accept zero days or zero copies.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Backup filenames on storage locations
-Version boundary: Changed in 2025.2
-
-Filenames at backup storage locations now include the date and time the backup was created, so you can identify a backup from its filename outside Home Assistant.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Resumable Google Drive backup uploads
-Version boundary: Changed in 2025.2.2
-
-The Google Drive integration uses resumable uploads for backups.
-
-Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
-
-### Azure Storage and WebDAV backup locations
-Version boundary: Added in 2025.3
-
-Configure the Azure Storage or WebDAV integration to use Azure Storage or a WebDAV-compatible service as a backup location.
-
-Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
-
-### Spaces in WebDAV backup paths
-Version boundary: Changed in 2025.3.2
-
-WebDAV now escapes spaces correctly in backup paths.
-
-Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
-
-### WebDAV backup metadata filenames
-Version boundary: Changed in 2025.4.2
-
-The WebDAV backup integration loads metadata only from files whose names end in `.metadata.json`.
-
-Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
-
-### Configurable backup retention by location
-Version boundary: Added in 2025.5
-
-Set a separate backup retention policy for each configured storage location, such as three backups in Google Drive and 25 on a local NAS.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
-
-### Amazon S3 backup location
-Version boundary: Added in 2025.5
-
-Use the AWS S3 integration to store Home Assistant backups in an Amazon S3 bucket.
-
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
 ### SFTP backup storage
 Version boundary: Added in 2025.10
@@ -233,6 +264,20 @@ The backup page shows whether a backup is being created or uploaded, with an upl
 
 Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
+### WebDAV timeout
+Version boundary: Changed in 2026.5.2
+
+The WebDAV client timeout increases from 10 seconds to 30 seconds.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### WebDAV setup retry
+Version boundary: Changed in 2026.6.4
+
+WebDAV retries setup after a connection error.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
 ### Dropbox backup destination
 Version boundary: Added in 2026.7
 
@@ -254,6 +299,13 @@ SFTP Storage retries setup when the SSH connection fails.
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
 
+### Supervisor archive encryption in backup rewrites
+Version boundary: Changed in 2026.9.3
+
+When a backup rewrite applies or removes encryption, it now applies that change to `supervisor.tar` as well.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.3>
+
 ### Local disk storage for backups, media, and shares
 Version boundary: Added in 2026.11
 
@@ -268,7 +320,70 @@ The Seafile integration can store Home Assistant backups on your own Seafile ser
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#new-integrations>
 
-## Installation and updates
+### Local app archive name in backups
+Version boundary: Changed in 2026.12.1
+
+Backup handling accepts `apps_local` as the archive name for the local add-ons folder.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Decrypting large backups
+Version boundary: Changed in 2026.12.3
+
+Backups with an inner archive larger than 8 GiB can now be decrypted.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+## Install, update, and manage apps
+
+### Add-on switch entities
+Version boundary: Added in 2025.10
+
+Home Assistant exposes switch entities that can control add-ons from dashboards and automations.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Complex add-on configuration in the UI
+Version boundary: Added in 2025.10
+
+The add-on configuration UI can edit more complex options, including lists and user accounts.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Supervisor-managed update progress
+Version boundary: Added in 2025.11
+
+Supervisor-managed Home Assistant and add-on updates report progress through download and unpacking.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Android Companion widgets and Android Auto favorites
+Version boundary: Added in 2025.11
+
+Starting with Android Companion app 2025.11, use **Add to** in the entity's more-info dialog to add it to a home screen widget or Android Auto favorites. The options depend on the entity type.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Home Assistant Labs
+Version boundary: Added in 2025.12
+
+**Settings** > **System** > **Labs** offers opt-in previews that may change or disappear. You can take a backup before enabling a preview and disable it without restarting.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Protocol dashboards in Settings
+Version boundary: Changed in 2026.1
+
+Find protocol dashboards in the protocols section immediately after core settings on the **Settings** page. Each entry appears only when its corresponding integration is set up.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Duplicate Core log on Home Assistant OS
+Version boundary: Added in 2026.1
+
+A configuration option can re-enable the duplicate Core log and requires version 9.22.0 or later when used with the official Terminal & SSH add-on. Support in Advanced SSH & Web Terminal was still pending at release.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
 ### Container server host setting
 Version boundary: Changed in 2026.1.3
@@ -277,12 +392,26 @@ The deprecation of `server_host` was reverted for Container installations.
 
 Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-### Supervisor app endpoint access
-Version boundary: Changed in Supervisor 2026.03.2
+### Apps in Settings
+Version boundary: Changed in 2026.2
 
-This Supervisor release fixes unintended local-network exposure of unauthenticated app (add-on) endpoints under host networking (CVE-2026-34205).
+Home Assistant OS add-ons are now called **Apps** and are managed under **Settings** > **Apps**.
 
-Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Python runtime upgrade
+Version boundary: Changed in 2026.3
+
+Home Assistant runs on Python 3.14. A normal Home Assistant upgrade updates Python automatically on all officially supported installation methods.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Container image compression
+Version boundary: Changed in 2026.3
+
+Home Assistant container images now use `zstd` compression. Docker 23.0.0 or later and containerd 1.5.0 or later support it. If you run an older version of either, verify that your runtime supports `zstd` before upgrading.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
 ### Supervisor action failures
 Version boundary: Changed in 2026.5
@@ -326,49 +455,12 @@ The system update entity indicates when a Home Assistant OS update needs a reboo
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-### Administrator access for update actions
-Version boundary: Changed in 2026.9
-
-Installing, skipping, or clearing a skipped update now requires an administrator account. Automations run without a user context and are unaffected, while scripts inherit the initiating user's context, so start a script that performs these actions as an administrator or trigger it from an automation.
-
-Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
 ### Running jobs in the restart dialog
 Version boundary: Changed in 2026.9
 
 The restart confirmation lists running automations and scripts and updates the list live as they start or stop.
 
 Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
-## Apps and Marketplace
-
-### Add-on switch entities
-Version boundary: Added in 2025.10
-
-Home Assistant exposes switch entities that can control add-ons from dashboards and automations.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Complex add-on configuration in the UI
-Version boundary: Added in 2025.10
-
-The add-on configuration UI can edit more complex options, including lists and user accounts.
-
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
-
-### Home Assistant Labs
-Version boundary: Added in 2025.12
-
-**Settings** > **System** > **Labs** offers opt-in previews that may change or disappear. You can take a backup before enabling a preview and disable it without restarting.
-
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### Apps in Settings
-Version boundary: Changed in 2026.2
-
-Home Assistant OS add-ons are now called **Apps** and are managed under **Settings** > **Apps**.
-
-Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
 ### App removal in repair flows
 Version boundary: Changed in 2026.9.1
@@ -377,21 +469,35 @@ Repair flows now warn that removing a Home Assistant app deletes its data.
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.9.1>
 
-### Marketplace catalog installation fallback
+### Marketplace custom repositories
+Version boundary: Added in 2026.11
+
+Choose **Add from link** to add a project outside the catalog by repository URL. Custom repositories require GitHub device sign-in, which grants Marketplace access to public information only. Private repositories are unsupported.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#custom-repositories>
+
+### Marketplace download sources
+Version boundary: Added in 2026.11
+
+Marketplace uses GitHub by default. Change it under **Settings** > **Marketplace** > **⋮** > **Download source** to use the Home Assistant China community mirrors, which may fall back to a third-party proxy for both catalog and project downloads. Migrating from the Chinese version of HACS selects these mirrors automatically.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#where-your-downloads-come-from>
+
+### Time zone validation for Core configuration changes
 Version boundary: Changed in 2026.11.3
 
-Marketplace keeps the content already resolved when a catalog installation falls back.
+Home Assistant validates the time zone before applying other Core configuration changes.
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
 
-### Marketplace card gzip permissions
-Version boundary: Changed in 2026.11.3
+### Marketplace distribution for new integrations
+Version boundary: Changed in 2026.12
 
-The gzipped copy of a Marketplace card uses the same file mode as the card.
+Most new integrations will now be distributed through **Settings** > **Marketplace**. New integrations bundled with Core are curated.
 
-Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+Source: <https://www.home-assistant.io/changelogs/>
 
-## Network and access
+## Configure access, security, and networking
 
 ### Network discovery browsers
 Version boundary: Added in 2025.5
@@ -435,19 +541,26 @@ Deactivating a Home Assistant user now removes their refresh tokens.
 
 Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
-### Local-only user access
-Version boundary: Changed in 2026.4.4
+### Music Assistant add-on reauthentication
+Version boundary: Changed in 2025.12.4
 
-Home Assistant validates the `local_only` user restriction during WebSocket authentication and for signed requests.
+The Music Assistant integration no longer starts a reauthentication flow for the Music Assistant add-on.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Supervisor app endpoint access
+Version boundary: Changed in Supervisor 2026.03.2
+
+This Supervisor release fixes unintended local-network exposure of unauthenticated app (add-on) endpoints under host networking (CVE-2026-34205).
 
 Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
-### Network visualization search
-Version boundary: Added in 2026.4
+### CNAME records in DNS IP
+Version boundary: Changed in 2026.7.1
 
-Use the search box in the ZHA, Z-Wave, or Bluetooth network graph to find a specific device.
+The DNS IP integration now handles CNAME records when resolving hostnames.
 
-Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
 ### Trusted proxy networks in recovery
 Version boundary: Changed in 2026.7.2
@@ -463,13 +576,6 @@ Home Assistant Cloud offers a guided setup you can defer and resume later. Open 
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-### Remote login source IPs
-Version boundary: Changed in 2026.9
-
-Home Assistant Cloud passes the originating IP address through for remote login attempts. Invalid login reports can identify the remote IP, and IP banning can apply to Cloud connections.
-
-Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
 ### Cloud signup after email confirmation
 Version boundary: Changed in 2026.9
 
@@ -484,19 +590,12 @@ Open **Settings** → **Connectivity** to find Matter, Zigbee, Z-Wave, KNX, MQTT
 
 Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
-### Serial port diagnostics
-Version boundary: Added in 2026.9
+### Credentials in go2rtc logs
+Version boundary: Changed in 2026.9.2
 
-Under **Settings** → **Connectivity** → **Serial**, check which ports are in use by integrations or apps, which are connected but unused, and which expected ports are missing.
+Home Assistant redacts credentials from go2rtc server log output.
 
-Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
-### Stream source TLS verification
-Version boundary: Changed in 2026.10.1
-
-Stream sources return to unverified TLS by default. The stream integration adds a `verify_ssl` option to enable verification.
-
-Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
 
 ### Dynamic ports for OAuth loopback redirects
 Version boundary: Changed in 2026.10.1
@@ -512,6 +611,13 @@ Removing a Home Assistant user revokes that user's refresh tokens.
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
 
+### Credentials in go2rtc stream URLs
+Version boundary: Changed in 2026.11.3
+
+Home Assistant skips re-adding go2rtc streams whose URLs contain credentials.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
 ### IndieAuth client ID response headers
 Version boundary: Changed in 2026.11.3
 
@@ -519,21 +625,28 @@ Home Assistant accepts large response headers when fetching the IndieAuth `clien
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
 
-### HTTP TLS profile defaults
-Version boundary: Changed in 2026.11
+### Long-lived token usage
+Version boundary: Added in 2026.12
 
-The HTTP integration defaults to **Intermediate v6**. Choose **Modern v6** to accept TLS 1.3 only. A repair offers the current profile when the instance uses an older one.
+The long-lived access token list in your profile shows when each token was last used and the IP address it was used from.
 
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
+Source: <https://www.home-assistant.io/changelogs/>
 
-### Sign-in at non-local IP addresses
-Version boundary: Changed in 2026.11
+### Remote Bluetooth adapter configuration
+Version boundary: Added in 2026.12
 
-When signing in through a non-local IP address, including public IPs, global IPv6, and Tailscale addresses, the browser URL's scheme, host, and port must match the request as Home Assistant sees it or sign-in fails with **Invalid client id**. Home Assistant uses the forwarded scheme and host when the reverse proxy is configured as trusted in the HTTP integration.
+Configure remote adapters, including ESPHome Bluetooth proxies, from the Bluetooth adapters page.
 
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+Source: <https://www.home-assistant.io/changelogs/>
 
-## Storage logs and maintenance
+## Inspect system health, logs, and Recorder
+
+### Bluetooth diagnostics panel
+Version boundary: Added in 2025.2
+
+Open **Settings** → **Devices & services** → **Bluetooth** → **Configure** to see the integration options and connection slot allocations. The **Advertisement monitor** shows raw advertisements and how each device connects, including which Bluetooth proxy it uses.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
 
 ### Recorder statistics action
 Version boundary: Added in 2025.6
@@ -556,13 +669,6 @@ Open **Settings** → **System** → **Storage** to see disk usage and identify 
 
 Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-### Duplicate Core log on Home Assistant OS
-Version boundary: Added in 2026.1
-
-A configuration option can re-enable the duplicate Core log and requires version 9.22.0 or later when used with the official Terminal & SSH add-on. Support in Advanced SSH & Web Terminal was still pending at release.
-
-Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
-
 ### Device analytics sharing
 Version boundary: Added in 2026.2
 
@@ -570,33 +676,19 @@ Opt in from **Settings** > **System** > **Labs** to share aggregated, anonymized
 
 Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
-### Credentials in go2rtc logs
+### Serial port diagnostics
+Version boundary: Added in 2026.9
+
+Under **Settings** → **Connectivity** → **Serial**, check which ports are in use by integrations or apps, which are connected but unused, and which expected ports are missing.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### ESPHome setup before Supervisor is ready
 Version boundary: Changed in 2026.9.2
 
-Home Assistant redacts credentials from go2rtc server log output.
+ESPHome setup can proceed before Supervisor is ready.
 
 Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
-
-### Configuration values in schema logs
-Version boundary: Changed in 2026.11.2
-
-`empty_config_schema` omits configuration values from its log output.
-
-Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
-
-### Time zone validation for Core configuration changes
-Version boundary: Changed in 2026.11.3
-
-Home Assistant validates the time zone before applying other Core configuration changes.
-
-Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
-
-### Credentials in go2rtc stream URLs
-Version boundary: Changed in 2026.11.3
-
-Home Assistant skips re-adding go2rtc streams whose URLs contain credentials.
-
-Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
 
 ### Live integration logs
 Version boundary: Added in 2026.11
@@ -605,130 +697,37 @@ With debug logging enabled for an integration, select **Show logs** on its page 
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#live-logs-for-each-integration>
 
-### Delete statistics for a time range
-Version boundary: Added in 2026.11
+### Configuration values in schema logs
+Version boundary: Changed in 2026.11.2
 
-In **Settings** > **Tools** > **Statistics**, choose a statistic's delete option, select a date range, and preview the readings before deleting them. Use this to remove bad measurements while retaining the rest of the statistic's history.
+`empty_config_schema` omits configuration values from its log output.
 
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#remove-bad-readings-from-your-history>
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
 
-## Settings and navigation
+### Integration startup diagnostics
+Version boundary: Added in 2026.12
 
-### Entity picker context and entity IDs
-Version boundary: Changed in 2025.5
+Select the info button in the startup message to see integration setup times and failures as they happen. After startup, the details show total startup time, the slowest integrations, and any that need attention.
 
-Entity pickers show device and area names, use them in search, and hide entity IDs by default. To show the IDs, enable **Display entity IDs in picker** in your user settings.
+Source: <https://www.home-assistant.io/changelogs/>
 
-Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+### Integration entry health
+Version boundary: Added in 2026.12
 
-### Area, device, and other picker search
-Version boundary: Changed in 2025.6
+Open **Health** from an integration entry's three-dot menu to see why it is stopped, its entity availability, open repairs, recent errors and warnings, and setup time. The problems link to the corresponding management screens.
 
-The improved entity search now applies to area, category, floor, label, user, and device pickers. The device picker also shows the device's area and integration.
+Source: <https://www.home-assistant.io/changelogs/>
 
-Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+### Recorder database usage
+Version boundary: Added in 2026.12
 
-### Sidebar preferences across devices
-Version boundary: Changed in 2025.6
+Go to **Settings** > **System** > **Storage** and select **Calculate** on the **Database** card to see usage by table and entity, plus unused space. The Storage page is now available on every installation type, including Container.
 
-Sidebar item order and visibility are saved to your user profile and follow you across devices. The customization dialog lets you drag items into order and toggle visibility with the eye icon.
+Source: <https://www.home-assistant.io/changelogs/>
 
-Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+### Integration logs and setup debugging
+Version boundary: Changed in 2026.12
 
-### Search across data table columns
-Version boundary: Changed in 2025.11
+The logs page filters by level, shows error and warning counts per integration, and remembers search. Enable debug logging before setting up an integration to capture setup problems. After disabling it, use the download button to save the log.
 
-A single search in a data table can match across multiple columns.
-
-Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
-
-### Floor and area ordering
-Version boundary: Added in 2025.12
-
-Use **Reorder floors and areas** under **Settings** > **Areas, labels & zones** to drag floors and areas into the desired order. The order applies immediately across built-in dashboards that show them.
-
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### Android Companion widgets and Android Auto favorites
-Version boundary: Added in 2025.11
-
-Starting with Android Companion app 2025.11, use **Add to** in the entity's more-info dialog to add it to a home screen widget or Android Auto favorites. The options depend on the entity type.
-
-Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
-
-### Protocol dashboards in Settings
-Version boundary: Changed in 2026.1
-
-Find protocol dashboards in the protocols section immediately after core settings on the **Settings** page. Each entry appears only when its corresponding integration is set up.
-
-Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
-
-### Quick search
-Version boundary: Changed in 2026.2
-
-Open Quick search with `⌘+K` on macOS or `Ctrl+K` on Windows and Linux, or assign it to a gesture on mobile. Search across Navigate, Commands, Entities, Devices, and Areas, or open directly with the Entities, Devices, or Commands filter selected using `e`, `d`, or `c`, respectively.
-
-Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
-
-### Developer tools location
-Version boundary: Changed in 2026.2
-
-Open **Developer tools** from **Settings**.
-
-Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
-
-### Integration detail search
-Version boundary: Added in 2026.5
-
-Use the search field at the top of an integration's detail page to find entries and devices by entry title, device name, manufacturer, model, or area.
-
-Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
-
-### Device firmware column
-Version boundary: Added in 2026.6
-
-Enable the **Firmware** column from the Devices table options to see installed firmware versions. The column is hidden by default.
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Label filters in configuration tables
-Version boundary: Added in 2026.6
-
-Filter the Helpers, Automations, Scenes, and Scripts tables by label.
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Device, area, and label navigation
-Version boundary: Changed in 2026.6
-
-Device pages group related automations, scripts, and scenes in a **Related** card. Area pages link to tables and dashboards filtered to that area, and label navigation now includes scripts and scenes alongside automations.
-
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Tools menu label
-Version boundary: Changed in 2026.8
-
-**Developer Tools** is now labeled **Tools**.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
-
-### Entity ID ordering
-Version boundary: Added in 2026.8
-
-When renaming an entity ID in the UI, you can choose the order of its parts.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
-
-### Entity filters for device details
-Version boundary: Added in 2026.8
-
-Filter entities by their device’s manufacturer, model, or model ID.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
-
-### Related items in search
-Version boundary: Changed in 2026.8.0
-
-A device or entity search can surface related groups, people associated with a person entity, and items that share a label or area.
-
-Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+Source: <https://www.home-assistant.io/changelogs/>

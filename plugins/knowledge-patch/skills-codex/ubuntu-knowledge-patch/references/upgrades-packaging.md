@@ -2,14 +2,19 @@
 
 ## Release upgrades and maintenance
 
-See [Direct upgrade starting points](../SKILL.md#direct-upgrade-starting-points) and [Release upgrades with TPM-backed encryption](../SKILL.md#release-upgrades-with-tpm-backed-encryption).
+### Seeded snap channels on release upgrade
+Version boundary: Changed in Ubuntu 24.10
 
-### Livepatch on Arm
+The release upgrader installs newly seeded snaps and switches existing seeded snaps to the release’s designated channels regardless of what they previously tracked. For example, Firefox is moved to `stable/ubuntu-24.10` and `desktop-security-center` is installed or refreshed on `1/stable/ubuntu-24.10`.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Direct upgrade starting points
 Version boundary: Added in 26.04
 
-Livepatch extends to Arm systems, where it can reduce downtime for security updates.
+Direct upgrades to 26.04 start from Ubuntu 24.04 LTS or 25.10. Users of older LTS or interim releases must first upgrade to one of these releases.
 
-Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
+Source: <https://documentation.ubuntu.com/release-notes/26.04/>
 
 ### Automatic upgrade rollout
 Version boundary: Added in 26.04
@@ -25,9 +30,14 @@ Ubuntu Desktop, Server, Cloud, WSL, and Core receive five years of maintenance u
 
 Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
 
-## APT and package signing tools
+## APT and package selection
 
-See [APT dependency resolution](../SKILL.md#apt-dependency-resolution).
+### `unminimize` package split
+Version boundary: Changed in Ubuntu 24.10
+
+The `unminimize` command is no longer present by default in every minimal image. Install its dedicated package with `apt-get install -y unminimize` when needed.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
 ### APT solver and key management
 Version boundary: Changed in Ubuntu 25.04 with APT 3.0
@@ -35,6 +45,13 @@ Version boundary: Changed in Ubuntu 25.04 with APT 3.0
 APT automatically tries the new dependency solver when the classic solver finds no solution, to solve the request or give more context about the failure. APT removes `apt-key` and verifies signatures directly with `gpgv`. Packages and scripts that manage keys may need changes described in `apt-secure(8)`.
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### APT dependency resolution
+Version boundary: Changed in Ubuntu 25.10 with APT 3.1.6
+
+The new dependency solver is now the default. Use `apt why` and `apt why-not` to see why it installed or could not install a package.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
 ### APT repository package filters
 Version boundary: Added in Ubuntu 25.10 with APT 3.1.6
@@ -46,29 +63,6 @@ Include: example-package
 ```
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
-### Sequoia OpenPGP in Main
-Version boundary: Added in Ubuntu 26.10
-
-Ubuntu Main includes Sequoia PGP. Its `sq` and `sqv` tools are intended to become the default counterparts to `gpg` and `gpgv`, both of which remain in Main in 26.10.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
-## Package defaults and snap channels
-
-### Seeded snap channels on release upgrade
-Version boundary: Changed in Ubuntu 24.10
-
-The release upgrader installs newly seeded snaps and switches existing seeded snaps to the release’s designated channels regardless of what they previously tracked. For example, Firefox is moved to `stable/ubuntu-24.10` and `desktop-security-center` is installed or refreshed on `1/stable/ubuntu-24.10`.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### `unminimize` package split
-Version boundary: Changed in Ubuntu 24.10
-
-The `unminimize` command is no longer present by default in every minimal image. Install its dedicated package with `apt-get install -y unminimize` when needed.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
 ### Ubuntu Server package defaults
 Version boundary: Changed in Ubuntu 25.10
@@ -88,16 +82,7 @@ wcurl "$URL"
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### Default Rust core utilities
-Version boundary: Changed in Ubuntu 26.10
-
-`cp`, `mv`, and `rm` join the other default utilities in the Rust-based `uutils` implementation.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
-## Kernel packages and build information
-
-See [Kernel module packaging](../SKILL.md#kernel-module-packaging).
+## Kernel packaging and build metadata
 
 ### Kernel package changes
 Version boundary: Changed in Ubuntu 25.04
@@ -106,6 +91,13 @@ The `linux-lowlatency` binary package is retired. Its replacement combines `linu
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
+### Kernel module packaging
+Version boundary: Deprecated in Ubuntu 25.10
+
+The `linux-modules-extra-*` packages are deprecated. All kernel modules now ship in `linux-modules-<version>-<flavor>`.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
 ### Kernel software bills of materials
 Version boundary: Added in Ubuntu 26.10
 
@@ -113,7 +105,7 @@ For amd64 and arm64 kernels, each `linux-buildinfo-*` package installs `sbom-sou
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Language toolchains and runtimes
+## Languages and core utilities
 
 ### Ruby 3.3 compatibility
 Version boundary: Changed in Ubuntu 24.10
@@ -135,3 +127,19 @@ Version boundary: Added in Ubuntu 25.10
 The release includes the .NET 10 RC1 SDK and runtimes, with the final release planned as a package update. At release, the .NET snap provides .NET 10 on `latest/beta`, with promotion to `latest/stable` planned upon general availability.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Default Rust core utilities
+Version boundary: Changed in Ubuntu 26.10
+
+`cp`, `mv`, and `rm` join the other default utilities in the Rust-based `uutils` implementation.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Ubuntu Server documentation
+
+### Ubuntu Server documentation move
+Version boundary: unversioned, documented as of 2026-12-21
+
+The Ubuntu Server documentation will move to the Ubuntu OS documentation in early 2027. After December 12, all updates to Server content will appear in the Ubuntu OS documentation. Update bookmarks and links to <https://ubuntu.com/os/docs/latest/>.
+
+Source: <https://documentation.ubuntu.com/server/>

@@ -1,6 +1,6 @@
 # Variants and States
 
-## Negation and feature queries
+## Apply variants for states and queries
 
 ### Hover negation on non-hover devices
 Version boundary: Added in 4.0
@@ -24,6 +24,13 @@ Use `not-supports-<property>:` to apply a utility when the browser fails the CSS
 
 Source: <https://tailwindcss.com/blog/tailwindcss-v4#not-variant>
 
+### Negating container queries
+Version boundary: Changed in 4.3.1
+
+The `not-*` variant can negate `@container` queries, including container style queries written with `style(…)`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
+
 ### Selector expressions in supports variants
 Version boundary: Changed in 4.3.4
 
@@ -31,7 +38,7 @@ A `supports-[…]` variant preserves `and`, `or`, and `not` inside a selector. U
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 
-## Variants in CSS
+## Define and compose variants
 
 ### Variants inside custom variants
 Version boundary: Changed in 4.2.0
@@ -55,21 +62,6 @@ Use a colon-separated stack to require all variants to match, as in `.button { @
 
 Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
 
-### Scoped variants
-Version boundary: Changed in 4.3.4
-
-A variant’s `@scope` wraps its generated utility rules, as with `in-card:flex` below. Tailwind preserves scope semantics when flattening nested scopes and wraps declarations directly inside a scope in `:where(:scope)`.
-
-```css
-@custom-variant in-card {
-  @scope (.card) {
-    @slot;
-  }
-}
-```
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
 ### Variants in plugin base styles
 Version boundary: Changed in 4.3.1
 
@@ -84,24 +76,17 @@ An `@variant` rule inside `addBase(…)` can reference a custom variant defined 
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
 
-## Container queries
+### Scoped variants
+Version boundary: Changed in 4.3.4
 
-### Size containers
-Version boundary: Added in 4.3.0
+A variant’s `@scope` wraps its generated utility rules, as with `in-card:flex` below. Tailwind preserves scope semantics when flattening nested scopes and wraps declarations directly inside a scope in `:where(:scope)`.
 
-Use `@container-size` to expose both axes to container queries and give units such as `cqb` and `cqh` a size container to resolve against. Use `@container-size/{name}` to name it.
-
-```html
-<div class="@container-size/preview h-40">
-  <div class="h-[50cqb]">Half the container's block size</div>
-</div>
+```css
+@custom-variant in-card {
+  @scope (.card) {
+    @slot;
+  }
+}
 ```
 
-Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
-
-### Negating container queries
-Version boundary: Changed in 4.3.1
-
-The `not-*` variant can negate `@container` queries, including container style queries written with `style(…)`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>

@@ -1,6 +1,6 @@
 # Operations, Cluster, and Modules
 
-## Cluster migration and metrics
+## Slot migration and metrics
 
 ### Atomic cluster slot migration
 Version boundary: Added in 8.4.0
@@ -15,15 +15,6 @@ Version boundary: Added in 8.2
 `CLUSTER SLOT-STATS` reports per-slot key count, CPU time, and network I/O. `INFO KEYSIZES` reports key-size distributions for basic data types. Starting in 8.6.0, `cluster-slot-stats-enabled` selects which per-slot resource statistics to collect.
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
-
-## Backup and restore
-
-### Multi-part AOF backup and restore
-Version boundary: Added in 8.10.0
-
-The `BACKUP` command provides node-side backup and restore using multi-part AOF (MP-AOF).
-
-Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
 ## Memory and hot keys
 
@@ -55,7 +46,23 @@ Memory tracking can be enabled at runtime in non-clustered mode.
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
 
-## Keyspace notifications
+## Persistence and failover
+
+### Multi-part AOF backup and restore
+Version boundary: Added in 8.10.0
+
+The `BACKUP` command provides node-side backup and restore using multi-part AOF (MP-AOF).
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
+
+### Cuckoo filter failover durability
+Version boundary: Changed in 8.2.8, 8.4.5, and 8.6.5
+
+`CF.LOADCHUNK` now replicates the loaded data chunks, preventing silent loss of restored Cuckoo filter data on failover.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
+
+## Notifications
 
 ### Overwrite and type-change notifications
 Version boundary: Added in 8.2

@@ -1,20 +1,18 @@
 # Migration and Compatibility
 
-For PostgreSQL 19 entries, see [PostgreSQL 19 Beta 3 prerelease availability](../SKILL.md#august-2026-release-availability).
-
-## Upgrade compatibility
-
-### Standard string syntax and old dumps
-Version boundary: Changed in 19.0
-
-The server keeps `standard_conforming_strings` on and removes `escape_string_warning`, while clients still support servers with `standard_conforming_strings = off`. Dumps made with pre-19 `pg_dump` or `pg_dumpall` and `standard_conforming_strings = off` will fail to load correctly into 19 and later, so users should use 19 or later dump tools or set `standard_conforming_strings = on` when creating dumps.
-
-Source: <https://www.postgresql.org/docs/19/release-19.html>
+## Major-version upgrade checks
 
 ### Database, role, and tablespace names
 Version boundary: Changed in 19.0
 
 Database, role, and tablespace names cannot contain carriage returns or line feeds, and `pg_upgrade` rejects clusters with such names.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### GiST operator classes for network addresses
+Version boundary: Changed in 19.0
+
+The built-in GiST operator classes are now the defaults for `inet` and `cidr`. `pg_upgrade` rejects clusters with indexes that use the `btree_gist` operator classes for those types because they can omit matching rows.
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
@@ -25,21 +23,14 @@ Databases using `MULE_INTERNAL` must be dumped and restored with a different enc
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
-### Lock capacity after upgrade
-Version boundary: Changed in 19.0
+### Optimizer statistics during pg_upgrade
+Version boundary: Changed in 18.0
 
-`max_locks_per_transaction` now defaults to 128, up from 64. To match the effective capacity of a previous setting, you must double its value.
+`pg_upgrade` now preserves optimizer statistics by default, except for extended statistics. Use `--no-statistics` to skip preservation.
 
-Source: <https://www.postgresql.org/docs/19/release-19.html>
+Source: <https://www.postgresql.org/docs/18/release-18.html>
 
-## Indexes and search
-
-### GiST operator classes for network addresses
-Version boundary: Changed in 19.0
-
-The built-in GiST operator classes are now the defaults for `inet` and `cidr`. `pg_upgrade` rejects clusters with indexes that use the `btree_gist` operator classes for those types because they can omit matching rows.
-
-Source: <https://www.postgresql.org/docs/19/release-19.html>
+## Reindexing and index expressions
 
 ### Full-text search and trigram indexes after upgrade
 Version boundary: Changed in 18.0
@@ -69,6 +60,17 @@ After updating, rebuild indexes on `ltree` columns, regardless of access method,
 
 Source: <https://www.postgresql.org/docs/18/release-18-2.html>
 
+### JSON null-stripping functions in index expressions
+Version boundary: Changed in 18.3
+
+New clusters and clusters upgraded with `pg_upgrade` to 18.3 or later mark `json_strip_nulls()` and `jsonb_strip_nulls()` immutable again. On an existing cluster created with 18.0 through 18.2, if the volatility marking affects your use of these functions, run this catalog update as superuser in each affected database and in `template0` and `template1`.
+
+```sql
+UPDATE pg_catalog.pg_proc SET provolatile = 'i' WHERE oid IN ('3261','3262');
+```
+
+Source: <https://www.postgresql.org/docs/18/release-18-3.html>
+
 ### Reindexing float and bit-string btree_gist indexes
 Version boundary: Changed in 14.24
 
@@ -83,16 +85,7 @@ After updating, you should reindex B-tree indexes on `ltree` values with more th
 
 Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>
 
-## Optimizer statistics
-
-### Optimizer statistics during pg_upgrade
-Version boundary: Changed in 18.0
-
-`pg_upgrade` now preserves optimizer statistics by default, except for extended statistics. Use `--no-statistics` to skip preservation.
-
-Source: <https://www.postgresql.org/docs/18/release-18.html>
-
-## Release support
+## Release availability and minor upgrades
 
 ### PostgreSQL 14 end of support
 Version boundary: unversioned, documented as of 2026-12-20
@@ -100,3 +93,24 @@ Version boundary: unversioned, documented as of 2026-12-20
 November 12, 2026 was the scheduled end of fixes for PostgreSQL 14. The release announcement recommends planning an upgrade to a newer, supported version for production deployments.
 
 Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>
+
+### Upgrading to 18.4 from before 18.2
+Version boundary: Changed in 18.4
+
+When upgrading to 18.4 from a version earlier than 18.2, consult the 18.2 release notes.
+
+Source: <https://www.postgresql.org/docs/release/18.4/>
+
+### August 2026 release availability
+Version boundary: unversioned, documented as of 2026-12-20
+
+The August 13, 2026 announcement includes maintenance releases 18.6, 17.11, 16.15, and 15.19. PostgreSQL 19 Beta 3 was released alongside them as a prerelease.
+
+Source: <https://www.postgresql.org/docs/release/>
+
+### Release archive entries
+Version boundary: unversioned, documented as of 2026-12-21
+
+The release archive lists PostgreSQL 19.0 and maintenance releases 18.7, 17.12, 16.16, 15.20, and 14.25.
+
+Source: <https://www.postgresql.org/docs/release/>

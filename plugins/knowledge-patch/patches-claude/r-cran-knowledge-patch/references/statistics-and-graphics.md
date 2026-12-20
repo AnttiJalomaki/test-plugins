@@ -1,6 +1,6 @@
 # Statistics and Graphics
 
-## Wilcoxon inference
+## Tests and model diagnostics
 
 ### Wilcoxon inference with ties and asymptotic corrections
 Version boundary: Changed in R 4.6.0
@@ -28,8 +28,6 @@ With `exact = TRUE`, `wilcox.test()` now avoids severe cancellation when the p-v
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## Other statistical methods and diagnostics
-
 ### Stratified distribution-free one-way inference
 Version boundary: Added in R 4.6.0
 
@@ -51,20 +49,6 @@ The diagnostics returned by `influence.measures()` now incorporate the earlier u
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### STL seasonal windows and robustness summaries
-Version boundary: Changed in R 4.6.1
-
-`stl()` now handles `s.window = 0` and `s.window = 1`. Its `summary()` method mentions robustness weights only if robustness iterations ran.
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-### Empty evaluation grids in `ksmooth()`
-Version boundary: Changed in R 4.6.2
-
-Explicitly passing `x.points = NULL` to `ksmooth()` now returns an empty pair of `x` and `y` results.
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
 ### Residuals-versus-leverage smoother
 Version boundary: Changed in R 4.6.0
 
@@ -76,12 +60,26 @@ plot(lm(mpg ~ wt, data = mtcars), which = 5, panel.raw = panel.smooth)
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## Sampling and numeric functions
+## Sampling, smoothing, and numerical functions
 
 ### Hypergeometric sampling for large populations
 Version boundary: Changed in R 4.6.2
 
 `rhyper()` switches to its large-population sampling path when `m + n` exceeds `.Machine$integer.max`, avoiding integer overflow.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+### STL seasonal windows and robustness summaries
+Version boundary: Changed in R 4.6.1
+
+`stl()` now handles `s.window = 0` and `s.window = 1`. Its `summary()` method mentions robustness weights only if robustness iterations ran.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+### Empty evaluation grids in `ksmooth()`
+Version boundary: Changed in R 4.6.2
+
+Explicitly passing `x.points = NULL` to `ksmooth()` now returns an empty pair of `x` and `y` results.
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 

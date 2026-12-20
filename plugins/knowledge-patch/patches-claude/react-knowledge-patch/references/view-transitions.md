@@ -84,3 +84,12 @@ Version boundary: unversioned, documented as of 2025-10-01
 React waits for pending navigation so scroll restoration can occur within the animation. If the navigation is blocked on React, the router must unblock it in `useLayoutEffect` because `useEffect` would deadlock. React skips animations for Transitions started from legacy `popstate`, so use the Navigation API to animate back navigation.
 
 Source: <https://react.dev/reference/react/ViewTransition>
+
+## Transition scheduling
+
+### Independent transitions
+Version boundary: Changed in 19.3.0
+
+React renders transitions independently, so a slow transition no longer blocks unrelated transitions from rendering.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>

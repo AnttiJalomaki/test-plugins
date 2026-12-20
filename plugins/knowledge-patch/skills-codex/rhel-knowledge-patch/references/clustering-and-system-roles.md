@@ -1,11 +1,48 @@
 # Clustering and System Roles
 
-## Cluster configuration and resource management
+## Pacemaker upgrade and fencing
 
 ### Pacemaker CIB schema on upgrade
 Version boundary: Changed in 10.0
 
 Ensure the CIB has a supported `validate-with` value before upgrading. Migration sets it to `pacemaker-4.0`, converts legacy `master` resources to promotable clones, and splits location constraints with multiple top-level rules. It also ignores a fence device’s `action` parameter as a default fencing action and defaults `concurrent-fencing` to `true`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### Pacemaker Remote certificate authentication
+Version boundary: Added in 10.0
+
+New Pacemaker Remote connections start with pre-shared keys. To use X.509 certificates, set `PCMK_ca_file`, `PCMK_cert_file`, `PCMK_key_file`, and optionally `PCMK_crl_file` on every cluster node and Pacemaker Remote node.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### SBD device selection by the fence agent
+Version boundary: Changed in 10.1
+
+When a `fence_sbd` resource omits its `devices` parameter, the agent takes the device from `SBD_DEVICE` in `/etc/sysconfig/sbd`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Protection against removing the last fencing mechanism
+Version boundary: Changed in 10.1
+
+`pcs` blocks changes that would leave a cluster without any fencing by default. For example, removing the last STONITH resource fails if SBD is disabled.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Pacemaker Remote fencing on quorum loss
+Version boundary: Changed in 10.1
+
+With the new default `fence-remote-without-quorum=false`, Pacemaker skips fencing a remote node after its partition loses quorum if the resource that manages it can recover on a quorate node.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## pcs validation, cleanup, and queries
+
+### pcs resource validation and confirmation
+Version boundary: Changed in 10.0
+
+Resource creation and updates ask the resource agent to validate parameters. Validation warns by default, and `--agent-validation` turns invalid parameters into errors. Use `--yes` to confirm destructive actions and `--force` to override validation errors.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
@@ -16,17 +53,17 @@ Version boundary: Changed in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### pcs resource validation and confirmation
-Version boundary: Changed in 10.0
-
-Resource creation and updates ask the resource agent to validate parameters. Validation warns by default, and `--agent-validation` turns invalid parameters into errors. Use `--yes` to confirm destructive actions and `--force` to override validation errors.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
 ### pcs validation of resource meta attributes
 Version boundary: Added in 10.2
 
 `pcs` warns when a resource or fencing-device meta attribute name is unknown. The check applies when creating resources or fencing devices, setting their `meta` attributes, or creating or updating their defaults.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### pcs deletion and offline cleanup
+Version boundary: Changed in 10.2
+
+When `-f` skips live cleanup for `pcs resource delete`, `pcs cluster node remove-remote`, or `pcs booth remove`, `pcs` warns that you must finish cleanup on the active cluster. Use `--no-stop` to explicitly skip resource stopping before deletion. Using `--force` for that purpose is deprecated. Stop running unmanaged resources before deleting them, as `pcs resource delete` now rejects those requests.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
@@ -44,40 +81,12 @@ Version boundary: Added in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### pcs deletion and offline cleanup
-Version boundary: Changed in 10.2
-
-When `-f` skips live cleanup for `pcs resource delete`, `pcs cluster node remove-remote`, or `pcs booth remove`, `pcs` warns that you must finish cleanup on the active cluster. Use `--no-stop` to explicitly skip resource stopping before deletion. Using `--force` for that purpose is deprecated. Stop running unmanaged resources before deleting them, as `pcs resource delete` now rejects those requests.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-## Fencing, resource agents, and remote nodes
-
-### Pacemaker Remote certificate authentication
-Version boundary: Added in 10.0
-
-New Pacemaker Remote connections start with pre-shared keys. To use X.509 certificates, set `PCMK_ca_file`, `PCMK_cert_file`, `PCMK_key_file`, and optionally `PCMK_crl_file` on every cluster node and Pacemaker Remote node.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+## Pacemaker resource agents
 
 ### IPaddr2 checks link state by default
 Version boundary: Changed in 10.1
 
 The Pacemaker `IPaddr2` agent now reports resource failure when its interface enters `DOWN` or `LOWERLAYERDOWN`, allowing the cluster to fail over. Set the resource parameter `check_link_status=false` to disable this check.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### SBD device selection by the fence agent
-Version boundary: Changed in 10.1
-
-When a `fence_sbd` resource omits its `devices` parameter, the agent takes the device from `SBD_DEVICE` in `/etc/sysconfig/sbd`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Protection against removing the last fencing mechanism
-Version boundary: Changed in 10.1
-
-`pcs` blocks changes that would leave a cluster without any fencing by default. For example, removing the last STONITH resource fails if SBD is disabled.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
@@ -95,14 +104,7 @@ Version boundary: Changed in 10.2
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Pacemaker Remote fencing on quorum loss
-Version boundary: Changed in 10.1
-
-With the new default `fence-remote-without-quorum=false`, Pacemaker skips fencing a remote node after its partition loses quorum if the resource that manages it can recover on a quorate node.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## System role configuration and exports
+## Cluster exports and ostree support
 
 ### Cluster configuration exported by the ha_cluster role
 Version boundary: Changed in 10.1
@@ -124,6 +126,61 @@ Version boundary: Added in 10.2
 RHEL system roles can build and manage immutable systems using `ostree`. This support currently excludes the `nbde_client` role.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Network, firewall, and bootloader roles
+
+### Activation checks in the network system role
+Version boundary: Added in 10.0
+
+Set `network_connections[].ip.wait_ip` to `any`, `ipv4`, `ipv6`, or `ipv4+ipv6` to declare which stacks must be configured before the connection counts as activated. Set `autoconnect_retries` on the connection to control NetworkManager’s automatic retries.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### IPv6 ipsets in the firewall system role
+Version boundary: Added in 10.2
+
+Use IPv6 addresses in `ipset_entries` for `hash:ip` or `hash:net` sets, with additional options in `ipset_options`. Keep IPv4, IPv6, and MAC addresses in separate `ipset_entries` lists.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### Kernel argument values in the bootloader role
+Version boundary: Changed in 10.1
+
+The `bootloader` system role rejects Boolean and null values for kernel arguments. Quote a literal value such as `value: "on"` so YAML passes it as a string.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## SSH and AD integration roles
+
+### SSH configuration variable in the sshd system role
+Version boundary: Deprecated in 10.1
+
+Use `sshd_config` to pass OpenSSH configuration to the role. The old `sshd` variable is deprecated and might be removed in a future major release.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### AD integration role domain section names
+Version boundary: Added in 10.1
+
+The `ad_integration` role defaults to the lowercase spelling of `ad_integration_realm` when naming the SSSD section. Set `ad_integration_sssd_realm_preserve_case: true` to retain the supplied case, and use `ad_integration_sssd_remove_duplicate_sections` to consolidate settings from duplicate sections into the selected section.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Package installation in the AD integration role
+Version boundary: Added in 10.1
+
+Set `ad_integration_manage_packages: false` when the required packages are already provisioned and the `ad_integration` role only needs to join the domain. The default `true` lets the role install those packages.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## Podman and mssql system roles
+
+### TOML formatter in the podman system role
+Version boundary: Added in 10.1
+
+Set `podman_use_new_toml_formatter: true` to opt in to a formatter that can generate TOML tables and inline tables for Podman configuration. The role keeps the old formatter by default.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
 ### ODBC license variable in the mssql system role
 Version boundary: Deprecated in 10.1

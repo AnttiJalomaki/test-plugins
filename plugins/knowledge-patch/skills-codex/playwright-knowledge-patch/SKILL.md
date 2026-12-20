@@ -3,52 +3,34 @@ name: playwright-knowledge-patch
 description: "Playwright"
 ---
 
-# Playwright Knowledge Patch
+# Playwright knowledge patch
 
 ## References
 
-- [Browser Automation](references/browser-automation.md) covers browsers, locators, accessibility, storage, networking, and the clock.
-- [Playwright MCP Server](references/mcp-server.md) covers server setup, profiles, configuration, and browser tools.
-- [Built-in Test Agents](references/test-agents.md) covers agent definitions, seed tests, generation, and healing.
-- [Test Runner and Debugging](references/test-runner-and-debugging.md) covers Codegen, traces, video, assertions, scheduling, reports, and component testing.
+- [Browser Automation](references/browser-automation.md)
+- [Playwright MCP Server](references/mcp-server.md)
+- [Built-in Test Agents](references/test-agents.md)
+- [Test Runner and Debugging](references/test-runner-and-debugging.md)
+
+Check each entry’s version boundary before applying it.
 
 ## Breaking changes and deprecations
 
-- [Test recorder startup](references/test-runner-and-debugging.md#test-recorder-startup) (Changed in 1.54.0)
-- [Chromium Manifest V2 extension support](references/browser-automation.md#chromium-manifest-v2-extension-support) (Removed in 1.55.0)
-- [Background pages](references/browser-automation.md#background-pages) (Deprecated in 1.56.0)
-- [Page accessibility API](references/browser-automation.md#page-accessibility-api) (Removed in 1.57.0)
-- [React and Vue selectors](references/browser-automation.md#react-and-vue-selectors) (Removed in 1.58.0)
-- [`:light` selector suffix](references/browser-automation.md#light-selector-suffix) (Removed in 1.58.0)
-- [DevTools launch option](references/browser-automation.md#devtools-launch-option) (Removed in 1.58.0)
-- [WebKit support on macOS 13](references/browser-automation.md#webkit-support-on-macos-13) (Removed in 1.58.0)
-- [WebKit support on macOS 14](references/browser-automation.md#webkit-support-on-macos-14) (Removed in 1.59)
-- [Svelte component testing package](references/test-runner-and-debugging.md#svelte-component-testing-package) (Removed in 1.59.0)
-- [Console message location fields](references/browser-automation.md#console-message-location-fields) (Changed in 1.60.0)
-- [Exposed binding handle option](references/browser-automation.md#exposed-binding-handle-option) (Removed in 1.60.0)
-- [Debian 11 support](references/browser-automation.md#debian-11-support) (Removed in 1.62.0)
-- [Experimental component packages stop receiving updates](references/test-runner-and-debugging.md#experimental-component-packages-stop-receiving-updates) (Changed in 1.63.0)
-- [Ubuntu 20.04 support](references/browser-automation.md#ubuntu-2004-support) (Removed in 1.63.0)
-- [CSS styling for video action annotations](references/test-runner-and-debugging.md#css-styling-for-video-action-annotations) (Added in 1.64.0)
-- [Visibility inside hidden iframes](references/browser-automation.md#visibility-inside-hidden-iframes) (Changed in 1.64.0)
-- [TypeScript class field initialization](references/test-runner-and-debugging.md#typescript-class-field-initialization) (Changed in 1.65.0)
-- [Actionability of inert elements](references/browser-automation.md#actionability-of-inert-elements) (Changed in 1.65.0)
-- [Sharding with zero matching tests](references/test-runner-and-debugging.md#sharding-with-zero-matching-tests) (Changed in 1.65.0)
-- [Node.js testing and Docker images](references/test-runner-and-debugging.md#nodejs-testing-and-docker-images) (Changed in 1.65.0)
+- Browser and runtime compatibility. [Browser compatibility and installation](references/browser-automation.md#browser-compatibility-and-installation), [Node.js testing and Docker images](references/test-runner-and-debugging.md#nodejs-testing-and-docker-images).
+- Removed selectors, options, and APIs. [React and Vue selectors](references/browser-automation.md#react-and-vue-selectors), [`:light` selector suffix](references/browser-automation.md#light-selector-suffix), [DevTools launch option](references/browser-automation.md#devtools-launch-option), [Page accessibility API](references/browser-automation.md#page-accessibility-api), [Exposed binding handle option](references/browser-automation.md#exposed-binding-handle-option), [Removed legacy browser and locator options](references/browser-automation.md#removed-legacy-browser-and-locator-options).
+- Deprecated events, fields, and options. [Background pages](references/browser-automation.md#background-pages), [Console message location fields](references/browser-automation.md#console-message-location-fields), [CSS styling for video action annotations](references/test-runner-and-debugging.md#css-styling-for-video-action-annotations).
+- Locator behavior changes. [Visibility inside hidden iframes](references/browser-automation.md#visibility-inside-hidden-iframes), [Actionability of inert elements](references/browser-automation.md#actionability-of-inert-elements), [Python regex syntax must be JavaScript-compatible](references/browser-automation.md#python-regex-syntax-must-be-javascript-compatible).
+- Cookie, authentication, and request changes. [Cookie matching and nameless cookies](references/browser-automation.md#cookie-matching-and-nameless-cookies), [Default cookie path when adding by URL](references/browser-automation.md#default-cookie-path-when-adding-by-url), [Proxy and website credentials](references/browser-automation.md#proxy-and-website-credentials), [Preserve existing API request query parameters](references/browser-automation.md#preserve-existing-api-request-query-parameters), [Send exact string bytes in JSON requests](references/browser-automation.md#send-exact-string-bytes-in-json-requests).
+- Test runner changes. [Sharding with zero matching tests](references/test-runner-and-debugging.md#sharding-with-zero-matching-tests), [Missing snapshot updates can pass](references/test-runner-and-debugging.md#missing-snapshot-updates-can-pass), [TypeScript class field initialization](references/test-runner-and-debugging.md#typescript-class-field-initialization), [Blob reporter output cleanup](references/test-runner-and-debugging.md#blob-reporter-output-cleanup).
+- Recording and component testing changes. [Test recorder startup](references/test-runner-and-debugging.md#test-recorder-startup), [Svelte component testing package](references/test-runner-and-debugging.md#svelte-component-testing-package), [Experimental component packages stop receiving updates](references/test-runner-and-debugging.md#experimental-component-packages-stop-receiving-updates).
 
 ## Common workflows
 
-- [List installed browsers](references/browser-automation.md#list-installed-browsers)
-- [Share a running browser and inspect it in the dashboard](references/browser-automation.md#share-a-running-browser-and-inspect-it-in-the-dashboard)
-- [Replace storage state in a running context](references/browser-automation.md#replace-storage-state-in-a-running-context)
-- [Page-wide ARIA snapshot assertions](references/browser-automation.md#page-wide-aria-snapshot-assertions)
-- [Apply inline snapshot updates](references/browser-automation.md#apply-inline-snapshot-updates)
-- [Clock installation order](references/browser-automation.md#clock-installation-order)
-- [Debug a Playwright test from the CLI](references/test-runner-and-debugging.md#debug-a-playwright-test-from-the-cli)
-- [Inspect a trace from the CLI](references/test-runner-and-debugging.md#inspect-a-trace-from-the-cli)
-- [Named test locks](references/test-runner-and-debugging.md#named-test-locks)
-- [Isolated retries](references/test-runner-and-debugging.md#isolated-retries)
-- [Bundled MCP server and browser CLI](references/mcp-server.md#bundled-mcp-server-and-browser-cli)
-- [MCP profile lifetime and initial state](references/mcp-server.md#mcp-profile-lifetime-and-initial-state)
-- [Generate test-agent definitions](references/test-agents.md#generate-test-agent-definitions)
-- [Seed tests and generated tests](references/test-agents.md#seed-tests-and-generated-tests)
+- [Install browsers](references/browser-automation.md#browser-compatibility-and-installation), [launch or attach to a browser](references/browser-automation.md#browser-launch-connections-and-emulation), and [reuse cookies, storage, and credentials](references/browser-automation.md#cookies-storage-and-authentication).
+- [Locate elements and perform actions](references/browser-automation.md#locators-actions-and-evaluation), [capture or match ARIA snapshots](references/browser-automation.md#inspect-and-match-aria-snapshots), and [control time](references/browser-automation.md#clock).
+- [Send API requests](references/browser-automation.md#api-requests-and-responses), [route requests or inspect page diagnostics](references/browser-automation.md#routing-and-page-diagnostics), and [take screenshots or record screencasts](references/browser-automation.md#screenshots-and-screencasts).
+- [Configure projects and run tests](references/test-runner-and-debugging.md#configure-projects-and-run-tests), [schedule tests and retries](references/test-runner-and-debugging.md#schedule-tests-and-retries), and [set assertions and visual baselines](references/test-runner-and-debugging.md#assertions-and-visual-baselines).
+- [Generate tests with Codegen](references/test-runner-and-debugging.md#generate-tests-with-codegen), [debug tests and inspect traces](references/test-runner-and-debugging.md#debug-tests-and-inspect-traces), and [configure test videos](references/test-runner-and-debugging.md#configure-test-videos).
+- [Configure reports and reporters](references/test-runner-and-debugging.md#configure-reports-and-reporters), [compile tests and configure TypeScript](references/test-runner-and-debugging.md#compile-tests-and-configure-typescript), and [test components](references/test-runner-and-debugging.md#test-components).
+- [Start and configure MCP](references/mcp-server.md#start-and-configure-the-server), [manage browser sessions and storage](references/mcp-server.md#manage-browser-sessions-and-storage), [control access and script execution](references/mcp-server.md#control-access-and-script-execution), and [inspect pages and run tools](references/mcp-server.md#inspect-pages-and-run-tools).
+- [Generate agent definitions](references/test-agents.md#generate-agent-definitions) and [plan, generate, and heal tests](references/test-agents.md#plan-generate-and-heal-tests).

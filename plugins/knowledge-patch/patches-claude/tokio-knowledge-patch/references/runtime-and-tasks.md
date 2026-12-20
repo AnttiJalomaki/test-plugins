@@ -1,8 +1,13 @@
 # Runtime, tasks, and scheduling
 
-## Runtime configuration and shutdown
+## Runtime configuration and local tasks
 
-See also [Alternate multi-threaded runtime](../SKILL.md#alternate-multi-threaded-runtime) · [Nonzero runtime event interval](../SKILL.md#nonzero-runtime-event-interval) · [Runtime I/O poll limits](../SKILL.md#runtime-io-poll-limits).
+### Unstable local runtime
+Version boundary: Added in 1.41.0
+
+The unstable `tokio::runtime::LocalRuntime` can run `!Send` tasks on the current thread. Code running on it can use `tokio::task::spawn_local` without creating a `LocalSet`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Unwind-safe runtime handles
 Version boundary: Changed in 1.45.0
@@ -11,42 +16,10 @@ Version boundary: Changed in 1.45.0
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Runtime shutdown errors
-Version boundary: Added in 1.50.0
+### Alternate multi-threaded runtime
+Version boundary: Removed in 1.45.0
 
-Tokio adds `is_rt_shutdown_err` to identify errors caused by runtime shutdown.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Default runtime thread name
-Version boundary: Changed in 1.50.0
-
-Tokio shortens the default runtime thread name to fit Linux’s thread name limit.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Runtime names
-Version boundary: Added in 1.51.0
-
-Tokio supports naming individual runtime instances.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Runtime builder I/O feature gate
-Version boundary: Changed in 1.54.0
-
-`tokio::runtime::Builder::enable_io` is available whenever the `rt` Cargo feature is enabled.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
-
-## Local runtimes
-
-See also [Blocking in `LocalSet`](../SKILL.md#blocking-in-localset).
-
-### Unstable local runtime
-Version boundary: Added in 1.41.0
-
-The unstable `tokio::runtime::LocalRuntime` can run `!Send` tasks on the current thread. Code running on it can use `tokio::task::spawn_local` without creating a `LocalSet`.
+Tokio removed the unstable alternate multi-threaded runtime.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
@@ -80,29 +53,6 @@ async fn main() {
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
-### Stable `LocalRuntime`
-Version boundary: Changed in 1.51.0
-
-`tokio::runtime::LocalRuntime` is now available through Tokio’s stable API.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-## Runtime, task, and worker identifiers
-
-### Stable task identifiers
-Version boundary: Changed in 1.41.0
-
-Tokio’s task `Id` APIs are stable. Use `tokio::task::id()` from within a Tokio task or `JoinHandle::id()` from its handle.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Ordered task IDs
-Version boundary: Added in 1.48.0
-
-`tokio::task::Id` implements `Ord` and can serve as a key in a `BTreeMap` or an element in a `BTreeSet`.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
-
 ### Stable runtime identifiers
 Version boundary: Changed in 1.49.0
 
@@ -117,62 +67,131 @@ Version boundary: Changed in 1.49.0
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Runtime worker index
-Version boundary: Added in 1.51.0
+### Nonzero runtime event interval
+Version boundary: Changed in 1.50.0
 
-`tokio::runtime::worker_index()` lets code look up the index of the current runtime worker.
+`tokio::runtime::Builder::event_interval(0)` panics.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Stable runtime worker index
+### Default runtime thread name
+Version boundary: Changed in 1.50.0
+
+Tokio shortens the default runtime thread name to fit Linux’s thread name limit.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Runtime names
+Version boundary: Added in 1.51.0
+
+Tokio supports naming individual runtime instances.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Stable `LocalRuntime`
+Version boundary: Changed in 1.51.0
+
+`tokio::runtime::LocalRuntime` is now available through Tokio’s stable API.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Runtime I/O poll limits
 Version boundary: Changed in 1.54.0
 
-`tokio::runtime::worker_index()` is now stable.
+`tokio::runtime::Builder::max_io_events_per_busy_tick` sets the I/O event limit for a busy tick. Passing zero to `Builder::max_io_events_per_tick` now panics.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-## Spawning and joining tasks
+### Runtime builder I/O feature gate
+Version boundary: Changed in 1.54.0
 
-See also [Fallible spawning through the unstable task builder](../SKILL.md#fallible-spawning-through-the-unstable-task-builder).
+`tokio::runtime::Builder::enable_io` is available whenever the `rt` Cargo feature is enabled.
 
-### Panic messages in join errors
-Version boundary: Changed in 1.40.0
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-Printing a `JoinError` from a panicked task includes the panic message. This changes logs and assertions that use the formatted error text.
+### Runtime thread creation failures
+Version boundary: Changed in 1.55.0
 
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
-
-### Must-use abort handles
-Version boundary: Changed in 1.40.0
-
-`JoinHandle::abort_handle()` is marked `#[must_use]`. Discarding the returned handle triggers the `unused_must_use` lint.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
-
-### Extending a `JoinSet`
-Version boundary: Added in 1.49.0
-
-`tokio::task::JoinSet` implements `Extend`, so one call can spawn a collection of futures into an existing set.
-
-```rust
-use tokio::task::JoinSet;
-
-#[tokio::main]
-async fn main() {
-    let mut tasks = JoinSet::new();
-    tasks.extend((0..3).map(|value| async move { value }));
-    while let Some(result) = tasks.join_next().await {
-        println!("{}", result.unwrap());
-    }
-}
-```
+`tokio::runtime::Builder::build()` returns an error if it cannot spawn worker threads. When thread creation fails and a blocking task's spawn is rejected, the task is removed from the queue.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Task drop before `JoinHandle` completion
-Version boundary: unversioned, documented as of 2026-03-03
+### Unstable external event loop integration
+Version boundary: Added in 1.55.0
 
-Tokio drops the spawned task’s future before its `JoinHandle` reports completion.
+The unstable `EventLoop` and `LocalEventLoop` types let an external event loop drive Tokio.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Scheduling, parking, and blocking
+
+### Stable cooperative budget consumption
+Version boundary: Changed in 1.39.0
+
+`tokio::task::consume_budget().await` is stable. A custom async loop can use it to yield when the task runs out of cooperative scheduling budget.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
+
+### Yielding inside `block_in_place`
+Version boundary: Changed in 1.42.0
+
+When a future calls `tokio::task::yield_now().await` inside `tokio::task::block_in_place`, the yield requests a wakeup immediately.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Cooperative scheduling module
+Version boundary: Added in 1.44.0
+
+`tokio::task::coop` exposes utilities for making custom async code participate in Tokio’s cooperative scheduling.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
+
+### Cooperative wakeups inside `block_in_place`
+Version boundary: Changed in 1.44.1
+
+Tokio skips the deferred wakeup queue when a cooperative yield occurs inside `tokio::task::block_in_place`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Blocking in `LocalSet`
+Version boundary: Changed in 1.46.0
+
+Tokio disallows `tokio::task::block_in_place` while polling or dropping a `LocalSet`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.46.0>
+
+### Cooperative scheduling for custom futures
+Version boundary: Added in 1.47.0
+
+Use `tokio::task::coop::cooperative(future)` to make a future participate in Tokio’s cooperative scheduling. The same module exposes `poll_proceed` for checking the task’s budget inside a custom poll method.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.47.0>
+
+### Deferred wakeups in the before-park hook
+Version boundary: Changed in 1.50.0
+
+The `current_thread` runtime skips parking when its before-park hook defers a wakeup.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Deferred wakeups before `block_in_place`
+Version boundary: Changed in 1.50.0
+
+Tokio wakes tasks with deferred wakeups before entering `tokio::task::block_in_place`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Driver polling after the before-park hook
+Version boundary: Changed in 1.51.4 and 1.52.4
+
+The runtime still polls its driver when the `before_park` hook schedules work.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Unstable eager driver handoff
+Version boundary: Added in 1.52.0
+
+The unstable `tokio::runtime::Builder::enable_eager_driver_handoff` setting enables handoff of the I/O and time drivers before tasks are polled.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
@@ -183,28 +202,28 @@ Tokio 1.52.1 reverts the sharded queue change from 1.52.0 that could cause `toki
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-## Task-local values
+## Timers and paused time
 
-### Recovering a scoped task-local value
-Version boundary: Added in 1.37.0
+### Runtime association after resetting alternate timers
+Version boundary: Changed in 1.53.0
 
-`TaskLocalFuture::take_value()` takes the stored task-local value out of the future returned by `LocalKey::scope`.
+With the alternate timer, calling `.reset()` keeps the timer associated with its original runtime.
 
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
-### Cloneable task-local values
-Version boundary: Changed in 1.38.0
+### Cancellation and insertion in the unstable alternate timer
+Version boundary: Changed in 1.53.1
 
-`tokio::task::LocalKey::get()` can retrieve a value by cloning it. Task-local values such as `String` can now use this accessor.
+Tokio fixes a race between cancellation and insertion in the unstable alternate timer.
 
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+Source: <https://github.com/tokio-rs/tokio/releases>
 
-### Fallible task-local reads
-Version boundary: Added in 1.48.0
+### Paused time and I/O wakeups
+Version boundary: Changed in 1.51.6 and 1.53.3
 
-Use `tokio::task::LocalKey::try_get()` to read a task-local value with an error return when the value is unavailable in the current scope.
+On the `current_thread` runtime, paused time no longer auto-advances when I/O wakes a task.
 
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.51.6>, <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.3>
 
 ## Macros and timeouts
 
@@ -306,95 +325,125 @@ Tokio removes most local `use` declarations from the `tokio::select!` expansion.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-## Cooperative scheduling and blocking
+### Conditional `select!` branches
+Version boundary: Added in 1.55.0
 
-### Stable cooperative budget consumption
-Version boundary: Changed in 1.39.0
+Put `#[cfg(...)]` directly on a `tokio::select!` branch to compile it only for the selected configuration.
 
-`tokio::task::consume_budget().await` is stable. A custom async loop can use it to yield when the task runs out of cooperative scheduling budget.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
-
-### Yielding inside `block_in_place`
-Version boundary: Changed in 1.42.0
-
-When a future calls `tokio::task::yield_now().await` inside `tokio::task::block_in_place`, the yield requests a wakeup immediately.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Cooperative scheduling module
-Version boundary: Added in 1.44.0
-
-`tokio::task::coop` exposes utilities for making custom async code participate in Tokio’s cooperative scheduling.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
-
-### Cooperative wakeups inside `block_in_place`
-Version boundary: Changed in 1.44.1
-
-Tokio skips the deferred wakeup queue when a cooperative yield occurs inside `tokio::task::block_in_place`.
+```rust
+async fn platform() -> &'static str {
+    tokio::select! {
+        #[cfg(unix)]
+        name = std::future::ready("unix") => name,
+        else => "other",
+    }
+}
+```
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Cooperative scheduling for custom futures
-Version boundary: Added in 1.47.0
+## Spawning and joining tasks
 
-Use `tokio::task::coop::cooperative(future)` to make a future participate in Tokio’s cooperative scheduling. The same module exposes `poll_proceed` for checking the task’s budget inside a custom poll method.
+### Fallible spawning through the unstable task builder
+Version boundary: Changed in 1.21.0
 
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.47.0>
-
-### Deferred wakeups before `block_in_place`
-Version boundary: Changed in 1.50.0
-
-Tokio wakes tasks with deferred wakeups before entering `tokio::task::block_in_place`.
+The unstable `tokio::task::Builder::spawn*` methods return an I/O result, so callers must handle or propagate spawn errors.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-## Driver polling and timers
+### Panic messages in join errors
+Version boundary: Changed in 1.40.0
 
-### Deferred wakeups in the before-park hook
-Version boundary: Changed in 1.50.0
+Printing a `JoinError` from a panicked task includes the panic message. This changes logs and assertions that use the formatted error text.
 
-The `current_thread` runtime skips parking when its before-park hook defers a wakeup.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
 
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+### Must-use abort handles
+Version boundary: Changed in 1.40.0
 
-### Driver polling after the before-park hook
-Version boundary: Changed in 1.51.4 and 1.52.4
+`JoinHandle::abort_handle()` is marked `#[must_use]`. Discarding the returned handle triggers the `unused_must_use` lint.
 
-The runtime still polls its driver when the `before_park` hook schedules work.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
 
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+### Stable task identifiers
+Version boundary: Changed in 1.41.0
 
-### Unstable eager driver handoff
-Version boundary: Added in 1.52.0
-
-The unstable `tokio::runtime::Builder::enable_eager_driver_handoff` setting enables handoff of the I/O and time drivers before tasks are polled.
+Tokio’s task `Id` APIs are stable. Use `tokio::task::id()` from within a Tokio task or `JoinHandle::id()` from its handle.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Runtime association after resetting alternate timers
-Version boundary: Changed in 1.53.0
+### Ordered task IDs
+Version boundary: Added in 1.48.0
 
-With the alternate timer, calling `.reset()` keeps the timer associated with its original runtime.
+`tokio::task::Id` implements `Ord` and can serve as a key in a `BTreeMap` or an element in a `BTreeSet`.
 
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
-### Cancellation and insertion in the unstable alternate timer
-Version boundary: Changed in 1.53.1
+### Extending a `JoinSet`
+Version boundary: Added in 1.49.0
 
-Tokio fixes a race between cancellation and insertion in the unstable alternate timer.
+`tokio::task::JoinSet` implements `Extend`, so one call can spawn a collection of futures into an existing set.
+
+```rust
+use tokio::task::JoinSet;
+
+#[tokio::main]
+async fn main() {
+    let mut tasks = JoinSet::new();
+    tasks.extend((0..3).map(|value| async move { value }));
+    while let Some(result) = tasks.join_next().await {
+        println!("{}", result.unwrap());
+    }
+}
+```
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Runtime shutdown errors
+Version boundary: Added in 1.50.0
+
+Tokio adds `is_rt_shutdown_err` to identify errors caused by runtime shutdown.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Task drop before `JoinHandle` completion
+Version boundary: unversioned, documented as of 2026-03-03
+
+Tokio drops the spawned task’s future before its `JoinHandle` reports completion.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Panics when dropping a caught panic payload
+Version boundary: Changed in 1.51.7, 1.53.4, and 1.54.2
+
+If dropping a panic payload caught by Tokio's runtime panics, the process aborts.
 
 Source: <https://github.com/tokio-rs/tokio/releases>
 
-### Paused time and I/O wakeups
-Version boundary: Changed in 1.51.6 and 1.53.3
+## Task-local values
 
-On the `current_thread` runtime, paused time no longer auto-advances when I/O wakes a task.
+### Recovering a scoped task-local value
+Version boundary: Added in 1.37.0
 
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.51.6>, <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.3>
+`TaskLocalFuture::take_value()` takes the stored task-local value out of the future returned by `LocalKey::scope`.
 
-## Runtime metrics and tracing
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Cloneable task-local values
+Version boundary: Changed in 1.38.0
+
+`tokio::task::LocalKey::get()` can retrieve a value by cloning it. Task-local values such as `String` can now use this accessor.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Fallible task-local reads
+Version boundary: Added in 1.48.0
+
+Use `tokio::task::LocalKey::try_get()` to read a task-local value with an error return when the value is unavailable in the current scope.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
+
+## Metrics
 
 ### Stable live task count
 Version boundary: Changed in 1.39.0
@@ -403,19 +452,19 @@ Version boundary: Changed in 1.39.0
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
 
+### Live-task count consistency
+Version boundary: unversioned, documented as of 2026-01-03
+
+`RuntimeMetrics::num_alive_tasks()` is not strongly consistent when tasks are spawned or finish concurrently.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
 ### Unstable runtime metrics
 Version boundary: Added in 1.39.0
 
 The unstable metrics include `spawned_tasks_count`, `worker_park_unpark_count`, and access to a worker’s thread ID.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
-
-### Root spans for sleep and semaphore tracing
-Version boundary: Changed in 1.40.0
-
-Tokio’s `Sleep` and batch semaphore instrumentation emit explicit root spans, so those spans start at the root of their own trace hierarchy.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Stable global queue depth
 Version boundary: Changed in 1.41.0
@@ -431,26 +480,12 @@ The unstable runtime metrics APIs offer an H2 histogram option for finer-grained
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Task size in tracing
-Version boundary: Changed in 1.41.0
-
-Tokio’s task tracing instrumentation records task size, so it can be inspected in traces.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
 ### Histogram bucket count
 Version boundary: Changed in 1.41.1
 
 Tokio 1.41.1 corrects the number of buckets in the runtime metrics histogram.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Public unstable task tracing
-Version boundary: Changed in 1.44.0
-
-Tokio exposes the task tracing API to callers who opt into unstable APIs.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
 
 ### Stable per-worker metrics
 Version boundary: Changed in 1.45.0
@@ -466,12 +501,19 @@ Tokio disables time-based metrics on `wasm32-unknown-unknown`. This fixes a regr
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Live-task count consistency
-Version boundary: unversioned, documented as of 2026-01-03
+### Runtime worker index
+Version boundary: Added in 1.51.0
 
-`RuntimeMetrics::num_alive_tasks()` is not strongly consistent when tasks are spawned or finish concurrently.
+`tokio::runtime::worker_index()` lets code look up the index of the current runtime worker.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Stable runtime worker index
+Version boundary: Changed in 1.54.0
+
+`tokio::runtime::worker_index()` is now stable.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
 ### Task scheduling latency
 Version boundary: Added in 1.53.0
@@ -480,7 +522,14 @@ Tokio exposes a metric for how long a scheduled task waits before it runs.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
-## Unstable task hooks and dumps
+### Unstable per-worker poll metrics
+Version boundary: Changed in 1.55.0
+
+The unstable `worker_poll_count` and poll time histogram count each LIFO poll separately.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Task hooks and tracing
 
 ### Unstable task lifecycle hooks
 Version boundary: Added in 1.40.0
@@ -489,10 +538,17 @@ The unstable `tokio::runtime::Builder` methods `on_task_spawn` and `on_task_term
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
 
-### Unstable task dump backtraces
-Version boundary: Added in 1.43.0
+### Root spans for sleep and semaphore tracing
+Version boundary: Changed in 1.40.0
 
-The unstable task dump API exposes backtraces through accessor methods.
+Tokio’s `Sleep` and batch semaphore instrumentation emit explicit root spans, so those spans start at the root of their own trace hierarchy.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Task size in tracing
+Version boundary: Changed in 1.41.0
+
+Tokio’s task tracing instrumentation records task size, so it can be inspected in traces.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
@@ -500,6 +556,13 @@ Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG
 Version boundary: Added in 1.44.0
 
 The unstable runtime API lets callers register callbacks to run before and after Tokio polls a task.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
+
+### Public unstable task tracing
+Version boundary: Changed in 1.44.0
+
+Tokio exposes the task tracing API to callers who opt into unstable APIs.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
 
@@ -517,6 +580,22 @@ In 1.46.1 the unstable spawn-location accessor is `TaskMeta::spawned_at`. The co
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
+### Scheduling latency in unstable task hooks
+Version boundary: Added in 1.54.0
+
+The unstable runtime task hooks now expose task scheduling latency.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
+
+## Task dumps
+
+### Unstable task dump backtraces
+Version boundary: Added in 1.43.0
+
+The unstable task dump API exposes backtraces through accessor methods.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
 ### Unstable customized task dumps
 Version boundary: Added in 1.52.0
 
@@ -530,13 +609,6 @@ Version boundary: Added in 1.53.0
 Tokio adds `s390x` to the architectures supported by its unstable task dumps.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
-
-### Scheduling latency in unstable task hooks
-Version boundary: Added in 1.54.0
-
-The unstable runtime task hooks now expose task scheduling latency.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
 ### Unstable task dump coverage
 Version boundary: Changed in 1.54.0

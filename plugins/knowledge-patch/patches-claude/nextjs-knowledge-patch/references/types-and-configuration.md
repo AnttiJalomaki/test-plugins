@@ -1,24 +1,13 @@
 # Types and Configuration
 
-## Next.js configuration
+## TypeScript configuration and builds
 
-### Canary preview flags
-Version boundary: unversioned, documented as of 2025-07-14
+### Route export validation in Turbopack builds
+Version boundary: Added in 15.5.0
 
-On the `canary` channel, use these experimental settings in `next.config.ts` to try browser log forwarding, client-side router improvements, route inspection, and Turbopack persistent caching.
+During `next build`, Turbopack uses TypeScript to validate exports from pages, layouts, and route handlers, catching errors such as invalid values for `dynamic`.
 
-```ts
-export default {
-  experimental: {
-    browserDebugInfoInTerminal: true, // Forward browser logs to the terminal.
-    clientSegmentCache: true, // Enable client-side router improvements.
-    devtoolSegmentExplorer: true, // Inspect route composition and segment overrides in DevTools.
-    turbopackPersistentCaching: true, // Persist the cache for Turbopack development and builds.
-  },
-}
-```
-
-Source: <https://nextjs.org/blog/next-15-4>
+Source: <https://nextjs.org/blog/next-15-5>
 
 ### Native TypeScript loading for Next.js configuration
 Version boundary: Added in 16.0.0
@@ -30,15 +19,6 @@ next dev --experimental-next-config-strip-types
 ```
 
 Source: <https://nextjs.org/blog/next-16>
-
-## TypeScript build validation
-
-### Route export validation in Turbopack builds
-Version boundary: Added in 15.5.0
-
-During `next build`, Turbopack uses TypeScript to validate exports from pages, layouts, and route handlers, catching errors such as invalid values for `dynamic`.
-
-Source: <https://nextjs.org/blog/next-15-5>
 
 ### TypeScript 7 build type checking
 Version boundary: Added in 16.3
@@ -53,3 +33,26 @@ Version boundary: Changed in 16.3.4
 Aliasing `typescript` to `@typescript/typescript6` no longer causes a Next.js build error.
 
 Source: <https://github.com/vercel/next.js/releases/tag/v16.3.4>
+
+### TypeScript 7 in new projects
+Version boundary: Changed in 16.6.0-canary.23
+
+`create-next-app` scaffolds TypeScript projects with TypeScript 7 unless ESLint is enabled.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+## Environment variable handling
+
+### Automatic tainting of environment variables
+Version boundary: unversioned, documented as of 2026-10-23
+
+Enabling `experimental.taint` also taints `process.env`.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+### System environment inlining warnings
+Version boundary: Changed in 16.6.0-canary.21
+
+`experimental.reportSystemEnvInlining` defaults to `'warn'`.
+
+Source: <https://github.com/vercel/next.js/releases>

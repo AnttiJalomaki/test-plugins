@@ -80,7 +80,14 @@ An mpsc receiver now wakes when a queued `Sender::reserve()` or `Sender::reserve
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
-## Broadcast and watch channels
+### In-flight sends on unbounded channels
+Version boundary: Changed in 1.55.0
+
+`UnboundedReceiver::len`, `is_empty`, and `try_recv` account for sends that are still in flight.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Watch and broadcast channels
 
 ### Default watch sender
 Version boundary: Added in 1.39.0
@@ -93,13 +100,6 @@ Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
 Version boundary: Changed in 1.41.0
 
 `watch::Receiver::changed` and `broadcast::Receiver::recv` participate in cooperative scheduling and can yield when the task runs out of budget, even when a value is ready.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Broadcast channel soundness
-Version boundary: Changed in 1.42.1
-
-The broadcast channel accepts `Send` values that are `!Sync`. This release fixes a soundness issue by synchronizing `clone()` calls for those values.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
@@ -124,12 +124,7 @@ Version boundary: Added in 1.44.0
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
 
-### Broadcast soundness on the 1.44 release line
-Version boundary: Changed in 1.44.2
-
-On the 1.44 release line, the broadcast soundness fix for messages whose type is `Send` and `!Sync` is available starting in 1.44.2.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+## Broadcast soundness
 
 ### Broadcast soundness on the 1.38 release line
 Version boundary: Changed in 1.38.2
@@ -138,7 +133,21 @@ The broadcast channel soundness fix for `Send` values that are `!Sync` is availa
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.38.2>
 
-## One-shot channels
+### Broadcast channel soundness
+Version boundary: Changed in 1.42.1
+
+The broadcast channel accepts `Send` values that are `!Sync`. This release fixes a soundness issue by synchronizing `clone()` calls for those values.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Broadcast soundness on the 1.44 release line
+Version boundary: Changed in 1.44.2
+
+On the 1.44 release line, the broadcast soundness fix for messages whose type is `Send` and `!Sync` is available starting in 1.44.2.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## One-shot channels and SetOnce
 
 ### One-shot receiver state
 Version boundary: Added in 1.44.0
@@ -146,6 +155,20 @@ Version boundary: Added in 1.44.0
 `oneshot::Receiver::is_terminated()` checks whether the receiver has completed. `is_empty()` checks for a queued value and can be true while the receiver is still waiting for a send.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
+
+### Single-assignment synchronization
+Version boundary: Added in 1.47.0
+
+`tokio::sync::SetOnce<T>` shares a value that can be set once, similar to `std::sync::OnceLock<T>`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.47.0>
+
+### Cancel safety of `SetOnce::wait`
+Version boundary: unversioned, documented as of 2025-10-14
+
+`tokio::sync::SetOnce::wait()` is cancel-safe, so a `tokio::select!` branch can drop and recreate the wait when another branch wins.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
 ### One-shot receiver waker lifetime
 Version boundary: Changed in 1.50.0
@@ -177,23 +200,7 @@ Version boundary: Changed in 1.51.0
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-## Semaphores, locks, and single-assignment values
-
-See also [Nonzero `RwLock` reader limit](../SKILL.md#nonzero-rwlock-reader-limit).
-
-### Single-assignment synchronization
-Version boundary: Added in 1.47.0
-
-`tokio::sync::SetOnce<T>` shares a value that can be set once, similar to `std::sync::OnceLock<T>`.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.47.0>
-
-### Cancel safety of `SetOnce::wait`
-Version boundary: unversioned, documented as of 2025-10-14
-
-`tokio::sync::SetOnce::wait()` is cancel-safe, so a `tokio::select!` branch can drop and recreate the wait when another branch wins.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
+## Semaphores
 
 ### Forgetting permits on a closed semaphore
 Version boundary: Changed in 1.51.1
@@ -215,3 +222,19 @@ Version boundary: Added in 1.54.0
 `tokio::sync::Semaphore` gains `blocking_acquire` methods for waiting for permits from synchronous code.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
+
+## Read-write locks
+
+### Nonzero `RwLock` reader limit
+Version boundary: Changed in 1.47.5
+
+An `RwLock` configured with `max_readers` must have a nonzero reader limit.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Owned guards from blocking `RwLock` calls
+Version boundary: Added in 1.55.0
+
+Synchronous code can call `blocking_read_owned` or `blocking_write_owned` on an `Arc<tokio::sync::RwLock<T>>` to acquire a guard that owns its reference to the lock.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>

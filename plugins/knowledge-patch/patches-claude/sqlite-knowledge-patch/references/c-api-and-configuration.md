@@ -1,6 +1,6 @@
 # C APIs and Configuration
 
-## Statement preparation and text APIs
+## Statement preparation and input
 
 ### Preparing SQL for validation without log warnings
 Version boundary: Added in 3.48.0
@@ -22,20 +22,6 @@ Virtual table implementations can pass `SQLITE_PREPARE_FROM_DDL` to `sqlite3_pre
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Encoding flag for zero-terminated UTF-8
-Version boundary: Added in 3.53.0
-
-Pass `SQLITE_UTF8_ZT` as the encoding argument to `sqlite3_bind_text64()` or `sqlite3_result_text64()` when the value is zero-terminated UTF-8.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Returning string-builder results
-Version boundary: Added in 3.54.0
-
-C extensions can use `sqlite3_result_str()` to return a string built with `sqlite3_str` as a SQL function result.
-
-Source: <https://www.sqlite.org/releaselog/current.html>
-
 ### Detecting incomplete SQL input
 Version boundary: Added in 3.54.0
 
@@ -54,20 +40,6 @@ The `sqlite3_db_config()` options `SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE`, `SQLIT
 int enabled;
 int rc = sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE, 0, &enabled);
 ```
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Comments in stored schemas
-Version boundary: Changed in 3.50.0
-
-When `SQLITE_DBCONFIG_ENABLE_COMMENTS` is off, comments are blocked only in new SQL. SQLite still allows comments when reading SQL from a pre-existing `sqlite_schema` table.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### TEMP triggers and views under connection-level controls
-Version boundary: Changed in 3.35.0
-
-`SQLITE_DBCONFIG_ENABLE_TRIGGER` and `SQLITE_DBCONFIG_ENABLE_VIEW` control their respective objects in `main` and attached database schemas. TEMP triggers and views are always allowed.
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -99,10 +71,17 @@ Version boundary: Added in 3.54.0
 
 Source: <https://www.sqlite.org/releaselog/current.html>
 
-### Temporary-buffer spill status
-Version boundary: Added in 3.51.0
+### Limit on common table expressions
+Version boundary: Added in 3.55.0
 
-Use `SQLITE_DBSTATUS_TEMPBUF_SPILL` to monitor temporary-buffer spills through `sqlite3_db_status()` or the new `sqlite3_db_status64()`.
+Use `sqlite3_limit(db, SQLITE_LIMIT_CTES, 10)` to set a common table expression limit on `db`. The limit helps protect applications that accept untrusted SQL.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Expression depth counts subqueries and generated columns
+Version boundary: Changed in 3.55.0
+
+`SQLITE_LIMIT_EXPR_DEPTH` now also counts nested subqueries and chains of generated columns.
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -136,14 +115,14 @@ In `sqlite3_trace_v2()` output, nested SQL statements should always begin with t
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Function registration and extension loading
+### VDBE tracing from C
+Version boundary: Added in 3.55.0
 
-### Changing functions and collations from an extension
-Version boundary: unversioned, documented as of 2026-12-20
+`sqlite3_db_config()` accepts `SQLITE_DBCONFIG_VDBE_TRACE` as an alternative to `PRAGMA vdbe_trace`.
 
-SQL `load_extension()` fails if the extension attempts to modify or delete an existing SQL function or collating sequence. Use the C API `sqlite3_load_extension()` to load an extension that makes those changes.
+Source: <https://www.sqlite.org/changes.html>
 
-Source: sqlite-core-functions.md
+## Function registration, bindings, and results
 
 ### Registering functions with prepared statements present
 Version boundary: Changed in 3.0.8
@@ -152,6 +131,22 @@ You can register a new user-defined SQL function with `sqlite3_create_function()
 
 Source: <https://www.sqlite.org/changes.html>
 
+### Encoding flag for zero-terminated UTF-8
+Version boundary: Added in 3.53.0
+
+Pass `SQLITE_UTF8_ZT` as the encoding argument to `sqlite3_bind_text64()` or `sqlite3_result_text64()` when the value is zero-terminated UTF-8.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Returning string-builder results
+Version boundary: Added in 3.54.0
+
+C extensions can use `sqlite3_result_str()` to return a string built with `sqlite3_str` as a SQL function result.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
+
+## Errors, status, and page-cache configuration
+
 ### Connection error messages from extensions
 Version boundary: Added in 3.51.0
 
@@ -159,7 +154,12 @@ Extensions can set a database connection's error message with `sqlite3_set_errms
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Initialization and page cache
+### Temporary-buffer spill status
+Version boundary: Added in 3.51.0
+
+Use `SQLITE_DBSTATUS_TEMPBUF_SPILL` to monitor temporary-buffer spills through `sqlite3_db_status()` or the new `sqlite3_db_status64()`.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### Log and page-cache configuration after initialization
 Version boundary: Changed in 3.42.0
@@ -175,12 +175,12 @@ The `sqlite3_pcache_methods` structure and the `SQLITE_CONFIG_PCACHE` and `SQLIT
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Library metadata and schema inspection
+## Table metadata, source identifiers, and linking
 
-### Source-control metadata in `sqlite3.h`
-Version boundary: Added in 3.51.0
+### Checking table existence with column metadata
+Version boundary: Changed in 3.8.8
 
-`SQLITE_SCM_BRANCH` identifies the source branch, `SQLITE_SCM_TAGS` lists the check-in's tags separated by spaces, and `SQLITE_SCM_DATETIME` gives the check-in time in ISO 8601 format.
+Pass a `NULL` column name to `sqlite3_table_column_metadata()` to check for a table’s existence. The API also gained `WITHOUT ROWID` support and became available in default builds without `SQLITE_ENABLE_COLUMN_METADATA`.
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -191,16 +191,16 @@ The hash in `sqlite_source_id()`, `sqlite3_sourceid()`, and `SQLITE_SOURCE_ID` c
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Checking table existence with column metadata
-Version boundary: Changed in 3.8.8
+### Source-control metadata in `sqlite3.h`
+Version boundary: Added in 3.51.0
 
-Pass a `NULL` column name to `sqlite3_table_column_metadata()` to check for a table’s existence. The API also gained `WITHOUT ROWID` support and became available in default builds without `SQLITE_ENABLE_COLUMN_METADATA`.
+`SQLITE_SCM_BRANCH` identifies the source branch, `SQLITE_SCM_TAGS` lists the check-in's tags separated by spaces, and `SQLITE_SCM_DATETIME` gives the check-in time in ISO 8601 format.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Introspection PRAGMAs enabled by default
-Version boundary: Changed in 3.30.0
+### Linking SQLite 2.8 and 3.0 together
+Version boundary: Changed in 3.0.7
 
-`PRAGMA function_list`, `PRAGMA module_list`, and `PRAGMA pragma_list` are enabled by default in all builds. Compile with `-DSQLITE_OMIT_INTROSPECTION_PRAGMAS` to disable them.
+SQLite 2.8 and 3.0 can be linked into the same program and used from the same ANSI C source file.
 
 Source: <https://www.sqlite.org/changes.html>

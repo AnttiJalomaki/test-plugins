@@ -1,56 +1,19 @@
 ---
 name: postgis-knowledge-patch
-description: Use for PostGIS compatibility, upgrades, geometry, loaders, TIGER geocoding, raster, and topology changes.
+description: Use for PostGIS upgrades and version-specific behavior in geometry, raster, topology, loaders, and the TIGER geocoder.
 ---
 
 # PostGIS Knowledge Patch
 
 ## References
 
-- [Compatibility and Upgrades](references/compatibility-and-upgrades.md) · Runtime requirements, maintained releases, builds, and spatial metadata.
-- [Geometry and Processing](references/geometry-and-processing.md) · Predicates, polygon coverages, rendering, geometry input and output, and SFCGAL.
-- [Loaders, CLI, and Tiger Geocoder](references/loaders-cli-and-tiger.md) · TIGER installation and geocoding, loader options, and shapefile exports.
-- [Raster and GDAL](references/raster-and-gdal.md) · Rasterization, polygonization, sampling, map algebra, and GDAL debugging.
-- [Topology](references/topology.md) · Topology signatures, domain upgrades, imports, and construction.
+- [Compatibility and Upgrades](references/compatibility-and-upgrades.md)
+- [Geometry and Processing](references/geometry-and-processing.md)
+- [Loaders, CLI, and Tiger Geocoder](references/loaders-cli-and-tiger.md)
+- [Raster and GDAL](references/raster-and-gdal.md)
+- [Topology](references/topology.md)
 
 ## Breaking changes and deprecations
-
-For prerelease changes, see [Topology snapping tolerance](references/topology.md#topology-snapping-tolerance), [Standalone address standardizer](references/loaders-cli-and-tiger.md#standalone-address-standardizer), and [ST_MemCollect aggregate](references/geometry-and-processing.md#st_memcollect-aggregate).
-
-### SFCGAL function name migration
-Version boundary: Deprecated in 3.5.0
-
-SFCGAL functions now use the `CG_` prefix, and their previous `ST_` names are deprecated. Use `CG_StraightSkeleton` in place of `ST_StraightSkeleton`.
-
-Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
-
-### WFS locks extra package
-Version boundary: Removed in 3.5.0
-
-PostGIS removed the `WFS_locks` extra package.
-
-Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
-
-### TopoGeometry inequality
-Version boundary: Changed in 3.5.0
-
-`TopoGeometry <> TopoGeometry` is now ambiguous. To preserve the previous comparison, compare the ID, topology ID, layer ID, and type separately.
-
-```sql
-id(tg1) <> id(tg2)
-OR topology_id(tg1) <> topology_id(tg2)
-OR layer_id(tg1) <> layer_id(tg2)
-OR type(tg1) <> type(tg2)
-```
-
-Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
-
-### Seeded point generation
-Version boundary: Changed in 3.5.0
-
-Seeded `ST_GeneratePoints` calls produce a different pseudorandom point sequence. Previously generated seeded points need to be regenerated.
-
-Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
 
 ### GeoJSON feature IDs and dependent views
 Version boundary: Changed in 3.5.0
@@ -71,6 +34,13 @@ FROM clips;
 
 Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
 
+### Constraint-based geometry metadata
+Version boundary: Changed in 3.6.0
+
+The `geometry_columns` view stops reading table constraints for geometry metadata in 3.6.0. PostGIS 3.6.1 restores constraint parsing.
+
+Source: <https://postgis.net/docs/release_notes.html>
+
 ### TIN and polyhedral surface patches
 Version boundary: Changed in 3.6.0
 
@@ -83,16 +53,46 @@ FROM (VALUES ('TIN(((0 0,1 0,0 1,0 0)))'::geometry)) AS surface(geom);
 
 Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
 
-### Removed raster quantile overload
-Version boundary: Removed in 3.6.0
+### SFCGAL function name migration
+Version boundary: Deprecated in 3.5.0
 
-PostGIS removes `ST_ApproxQuantile(raster, double precision)`, whose calls previously failed because overload resolution was ambiguous.
+SFCGAL functions now use the `CG_` prefix, and their previous `ST_` names are deprecated. Use `CG_StraightSkeleton` in place of `ST_StraightSkeleton`.
 
-Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
+Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
 
-## Common upgrade workflows
+### Standalone TIGER geocoder
+Version boundary: Added in 2025.1
 
-See also [TIGER geocoder installation and upgrades](references/loaders-cli-and-tiger.md#tiger-geocoder-installation-and-upgrades), [Cleaning polygon coverages](references/geometry-and-processing.md#cleaning-polygon-coverages), and [GDAL debugging in PostgreSQL](references/raster-and-gdal.md#gdal-debugging-in-postgresql).
+`postgis_tiger_geocoder` is now released separately. PostGIS 3.6 is the last series to bundle it, and PostGIS 3.7 ships without it. The standalone release requires PostgreSQL 16 or later and should work with any supported PostGIS version.
+
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
+
+## Breaking changes in 3.7.0alpha1
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+### Topology snapping tolerance
+Version boundary: Changed in 3.7.0alpha1
+
+Topology-building functions now interpret an explicit tolerance of `0` as zero. The new default, `-1`, uses the topology's precision. Change explicit `0` arguments to `-1` where the caller relied on the previous interpretation.
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+
+### Standalone address standardizer
+Version boundary: Removed in 3.7.0alpha1
+
+The `address_standardizer` extension is no longer bundled with PostGIS. It moved to the standalone repository at <https://github.com/postgis/address_standardizer>.
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+
+### ST_MemCollect aggregate
+Version boundary: Removed in 3.7.0alpha1
+
+The `ST_MemCollect` aggregate is removed.
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+
+## Upgrade workflows
 
 ### Upgrading from PostGIS 2.5 and earlier
 Version boundary: Changed in 3.5.0
@@ -107,13 +107,6 @@ SELECT postgis_extensions_upgrade();
 
 Source: postgis-3.5.0-blog.md
 
-### Database-wide `postgis` commands
-Version boundary: Changed in 3.5.0
-
-The new `postgis list-enabled` and `postgis list-all` commands list databases with PostGIS enabled and all databases, respectively. `postgis status` now reports on all databases, and `postgis upgrade` upgrades every database that needs an upgrade.
-
-Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
-
 ### Repairing TopoGeometry columns after upgrade
 Version boundary: Added in 3.6.1
 
@@ -125,3 +118,22 @@ FROM topology.layer;
 ```
 
 Source: <https://postgis.net/2025/11/PostGIS-3.6.1/>
+
+### Extension upgrade fallback
+Version boundary: Changed in 2025.1
+
+Run `ALTER EXTENSION postgis_tiger_geocoder UPDATE;` to upgrade an older release. If PostgreSQL reports no update path to 2025.1, or if you are upgrading from a development version, run both commands in order.
+
+```sql
+ALTER EXTENSION postgis_tiger_geocoder UPDATE TO "ANY";
+ALTER EXTENSION postgis_tiger_geocoder UPDATE;
+```
+
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
+
+### Database-wide `postgis` commands
+Version boundary: Changed in 3.5.0
+
+The new `postgis list-enabled` and `postgis list-all` commands list databases with PostGIS enabled and all databases, respectively. `postgis status` now reports on all databases, and `postgis upgrade` upgrades every database that needs an upgrade.
+
+Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>

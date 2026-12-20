@@ -1,18 +1,17 @@
 # Fullstack, Server Functions, Routing, and WASM-Aware Navigation
 
-- [Fullstack setup and native clients](#fullstack-setup-and-native-clients)
-- [Server functions, Axum routes, and middleware](#server-functions-axum-routes-and-middleware)
-- [Streams, uploads, and WebSockets](#streams-uploads-and-websockets)
-- [Server rendering, hydration, and static generation](#server-rendering-hydration-and-static-generation)
-- [Routes, links, and navigation](#routes-links-and-navigation)
+- [Fullstack builds and native clients](#fullstack-builds-and-native-clients)
+- [Server functions, Axum routes, and extractors](#server-functions-axum-routes-and-extractors)
+- [Responses, headers, and errors](#responses-headers-and-errors)
+- [Forms, streams, and uploads](#forms-streams-and-uploads)
+- [Typed WebSockets](#typed-websockets)
+- [Server rendering, hydration, and suspense](#server-rendering-hydration-and-suspense)
+- [Static site generation](#static-site-generation)
+- [Router setup and route matching](#router-setup-and-route-matching)
+- [Navigation, links, and history](#navigation-links-and-history)
 - [WASM splitting](#wasm-splitting)
-- [Prerelease 0.8.0-alpha.0](#prerelease-080-alpha0)
-- [Prerelease 0.8.0-alpha.1](#prerelease-080-alpha1)
-- [Prerelease 0.8.0-alpha.2](#prerelease-080-alpha2)
-- [Prerelease 0.8.0-alpha.3](#prerelease-080-alpha3)
-- [Prerelease 0.8.0-alpha.4](#prerelease-080-alpha4)
 
-## Fullstack setup and native clients
+## Fullstack builds and native clients
 
 ### Fullstack serving and Cargo features
 Version boundary: Added in 0.5
@@ -56,17 +55,25 @@ Fullstack apps can target `wasm32` on the server for environments that run serve
 
 Source: <https://dioxuslabs.com/blog/release-070#improved-build-and-bundling>
 
-### Cargo features for server APIs and SSR
-Version boundary: unversioned, documented as of 2026-04-06
+### Setting the fullstack server URL again
 
-The `server` feature exposes `dioxus::serve` and the `dioxus::server` re-export. Enable `ssr` to access the rendering APIs under `dioxus::ssr`.
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
 
-```toml
-[dependencies]
-dioxus = { version = "0.7.5", default-features = false, features = ["ssr"] }
-```
+Version boundary: Changed in 0.8.0-alpha.1
 
-Source: <https://docs.rs/dioxus/0.7.5/dioxus/>
+The fullstack server URL can be set more than once.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### rustls provider on native fullstack targets
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.3
+
+`dioxus::launch` installs ring as the process-wide rustls crypto provider unless a provider is already installed. To use a different provider, install it before calling `dioxus::launch`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
 
 ### Native client server configuration
 Version boundary: unversioned, documented as of 2026-12-20
@@ -110,7 +117,7 @@ For a release built with `dx bundle --web --release`, deploy the web bundle dire
 
 Source: dioxus-docsite-0.7-getting-started.md
 
-## Server functions, Axum routes, and middleware
+## Server functions, Axum routes, and extractors
 
 ### Axum server functions and explicit routes
 Version boundary: Changed in 0.7.0
@@ -125,13 +132,6 @@ async fn get_message(name: String, age: i32) -> Result<String> {
 ```
 
 Source: <https://dioxuslabs.com/blog/release-070#dioxus-fullstack-overhaul>
-
-### Server-function HTTP responses
-Version boundary: Added in 0.7.0
-
-Server functions can set and capture HTTP error statuses, including statuses supplied by custom errors. They also support redirects, middleware, and custom `Transport` implementations.
-
-Source: dioxus-0.7.0.md
 
 ### Server-function query parsing
 Version boundary: Changed in 0.7.1
@@ -161,26 +161,12 @@ Anonymous server functions can now use server-only extractors.
 
 Source: dioxus-0.7.3.md
 
-### Fullstack client request headers
-Version boundary: unversioned, documented as of 2026-01-17
+### JSON server-function arguments
+Version boundary: Changed in 0.7
 
-Use `get_request_headers`, `set_request_headers`, and `clear_request_headers` from `dioxus_fullstack::client` to read, set, and clear fullstack client request headers.
+Server functions encode arguments as JSON by default, which supports nested and empty data structures. Update integrations that send URL-encoded form bodies to send JSON, or retain form encoding on the endpoint with `#[server(protocol = Http<PostUrl, Json>)]`.
 
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.3>
-
-### HTTP errors in response-part extraction
-Version boundary: Changed in 0.7.4
-
-Fullstack `FromResponseParts` now handles HTTP error responses.
-
-Source: dioxus-0.7.4.md
-
-### Error responses from `#[get]` server functions
-Version boundary: Changed in 0.7.5
-
-`#[get]` server functions return their HTTP error responses directly without redirecting them.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.5>
+Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
 
 ### Registering server functions on a custom Axum router
 Version boundary: unversioned, documented as of 2026-12-20
@@ -224,6 +210,63 @@ Use the `#[middleware]` attribute on a server function to scope an Axum middlewa
 
 Source: dioxus-docsite-0.7-essentials-fullstack.md
 
+## Responses, headers, and errors
+
+### Server-function HTTP responses
+Version boundary: Added in 0.7.0
+
+Server functions can set and capture HTTP error statuses, including statuses supplied by custom errors. They also support redirects, middleware, and custom `Transport` implementations.
+
+Source: dioxus-0.7.0.md
+
+### Fullstack client request headers
+Version boundary: unversioned, documented as of 2026-01-17
+
+Use `get_request_headers`, `set_request_headers`, and `clear_request_headers` from `dioxus_fullstack::client` to read, set, and clear fullstack client request headers.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.3>
+
+### HTTP errors in response-part extraction
+Version boundary: Changed in 0.7.4
+
+Fullstack `FromResponseParts` now handles HTTP error responses.
+
+Source: dioxus-0.7.4.md
+
+### Error responses from `#[get]` server functions
+Version boundary: Changed in 0.7.5
+
+`#[get]` server functions return their HTTP error responses directly without redirecting them.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.5>
+
+### Response-body read errors
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.1
+
+Errors encountered while reading the response body now propagate to the caller.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### Fullstack web request builder
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.3
+
+On web, `ClientRequest::new_gloo_request` returns the gloo-net 0.7 `RequestBuilder`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+### Dioxus server-function error type
+Version boundary: Changed in 0.7
+
+The Dioxus-specific `ServerFnError` can be converted into `dioxus::Error`. You may need to update imports that still refer to the generic `server_fn` error.
+
+Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
+
 ### Typed server-function errors
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -238,14 +281,14 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: dioxus-docsite-0.7-essentials-fullstack.md
 
-### Converting form events for server functions
-Version boundary: unversioned, documented as of 2026-12-20
+### Incomplete fullstack request bodies
+Version boundary: Changed in 0.8.0-alpha.4
 
-`FormEvent::parsed_values()` deserializes named form fields into a struct that you can wrap in `Form(values)` and send to a server function. For an endpoint accepting `MultipartFormData`, pass `evt.into()` and consume the untyped fields on the server with `form.next_field().await`.
+Dioxus fullstack handles incomplete request bodies without panicking.
 
-Source: dioxus-docsite-0.7-essentials-fullstack.md
+Source: <https://github.com/DioxusLabs/dioxus/releases>
 
-## Streams, uploads, and WebSockets
+## Forms, streams, and uploads
 
 ### Streaming server functions
 Version boundary: Added in 0.5
@@ -268,6 +311,43 @@ Use `ServerEvents<T>` for server-sent events, `Streaming<T>` for typed streams, 
 
 Source: <https://dioxuslabs.com/blog/release-070#dioxus-fullstack-overhaul>
 
+### HTTP status checks for file streams
+Version boundary: Changed in 0.7.2
+
+`FileStream::from_response` now checks the HTTP status before turning the response body into a file stream.
+
+Source: dioxus-0.7.2.md
+
+### Fullstack stream items
+Version boundary: Changed in 0.7.2
+
+`Streaming<T, E>` can deserialize multiple client values, and `Streaming::into_inner()` preserves the items in the underlying stream.
+
+Source: dioxus-0.7.2.md
+
+### Converting form events for server functions
+Version boundary: unversioned, documented as of 2026-12-20
+
+`FormEvent::parsed_values()` deserializes named form fields into a struct that you can wrap in `Form(values)` and send to a server function. For an endpoint accepting `MultipartFormData`, pass `evt.into()` and consume the untyped fields on the server with `form.next_field().await`.
+
+Source: dioxus-docsite-0.7-essentials-fullstack.md
+
+### Encodings for server-function streams
+Version boundary: unversioned, documented as of 2026-12-20
+
+`TextStream` and `ByteStream` specialize `Streaming<T, E>` for UTF-8 text and raw `Bytes`. For typed items, choose `JsonEncoding`, `CborEncoding`, `PostcardEncoding`, `MsgPackEncoding`, or a custom `Encoding`. `Streaming::new(stream)` wraps an existing stream and `Streaming::spawn` supplies an unbounded sender. In browsers, generally stream in one direction per request.
+
+Source: dioxus-docsite-0.7-essentials-fullstack.md
+
+### File-stream construction and upload metadata
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `FileStream::from_path(path).await?` to send a server file, or convert an HTML `FileData` with `file.into()` to stream an upload. Uploads include headers such as `Content-Disposition` and `X-Content-Size`.
+
+Source: dioxus-docsite-0.7-essentials-fullstack.md
+
+## Typed WebSockets
+
 ### Typed fullstack WebSockets
 Version boundary: Added in 0.7.0
 
@@ -288,20 +368,6 @@ async fn echo(options: WebSocketOptions) -> Result<Websocket<String, String, Cbo
 
 Source: <https://dioxuslabs.com/blog/release-070#dioxus-fullstack-overhaul>
 
-### HTTP status checks for file streams
-Version boundary: Changed in 0.7.2
-
-`FileStream::from_response` now checks the HTTP status before turning the response body into a file stream.
-
-Source: dioxus-0.7.2.md
-
-### Fullstack stream items
-Version boundary: Changed in 0.7.2
-
-`Streaming<T, E>` can deserialize multiple client values, and `Streaming::into_inner()` preserves the items in the underlying stream.
-
-Source: dioxus-0.7.2.md
-
 ### WebSocket stream and sink traits
 Version boundary: Added in 0.7.4
 
@@ -316,20 +382,6 @@ Fullstack WebSockets now return errors in some cases that previously panicked on
 
 Source: dioxus-0.7.4.md
 
-### Encodings for server-function streams
-Version boundary: unversioned, documented as of 2026-12-20
-
-`TextStream` and `ByteStream` specialize `Streaming<T, E>` for UTF-8 text and raw `Bytes`. For typed items, choose `JsonEncoding`, `CborEncoding`, `PostcardEncoding`, `MsgPackEncoding`, or a custom `Encoding`. `Streaming::new(stream)` wraps an existing stream and `Streaming::spawn` supplies an unbounded sender. In browsers, generally stream in one direction per request.
-
-Source: dioxus-docsite-0.7-essentials-fullstack.md
-
-### File-stream construction and upload metadata
-Version boundary: unversioned, documented as of 2026-12-20
-
-Use `FileStream::from_path(path).await?` to send a server file, or convert an HTML `FileData` with `file.into()` to stream an upload. Uploads include headers such as `Content-Disposition` and `X-Content-Size`.
-
-Source: dioxus-docsite-0.7-essentials-fullstack.md
-
 ### WebSocket defaults and manual reconnect
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -337,32 +389,30 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: dioxus-docsite-0.7-essentials-fullstack.md
 
-## Server rendering, hydration, and static generation
+## Server rendering, hydration, and suspense
 
-### Static generation for fullstack apps
+### Suspense boundaries and HTML streaming
 Version boundary: Added in 0.6
 
-Expose the `static_routes` server endpoint with JSON output, then run `dx build --platform web --ssg` to emit HTML for the returned paths. Static generation requires incremental generation, which renders pages on demand and caches them on the filesystem. Enable it in the server configuration as shown below. The release notes say these APIs will likely change.
+Use `.suspend()?` on a resource in a child component to render the nearest `SuspenseBoundary` fallback while the future is pending. Suspense works on desktop and mobile too, and fullstack web can stream each resolved boundary as its futures finish.
 
 ```rust
-#[server(endpoint = "static_routes", output = server_fn::codec::Json)]
-async fn static_routes() -> Result<Vec<String>, ServerFnError> {
-    Ok(vec!["/".to_string()])
+fn App() -> Element {
+    rsx! {
+        SuspenseBoundary {
+            fallback: |_: SuspenseContext| rsx! { "Loading…" },
+            Article {}
+        }
+    }
 }
 
-fn main() {
-    dioxus::LaunchBuilder::new()
-        .with_cfg(server_only! {
-            ServeConfig::builder()
-                .incremental(IncrementalRendererConfig::new())
-                .build()
-                .unwrap()
-        })
-        .launch(App);
+fn Article() -> Element {
+    let title = use_resource(|| async { "Article" }).suspend()?;
+    rsx! { "{title}" }
 }
 ```
 
-Source: <https://dioxuslabs.com/blog/release-060#static-site-generation-and-isg>
+Source: <https://dioxuslabs.com/blog/release-060#suspense-and-html-streaming-for-the-web>
 
 ### First chunk of streamed HTML
 Version boundary: Changed in 0.7.0
@@ -370,6 +420,26 @@ Version boundary: Changed in 0.7.0
 Fullstack SSR waits for the suspense boundary above the router to resolve before sending the first streamed HTML chunk.
 
 Source: dioxus-0.7.0.md
+
+### Form attributes in server-rendered HTML
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.1
+
+Server-side rendering translates the RSX attributes `initial_value`, `checked`, and `selected` to their HTML equivalents.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### Comment markers in rendered HTML
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Removed in 0.8.0-alpha.2
+
+Dioxus removes comment-node placeholders and markers from runtime rendering and hydration. Elements that treat children as text, such as `textarea`, now render correctly.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
 
 ### Server rendering streaming modes
 Version boundary: unversioned, documented as of 2026-12-20
@@ -413,17 +483,54 @@ After the initial load, `use_loader` keeps the page out of suspense when its und
 
 Source: dioxus-docsite-0.7-essentials-fullstack.md
 
-### Static generation output for publishing
-Version boundary: unversioned, documented as of 2026-12-20
-
-Configure incremental rendering to write into the web build's `public` directory alongside the server binary. Run `dx bundle --web --ssg` and publish the resulting `public` directory, which contains the prerendered pages and bundled assets.
-
-Source: dioxus-docsite-0.7-essentials-fullstack.md
-
 ### Committing headers and head elements with HTML streaming
 Version boundary: unversioned, documented as of 2026-12-20
 
 HTTP status and response headers can change only before `commit_initial_chunk()`. Head elements belong in the first chunk if possible, since later head elements are rendered on the client after hydration. Without the router, you can call `commit_initial_chunk()` after the blocking head elements render. Streamed content needs JavaScript to become visible to users.
+
+Source: dioxus-docsite-0.7-essentials-fullstack.md
+
+## Static site generation
+
+### Static generation for fullstack apps
+Version boundary: Added in 0.6
+
+Expose the `static_routes` server endpoint with JSON output, then run `dx build --platform web --ssg` to emit HTML for the returned paths. Static generation requires incremental generation, which renders pages on demand and caches them on the filesystem. Enable it in the server configuration as shown below. The release notes say these APIs will likely change.
+
+```rust
+#[server(endpoint = "static_routes", output = server_fn::codec::Json)]
+async fn static_routes() -> Result<Vec<String>, ServerFnError> {
+    Ok(vec!["/".to_string()])
+}
+
+fn main() {
+    dioxus::LaunchBuilder::new()
+        .with_cfg(server_only! {
+            ServeConfig::builder()
+                .incremental(IncrementalRendererConfig::new())
+                .build()
+                .unwrap()
+        })
+        .launch(App);
+}
+```
+
+Source: <https://dioxuslabs.com/blog/release-060#static-site-generation-and-isg>
+
+### HTTPS during static site generation
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.0
+
+Static site generation now respects HTTPS for static routes.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+### Static generation output for publishing
+Version boundary: unversioned, documented as of 2026-12-20
+
+Configure incremental rendering to write into the web build's `public` directory alongside the server binary. Run `dx bundle --web --ssg` and publish the resulting `public` directory, which contains the prerendered pages and bundled assets.
 
 Source: dioxus-docsite-0.7-essentials-fullstack.md
 
@@ -434,7 +541,21 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: dioxus-docsite-0.7-essentials-router.md
 
-## Routes, links, and navigation
+### Static-site output on rebuild
+Version boundary: Changed in 0.8.0-alpha.1
+
+The CLI prevents duplicate static-site generation output on rebuild.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases>
+
+## Router setup and route matching
+
+### LiveView router support
+Version boundary: Added in 0.5
+
+The Dioxus router works out of the box in LiveView apps.
+
+Source: <https://dioxuslabs.com/blog/release-050>
 
 ### Hash-based web routing
 Version boundary: Added in 0.7.0
@@ -443,12 +564,15 @@ Dioxus Web can keep client-side routes in the URL fragment using hash history.
 
 Source: dioxus-0.7.0.md
 
-### Platform features for the router
-Version boundary: unversioned, documented as of 2026-01-17
+### Query and hash segments on child routes
 
-The `router` Cargo feature exposes `dioxus::router` and also enables the router features for the current platform.
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
 
-Source: <https://docs.rs/dioxus/0.7.3/dioxus/>
+Version boundary: Changed in 0.8.0-alpha.1
+
+The router preserves query and hash segments on child routes.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
 
 ### Binding router query parameters
 Version boundary: unversioned, documented as of 2026-12-20
@@ -468,27 +592,6 @@ Source: dioxus-docsite-0.7-essentials-router.md
 Version boundary: unversioned, documented as of 2026-12-20
 
 A prefix such as `#[nest("/:team")]` makes `team` available to every child route and layout. Layout components must accept a prop for each dynamic segment. Nest prefixes must exclude catch-all, query, and hash segments.
-
-Source: dioxus-docsite-0.7-essentials-router.md
-
-### Programmatic external navigation
-Version boundary: unversioned, documented as of 2026-12-20
-
-`Navigator::push` and `Navigator::replace` accept `NavigationTarget::External`. External navigation can fail because the navigator lacks a generated anchor for the browser or webview to follow.
-
-Source: dioxus-docsite-0.7-essentials-router.md
-
-### History providers and history buttons
-Version boundary: unversioned, documented as of 2026-12-20
-
-The default provider is `MemoryHistory`. The router may use `WebHistory` when the `web` feature is active, and apps can override the provider. With `WebHistory`, `GoBackButton` and `GoForwardButton` may navigate outside the app and cannot disable themselves based on available history. The router ignores a press when there is no history to traverse.
-
-Source: dioxus-docsite-0.7-essentials-router.md
-
-### Route update callback
-Version boundary: unversioned, documented as of 2026-12-20
-
-`RouterConfig::on_update` runs after the router updates its state and before dependent components and hooks update. Returning a `NavigationTarget` replaces the current location without invoking the callback again. A navigation failure skips the callback regardless of where the invalid target came from.
 
 Source: dioxus-docsite-0.7-essentials-router.md
 
@@ -520,13 +623,6 @@ For `FromStr + Default` types, missing or invalid individual query values and in
 
 Source: dioxus-docsite-0.7-essentials-router.md
 
-### Overriding navigation in a Link handler
-Version boundary: unversioned, documented as of 2026-12-20
-
-With `onclick_only: true`, a `Link` with an `onclick` handler runs only that handler. By default the handler runs after normal link behavior, and without an `onclick` handler the flag has no effect.
-
-Source: dioxus-docsite-0.7-essentials-ui.md
-
 ### Development server fallback for client routes
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -539,19 +635,80 @@ index_on_404 = true
 
 Source: dioxus-docsite-0.7-guides.md
 
-### External targets in router links
-Version boundary: unversioned, documented as of 2026-12-20
-
-Use a typed route enum value for in-app navigation with `Link`. An explicit `NavigationTarget::External` follows normal anchor behavior, so pointing it at an in-app URL triggers a browser reload.
-
-Source: dioxus-docsite-0.7-router-example.md
-
 ### Unmatched router URLs
 Version boundary: unversioned, documented as of 2026-12-20
 
 The router renders nothing when the current URL matches no route. Add a catch-all route such as `#[route("/:..segments")]` with a `segments: Vec<String>` field to render a fallback page.
 
 Source: dioxus-docsite-0.7-tutorial.md
+
+### LiveView query and fragment delimiters
+Version boundary: Changed in 0.8.0-alpha.2
+
+When LiveView reads the browser location, it preserves query strings and fragments without duplicating their `?` and `#` delimiters.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases>
+
+### Empty query arguments in generated route URLs
+Version boundary: Changed in 0.8.0-alpha.2
+
+URLs generated by the router macro omit the `?` and stray `&` separators when query arguments are empty.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases>
+
+## Navigation, links, and history
+
+### Navigation handler for external URLs
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+Version boundary: Added in 0.8.0-alpha.0
+
+Apps can opt in to a navigation handler for external URLs.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+### Programmatic external navigation
+Version boundary: unversioned, documented as of 2026-12-20
+
+`Navigator::push` and `Navigator::replace` accept `NavigationTarget::External`. External navigation can fail because the navigator lacks a generated anchor for the browser or webview to follow.
+
+Source: dioxus-docsite-0.7-essentials-router.md
+
+### History providers and history buttons
+Version boundary: unversioned, documented as of 2026-12-20
+
+The default provider is `MemoryHistory`. The router may use `WebHistory` when the `web` feature is active, and apps can override the provider. With `WebHistory`, `GoBackButton` and `GoForwardButton` may navigate outside the app and cannot disable themselves based on available history. The router ignores a press when there is no history to traverse.
+
+Source: dioxus-docsite-0.7-essentials-router.md
+
+### Route update callback
+Version boundary: unversioned, documented as of 2026-12-20
+
+`RouterConfig::on_update` runs after the router updates its state and before dependent components and hooks update. Returning a `NavigationTarget` replaces the current location without invoking the callback again. A navigation failure skips the callback regardless of where the invalid target came from.
+
+Source: dioxus-docsite-0.7-essentials-router.md
+
+### Overriding navigation in a Link handler
+Version boundary: unversioned, documented as of 2026-12-20
+
+With `onclick_only: true`, a `Link` with an `onclick` handler runs only that handler. By default the handler runs after normal link behavior, and without an `onclick` handler the flag has no effect.
+
+Source: dioxus-docsite-0.7-essentials-ui.md
+
+### LiveView browser history
+Version boundary: unversioned, documented as of 2026-12-20
+
+The Dioxus router does not integrate with browser history when using the LiveView renderer.
+
+Source: dioxus-docsite-0.7-guides-platforms.md
+
+### External targets in router links
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use a typed route enum value for in-app navigation with `Link`. An explicit `NavigationTarget::External` follows normal anchor behavior, so pointing it at an in-app URL triggers a browser reload.
+
+Source: dioxus-docsite-0.7-router-example.md
 
 ## WASM splitting
 
@@ -572,13 +729,6 @@ enum Route {
 
 Source: <https://dioxuslabs.com/blog/release-070#wasm-bundle-splitting-and-lazy-loading>
 
-### Filenames when bundling with WASM splitting
-Version boundary: Changed in 0.7.6
-
-Bundling with `wasm_split` uses content-hash-based filenames.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
-
 ### Splitting individual WASM functions
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -592,100 +742,3 @@ async fn report_title() -> String {
 ```
 
 Source: 10-WASM-SPLIT.md
-
-## Prerelease 0.8.0-alpha.0
-
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
-### Navigation handler for external URLs
-Version boundary: Added in 0.8.0-alpha.0
-
-Apps can opt in to a navigation handler for external URLs.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
-
-### HTTPS during static site generation
-Version boundary: Changed in 0.8.0-alpha.0
-
-Static site generation now respects HTTPS for static routes.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
-
-## Prerelease 0.8.0-alpha.1
-
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
-
-### Response-body read errors
-Version boundary: Changed in 0.8.0-alpha.1
-
-Errors encountered while reading the response body now propagate to the caller.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
-
-### Query and hash segments on child routes
-Version boundary: Changed in 0.8.0-alpha.1
-
-The router preserves query and hash segments on child routes.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
-
-### Form attributes in server-rendered HTML
-Version boundary: Changed in 0.8.0-alpha.1
-
-Server-side rendering translates the RSX attributes `initial_value`, `checked`, and `selected` to their HTML equivalents.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
-
-### Setting the fullstack server URL again
-Version boundary: Changed in 0.8.0-alpha.1
-
-The fullstack server URL can be set more than once.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
-
-### Static-site output on rebuild
-Version boundary: Changed in 0.8.0-alpha.1
-
-The CLI prevents duplicate static-site generation output on rebuild.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases>
-
-## Prerelease 0.8.0-alpha.2
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-### Comment markers in rendered HTML
-Version boundary: Removed in 0.8.0-alpha.2
-
-Dioxus removes comment-node placeholders and markers from runtime rendering and hydration. Elements that treat children as text, such as `textarea`, now render correctly.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
-
-## Prerelease 0.8.0-alpha.3
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-### rustls provider on native fullstack targets
-Version boundary: Changed in 0.8.0-alpha.3
-
-`dioxus::launch` installs ring as the process-wide rustls crypto provider unless a provider is already installed. To use a different provider, install it before calling `dioxus::launch`.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
-
-### Fullstack web request builder
-Version boundary: Changed in 0.8.0-alpha.3
-
-On web, `ClientRequest::new_gloo_request` returns the gloo-net 0.7 `RequestBuilder`.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
-
-## Prerelease 0.8.0-alpha.4
-
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-### Router dependency and streaming feature
-Version boundary: Changed in 0.8.0-alpha.4
-
-`dioxus-fullstack-core` now depends on `dioxus-router`. Remove `streaming` from the `dioxus-router` feature list.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>

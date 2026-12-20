@@ -7,13 +7,13 @@ description: "Debian"
 
 ## References
 
-- [Upgrade foundations](references/upgrade-foundations.md) for package transitions, storage, and post-upgrade checks.
-- [Release and platform](references/release-platform.md) for support deadlines, architectures, installers, firmware, and boot.
-- [Security and networking](references/security-networking.md) for SSH, authentication, certificates, and network configuration.
-- [Services and data migrations](references/services-data.md) for databases, backups, virtualization, and service defaults.
-- [Packages, toolchains, and desktops](references/packages-toolchains-desktops.md) for package availability, build tools, language runtimes, and desktop compatibility.
+- [Upgrade foundations](references/upgrade-foundations.md). APT, package upgrades, filesystems, login accounting, and time zones.
+- [Release and platform](references/release-platform.md). Release support, architectures, installers, netboot, firmware, and Secure Boot.
+- [Security and networking](references/security-networking.md). Security support, authentication, TLS, routing, HTTP, proxies, and file transfer.
+- [Services and data migrations](references/services-data.md). Databases, messaging, mail, service startup, virtualization, and cloud services.
+- [Packages, toolchains, and desktops](references/packages-toolchains-desktops.md). Build tools, package compatibility, command-line tools, desktops, and locales.
 
-## Breaking changes and deprecations
+## Breaking changes
 
 ### Standalone i386 upgrades
 Version boundary: Changed in Debian 13 (trixie)
@@ -29,12 +29,74 @@ Debian 13 drops MIPS architecture support, so MIPS systems running Bookworm have
 
 Source: <https://www.debian.org/releases/trixie/release-notes/index.en.html>
 
-- [armel upgrade eligibility](references/release-platform.md#armel-upgrade-eligibility)
-- [Debian 14 (forky) upgrade preparations](references/upgrade-foundations.md#debian-14-forky-upgrade-preparations)
-- [LXD migration tooling](references/services-data.md#lxd-migration-tooling)
-- [Removing unused packages after deborphan](references/upgrade-foundations.md#removing-unused-packages-after-deborphan)
+### armel upgrade eligibility
+Version boundary: Changed in Debian 13 (trixie)
 
-## Common workflows
+Trixie is the last armel release and provides no armel installer. Existing systems can upgrade with the packaged kernel on a Raspberry Pi 1, Zero or Zero W, or with a third-party kernel.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### 64-bit time_t ABI on 32-bit ARM
+Version boundary: Changed in Debian 13 (trixie)
+
+On `armel` and `armhf`, many libraries have a new 64-bit `time_t` ABI under the same SONAME, so third-party software and packages need to be rebuilt and checked for possible silent data loss.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
+
+### Existing plain-mode dm-crypt volumes
+Version boundary: Changed in Debian 13 (trixie)
+
+The plain-mode defaults are now `cipher=aes-xts-plain64` and `hash=sha256`. For a volume created with Bookworm’s defaults, specify `cipher=aes-cbc-essiv:sha256,size=256,hash=ripemd160` in `/etc/crypttab` so it remains readable after the upgrade.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### SSH user environment files
+Version boundary: Changed in Debian 13 (trixie)
+
+`openssh-server` now ignores `~/.pam_environment`, so variables defined only in that file are no longer set for SSH sessions.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/index.en.html>
+
+## Deprecations and removals
+
+### Removing unused packages after deborphan
+Version boundary: Removed in Debian 13 (trixie)
+
+Debian recommends running `apt-mark minimize-manual` before using `apt autoremove` to replace the removed `deborphan` package.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### LXD migration tooling
+Version boundary: Deprecated in Debian 13 (trixie)
+
+Debian recommends moving from LXD to Incus because the `lxd` package is no longer being updated. The `incus-extra` package includes tools to migrate both containers and virtual machines.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+## Preparing for Debian 14 (forky)
+
+### LDAP-backed sudo
+Version boundary: Deprecated in Debian 13 (trixie)
+
+Debian plans to remove `sudo-ldap` in Forky. New and existing systems should use `libsss-sudo`, since upgrading before migrating may leave users without their intended sudo privileges.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### OpenSSH GSS-API packages
+Version boundary: Changed in Debian 14 (forky)
+
+If you use GSS-API authentication or key exchange, install `openssh-client-gssapi` on clients or `openssh-server-gssapi` on servers while on Trixie. They are dependency-only packages on Trixie and will carry the separately built GSS-API support in Forky.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### Docker API 1.21 support
+Version boundary: Removed in Debian 14 (forky)
+
+`libnss-docker` requires Docker API 1.21, which Docker Engine 26 in Trixie still supports and Docker Engine 27 or later in Forky will drop. Debian plans to remove `libnss-docker` in Forky unless upstream development resumes.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+## Common upgrade workflows
 
 ### OpenSSH prerequisite for remote upgrades
 Version boundary: Changed in Debian 13 (trixie)
@@ -50,6 +112,25 @@ Before upgrading, check that a separate `/boot` partition is at least 768 MB and
 
 Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-- Before rebooting, see [Network interface names at the first reboot](references/security-networking.md#network-interface-names-at-the-first-reboot).
-- For storage and service migrations, see [Existing plain-mode dm-crypt volumes](references/upgrade-foundations.md#existing-plain-mode-dm-crypt-volumes), [RabbitMQ migration from Bookworm](references/services-data.md#rabbitmq-migration-from-bookworm), and [Bacula schema-upgrade disk space](references/services-data.md#bacula-schema-upgrade-disk-space).
-- For point-release installer images, see [Installer and netboot kernel ABIs](references/release-platform.md#installer-and-netboot-kernel-abis).
+### Network interface names at the first reboot
+Version boundary: Changed in Debian 13 (trixie)
+
+Interface names may change on systems using `i40e` or firmware that exposes ACPI `_SUN`, which systemd 257 now uses by default. Pin names with `systemd.link` files before upgrading if they must stay stable, and check `ID_NET_NAME` after the full upgrade and before rebooting to preview the effect of the systemd change alone.
+
+```sh
+udevadm test-builtin net_setup_link /sys/class/net/enp1s0
+```
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### UEFI bootloader update for arm64 cloud VMs
+Version boundary: unversioned, documented as of 2026-12-21
+
+Arm64 cloud VMs based on images from `cloud.debian.org` may fail to boot in some UEFI environments. When upgrading to Trixie, you should update the UEFI bootloader with these commands after `full-upgrade` and before rebooting.
+
+```sh
+touch /etc/grub.d/enable_cloud
+apt install grub-cloud-arm64
+```
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>

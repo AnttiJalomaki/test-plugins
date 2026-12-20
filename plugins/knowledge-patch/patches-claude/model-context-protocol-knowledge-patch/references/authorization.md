@@ -62,13 +62,6 @@ Clients must refuse to proceed when the discovered OAuth or OpenID Connect metad
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization>
 
-### OAuth issuer binding
-Version boundary: Changed in 2026-07-28
-
-Authorization servers should include `iss` in authorization responses per RFC 9207, and clients must validate it against the recorded issuer when present before redeeming the authorization code. Clients must key persisted credentials by issuer identifier, must not reuse them with another authorization server, and must re-register when the authorization server changes.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
 ## Client registration
 
 ### Client registration fallback
@@ -107,7 +100,7 @@ OAuth 2.0 Dynamic Client Registration (RFC 7591) is deprecated in favor of Clien
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-## OAuth grants, scopes, and token handling
+## Grants and scopes
 
 ### OAuth Client Credentials grant
 Version boundary: Added in 2025-03-26
@@ -115,6 +108,17 @@ Version boundary: Added in 2025-03-26
 Servers should support the grants that suit their intended clients, such as Client Credentials for an application acting on its own behalf or Authorization Code for a client acting on behalf of an end user.
 
 Source: <https://modelcontextprotocol.io/specification/2025-03-26/basic/authorization>
+
+### OAuth scope selection and step-up
+Version boundary: unversioned, documented as of 2025-11-25
+
+Clients must treat the challenge's `scope` as authoritative for the current request without assuming a set relationship to `scopes_supported`. For initial authorization, clients should use the 401 challenge's `scope` when provided and otherwise request all protected-resource `scopes_supported`, omitting `scope` if that field is undefined.
+
+For a token with insufficient scope, the server should return HTTP 403 with a Bearer challenge carrying `error="insufficient_scope"`, the scope needed for the request, and `resource_metadata`. Clients acting for a user should attempt step-up authorization, then retry the original operation with the new token and cap retries at a few attempts, while `client_credentials` clients may attempt step-up or abort immediately.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization>
+
+## Token binding, audience, and consent
 
 ### Third-party authorization token binding
 Version boundary: Added in 2025-03-26
@@ -148,11 +152,9 @@ An MCP proxy using a static client ID must obtain user consent for each dynamica
 
 Source: <https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization>
 
-### OAuth scope selection and step-up
-Version boundary: unversioned, documented as of 2025-11-25
+### OAuth issuer binding
+Version boundary: Changed in 2026-07-28
 
-Clients must treat the challenge's `scope` as authoritative for the current request without assuming a set relationship to `scopes_supported`. For initial authorization, clients should use the 401 challenge's `scope` when provided and otherwise request all protected-resource `scopes_supported`, omitting `scope` if that field is undefined.
+Authorization servers should include `iss` in authorization responses per RFC 9207, and clients must validate it against the recorded issuer when present before redeeming the authorization code. Clients must key persisted credentials by issuer identifier, must not reuse them with another authorization server, and must re-register when the authorization server changes.
 
-For a token with insufficient scope, the server should return HTTP 403 with a Bearer challenge carrying `error="insufficient_scope"`, the scope needed for the request, and `resource_metadata`. Clients acting for a user should attempt step-up authorization, then retry the original operation with the new token and cap retries at a few attempts, while `client_credentials` clients may attempt step-up or abort immediately.
-
-Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization>
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>

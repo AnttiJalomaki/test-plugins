@@ -1,6 +1,39 @@
 # Kernel, Storage, and Hardware
 
-## Kernel boot, hardware, and runtime features
+## Kernel interfaces and drivers
+
+### io_uring availability and default
+Version boundary: Changed in 10.0
+
+`io_uring` is a Technology Preview and `kernel.io_uring_disabled=2` blocks new instances for every process by default. Set it to `1` to permit processes with `CAP_SYS_ADMIN` or membership in the group configured by `kernel.io_uring_group`, or to `0` to permit all processes. Existing instances remain usable.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### io_uring support
+Version boundary: Changed in 10.2
+
+The asynchronous I/O interface `io_uring` graduates from Technology Preview to supported status.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### Accelerator drivers through AppStream
+Version boundary: Added in 10.1
+
+The `rhel-drivers` installer in AppStream can install partner GPU and AI accelerator stacks such as NVIDIA CUDA and AMD ROCm from the Extensions and Supplementary channels. Kernel drivers are signed and work with Secure Boot, and regular updates use DNF.
+
+```sh
+dnf install rhel-drivers
+rhel-drivers install --auto-detect
+```
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Per-size shared-memory huge pages
+Version boundary: Added in 10.1
+
+`thp_shmem=2M:within_size` selects the `within_size` huge page policy for 2 MiB pages on the kernel’s internal shared-memory mount. The argument accepts individual sizes and ranges, and it can be repeated to set policies for multiple sizes.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
 ### x86 microcode minimum revision parameter
 Version boundary: Removed in 10.2
@@ -8,6 +41,15 @@ Version boundary: Removed in 10.2
 Use `microcode=force_minrev` in place of `microcode.force_minrev=` to set minimum revision enforcement for the x86 runtime microcode loader.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### Watchdog for fanotify permission events
+Version boundary: Added in 10.2
+
+Write a timeout to `/proc/sys/fs/fanotify/watchdog_timeout` to enable the watchdog, which is disabled by default. It records the task name and PID in the system log when a permission event causes a hang.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Unified kernel images
 
 ### Unified kernel images in BLS entries
 Version boundary: Added in 10.2
@@ -29,54 +71,7 @@ Uninstalling `kernel-uki-virt` while the system runs a conventional kernel can a
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Accelerator drivers through AppStream
-Version boundary: Added in 10.1
-
-The `rhel-drivers` installer in AppStream can install partner GPU and AI accelerator stacks such as NVIDIA CUDA and AMD ROCm from the Extensions and Supplementary channels. Kernel drivers are signed and work with Secure Boot, and regular updates use DNF.
-
-```sh
-dnf install rhel-drivers
-rhel-drivers install --auto-detect
-```
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Per-size shared-memory huge pages
-Version boundary: Added in 10.1
-
-`thp_shmem=2M:within_size` selects the `within_size` huge page policy for 2 MiB pages on the kernel’s internal shared-memory mount. The argument accepts individual sizes and ranges, and it can be repeated to set policies for multiple sizes.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### io_uring availability and default
-Version boundary: Changed in 10.0
-
-`io_uring` is a Technology Preview and `kernel.io_uring_disabled=2` blocks new instances for every process by default. Set it to `1` to permit processes with `CAP_SYS_ADMIN` or membership in the group configured by `kernel.io_uring_group`, or to `0` to permit all processes. Existing instances remain usable.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### io_uring support
-Version boundary: Changed in 10.2
-
-The asynchronous I/O interface `io_uring` graduates from Technology Preview to supported status.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### Watchdog for fanotify permission events
-Version boundary: Added in 10.2
-
-Write a timeout to `/proc/sys/fs/fanotify/watchdog_timeout` to enable the watchdog, which is disabled by default. It records the task name and PID in the system log when a permission event causes a hang.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-## NVMe and multipathing
-
-### Native NVMe multipathing
-Version boundary: Changed in 10.0
-
-Native NVMe multipath is permanently enabled, and `nvme_core.multipath` was removed. DM Multipath is no longer supported for NVMe over RDMA or Fibre Channel.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+## Multipathing, SCSI, and NVMe
 
 ### Device-mapper multipath reload and socket activation
 Version boundary: Changed in 10.0
@@ -92,24 +87,24 @@ For ALUA or sysfs prioritizers, `detect_pgpolicy` defaults to `yes` and selects 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### File-based multipathd command socket
-Version boundary: Added in 10.1
+### Native NVMe multipathing
+Version boundary: Changed in 10.0
 
-`multipathd` listens for commands on `/run/multipathd.socket` alongside its abstract socket. Bind-mount the file socket into a container to communicate with the host daemon.
+Native NVMe multipath is permanently enabled, and `nvme_core.multipath` was removed. DM Multipath is no longer supported for NVMe over RDMA or Fibre Channel.
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Purging unmapped SCSI devices with multipathd
-Version boundary: Added in 10.2
-
-Set `purge_disconnected yes` in the `defaults`, `devices`, or `multipaths` section of `multipath.conf` to have `multipathd` remove disconnected SCSI devices automatically.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
 ### NBFT configuration for NVMe/TCP boot
 Version boundary: Changed in 10.1
 
 `nm-initrd-generator` reads the NVMe Boot Firmware Table and creates the required connections during early boot, replacing the `95nvmf` dracut module for that setup. NVMe/TCP boot using NBFT is a Technology Preview on select server platforms.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### File-based multipathd command socket
+Version boundary: Added in 10.1
+
+`multipathd` listens for commands on `/run/multipathd.socket` alongside its abstract socket. Bind-mount the file socket into a container to communicate with the host daemon.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
@@ -131,7 +126,14 @@ NVMe/TLS remains a Technology Preview, but standard PSK derivation changes what 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## LVM, RAID, VDO, and snapshots
+### Purging unmapped SCSI devices with multipathd
+Version boundary: Added in 10.2
+
+Set `purge_disconnected yes` in the `defaults`, `devices`, or `multipaths` section of `multipath.conf` to have `multipathd` remove disconnected SCSI devices automatically.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## XFS and VDO
 
 ### VDO statistics and control
 Version boundary: Changed in 10.0
@@ -139,6 +141,36 @@ Version boundary: Changed in 10.0
 The in-kernel `dm-vdo` driver replaces `kmod-kvdo`. VDO-specific sysfs settings were removed apart from the module’s `log_level`. Use `dmsetup message stats`, `dmsetup status`, or `dmsetup table` for statistics and configuration reporting.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### Online XFS checking and shrinking
+Version boundary: Added in 10.0
+
+`xfs_scrub` can check mounted XFS metadata as a Technology Preview, with online repair disabled. Limited shrinking via `xfs_growfs` is also a Technology Preview. The requested size must be within the last allocation group, and the range removed must contain neither data nor metadata.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### XFS blocks larger than the system page
+Version boundary: Added in 10.1
+
+Mounting XFS filesystems with blocks larger than the system page is a Technology Preview. For example, an XFS filesystem with 16 KiB blocks can be mounted on an x86-64 system with 4 KiB pages.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### XFS extent counters and on-disk compatibility
+Version boundary: Changed in 10.0
+
+New filesystems default to `nrext64` for larger extent counters, which requires the `mkfs.xfs -m crc=1` format. Third-party metadata parsers must handle the layouts introduced by `nrext64`, `parent`, and `metadir`. RHEL 9.8 and later can mount and read newer formats such as `metadir`. The `zoned` feature requires kernel options that are disabled in RHEL, so it is unavailable in supported environments.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### XFS V4 mounts
+Version boundary: Removed in 10.0
+
+RHEL 10 cannot mount XFS filesystems with the V4 on-disk format. To migrate the data, back it up on the old filesystem, create a V5 filesystem with `mkfs.xfs`, and restore the backup.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+## LVM, RAID, and snapshots
 
 ### LVM RAID repair after missing devices return
 Version boundary: Changed in 10.1
@@ -167,33 +199,3 @@ Version boundary: Added in 10.2
 With `snapm` 0.7.0, use the `snapset mount` and `snapset umount` subcommands to mount or unmount entire snapshot sets, or `snapset exec` and `snapset shell` to run a command or shell in one. The difference engine can compare snapshot sets with each other or with the running system and emit formats such as `json`, `diff`, and `tree`.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-## XFS formats and maintenance
-
-### XFS V4 mounts
-Version boundary: Removed in 10.0
-
-RHEL 10 cannot mount XFS filesystems with the V4 on-disk format. To migrate the data, back it up on the old filesystem, create a V5 filesystem with `mkfs.xfs`, and restore the backup.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### XFS extent counters and on-disk compatibility
-Version boundary: Changed in 10.0
-
-New filesystems default to `nrext64` for larger extent counters, which requires the `mkfs.xfs -m crc=1` format. Third-party metadata parsers must handle the layouts introduced by `nrext64`, `parent`, and `metadir`. RHEL 9.8 and later can mount and read newer formats such as `metadir`. The `zoned` feature requires kernel options that are disabled in RHEL, so it is unavailable in supported environments.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### Online XFS checking and shrinking
-Version boundary: Added in 10.0
-
-`xfs_scrub` can check mounted XFS metadata as a Technology Preview, with online repair disabled. Limited shrinking via `xfs_growfs` is also a Technology Preview. The requested size must be within the last allocation group, and the range removed must contain neither data nor metadata.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### XFS blocks larger than the system page
-Version boundary: Added in 10.1
-
-Mounting XFS filesystems with blocks larger than the system page is a Technology Preview. For example, an XFS filesystem with 16 KiB blocks can be mounted on an x86-64 system with 4 KiB pages.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>

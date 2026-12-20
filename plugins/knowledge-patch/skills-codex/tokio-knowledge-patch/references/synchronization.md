@@ -1,6 +1,6 @@
 # Synchronization and channels
 
-## mpsc channels
+## mpsc channels and permits
 
 ### Unwind-safe mpsc types
 Version boundary: Changed in 1.40.0
@@ -31,6 +31,13 @@ After `mpsc::Receiver::close()`, `Receiver::try_recv()` returns `TryRecvError::D
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
+### Channel identity for owned mpsc permits
+Version boundary: Added in 1.46.0
+
+`tokio::sync::mpsc::OwnedPermit::same_channel` compares an owned permit’s channel with another owned permit’s channel. `same_channel_as_sender` compares it with a `Sender`’s channel.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.46.0>
+
 ### Batched receives on closed mpsc channels
 Version boundary: Changed in 1.47.4
 
@@ -45,20 +52,6 @@ Tokio fixes an underflow when calculating an mpsc channel’s `len()`.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Outstanding permits on closed mpsc channels
-Version boundary: Changed in 1.47.5
-
-If no message is ready and the closed channel still has outstanding permits, `mpsc::Receiver::try_recv()` returns `TryRecvError::Empty`.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Channel identity for owned mpsc permits
-Version boundary: Added in 1.46.0
-
-`tokio::sync::mpsc::OwnedPermit::same_channel` compares an owned permit’s channel with another owned permit’s channel. `same_channel_as_sender` compares it with a `Sender`’s channel.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.46.0>
-
 ### Receiver wakeups on owned mpsc permit release
 Version boundary: Changed in 1.47.5
 
@@ -66,12 +59,12 @@ Version boundary: Changed in 1.47.5
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### mpsc receiver wakeups when queued reservations return permits
-Version boundary: Changed in 1.53.0
+### Outstanding permits on closed mpsc channels
+Version boundary: Changed in 1.47.5
 
-An mpsc receiver now wakes when a queued `Sender::reserve()` or `Sender::reserve_many()` operation returns permits to the channel.
+If no message is ready and the closed channel still has outstanding permits, `mpsc::Receiver::try_recv()` returns `TryRecvError::Empty`.
 
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### mpsc receiver waker lifetime
 Version boundary: Changed in 1.53.0
@@ -80,7 +73,35 @@ Dropping an `mpsc::Receiver` or `mpsc::UnboundedReceiver` drops its stored recei
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
-## Broadcast channels
+### mpsc receiver wakeups when queued reservations return permits
+Version boundary: Changed in 1.53.0
+
+An mpsc receiver now wakes when a queued `Sender::reserve()` or `Sender::reserve_many()` operation returns permits to the channel.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+
+### In-flight sends on unbounded channels
+Version boundary: Changed in 1.55.0
+
+`UnboundedReceiver::len`, `is_empty`, and `try_recv` account for sends that are still in flight.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Broadcast and watch channels
+
+### Default watch sender
+Version boundary: Added in 1.39.0
+
+`watch::Sender` implements `Default`, so a sender for a defaultable type can be constructed with `tokio::sync::watch::Sender::<u32>::default()`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
+
+### Cooperative watch and broadcast receivers
+Version boundary: Changed in 1.41.0
+
+`watch::Receiver::changed` and `broadcast::Receiver::recv` participate in cooperative scheduling and can yield when the task runs out of budget, even when a value is ready.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Broadcast soundness on the 1.38 release line
 Version boundary: Changed in 1.38.2
@@ -124,22 +145,6 @@ Version boundary: Added in 1.44.0
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
 
-## Watch channels and receiver scheduling
-
-### Default watch sender
-Version boundary: Added in 1.39.0
-
-`watch::Sender` implements `Default`, so a sender for a defaultable type can be constructed with `tokio::sync::watch::Sender::<u32>::default()`.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
-
-### Cooperative watch and broadcast receivers
-Version boundary: Changed in 1.41.0
-
-`watch::Receiver::changed` and `broadcast::Receiver::recv` participate in cooperative scheduling and can yield when the task runs out of budget, even when a value is ready.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
 ## One-shot channels
 
 ### One-shot receiver state
@@ -156,14 +161,7 @@ Dropping a `tokio::sync::oneshot::Receiver` also drops its stored receive waker.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-## Notifications
-
-### Must-use notification futures
-Version boundary: Changed in 1.41.0
-
-The `Notified` future returned by `Notify::notified()` is marked `#[must_use]`. Discarding it triggers the `unused_must_use` lint.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+## Notifications and single-assignment values
 
 ### Waking the newest Notify waiter
 Version boundary: Added in 1.38.0
@@ -172,6 +170,27 @@ Version boundary: Added in 1.38.0
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
+### Must-use notification futures
+Version boundary: Changed in 1.41.0
+
+The `Notified` future returned by `Notify::notified()` is marked `#[must_use]`. Discarding it triggers the `unused_must_use` lint.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Single-assignment synchronization
+Version boundary: Added in 1.47.0
+
+`tokio::sync::SetOnce<T>` shares a value that can be set once, similar to `std::sync::OnceLock<T>`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.47.0>
+
+### Cancel safety of `SetOnce::wait`
+Version boundary: unversioned, documented as of 2025-10-14
+
+`tokio::sync::SetOnce::wait()` is cancel-safe, so a `tokio::select!` branch can drop and recreate the wait when another branch wins.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
+
 ### Priority of `notify_waiters()`
 Version boundary: Changed in 1.51.0
 
@@ -179,7 +198,14 @@ Version boundary: Changed in 1.51.0
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-## Semaphores, locks, and single assignment
+## Semaphores and reader-writer locks
+
+### Nonzero `RwLock` reader limit
+Version boundary: Changed in 1.47.5
+
+An `RwLock` configured with `max_readers` must have a nonzero reader limit.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Forgetting permits on a closed semaphore
 Version boundary: Changed in 1.51.1
@@ -202,23 +228,9 @@ Version boundary: Added in 1.54.0
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-### Nonzero `RwLock` reader limit
-Version boundary: Changed in 1.47.5
+### Owned guards from blocking `RwLock` calls
+Version boundary: Added in 1.55.0
 
-An `RwLock` configured with `max_readers` must have a nonzero reader limit.
+Synchronous code can call `blocking_read_owned` or `blocking_write_owned` on an `Arc<tokio::sync::RwLock<T>>` to acquire a guard that owns its reference to the lock.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Single-assignment synchronization
-Version boundary: Added in 1.47.0
-
-`tokio::sync::SetOnce<T>` shares a value that can be set once, similar to `std::sync::OnceLock<T>`.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.47.0>
-
-### Cancel safety of `SetOnce::wait`
-Version boundary: unversioned, documented as of 2025-10-14
-
-`tokio::sync::SetOnce::wait()` is cancel-safe, so a `tokio::select!` branch can drop and recreate the wait when another branch wins.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>

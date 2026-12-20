@@ -1,6 +1,8 @@
 # Lifecycle, Messages, Metadata, and Schemas
 
-## Lifecycle and capabilities
+## Lifecycle, discovery, and capabilities
+
+See also [Stateless request metadata](../SKILL.md#stateless-request-metadata) and [Cache fields on server discovery](#cache-fields-on-server-discovery).
 
 ### Mandatory lifecycle support
 Version boundary: Changed in 2025-06-18
@@ -16,27 +18,6 @@ During initialization, `Implementation` can carry an optional human-readable `de
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
 
-### Stateless request metadata
-Version boundary: Changed in 2026-07-28
-
-The `initialize` and `notifications/initialized` handshake is gone. Every request carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `_meta`, clients should include `io.modelcontextprotocol/clientInfo`, servers should include `io.modelcontextprotocol/serverInfo` in result `_meta`, and version mismatches return `UnsupportedProtocolVersionError`.
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "method": "tools/list",
-  "params": {
-    "_meta": {
-      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-      "io.modelcontextprotocol/clientCapabilities": {}
-    }
-  }
-}
-```
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
 ### Server discovery
 Version boundary: Added in 2026-07-28
 
@@ -51,7 +32,9 @@ Version boundary: Added in 2026-07-28
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-## Progress, completion, and logging
+## Progress, logging, and metadata
+
+See also [Roots, Sampling, and Logging](../SKILL.md#roots-sampling-and-logging).
 
 ### Descriptive progress updates
 Version boundary: Added in 2025-03-26
@@ -60,17 +43,10 @@ A `ProgressNotification` can include a `message` field to report a descriptive s
 
 Source: <https://modelcontextprotocol.io/specification/2025-03-26/changelog>
 
-### Completion capability
-Version boundary: Added in 2025-03-26
-
-Servers can use the `completions` capability to explicitly advertise support for argument autocompletion suggestions.
-
-Source: <https://modelcontextprotocol.io/specification/2025-03-26/changelog>
-
-### Context-aware completion requests
+### Metadata on additional interfaces
 Version boundary: Added in 2025-06-18
 
-`CompletionRequest` can carry previously resolved variables in `context` so completion can use those values.
+Additional interface types can carry `_meta`. The revision specifies how to use the field.
 
 Source: <https://modelcontextprotocol.io/specification/2025-06-18/changelog>
 
@@ -81,21 +57,59 @@ Version boundary: Removed in 2026-07-28
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-### Roots, Sampling, and Logging
-Version boundary: Deprecated in 2026-07-28
+### Trace context metadata
+Version boundary: Added in 2026-07-28
 
-Roots, Sampling, and Logging remain functional during deprecation, but new implementations should not add support for them. Pass files and directories through tool parameters, resource URIs, or server configuration in place of Roots, call LLM provider APIs directly in place of Sampling, and use `stderr` for stdio logging or OpenTelemetry in place of Logging.
+The OpenTelemetry propagation convention uses `traceparent`, `tracestate`, and `baggage` as `_meta` keys.
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-## Metadata and schemas
+## Result caching
 
-### Metadata on additional interfaces
-Version boundary: Added in 2025-06-18
+### Cacheable results
+Version boundary: Added in 2026-07-28
 
-Additional interface types can carry `_meta`. The revision specifies how to use the field.
+Results from `tools/list`, `prompts/list`, `resources/list`, `resources/read`, and `resources/templates/list` must include `ttlMs` and `cacheScope` via `CacheableResult`. `ttlMs` is a freshness hint in milliseconds, `cacheScope` is `"public"` or `"private"` and controls whether shared intermediaries may cache the response, and both fields complement existing `listChanged` notifications.
 
-Source: <https://modelcontextprotocol.io/specification/2025-06-18/changelog>
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "resultType": "complete",
+    "tools": [],
+    "ttlMs": 30000,
+    "cacheScope": "private"
+  }
+}
+```
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### Cache fields on server discovery
+Version boundary: Added in 2026-07-28
+
+The `server/discover` result must include the `CacheableResult` fields `ttlMs` and `cacheScope`.
+
+Source: <https://modelcontextprotocol.io/specification/2026-07-28/changelog>
+
+## JSON-RPC errors
+
+### Resource-not-found error
+Version boundary: Changed in 2026-07-28
+
+A missing resource now returns JSON-RPC `-32602` (Invalid Params) in place of `-32002`.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### JSON-RPC error-code allocation
+Version boundary: Changed in 2026-07-28
+
+`-32000` through `-32019` are implementation-defined, with existing SDK usage grandfathered, and `-32020` through `-32099` are reserved for MCP. `HeaderMismatch` is `-32020`, `MissingRequiredClientCapability` is `-32021`, and `UnsupportedProtocolVersion` is `-32022`, and the schema now includes `HeaderMismatchError`.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+## Schemas and display metadata
 
 ### Display titles in the schema
 Version boundary: Added in 2025-06-18
@@ -125,13 +139,6 @@ Request payloads now have standalone parameter schemas that can be referenced in
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
 
-### Trace context metadata
-Version boundary: Added in 2026-07-28
-
-The OpenTelemetry propagation convention uses `traceparent`, `tracestate`, and `baggage` as `_meta` keys.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
 ### Fractional schema values
 Version boundary: Changed in 2026-07-28
 
@@ -139,18 +146,18 @@ Version boundary: Changed in 2026-07-28
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-## JSON-RPC errors
+## Argument completion
 
-### Resource-not-found error
-Version boundary: Changed in 2026-07-28
+### Completion capability
+Version boundary: Added in 2025-03-26
 
-A missing resource now returns JSON-RPC `-32602` (Invalid Params) in place of `-32002`.
+Servers can use the `completions` capability to explicitly advertise support for argument autocompletion suggestions.
 
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+Source: <https://modelcontextprotocol.io/specification/2025-03-26/changelog>
 
-### JSON-RPC error-code allocation
-Version boundary: Changed in 2026-07-28
+### Context-aware completion requests
+Version boundary: Added in 2025-06-18
 
-`-32000` through `-32019` are implementation-defined, with existing SDK usage grandfathered, and `-32020` through `-32099` are reserved for MCP. `HeaderMismatch` is `-32020`, `MissingRequiredClientCapability` is `-32021`, and `UnsupportedProtocolVersion` is `-32022`, and the schema now includes `HeaderMismatchError`.
+`CompletionRequest` can carry previously resolved variables in `context` so completion can use those values.
 
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/changelog>

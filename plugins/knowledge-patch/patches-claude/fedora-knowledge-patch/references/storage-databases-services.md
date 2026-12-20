@@ -1,29 +1,6 @@
 # Storage, Databases, and Network Services
 
-## Volumes and snapshots
-
-### Device Mapper VDO
-Version boundary: Added in Fedora 41
-
-Fedora provides the `dm-vdo` target for inline deduplication, compression, and thin provisioning and the `vdo` user tools, including `vdoformat` and `vdostats`. The release notes strongly recommend managing the volumes with `lvm2` and direct users of existing `kvdo` volumes to the `kvdo` documentation before upgrading.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#dm-vdo-and-vdo-user-tools>
-
-### Stratis snapshot reversion
-Version boundary: Added in Fedora 41
-
-Use the Stratis filesystem subcommands `schedule-revert` and `cancel-revert` to manage a pending snapshot reversion. The snapshot overwrites its origin filesystem when the pool next starts, such as after stopping and restarting the pool.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#Stratis-3.7>
-
-### Stratis encryption bindings
-Version boundary: Changed in Fedora 42
-
-Stratis 3.8 allows up to 15 encryption bindings per pool, including multiple keyring or Clevis bindings. On pool start, `--unlock-method=any` can try available methods, `--token-slot` selects a binding, and `--capture-key` or `--keyfile-path` supplies a passphrase or keyfile. Unbinding now requires `--token-slot`, and rebinding requires it when there is more than one binding of the same type.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#Stratis-3.8>
-
-## Database and directory-server upgrades
+## Valkey, PostgreSQL, MySQL, and MariaDB
 
 ### Redis-to-Valkey migration
 Version boundary: Changed in Fedora 41
@@ -53,13 +30,6 @@ MySQL 8.4 replaces 8.0 as the distribution default. The versioned server package
 
 Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Switch_the_distribution_default_version_of_MySQL_from_MySQL_8.0_to_MySQL_8.4>
 
-### Legacy MySQL package names
-Version boundary: Removed in Fedora 44
-
-Fedora removes the use of `community-mysql*` names from its packages.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Remove_'community-mysql'_names>
-
 ### MariaDB default stream and 10.11 alternative
 Version boundary: Changed in Fedora 44
 
@@ -74,14 +44,44 @@ Existing MariaDB 10.11 installations stay on 10.11 when the operating system is 
 
 Source: <https://fedoramagazine.org/announcing-fedora-linux-44/>
 
-### 389 Directory Server database backend
-Version boundary: Changed in Fedora 43
+### Legacy MySQL package names
+Version boundary: Removed in Fedora 44
 
-Starting with `389-ds-base` 3.1.3, the directory server requires LMDB for active databases. Instances still using Berkeley DB must migrate their data.
+Fedora removes the use of `community-mysql*` names from its packages.
 
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#389_Directory_Server_-_read-only_BDB_support>
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Remove_'community-mysql'_names>
 
-## Web, mail, and server management
+## Volumes, snapshots, and encryption
+
+### Device Mapper VDO
+Version boundary: Added in Fedora 41
+
+Fedora provides the `dm-vdo` target for inline deduplication, compression, and thin provisioning and the `vdo` user tools, including `vdoformat` and `vdostats`. The release notes strongly recommend managing the volumes with `lvm2` and direct users of existing `kvdo` volumes to the `kvdo` documentation before upgrading.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#dm-vdo-and-vdo-user-tools>
+
+### Stratis snapshot reversion
+Version boundary: Added in Fedora 41
+
+Use the Stratis filesystem subcommands `schedule-revert` and `cancel-revert` to manage a pending snapshot reversion. The snapshot overwrites its origin filesystem when the pool next starts, such as after stopping and restarting the pool.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#Stratis-3.7>
+
+### Stratis encryption bindings
+Version boundary: Changed in Fedora 42
+
+Stratis 3.8 allows up to 15 encryption bindings per pool, including multiple keyring or Clevis bindings. On pool start, `--unlock-method=any` can try available methods, `--token-slot` selects a binding, and `--capture-key` or `--keyfile-path` supplies a passphrase or keyfile. Unbinding now requires `--token-slot`, and rebinding requires it when there is more than one binding of the same type.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#Stratis-3.8>
+
+## Cockpit Files, Traffic Server, and OpenDMARC
+
+### Cockpit Files replaces Navigator
+Version boundary: Changed in Fedora 42
+
+`cockpit-files` replaces `cockpit-navigator` and appears as **Tools → File browser**. The replacement still lacks support for creating symlinks.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#cockpit-navigator-replaced>
 
 ### Traffic Server configuration migration
 Version boundary: Changed in Fedora 42
@@ -96,10 +96,3 @@ Version boundary: Changed in Fedora 42
 Install supporting tools separately when needed. The split packages are `opendmarc-check`, `opendmarc-expire`, `opendmarc-import`, `opendmarc-importstats`, `opendmarc-params`, and `opendmarc-reports`.
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#opendmarc-split>
-
-### Cockpit Files replaces Navigator
-Version boundary: Changed in Fedora 42
-
-`cockpit-files` replaces `cockpit-navigator` and appears as **Tools → File browser**. The replacement still lacks support for creating symlinks.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#cockpit-navigator-replaced>

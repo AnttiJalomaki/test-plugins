@@ -1,41 +1,15 @@
 # SQL, Types, and Schema Design
 
-## Constraints and partitions
+See also [Constraint repairs and partition detach](migration-and-compatibility.md#constraint-repairs-and-partition-detach).
 
-### Collations on foreign keys
+## Constraints and triggers
+
+### Role for deferred triggers
 Version boundary: Changed in 18.0
 
-The referencing and referenced columns must use either deterministic collations or the same nondeterministic collation. If an existing foreign key violates that rule, change the schema before restoring a dump or running `pg_upgrade`.
+An `AFTER` trigger runs as the role active when its event was queued. A later role change before commit therefore leaves the execution role of an already queued trigger the same.
 
 Source: <https://www.postgresql.org/docs/18/release-18.html>
-
-### Repairing foreign keys after partition detach
-Version boundary: Changed in 17.1
-
-A table detached on a pre-17.1 release could be missing enforcement triggers for foreign keys referencing a partitioned table. Drop and recreate each affected constraint on the detached table, and correct any violating rows before retrying a failed constraint creation.
-
-Source: postgres-17.1.md
-
-### Repairing self-referential foreign keys on partitioned tables
-Version boundary: Changed in 17.5
-
-Drop and recreate a partitioned table’s self-referential foreign key if partitions were created or attached on a pre-17.5 release after the key was defined. If existing rows violate the constraint, correct them before retrying.
-
-Source: postgres-17.5.md
-
-### Restoring foreign-key deferrability
-Version boundary: Changed in 18.4
-
-A `DEFERRABLE INITIALLY DEFERRED` foreign key could lose its deferrability after being switched to `NOT ENFORCED` and back to `ENFORCED`. After updating, you can repair an affected constraint by repeating that transition.
-
-Source: <https://www.postgresql.org/docs/release/18.4/>
-
-### Constraints after concurrent hash partition detach
-Version boundary: Changed in 18.1
-
-`ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY` skips copying a hash partitioning constraint to the detached table. The copied hash expression could depend on the former parent's OID and cause problems on restore or after dropping the parent.
-
-Source: postgres-18.1.md
 
 ### Inheritance of not-null constraints
 Version boundary: Added in 18.0
@@ -48,23 +22,7 @@ ALTER TABLE invoices ALTER CONSTRAINT invoices_amount_not_null NO INHERIT;
 
 Source: <https://www.postgresql.org/docs/18/release-18.html>
 
-## Triggers
-
-### Role for deferred triggers
-Version boundary: Changed in 18.0
-
-An `AFTER` trigger runs as the role active when its event was queued. A later role change before commit therefore leaves the execution role of an already queued trigger the same.
-
-Source: <https://www.postgresql.org/docs/18/release-18.html>
-
-## Time zones
-
-### Time zone abbreviation precedence
-Version boundary: Changed in 18.0
-
-A time zone abbreviation is resolved against the session's current time zone first, then against `timezone_abbreviations`. An abbreviation defined in both can therefore resolve differently after upgrading.
-
-Source: <https://www.postgresql.org/docs/18/release-18.html>
+## Dates, times, and UUIDs
 
 ### Time zone input for `to_timestamp`
 Version boundary: Added in 17.0
@@ -77,14 +35,12 @@ SELECT to_timestamp('2024-09-26 13:15 UTC', 'YYYY-MM-DD HH24:MI TZ');
 
 Source: postgres-17.0.md
 
-### Time-zone changes in tzdata 2026c
-Version boundary: Changed in 14.24
+### Random dates and timestamps
+Version boundary: unversioned, documented as of 2026-12-21
 
-`America/Edmonton` switches to year-round UTC−06 beginning in November 2026, with `CST` as its assumed abbreviation, which could change. `Africa/Casablanca` switches to year-round UTC+00 without daylight-saving transitions on September 20, 2026.
+`random()` can generate dates and timestamps.
 
-Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>
-
-## UUIDs
+Source: <https://www.postgresql.org/about/featurematrix/>
 
 ### Shifting the timestamp in `uuidv7()`
 Version boundary: unversioned, documented as of 2025-09-25
@@ -110,3 +66,39 @@ Version boundary: unversioned, documented as of 2025-09-25
 `uuid_extract_version(uuid)` returns the version as a `smallint` for UUIDs of the variants described by RFC 9562 and returns `NULL` for other variants.
 
 Source: <https://www.postgresql.org/docs/18/functions-uuid.html>
+
+## Queries and writes
+
+### Null treatment in window functions
+Version boundary: unversioned, documented as of 2026-12-21
+
+Use `IGNORE NULLS` to skip null values or `RESPECT NULLS` to consider them in supported window functions.
+
+```sql
+SELECT last_value(reading) IGNORE NULLS OVER (ORDER BY sample)
+FROM (VALUES (1, 42), (2, NULL)) AS samples(sample, reading);
+```
+
+Source: <https://www.postgresql.org/about/featurematrix/>
+
+### Returning a conflicting row on insert
+Version boundary: unversioned, documented as of 2026-12-21
+
+`INSERT ... ON CONFLICT DO SELECT` can return the existing row when an insert conflicts.
+
+```sql
+CREATE TEMP TABLE item (id integer PRIMARY KEY);
+INSERT INTO item VALUES (1);
+INSERT INTO item VALUES (1) ON CONFLICT (id) DO SELECT RETURNING id;
+```
+
+Source: <https://www.postgresql.org/about/featurematrix/>
+
+## Notifications
+
+### Notification processing errors
+Version boundary: Changed in 17.8
+
+An error while a backend processes a `NOTIFY` message is now fatal and closes the listening connection. The disconnect signals that the listener may have missed notifications.
+
+Source: <https://www.postgresql.org/docs/17/release-17-8.html>

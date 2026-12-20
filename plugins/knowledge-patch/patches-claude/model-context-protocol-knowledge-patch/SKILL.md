@@ -1,53 +1,81 @@
 ---
 name: model-context-protocol-knowledge-patch
-description: "Model Context Protocol (MCP) revision guidance from 2025-03-26 through 2026-07-28. Use when implementing or migrating MCP clients and servers."
+description: Use when implementing or updating Model Context Protocol (MCP) clients and servers for the 2025-03-26, 2025-06-18, 2025-11-25, and 2026-07-28 protocol revisions.
 ---
 
-# Model Context Protocol knowledge patch
+# Model Context Protocol (MCP)
 
-## Reference index
+## References
 
-- [Authorization, registration, and security](references/authorization.md)
-- [Streamable HTTP, sessions, resumption, and subscriptions](references/http-and-subscriptions.md)
-- [Elicitation, sampling, tools, and tasks](references/interaction-patterns.md)
-- [Lifecycle, messages, metadata, and schemas](references/protocol-core.md)
+- [Authorization, Registration, and Security](references/authorization.md)
+- [Streamable HTTP, Sessions, and Resumption](references/http-and-subscriptions.md)
+- [Elicitation, Sampling, Tools, and Tasks](references/interaction-patterns.md)
+- [Lifecycle, Messages, Metadata, and Schemas](references/protocol-core.md)
 
 ## Breaking changes
 
-### 2026-07-28
+### Stateless request metadata
+Version boundary: Changed in 2026-07-28
 
-- [Streamable HTTP sessions](references/http-and-subscriptions.md#streamable-http-sessions), [Streamable HTTP response recovery](references/http-and-subscriptions.md#streamable-http-response-recovery), [Subscription stream](references/http-and-subscriptions.md#subscription-stream), [Streamable HTTP request headers](references/http-and-subscriptions.md#streamable-http-request-headers)
-- [Stateless request metadata](references/protocol-core.md#stateless-request-metadata), [Server discovery](references/protocol-core.md#server-discovery), [Removed methods and request-scoped logging](references/protocol-core.md#removed-methods-and-request-scoped-logging)
-- [Multi Round-Trip Requests and result types](references/interaction-patterns.md#multi-round-trip-requests-and-result-types), [Tasks extension](references/interaction-patterns.md#tasks-extension), [URL elicitation completion](references/interaction-patterns.md#url-elicitation-completion)
-- [Cacheable results](references/interaction-patterns.md#cacheable-results), [Resource-not-found error](references/protocol-core.md#resource-not-found-error), [JSON-RPC error-code allocation](references/protocol-core.md#json-rpc-error-code-allocation)
-- [OAuth issuer binding](references/authorization.md#oauth-issuer-binding), [Dynamic registration application type](references/authorization.md#dynamic-registration-application-type)
+The `initialize` and `notifications/initialized` handshake is gone. Every request carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `_meta`, clients should include `io.modelcontextprotocol/clientInfo`, servers should include `io.modelcontextprotocol/serverInfo` in result `_meta`, and version mismatches return `UnsupportedProtocolVersionError`.
 
-### 2025-11-25
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/list",
+  "params": {
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+    }
+  }
+}
+```
 
-- [Invalid Origin responses](references/http-and-subscriptions.md#invalid-origin-responses), [OAuth protected resource discovery fallback](references/authorization.md#oauth-protected-resource-discovery-fallback)
-- [Tool input validation errors](references/interaction-patterns.md#tool-input-validation-errors), [Elicitation mode negotiation](references/interaction-patterns.md#elicitation-mode-negotiation), [Default JSON Schema dialect](references/protocol-core.md#default-json-schema-dialect)
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-### 2025-06-18
+### Streamable HTTP sessions
+Version boundary: Removed in 2026-07-28
 
-- [Removal of batched Streamable HTTP POSTs](references/http-and-subscriptions.md#removal-of-batched-streamable-http-posts), [Negotiated version on subsequent HTTP requests](references/http-and-subscriptions.md#negotiated-version-on-subsequent-http-requests)
-- [Mandatory lifecycle support](references/protocol-core.md#mandatory-lifecycle-support), [OAuth discovery through protected resource metadata](references/authorization.md#oauth-discovery-through-protected-resource-metadata), [Access token audience and forwarding](references/authorization.md#access-token-audience-and-forwarding)
+Streamable HTTP removes protocol-level sessions and the `Mcp-Session-Id` header, and `tools/list`, `resources/list`, and `prompts/list` no longer vary by connection. Servers that need state across calls issue explicit handles that clients pass as ordinary tool arguments.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### Multi Round-Trip Requests and result types
+Version boundary: Added in 2026-07-28
+
+Multi Round-Trip Requests replace server-initiated requests such as `roots/list`, `sampling/createMessage`, and `elicitation/create` with an `InputRequiredResult` carrying `inputRequests`, and the client retries the original request with `inputResponses`. All results require `resultType`, set to `"input_required"` for interim results or `"complete"` for ordinary results, and clients must treat an omitted field from an earlier-protocol server as `"complete"`.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### Other changes by revision
+
+- **2026-07-28** · [Subscription stream](references/http-and-subscriptions.md#subscription-stream), [response recovery](references/http-and-subscriptions.md#streamable-http-response-recovery), [HTTP request headers](references/http-and-subscriptions.md#streamable-http-request-headers), and [request-scoped logging](references/protocol-core.md#removed-methods-and-request-scoped-logging).
+- **2026-07-28** · [Tasks extension](references/interaction-patterns.md#tasks-extension), [URL elicitation completion](references/interaction-patterns.md#url-elicitation-completion), and [JSON-RPC errors](references/protocol-core.md#json-rpc-errors).
+- **2025-11-25** · [Protected resource discovery fallback](references/authorization.md#oauth-protected-resource-discovery-fallback), [invalid Origin responses](references/http-and-subscriptions.md#invalid-origin-responses), and [tool input validation errors](references/interaction-patterns.md#tool-input-validation-errors).
+- **2025-06-18** · [Mandatory lifecycle support](references/protocol-core.md#mandatory-lifecycle-support), [removal of batched POSTs](references/http-and-subscriptions.md#removal-of-batched-streamable-http-posts), and [protected resource metadata discovery](references/authorization.md#oauth-discovery-through-protected-resource-metadata).
 
 ## Deprecations
 
-### 2026-07-28
+### Roots, Sampling, and Logging
+Version boundary: Deprecated in 2026-07-28
+
+Roots, Sampling, and Logging remain functional during deprecation, but new implementations should not add support for them. Pass files and directories through tool parameters, resource URIs, or server configuration in place of Roots, call LLM provider APIs directly in place of Sampling, and use `stderr` for stdio logging or OpenTelemetry in place of Logging.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### Transport, sampling context, and registration
 
 - [HTTP+SSE transport](references/http-and-subscriptions.md#httpsse-transport)
-- [Roots, Sampling, and Logging](references/protocol-core.md#roots-sampling-and-logging)
-- [Sampling context values](references/interaction-patterns.md#sampling-context-values)
+- [Sampling context soft-deprecation](references/interaction-patterns.md#sampling-context-soft-deprecation) and [sampling context values](references/interaction-patterns.md#sampling-context-values)
 - [Dynamic Client Registration](references/authorization.md#dynamic-client-registration)
-
-### Documented as of 2025-11-25
-
-- [Sampling context soft-deprecation](references/interaction-patterns.md#sampling-context-soft-deprecation)
 
 ## Common workflows
 
-- [Discover authorization metadata](references/authorization.md#authorization-server-discovery), [register clients](references/authorization.md#client-registration), and [select OAuth scopes](references/authorization.md#oauth-scope-selection-and-step-up).
-- [Send Streamable HTTP requests](references/http-and-subscriptions.md#post-requests-and-responses), [handle SSE routing and recovery](references/http-and-subscriptions.md#sse-routing-and-recovery), and [manage sessions and subscriptions](references/http-and-subscriptions.md#sessions-and-subscriptions).
-- [Return structured tool results](references/interaction-patterns.md#tool-calls-and-results), [request user input](references/interaction-patterns.md#elicitation-capabilities-schemas-and-responses), and [work with tasks](references/interaction-patterns.md#tasks).
-- [Negotiate protocol versions and capabilities](references/protocol-core.md#lifecycle-and-capabilities) and [report progress](references/protocol-core.md#descriptive-progress-updates).
+- Check [lifecycle requirements, server discovery, and capabilities](references/protocol-core.md#lifecycle-discovery-and-capabilities).
+- Discover authorization metadata, register clients, and handle tokens using [authorization server discovery](references/authorization.md#authorization-server-discovery), [client registration](references/authorization.md#client-registration), [grants and scopes](references/authorization.md#grants-and-scopes), and [token binding, audience, and consent](references/authorization.md#token-binding-audience-and-consent).
+- Send HTTP requests and handle streams using [POST bodies and HTTP headers](references/http-and-subscriptions.md#post-bodies-and-http-headers), [session handling](references/http-and-subscriptions.md#session-handling), [SSE routing, resumption, and subscriptions](references/http-and-subscriptions.md#sse-routing-resumption-and-subscriptions), and [legacy transport compatibility](references/http-and-subscriptions.md#legacy-transport-compatibility).
+- Request user input or sampling using [form elicitation and mode negotiation](references/interaction-patterns.md#form-elicitation-and-mode-negotiation), [URL elicitation](references/interaction-patterns.md#url-elicitation), and [sampling](references/interaction-patterns.md#sampling).
+- Implement tools and tasks using [tools and resource results](references/interaction-patterns.md#tools-and-resource-results), [tasks](references/interaction-patterns.md#tasks), and [result caching](references/protocol-core.md#result-caching).
+- Define [schemas and display metadata](references/protocol-core.md#schemas-and-display-metadata), handle [progress and logging](references/protocol-core.md#progress-logging-and-metadata), and provide [argument completion](references/protocol-core.md#argument-completion).

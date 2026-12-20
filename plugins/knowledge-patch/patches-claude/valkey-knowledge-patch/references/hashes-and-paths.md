@@ -1,6 +1,6 @@
 # Hash fields, expiration, and Path Hash
 
-## Set and inspect field expiration
+## Hash-field expiration
 
 ### Set and inspect individual hash-field TTLs
 Version boundary: Added in 9.0.0
@@ -39,6 +39,24 @@ HGETEX notes:42 FIELDS 1 draft
 
 Source: <https://valkey.io/commands/hgetex/>
 
+### Required FIELDS keyword for hash expiration commands
+Version boundary: Changed in 9.0.6 and 9.1.2
+
+`HPERSIST`, `HTTL`, `HPTTL`, `HEXPIRETIME`, and `HPEXPIRETIME` return a syntax error if the `FIELDS` keyword is missing.
+
+```text
+HTTL profile:42 FIELDS 1 token
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
+
+### Expired-field removal timing
+Version boundary: Added in 9.0.0
+
+Valkey removes expired hash fields through its background expiration job. A read such as `HGET` can still return a field after its TTL elapses, until the job removes it.
+
+Source: <https://valkey.io/blog/hash-fields-expiration>
+
 ### HSETEX conditional writes
 Version boundary: Changed in 9.0.2
 
@@ -53,16 +71,12 @@ When the requested expiration is in the past, `HEXPIRE` deletes fields only when
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
 
-### Required FIELDS keyword for hash expiration commands
-Version boundary: Changed in 9.0.6 and 9.1.2
+### Hash-field TTLs during import and loading
+Version boundary: Changed in 9.0.2
 
-`HPERSIST`, `HTTL`, `HPTTL`, `HEXPIRETIME`, and `HPEXPIRETIME` return a syntax error if the `FIELDS` keyword is missing.
+Import mode and data loading accept zero as a hash-field TTL. Import mode rejects negative TTLs.
 
-```text
-HTTL profile:42 FIELDS 1 token
-```
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
 
 ### Hash keys named fields
 Version boundary: Changed in 9.0.7 and 9.1.3
@@ -71,37 +85,7 @@ Version boundary: Changed in 9.0.7 and 9.1.3
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
-## Expired fields, loading, and propagation
-
-### Expired-field removal timing
-Version boundary: Added in 9.0.0
-
-Valkey removes expired hash fields through its background expiration job. A read such as `HGET` can still return a field after its TTL elapses, until the job removes it.
-
-Source: <https://valkey.io/blog/hash-fields-expiration>
-
-### Hash-field TTLs during import and loading
-Version boundary: Changed in 9.0.2
-
-Import mode and data loading accept zero as a hash-field TTL. Import mode rejects negative TTLs.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
-
-### Expired hash fields in replication and AOF
-Version boundary: Changed in 9.0.7 and 9.1.3
-
-`HDEL`, `HGETDEL`, `HPERSIST`, and `HEXPIRE` omit fields they treat as expired when propagating the command. This keeps replica and AOF replay behavior in sync.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
-
-### Copying hashes with expired fields
-Version boundary: Changed in 9.0.7 and 9.1.3
-
-`COPY` includes expired hash fields that still await cleanup so their subsequent deletion propagates to replicas.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
-
-## Read and delete fields
+## Reading and deleting hash fields
 
 ### HRANDFIELD with no available field
 Version boundary: Changed in 9.0.2
@@ -129,7 +113,7 @@ Version boundary: Changed in 9.1.1
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
 
-## Path operations
+## Path Hash commands
 
 ### Path Hash
 Version boundary: Added in 9.2.0

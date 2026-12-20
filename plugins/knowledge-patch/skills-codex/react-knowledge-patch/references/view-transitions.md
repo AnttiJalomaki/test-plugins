@@ -1,6 +1,6 @@
 # View Transitions
 
-## Stable APIs
+## Stable availability and Canary guidance
 
 ### Stable View Transition APIs
 Version boundary: Added in 19.3.0
@@ -9,14 +9,14 @@ Version boundary: Added in 19.3.0
 
 Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-## Canary and Experimental guidance
-
 ### React coordinates View Transition activation
 Version boundary: unversioned, documented as of 2025-10-01
 
 `<ViewTransition>` is DOM-only and available in React’s Canary and Experimental channels. Activation requires a Transition, a Suspense reveal, or a deferred update from `useDeferredValue`. Let React call `document.startViewTransition()` itself because it can interrupt a transition started outside React. An intervening `flushSync` makes React skip the animation.
 
 Source: <https://react.dev/reference/react/ViewTransition>
+
+## Boundaries, styling, and shared elements
 
 ### View Transition boundary placement
 Version boundary: unversioned, documented as of 2025-10-01
@@ -59,6 +59,8 @@ Version boundary: unversioned, documented as of 2025-10-01
 Use the same `name` on boundaries in the outgoing and incoming trees of the same Transition, with at most one boundary of that name mounted at a time across the app. A successful `share` can pair deeply nested boundaries and takes precedence over `enter` and `exit`. An intervening Suspense fallback or either side lying outside the viewport prevents pairing.
 
 Source: <https://react.dev/reference/react/ViewTransition>
+
+## Animation events and navigation
 
 ### View Transition event cleanup
 Version boundary: unversioned, documented as of 2025-10-01

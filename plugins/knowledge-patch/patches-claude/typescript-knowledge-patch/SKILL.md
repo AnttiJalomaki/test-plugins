@@ -1,6 +1,6 @@
 ---
 name: typescript-knowledge-patch
-description: Load when configuring, upgrading, or troubleshooting TypeScript 5.9 through 7.0 projects, including module resolution, JavaScript and JSDoc migration, and native compiler tooling.
+description: "Use when configuring or upgrading TypeScript 5.9, 6.0, or 7.0, or checking 7.1 prerelease changes."
 ---
 
 # TypeScript Knowledge Patch
@@ -14,19 +14,17 @@ description: Load when configuring, upgrading, or troubleshooting TypeScript 5.9
 
 ## Breaking changes and deprecations
 
+- [Compiler options and emit](references/configuration-and-modules.md#compiler-options-and-emit)
+- [Module resolution and interop](references/configuration-and-modules.md#module-resolution-and-interop)
+- [Removed JavaScript and JSDoc syntax and patterns](references/javascript-and-jsdoc.md#removed-syntax-and-patterns)
+- [Legacy namespace syntax](references/types-and-standard-library.md#legacy-namespace-syntax)
+
 ### Hard errors for 6.0 deprecations
 Version boundary: Changed in 7.0.0
 
 Compiler options and syntax deprecated in 6.0 now produce hard errors. To surface these diagnostics before upgrading, check the project in 6.0 without `ignoreDeprecations`.
 
 Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
-
-### Compiler defaults
-Version boundary: Changed in 6.0
-
-`strict` and `noUncheckedSideEffectImports` now default to `true`, `libReplacement` to `false`, and `module` to `esnext`. The default `target` tracks the latest supported ECMAScript specification version, which is `es2025` in 6.0.
-
-Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
 
 ### Suppressing compiler option deprecations
 Version boundary: Changed in 6.0
@@ -37,25 +35,15 @@ Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
 
 ## Common workflows
 
-### Migrating legacy module resolution
-Version boundary: Changed in 6.0
+- [Generate a project configuration](references/configuration-and-modules.md#additional-settings-generated-by-tsc---init)
+- [Compile explicit input files with a project config present](references/configuration-and-modules.md#explicit-input-files-with-a-project-config)
+- [Migrate legacy module resolution](references/configuration-and-modules.md#migrating-legacy-module-resolution)
+- [Run TypeScript 6.0 and 7.0 side by side](references/native-compiler-and-tooling.md#side-by-side-installation-with-typescript-60)
+- [Compare declaration outputs during migration](references/native-compiler-and-tooling.md#stable-type-ordering-for-migration-checks)
+- [Configure parallel project-reference builds](references/native-compiler-and-tooling.md#parallel-project-reference-builds)
+- [Switch editor language servers](references/native-compiler-and-tooling.md#editor-language-server-activation)
 
-`moduleResolution: classic` was removed, and `node` (also called `node10`) is deprecated. Projects targeting Node.js directly should usually move to `--module nodenext`, while projects using a bundler or Bun can use `--module preserve --moduleResolution bundler`. To keep CommonJS emit, TypeScript now also accepts `--module commonjs --moduleResolution bundler`.
+## TypeScript 7.1 prereleases
 
-Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
-
-### Side-by-side installation with TypeScript 6.0
-Version boundary: Added in 7.0.0
-
-The `typescript` 7.0 package provides `tsc`, and `@typescript/typescript6` provides `tsc6` and re-exports the 6.0 compiler API. For tools that import `typescript` as a peer dependency, use these aliases to give them the 6.0 API while `npx tsc` runs 7.0.
-
-```json
-{
-  "devDependencies": {
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "typescript": "npm:@typescript/typescript6@^6.0.2"
-  }
-}
-```
-
-Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
+- [7.1 Beta import attributes in ambient modules](references/configuration-and-modules.md#import-attributes-in-ambient-modules)
+- [7.1 RC experimental WebAssembly package](references/native-compiler-and-tooling.md#experimental-webassembly-package)

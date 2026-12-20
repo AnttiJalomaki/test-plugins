@@ -1,271 +1,175 @@
 # Test Runner and Debugging
 
-## Codegen and interactive debugging
+## Configure projects and run tests
 
-### Reuse a browser profile from the CLI
-Version boundary: Added in 1.54.0
-
-Multiple CLI commands accept `--user-data-dir`. Pass the same directory across sessions to reuse browsing state such as authentication.
-
-```sh
-playwright codegen --user-data-dir=./user-data
-```
-
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.54.0>
-
-### Test recorder startup
-Version boundary: Changed in 1.54.0
-
-`playwright open` no longer starts the test recorder. Use `playwright codegen` to record a test.
-
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.54.0>
-
-### Automatic visibility assertions in Codegen
-Version boundary: Added in 1.55.0
-
-Enable automatic visibility assertions in the Codegen settings UI to generate `to_be_visible()` assertions for common UI interactions.
-
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.55.0>
-
-### Windows UI command regression
-Version boundary: Changed in 1.59.1
-
-On Windows, Playwright reverted hiding the console window when it spawns browser processes. This restores commands affected by the regression, including `codegen`, `--ui`, and `show`.
-
-Source: <https://github.com/microsoft/playwright/releases>
-
-### Debug a Playwright test from the CLI
-Version boundary: Added in 1.59.0
-
-Start the test with `npx playwright test --debug=cli`. Attach to the session printed by the runner, then send debugger commands to it.
-
-```sh
-playwright-cli attach tw-87b59e
-playwright-cli --session tw-87b59e step-over
-```
-
-Source: <https://github.com/microsoft/playwright/releases>
-
-### Programmatic debugger control
-Version boundary: Added in 1.59.0
-
-In Python, access `context.debugger` to control the Playwright debugger programmatically for that browser context.
-
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.59.0>
-
-### Codegen with HTTP authentication
+### Media preferences in test configuration
 Version boundary: Added in 1.63.0
 
-The `playwright codegen` command accepts `--http-credentials` to record tests against pages behind HTTP authentication.
+The Playwright Test configuration now accepts `use.reducedMotion`, `use.forcedColors`, and `use.contrast` as standalone media emulation options.
 
 Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
 
-## Tracing and HAR recording
+### Opt projects out of default runs
+Version boundary: Added in 1.64.0
 
-### Trace Viewer system theme
-Version boundary: Added in 1.58.0
+Set `default: false` on a project, for example `{ name: 'firefox', default: false }`, to keep it configured and skip it in a plain `npx playwright test` run. Use `--project=firefox` to select it or `--project="*"` to select every project.
 
-Select the `system` theme in Trace Viewer to follow your operating system’s light or dark mode preference.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
 
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+### Selected projects in global setup and reporters
+Version boundary: Added in 1.64.0
 
-### Trace Viewer code editor search
-Version boundary: Added in 1.58.0
+Read `fullConfig.filteredProjects` in global setup or a reporter to get the projects selected after applying the `--project` filter.
 
-Press Cmd+F or Ctrl+F in a Trace Viewer code editor to search its contents.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
 
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+### Run Playwright Test under Bun
+Version boundary: Added in 1.65.0
 
-### Inspect a trace from the CLI
-Version boundary: Added in 1.59.0
-
-Open a saved trace, filter its action list, then use an action number from the list to inspect details or request its `before` or `after` snapshot.
+Pass `--bun` to run Playwright Test with Bun, which loads and transpiles test modules itself, bypassing Playwright’s compilation cache and ignoring `--tsconfig` and JSX settings in `tsconfig.json`. Bun runs lack custom ESM loader support and watch mode, `--only-changed` ignores imports, test console output is absent from traces and UI mode, and the omission of async stack frames and class names from API names can change step locations, titles, and error messages.
 
 ```sh
-npx playwright trace open trace.zip
-npx playwright trace actions --grep="expect"
-npx playwright trace action 9
-npx playwright trace snapshot 9 --name after
-npx playwright trace close
+# Without --bun, bunx playwright test runs on Node.js.
+bunx --bun playwright test
 ```
 
-Source: <https://github.com/microsoft/playwright/releases>
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
 
-### Live tracing
-Version boundary: Added in 1.59
+### Description-only test annotations
+Version boundary: Added in 1.65.0
 
-Use `context.tracing.start(live=True)` in Python to enable real-time trace updates.
+`test.skip()`, `test.fixme()`, `test.fail()`, and `test.slow()` accept a description as the sole argument and record it in the test annotation.
 
-Source: <https://playwright.dev/python/docs/release-notes>
+```js
+test('upload a file', () => {
+  test.skip('Upload is not implemented yet');
+});
+```
 
-### Keep traces from every attempt of a failing test
-Version boundary: Added in 1.59.0
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
 
-Set `use.trace` to `'retain-on-failure-and-retries'` in the Playwright Test config. It records each attempt and retains all traces when any attempt fails, so a failed run and a passing retry can be compared.
+### Sharding with zero matching tests
+Version boundary: Changed in 1.65.0
+
+A sharded run fails with “No tests found” when no tests match across all shards, unless you pass `--pass-with-no-tests`. An empty shard still passes if any other shard has tests.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+
+### Node.js testing and Docker images
+Version boundary: Changed in 1.65.0
+
+Playwright no longer tests on Node.js 20 and lists Node.js 22, 24, and 26 in its system requirements. The Docker images replace Node.js 24 with Node.js 26 and include the latest Chromium patch on the same branch.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+
+### Project-specific web servers
+Version boundary: Added in 1.66.0
+
+A project's `webServer` starts when that project or one of its dependents is selected. Project servers start after `globalSetup` and stop before `globalTeardown`, so those hooks cannot use them. Top-level servers still run for the whole test run, and reporters can read project server settings as an array on `fullProject.webServer`.
+
+```ts
+import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  projects: [{
+    name: 'local',
+    webServer: { command: 'npm run start', url: 'http://localhost:3000' },
+    use: { baseURL: 'http://localhost:3000' },
+  }],
+});
+```
 
 Source: <https://playwright.dev/docs/release-notes>
 
-### Start and stop HAR recording
-Version boundary: Added in 1.60.0
+### Fail the current test from a hook or route handler
+Version boundary: Added in 1.60
 
-Use `context.tracing.start_har()` and `stop_har()` to delimit HAR recording. The start method takes the same `content`, `mode`, and `url_filter` options as `record_har`.
+Call `test.abort('reason')` from a fixture, hook, or route handler to fail the currently running test immediately. The message is optional.
 
-```python
-context.tracing.start_har("session.har")
-page.goto("https://example.com")
-context.tracing.stop_har()
-```
+Source: <https://playwright.dev/docs/release-notes>
 
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+## Schedule tests and retries
 
-### WebSocket requests in recordings
-Version boundary: Changed in 1.61.0
+### Isolated retries
+Version boundary: Added in 1.62.0
 
-HAR and trace recordings now include WebSocket requests.
+Set `defineConfig({ retries: 2, retryStrategy: 'isolated' })` to run retries at the end, one at a time in a single worker. The default `'immediate'` retries failed tests as soon as a worker is free.
 
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.61.0>
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.0>
 
-### ARIA and screen snapshots in traces
+### Named test locks
 Version boundary: Added in 1.63.0
 
-`tracing.start()` and `use.trace` accept a `snapshots` object that selects what to capture on each action. With ARIA and screen snapshots enabled, Trace Viewer’s **Display Aria** mode shows them side by side and highlights the corresponding region of the screenshot when you hover over an ARIA node.
+Tests sharing a named lock never run concurrently, even across files, workers, and projects. A test can hold multiple locks, and `test.describe()` can take a lock for the whole group.
 
-```ts
-import { defineConfig } from '@playwright/test';
-
-export default defineConfig({
-  use: {
-    trace: { mode: 'on', snapshots: { dom: true, aria: true, screen: true } },
-  },
+```js
+test('update user settings', { lock: 'user-settings' }, async ({ page }) => {
+  // Exercise the shared setting.
 });
 ```
 
 Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
 
-## Video and screencasts
+### Shuffle test scheduling
+Version boundary: Added in 1.64.0
 
-### Record video and stream screencast frames
-Version boundary: Added in 1.59
+Run `npx playwright test --shuffle` to randomize test scheduling and print the seed. Pass that seed as in `npx playwright test --shuffle 271828182` to reproduce the order.
 
-`page.screencast.start()` can take both a WebM output `path` and an `onFrame` callback that receives JPEG data. `stop()` saves the recording. Frame `size` sets aspect-ratio-preserving bounds and defaults to the viewport scaled down to fit within 800×800. An active screencast started by tracing or video recording can override those bounds. Image `quality` accepts 0–100.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
+
+### Apply a lock to all tests in a file or group
+Version boundary: Added in 1.64.0
+
+Call `test.describe.configure({ lock: 'user-settings' })` at file or group scope to apply the named lock to every test in that scope.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
+
+### Exclusive test lock
+Version boundary: Added in 1.65.0
+
+Use the built-in `-exclusive-` lock to run a test on its own. Other tests can still run in parallel with each other.
 
 ```js
-await page.screencast.start({
-  path: 'video.webm',
-  onFrame: async ({ data }) => console.log(data.length),
+test('restart the server', { lock: '-exclusive-' }, async () => {
+  // Restart the shared server here.
 });
-await page.goto('https://example.com');
-await page.screencast.stop();
 ```
 
-Source: playwright-screencast-api.md
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
 
-### Screencast annotations and overlays
-Version boundary: Added in 1.59
+### Retry counts based on the latest error
+Version boundary: Added in 1.66.0
 
-`showActions({ position, duration, fontSize })` highlights interactions and returns a disposable that stops the annotations. `showChapter(title, { description, duration })` defaults to 2,000 ms, while `showOverlay(html, { duration })` stays until dismissed if no duration is supplied. `showOverlay()` returns a disposable that removes its overlay, and `hideOverlays()` and `showOverlays()` toggle visibility without removing overlays.
-
-Source: playwright-screencast-api.md
-
-### Annotate Playwright Test videos
-Version boundary: Added in 1.59.0
-
-Use `video.show.actions` and `video.show.test` to position annotations in fixture videos.
+Set `retries` in the test config, a project, or `test.describe.configure()` to a list of rules. The latest failed attempt's error message determines which rules match, and the largest matching `count` applies.
 
 ```ts
-import { defineConfig } from '@playwright/test';
-
-export default defineConfig({
-  use: {
-    video: {
-      mode: 'on',
-      show: { actions: { position: 'top-left' }, test: { position: 'top-right' } },
-    },
-  },
+test.describe.configure({
+  retries: [{ count: 1 }, { count: 3, condition: /Target crashed/ }],
 });
 ```
 
-Source: <https://github.com/microsoft/playwright/releases>
+Source: <https://playwright.dev/docs/release-notes>
 
-### Python screencast frame callbacks
-Version boundary: Added in 1.59.0
+### Deferred retries
+Version boundary: Added in 1.66.0
 
-Pass the callback as `on_frame` and read the JPEG data from `frame["data"]`.
+Set `retryStrategy: 'deferred'` alongside `retries` in the test config to queue retries behind tests that have yet to run. Deferred retries can run in parallel up to the configured worker limit.
 
-```python
-page.screencast.start(on_frame=lambda frame: print(len(frame["data"])))
-page.goto("https://example.com")
-page.screencast.stop()
-```
+Source: <https://playwright.dev/docs/release-notes>
 
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.59.0>
-
-### Center screencast action annotations
-Version boundary: Added in 1.59.0
-
-Use the `top` or `bottom` position to center action annotations along that edge.
-
-```python
-page.screencast.show_actions(position="top")
-```
-
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.59.0>
-
-### Async screencast context managers
-Version boundary: Added in 1.60.0
-
-The objects returned by `screencast.show_actions()` and `screencast.show_overlays()` support `async with` in the async API.
-
-Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
-
-### Screencast cursor decoration
-Version boundary: Added in 1.61.0
-
-The `cursor` option on `screencast.show_actions()` controls the cursor decoration drawn for pointer actions.
-
-Source: <https://github.com/microsoft/playwright-python/releases>
-
-### Screencast frame timestamps
-Version boundary: Added in 1.61.0
-
-The `on_frame` callback passed to `screencast.start()` now receives `frame["timestamp"]`, the time the browser presented the frame.
-
-Source: <https://github.com/microsoft/playwright-python/releases>
-
-### Test video retry modes
-Version boundary: Added in 1.61.0
-
-Playwright Test’s `use.video` now supports the same modes as `use.trace`, adding `'on-all-retries'`, `'retain-on-first-failure'`, and `'retain-on-failure-and-retries'`.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.61.0>
-
-### Custom video frame rate
-Version boundary: Added in 1.64.0
-
-Set `use.video` to `{ mode: 'on', fps: 60 }`, set `recordVideo.fps` when creating a browser context, or pass `fps` to `page.screencast.start()`. Firefox and WebKit currently capture up to 25 frames per second.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
-
-### CSS styling for video action annotations
-Version boundary: Added in 1.64.0
-
-Set `use.video.show.actions.style` or pass `style` to `page.screencast.showActions()` with CSS declarations for `point` (the marker), `highlight` (the target), and `title` (the action label), as in `style: { title: 'font-size: 16px' }`. This replaces the deprecated `fontSize` option, and the video options are also available in Playwright MCP and `playwright-cli`.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
-
-### VP9 video encoding
-Version boundary: Changed in 1.64.0
-
-Playwright's video encoder switches from VP8 to VP9.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
-
-## Assertions and snapshot baselines
+## Assertions and visual baselines
 
 ### Soft assertions with pytest
 Version boundary: Added in 1.60.0
 
 Use `expect.soft(locator).to_be_visible()` to collect multiple assertion failures in a test. Soft assertions require an up-to-date pytest integration.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+
+### Assert pseudo-element styles
+Version boundary: Added in 1.60.0
+
+`expect(badge).to_have_css("color", "rgb(255, 0, 0)", pseudo="::before")` checks the computed color of `::before`. The `pseudo` option also accepts `::after`.
 
 Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
 
@@ -301,164 +205,199 @@ With `--update-snapshots=missing` or `updateSnapshots: 'missing'`, tests that on
 
 Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
 
-## Scheduling, projects, and retries
+## Generate tests with Codegen
 
-### Isolated retries
-Version boundary: Added in 1.62.0
+### Reuse a browser profile from the CLI
+Version boundary: Added in 1.54.0
 
-Set `defineConfig({ retries: 2, retryStrategy: 'isolated' })` to run retries at the end, one at a time in a single worker. The default `'immediate'` retries failed tests as soon as a worker is free.
+Multiple CLI commands accept `--user-data-dir`. Pass the same directory across sessions to reuse browsing state such as authentication.
 
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.0>
+```sh
+playwright codegen --user-data-dir=./user-data
+```
 
-### Named test locks
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.54.0>
+
+### Test recorder startup
+Version boundary: Changed in 1.54.0
+
+`playwright open` no longer starts the test recorder. Use `playwright codegen` to record a test.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.54.0>
+
+### Automatic visibility assertions in Codegen
+Version boundary: Added in 1.55.0
+
+Enable automatic visibility assertions in the Codegen settings UI to generate `to_be_visible()` assertions for common UI interactions.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.55.0>
+
+### Codegen with HTTP authentication
 Version boundary: Added in 1.63.0
 
-Tests sharing a named lock never run concurrently, even across files, workers, and projects. A test can hold multiple locks, and `test.describe()` can take a lock for the whole group.
+The `playwright codegen` command accepts `--http-credentials` to record tests against pages behind HTTP authentication.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
+
+### Inspect a locator’s ARIA snapshot in Codegen
+Version boundary: unversioned, documented as of 2026-12-20
+
+Select a locator in Codegen and open the **Aria snapshot** tab to inspect its roles, attributes, and accessible names.
+
+Source: <https://playwright.dev/docs/aria-snapshots>
+
+## Debug tests and inspect traces
+
+### Trace Viewer system theme
+Version boundary: Added in 1.58.0
+
+Select the `system` theme in Trace Viewer to follow your operating system’s light or dark mode preference.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+
+### Trace Viewer code editor search
+Version boundary: Added in 1.58.0
+
+Press Cmd+F or Ctrl+F in a Trace Viewer code editor to search its contents.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+
+### Windows UI command regression
+Version boundary: Changed in 1.59.1
+
+On Windows, Playwright reverted hiding the console window when it spawns browser processes. This restores commands affected by the regression, including `codegen`, `--ui`, and `show`.
+
+Source: <https://github.com/microsoft/playwright/releases>
+
+### Debug a Playwright test from the CLI
+Version boundary: Added in 1.59.0
+
+Start the test with `npx playwright test --debug=cli`. Attach to the session printed by the runner, then send debugger commands to it.
+
+```sh
+playwright-cli attach tw-87b59e
+playwright-cli --session tw-87b59e step-over
+```
+
+Source: <https://github.com/microsoft/playwright/releases>
+
+### Inspect a trace from the CLI
+Version boundary: Added in 1.59.0
+
+Open a saved trace, filter its action list, then use an action number from the list to inspect details or request its `before` or `after` snapshot.
+
+```sh
+npx playwright trace open trace.zip
+npx playwright trace actions --grep="expect"
+npx playwright trace action 9
+npx playwright trace snapshot 9 --name after
+npx playwright trace close
+```
+
+Source: <https://github.com/microsoft/playwright/releases>
+
+### Live tracing
+Version boundary: Added in 1.59
+
+Use `context.tracing.start(live=True)` in Python to enable real-time trace updates.
+
+Source: <https://playwright.dev/python/docs/release-notes>
+
+### Keep traces from every attempt of a failing test
+Version boundary: Added in 1.59.0
+
+Set `use.trace` to `'retain-on-failure-and-retries'` in the Playwright Test config. It records each attempt and retains all traces when any attempt fails, so a failed run and a passing retry can be compared.
+
+Source: <https://playwright.dev/docs/release-notes>
+
+### Programmatic debugger control
+Version boundary: Added in 1.59.0
+
+In Python, access `context.debugger` to control the Playwright debugger programmatically for that browser context.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.59.0>
+
+### Step subtitles and structured parameters
+Version boundary: Added in 1.63.0
+
+Pass `subtitle` and `params` as the third argument to `test.step()`. Reporters read `testStep.subtitle` and `testStep.params`, and Trace Viewer and the HTML report show both beside the step title. Playwright API steps provide call arguments and use the target locator or navigation URL as the subtitle.
 
 ```js
-test('update user settings', { lock: 'user-settings' }, async ({ page }) => {
-  // Exercise the shared setting.
+await test.step('Login', async () => {
+  await login();
+}, { subtitle: 'as admin', params: { user: 'admin' } });
+```
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
+
+### ARIA and screen snapshots in traces
+Version boundary: Added in 1.63.0
+
+`tracing.start()` and `use.trace` accept a `snapshots` object that selects what to capture on each action. With ARIA and screen snapshots enabled, Trace Viewer’s **Display Aria** mode shows them side by side and highlights the corresponding region of the screenshot when you hover over an ARIA node.
+
+```ts
+import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  use: {
+    trace: { mode: 'on', snapshots: { dom: true, aria: true, screen: true } },
+  },
 });
 ```
 
 Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
 
-### Opt projects out of default runs
-Version boundary: Added in 1.64.0
+## Configure test videos
 
-Set `default: false` on a project, for example `{ name: 'firefox', default: false }`, to keep it configured and skip it in a plain `npx playwright test` run. Use `--project=firefox` to select it or `--project="*"` to select every project.
+### Annotate Playwright Test videos
+Version boundary: Added in 1.59.0
 
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
+Use `video.show.actions` and `video.show.test` to position annotations in fixture videos.
 
-### Shuffle test scheduling
-Version boundary: Added in 1.64.0
+```ts
+import { defineConfig } from '@playwright/test';
 
-Run `npx playwright test --shuffle` to randomize test scheduling and print the seed. Pass that seed as in `npx playwright test --shuffle 271828182` to reproduce the order.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
-
-### Apply a lock to all tests in a file or group
-Version boundary: Added in 1.64.0
-
-Call `test.describe.configure({ lock: 'user-settings' })` at file or group scope to apply the named lock to every test in that scope.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
-
-### Selected projects in global setup and reporters
-Version boundary: Added in 1.64.0
-
-Read `fullConfig.filteredProjects` in global setup or a reporter to get the projects selected after applying the `--project` filter.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
-
-### Exclusive test lock
-Version boundary: Added in 1.65.0
-
-Use the built-in `-exclusive-` lock to run a test on its own. Other tests can still run in parallel with each other.
-
-```js
-test('restart the server', { lock: '-exclusive-' }, async () => {
-  // Restart the shared server here.
+export default defineConfig({
+  use: {
+    video: {
+      mode: 'on',
+      show: { actions: { position: 'top-left' }, test: { position: 'top-right' } },
+    },
+  },
 });
 ```
 
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+Source: <https://github.com/microsoft/playwright/releases>
 
-### Description-only test annotations
-Version boundary: Added in 1.65.0
+### Test video retry modes
+Version boundary: Added in 1.61.0
 
-`test.skip()`, `test.fixme()`, `test.fail()`, and `test.slow()` accept a description as the sole argument and record it in the test annotation.
+Playwright Test’s `use.video` now supports the same modes as `use.trace`, adding `'on-all-retries'`, `'retain-on-first-failure'`, and `'retain-on-failure-and-retries'`.
 
-```js
-test('upload a file', () => {
-  test.skip('Upload is not implemented yet');
-});
-```
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.61.0>
 
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+### Custom video frame rate
+Version boundary: Added in 1.64.0
 
-### Sharding with zero matching tests
-Version boundary: Changed in 1.65.0
+Set `use.video` to `{ mode: 'on', fps: 60 }`, set `recordVideo.fps` when creating a browser context, or pass `fps` to `page.screencast.start()`. Firefox and WebKit currently capture up to 25 frames per second.
 
-A sharded run fails with “No tests found” when no tests match across all shards, unless you pass `--pass-with-no-tests`. An empty shard still passes if any other shard has tests.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
 
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+### CSS styling for video action annotations
+Version boundary: Added in 1.64.0
 
-## Configuration, compilation, and runtimes
+Set `use.video.show.actions.style` or pass `style` to `page.screencast.showActions()` with CSS declarations for `point` (the marker), `highlight` (the target), and `title` (the action label), as in `style: { title: 'font-size: 16px' }`. This replaces the deprecated `fontSize` option, and the video options are also available in Playwright MCP and `playwright-cli`.
 
-### TypeScript configuration resolution
-Version boundary: Changed in 1.62.1
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
 
-Playwright again resolves bare `tsconfig.json` `extends` specifiers by walking up through `node_modules` and resolves directory-form project references such as `{ "path": "../pkg" }`. Both regressions could cause fatal errors in 1.62.0.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.1>
-
-### Media preferences in test configuration
-Version boundary: Added in 1.63.0
-
-The Playwright Test configuration now accepts `use.reducedMotion`, `use.forcedColors`, and `use.contrast` as standalone media emulation options.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
-
-### JSX transform follows tsconfig
+### VP9 video encoding
 Version boundary: Changed in 1.64.0
 
-Playwright compiles JSX in test files using `jsx`, `jsxFactory`, `jsxFragmentFactory`, and `jsxImportSource` from `tsconfig.json`. The default is the automatic runtime from `react/jsx-runtime`.
+Playwright's video encoder switches from VP8 to VP9.
 
 Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
 
-### Run Playwright Test under Bun
-Version boundary: Added in 1.65.0
-
-Pass `--bun` to run Playwright Test with Bun, which loads and transpiles test modules itself, bypassing Playwright’s compilation cache and ignoring `--tsconfig` and JSX settings in `tsconfig.json`. Bun runs lack custom ESM loader support and watch mode, `--only-changed` ignores imports, test console output is absent from traces and UI mode, and the omission of async stack frames and class names from API names can change step locations, titles, and error messages.
-
-```sh
-# Without --bun, bunx playwright test runs on Node.js.
-bunx --bun playwright test
-```
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
-
-### Test transform cache directory
-Version boundary: Added in 1.65.0
-
-Set `PLAYWRIGHT_TRANSFORM_CACHE_DIR` to choose where Playwright caches transpiled test files.
-
-```sh
-PLAYWRIGHT_TRANSFORM_CACHE_DIR=/tmp/my-playwright-cache npx playwright test
-```
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
-
-### TypeScript class field initialization
-Version boundary: Changed in 1.65.0
-
-Playwright Test honors `useDefineForClassFields` from `tsconfig.json`, with the option enabled by default for `ES2022` and later targets and when `target` is omitted. Field initializers that read constructor parameter properties can fail because they run before those properties are assigned, so move the initialization into the constructor or set `"useDefineForClassFields": false` under `compilerOptions`.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
-
-### Stylesheet imports in tests
-Version boundary: Changed in 1.65.0
-
-Test files load `.css`, `.less`, and `.scss` imports as empty modules, so the imported files must exist.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
-
-### Test locations in CommonJS output
-Version boundary: Changed in 1.65.0
-
-Test locations for imported calls such as `test()` in CommonJS output now point to the start of the callee, matching ESM. A location previously reported as `a.spec.ts:3:11` may now appear as `a.spec.ts:3:7`.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
-
-### Node.js testing and Docker images
-Version boundary: Changed in 1.65.0
-
-Playwright no longer tests on Node.js 20 and lists Node.js 22, 24, and 26 in its system requirements. The Docker images replace Node.js 24 with Node.js 26 and include the latest Chromium patch on the same branch.
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
-
-## Reports and reporter hooks
+## Configure reports and reporters
 
 ### Runner settings in reporters
 Version boundary: Added in 1.61.0
@@ -497,19 +436,6 @@ Version boundary: Added in 1.62.0
 Enable the HTML report’s **Merge files** grouping from the test configuration with `defineConfig({ reporter: [['html', { mergeFiles: true }]] })`.
 
 Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.0>
-
-### Step subtitles and structured parameters
-Version boundary: Added in 1.63.0
-
-Pass `subtitle` and `params` as the third argument to `test.step()`. Reporters read `testStep.subtitle` and `testStep.params`, and Trace Viewer and the HTML report show both beside the step title. Playwright API steps provide call arguments and use the target locator or navigation URL as the subtitle.
-
-```js
-await test.step('Login', async () => {
-  await login();
-}, { subtitle: 'as admin', params: { user: 'admin' } });
-```
-
-Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
 
 ### Append reporters from the CLI
 Version boundary: Added in 1.63.0
@@ -560,7 +486,76 @@ The blob reporter again clears its output directory before writing the report, i
 
 Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
 
-## Component testing
+### Test locations in CommonJS output
+Version boundary: Changed in 1.65.0
+
+Test locations for imported calls such as `test()` in CommonJS output now point to the start of the callee, matching ESM. A location previously reported as `a.spec.ts:3:11` may now appear as `a.spec.ts:3:7`.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+
+### Include file paths in JUnit reports
+Version boundary: Added in 1.66.0
+
+The JUnit reporter now accepts `addFileAttribute` and `fileRoot` to include test file paths. For example, set `reporter: [['junit', { addFileAttribute: true, fileRoot: process.cwd() }]]`.
+
+Source: <https://playwright.dev/docs/release-notes>
+
+### Reporter context for matcher and teardown failures
+Version boundary: Added in 1.60
+
+Read `testInfoError.errorContext` for diagnostics such as the receiver's ARIA snapshot when an assertion fails. For fixture teardown errors, `reporter.onError(error, workerInfo)` now receives details about the worker.
+
+Source: <https://playwright.dev/docs/release-notes>
+
+### JUnit error elements
+Version boundary: Changed in 1.59
+
+The JUnit reporter now emits `<error>` for some cases that previously appeared as `<failure>`.
+
+Source: <https://playwright.dev/docs/release-notes>
+
+## Compile tests and configure TypeScript
+
+### TypeScript configuration resolution
+Version boundary: Changed in 1.62.1
+
+Playwright again resolves bare `tsconfig.json` `extends` specifiers by walking up through `node_modules` and resolves directory-form project references such as `{ "path": "../pkg" }`. Both regressions could cause fatal errors in 1.62.0.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.1>
+
+### JSX transform follows tsconfig
+Version boundary: Changed in 1.64.0
+
+Playwright compiles JSX in test files using `jsx`, `jsxFactory`, `jsxFragmentFactory`, and `jsxImportSource` from `tsconfig.json`. The default is the automatic runtime from `react/jsx-runtime`.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
+
+### Test transform cache directory
+Version boundary: Added in 1.65.0
+
+Set `PLAYWRIGHT_TRANSFORM_CACHE_DIR` to choose where Playwright caches transpiled test files.
+
+```sh
+PLAYWRIGHT_TRANSFORM_CACHE_DIR=/tmp/my-playwright-cache npx playwright test
+```
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+
+### TypeScript class field initialization
+Version boundary: Changed in 1.65.0
+
+Playwright Test honors `useDefineForClassFields` from `tsconfig.json`, with the option enabled by default for `ES2022` and later targets and when `target` is omitted. Field initializers that read constructor parameter properties can fail because they run before those properties are assigned, so move the initialization into the constructor or set `"useDefineForClassFields": false` under `compilerOptions`.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+
+### Stylesheet imports in tests
+Version boundary: Changed in 1.65.0
+
+Test files load `.css`, `.less`, and `.scss` imports as empty modules, so the imported files must exist.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+
+## Test components
 
 ### Svelte component testing package
 Version boundary: Removed in 1.59.0

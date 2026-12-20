@@ -1,6 +1,6 @@
 # Async I/O and filesystem
 
-## Readers, writers, and buffers
+## Reading and adapting I/O
 
 ### ReadBuf as a writable bytes buffer
 Version boundary: Added in 1.28.0
@@ -23,20 +23,6 @@ Version boundary: Added in 1.39.0
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
 
-### Reading during async copies
-Version boundary: Changed in 1.39.0
-
-`tokio::io::copy` and `copy_bidirectional` can read more input while a write is in progress.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
-
-### One-way in-memory I/O
-Version boundary: Added in 1.40.0
-
-`tokio::io::SimplexStream` provides a one-way in-memory stream between a writer and a reader.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
-
 ### Relaxed I/O trait bounds
 Version boundary: Changed in 1.45.0
 
@@ -51,13 +37,6 @@ Use `tokio::io::Chain<A, B>` to name the return type of `AsyncReadExt::chain` in
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
-### Vectored `write_buf` calls
-Version boundary: Changed in 1.50.0
-
-A single `AsyncWriteExt::write_buf` call can now write multiple chunks from a buffer using vectored I/O.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
 ### Zero-length reads in `Chain`
 Version boundary: Changed in 1.53.0
 
@@ -65,12 +44,28 @@ Reading into an empty buffer leaves `tokio::io::Chain` on its current reader. Su
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
-### Ordering across stdout handles
-Version boundary: unversioned, documented as of 2026-07-17
+## Copying, buffering, and flushing
 
-Writes through multiple `tokio::io::stdout()` handles can appear out of order.
+### Reading during async copies
+Version boundary: Changed in 1.39.0
 
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+`tokio::io::copy` and `copy_bidirectional` can read more input while a write is in progress.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
+
+### Vectored `write_buf` calls
+Version boundary: Changed in 1.50.0
+
+A single `AsyncWriteExt::write_buf` call can now write multiple chunks from a buffer using vectored I/O.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Positive I/O buffer sizes
+Version boundary: Changed in 1.54.0
+
+`File::set_max_buf_size` and `copy_bidirectional_with_sizes` reject zero buffer sizes. Creating a `BufReader`, `BufStream`, or in-memory pipe with zero capacity panics.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
 ### Cooperative buffered copying and flushing
 Version boundary: Changed in 1.54.0
@@ -86,9 +81,46 @@ Tokio's line reading preserves a partial line when an I/O error interrupts the r
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-## Files and buffer limits
+### `BufWriter` seek recovery
+Version boundary: Changed in 1.55.0
 
-See also [Positive I/O buffer sizes](../SKILL.md#positive-io-buffer-sizes).
+`BufWriter` clears its pending seek state after a flush or pre-seek error, so a later seek can start fresh.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## In-memory streams
+
+### One-way in-memory I/O
+Version boundary: Added in 1.40.0
+
+`tokio::io::SimplexStream` provides a one-way in-memory stream between a writer and a reader.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
+
+### One-way in-memory I/O moves to `tokio-util`
+Version boundary: Deprecated in 1.55.0
+
+`tokio::io::simplex` is deprecated in favor of `tokio_util::io::simplex::new`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Standard streams
+
+### Ordering across stdout handles
+Version boundary: unversioned, documented as of 2026-07-17
+
+Writes through multiple `tokio::io::stdout()` handles can appear out of order.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+
+### Standard output and error flush on shutdown
+Version boundary: Changed in 1.55.0
+
+`AsyncWriteExt::shutdown()` on `tokio::io::Stdout` or `tokio::io::Stderr` flushes pending writes.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Files
 
 ### File read buffer limit
 Version boundary: Changed in 1.25.0
@@ -132,28 +164,10 @@ Version boundary: Added in 1.54.0
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-## Descriptor registration and readiness
+### File operations wait for pending I/O
+Version boundary: Changed in 1.55.0
 
-See also [AsyncFd registration](../SKILL.md#asyncfd-registration).
-
-### Immediate `AsyncFd` I/O attempts
-Version boundary: Added in 1.42.0
-
-`AsyncFd::try_io` and `AsyncFd::try_io_mut` attempt I/O directly through the registered descriptor, with shared or mutable access to the wrapped object, respectively.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-### Write readiness after short writes on ESP32
-Version boundary: Changed in 1.50.0
-
-Tokio corrects write readiness reporting on ESP32 when a write accepts fewer bytes than requested.
-
-Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.50.0>
-
-### Borrowed AIO registration
-Version boundary: Added in 1.52.0
-
-`AioSource::register_borrowed` supports I/O-safe registration with a borrowed file descriptor.
+`File::metadata` and `File::set_permissions` now wait for in-flight operations on the file handle. Tokio also waits for in-flight operations before reporting a saved write error.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
@@ -221,3 +235,33 @@ Version boundary: Changed in 1.54.0
 With unstable `io_uring` filesystem support enabled, Tokio falls back when the runtime has no I/O driver.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
+
+## Descriptor registration and readiness
+
+### Immediate `AsyncFd` I/O attempts
+Version boundary: Added in 1.42.0
+
+`AsyncFd::try_io` and `AsyncFd::try_io_mut` attempt I/O directly through the registered descriptor, with shared or mutable access to the wrapped object, respectively.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Write readiness after short writes on ESP32
+Version boundary: Changed in 1.50.0
+
+Tokio corrects write readiness reporting on ESP32 when a write accepts fewer bytes than requested.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.50.0>
+
+### Borrowed AIO registration
+Version boundary: Added in 1.52.0
+
+`AioSource::register_borrowed` supports I/O-safe registration with a borrowed file descriptor.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### AsyncFd registration
+Version boundary: Deprecated in 1.51.6 and 1.53.3
+
+Tokio adds `AsyncFd::register` and `AsyncFd::register_with_interest` and deprecates `AsyncFd::new`, `AsyncFd::with_interest`, `AsyncFd::try_new`, and `AsyncFd::try_with_interest`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.51.6>, <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.3>

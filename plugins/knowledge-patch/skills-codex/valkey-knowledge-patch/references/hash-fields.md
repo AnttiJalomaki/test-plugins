@@ -1,6 +1,6 @@
 # Hash fields and expiration
 
-## Field expiration and updates
+## Field expiration and conditional writes
 
 ### Set and inspect individual hash-field TTLs
 Version boundary: Added in 9.0.0
@@ -23,13 +23,6 @@ Source: <https://valkey.io/blog/hash-fields-expiration>
 Version boundary: Added in 9.0.0
 
 `HSETEX` can set field values and their TTLs in one call, and `HGETEX` can read fields and refresh their TTLs in one call. In GLIDE, pass `expiry=ExpirySet(ExpiryType.MILLSEC, 60_000)` to `hsetex` with a mapping of fields to values or to `hgetex` with the fields to read to give them a 60-second TTL.
-
-Source: <https://valkey.io/blog/hash-fields-expiration>
-
-### Expired-field removal timing
-Version boundary: Added in 9.0.0
-
-Valkey removes expired hash fields through its background expiration job. A read such as `HGET` can still return a field after its TTL elapses, until the job removes it.
 
 Source: <https://valkey.io/blog/hash-fields-expiration>
 
@@ -60,6 +53,13 @@ When the requested expiration is in the past, `HEXPIRE` deletes fields only when
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
 
+### Expired-field removal timing
+Version boundary: Added in 9.0.0
+
+Valkey removes expired hash fields through its background expiration job. A read such as `HGET` can still return a field after its TTL elapses, until the job removes it.
+
+Source: <https://valkey.io/blog/hash-fields-expiration>
+
 ### Required FIELDS keyword for hash expiration commands
 Version boundary: Changed in 9.0.6 and 9.1.2
 
@@ -78,7 +78,7 @@ Version boundary: Changed in 9.0.7 and 9.1.3
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
-## Field retrieval and deletion
+## Reading and deleting fields
 
 ### HRANDFIELD with no available field
 Version boundary: Changed in 9.0.2
@@ -106,7 +106,7 @@ Version boundary: Changed in 9.1.1
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
 
-## Field TTLs in loading and replication
+## Field expiration during loading, replication, and copying
 
 ### Hash-field TTLs during import and loading
 Version boundary: Changed in 9.0.2
@@ -129,7 +129,7 @@ Version boundary: Changed in 9.0.7 and 9.1.3
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
-## Path Hash commands
+## Paths
 
 ### Path Hash
 Version boundary: Added in 9.2.0

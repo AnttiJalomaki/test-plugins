@@ -1,16 +1,16 @@
 ---
 name: redis-knowledge-patch
-description: Redis Open Source version-specific guidance for upgrades, access control, operations, data structures, Search, JSON, and time series.
+description: Use when working with Redis Open Source 8.x release changes, including upgrades, security, access control, data structures, clustering, Search, JSON, and time series.
 ---
 
 # Redis Open Source
 
-## Reference index
+## References
 
+- [Security, Upgrades, and Access Control](references/security-and-upgrades.md)
 - [Data Structures and Commands](references/data-structures-and-commands.md)
 - [Operations, Cluster, and Modules](references/operations-cluster-and-modules.md)
 - [Search, JSON, and Time Series](references/search-json-and-timeseries.md)
-- [Security, Upgrades, and Access Control](references/security-and-upgrades.md)
 
 ## Breaking changes and security updates
 
@@ -21,13 +21,10 @@ description: Redis Open Source version-specific guidance for upgrades, access co
 
 ## Common workflows
 
-- [Full-component startup and upgrade paths](references/security-and-upgrades.md#full-component-startup-and-upgrade-paths)
-- [Streams](references/data-structures-and-commands.md#streams)
-- [Cluster migration and metrics](references/operations-cluster-and-modules.md#cluster-migration-and-metrics)
-- [Multi-part AOF backup and restore](references/operations-cluster-and-modules.md#multi-part-aof-backup-and-restore)
-- [Memory and hot keys](references/operations-cluster-and-modules.md#memory-and-hot-keys)
-- [TLS client certificate authentication](references/security-and-upgrades.md#tls-client-certificate-authentication)
-- [Server-to-server TLS authentication](references/security-and-upgrades.md#server-to-server-tls-authentication)
-- [Search indexes and queries](references/search-json-and-timeseries.md#search-indexes-and-queries)
-- [Hybrid search](references/search-json-and-timeseries.md#hybrid-search)
-- [Time series](references/search-json-and-timeseries.md#time-series)
+- [Start Redis with all components and check upgrade paths](references/security-and-upgrades.md#full-component-startup-and-upgrade-paths)
+- [Produce stream entries and trim streams](references/data-structures-and-commands.md#stream-production-and-retention)
+- [Read, claim, and release stream entries](references/data-structures-and-commands.md#stream-consumption)
+- [Run and profile hybrid queries](references/search-json-and-timeseries.md#hybrid-search)
+- [Query time-series data](references/search-json-and-timeseries.md#time-series)
+- [Migrate cluster slots and view slot metrics](references/operations-cluster-and-modules.md#slot-migration-and-metrics)
+- [Back up and restore using multi-part AOF](references/operations-cluster-and-modules.md#multi-part-aof-backup-and-restore)

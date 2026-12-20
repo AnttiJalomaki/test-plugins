@@ -1,104 +1,11 @@
 # Packaging, publishing, and registries
 
-## Package selection and verification
-
-### File changes during package verification
-Version boundary: Changed in 1.35
-
-During verification, `cargo package` checks the contents of every file in the package for changes, including changes that leave modification times intact.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Version-control metadata in dirty package archives
-Version boundary: Changed in 1.81.0
-
-When Cargo generates `.cargo_vcs_info.json` during packaging, it includes the file in the archive even with `--allow-dirty`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+## Package selection and workspace publishing
 
 ### Explicit package selection during packaging
 Version boundary: Changed in 1.83.0
 
 With `cargo package --package`, Cargo packages only the named packages. Include the package in the working directory in the selection if you want its archive too.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Version-control checks for external package files
-Version boundary: Changed in 1.85.0
-
-`cargo package` checks the version-control status of files named by `package.readme` and `package.license-file` even when those paths point outside the package root.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Version-control checks for external symlinks
-Version boundary: Changed in 1.86.0
-
-`cargo package` now checks the version-control status of symlinks that point outside the current package root.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Skipping lockfile verification during packaging
-Version boundary: Added in 1.87.0
-
-Run `cargo package --exclude-lockfile` to skip verification of an existing lockfile.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### JSON package file listings
-Version boundary: Added in 1.87.0
-
-The unstable `cargo package --message-format` option lets you get the `--list` file listing as JSON. Run `cargo +nightly package -Z unstable-options --list --message-format=json`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Git status errors during packaging
-Version boundary: Changed in 1.88.0
-
-`cargo package` now treats an error running its Git dirtiness check as nonfatal.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Target directory for package verification
-Version boundary: Changed in 1.91.0
-
-`cargo package` now always uses the workspace’s target directory for its verification build.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Registry verification when listing package files
-Version boundary: Changed in 1.94.0
-
-`cargo package --list` now skips registry verification while listing the files that would be packaged.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Dirty files when packaging from a workspace member
-Version boundary: Changed in 1.94.0
-
-`cargo package` now detects dirty files when run from a workspace member directory.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Git submodules in package archives
-Version boundary: unversioned, documented as of 2026-12-20
-
-`cargo package` and `cargo publish` can include a Git submodule through a symbolic link. `cargo publish` checks Git submodules for uncommitted changes.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-## Workspace publishing and development dependencies
-
-### Workspace resolver in published packages
-Version boundary: Changed in 1.64.0
-
-Cargo includes the workspace’s resolver setting in published packages so they use the same resolver when built outside the workspace.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Publishing with versionless development dependencies
-Version boundary: unversioned, documented as of 2026-12-20
-
-`cargo publish` accepts development dependencies without a `version` key. Cargo strips Git and path-only development dependencies without a version from the manifest before uploading the package.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -144,7 +51,109 @@ On stable Cargo, `cargo publish --workspace` or `cargo publish -p foo -p bar` ca
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Published crate archives
+## File listings and verification
+
+### File changes during package verification
+Version boundary: Changed in 1.35
+
+During verification, `cargo package` checks the contents of every file in the package for changes, including changes that leave modification times intact.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Skipping lockfile verification during packaging
+Version boundary: Added in 1.87.0
+
+Run `cargo package --exclude-lockfile` to skip verification of an existing lockfile.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### JSON package file listings
+Version boundary: Added in 1.87.0
+
+The unstable `cargo package --message-format` option lets you get the `--list` file listing as JSON. Run `cargo +nightly package -Z unstable-options --list --message-format=json`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Target directory for package verification
+Version boundary: Changed in 1.91.0
+
+`cargo package` now always uses the workspace’s target directory for its verification build.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Registry verification when listing package files
+Version boundary: Changed in 1.94.0
+
+`cargo package --list` now skips registry verification while listing the files that would be packaged.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Version-control checks and archive contents
+
+### Git submodules in package archives
+Version boundary: unversioned, documented as of 2026-12-20
+
+`cargo package` and `cargo publish` can include a Git submodule through a symbolic link. `cargo publish` checks Git submodules for uncommitted changes.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Version-control metadata in dirty package archives
+Version boundary: Changed in 1.81.0
+
+When Cargo generates `.cargo_vcs_info.json` during packaging, it includes the file in the archive even with `--allow-dirty`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Version-control checks for external package files
+Version boundary: Changed in 1.85.0
+
+`cargo package` checks the version-control status of files named by `package.readme` and `package.license-file` even when those paths point outside the package root.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Version-control checks for external symlinks
+Version boundary: Changed in 1.86.0
+
+`cargo package` now checks the version-control status of symlinks that point outside the current package root.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Git status errors during packaging
+Version boundary: Changed in 1.88.0
+
+`cargo package` now treats an error running its Git dirtiness check as nonfatal.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Dirty files when packaging from a workspace member
+Version boundary: Changed in 1.94.0
+
+`cargo package` now detects dirty files when run from a workspace member directory.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Workspace resolver in published packages
+Version boundary: Changed in 1.64.0
+
+Cargo includes the workspace’s resolver setting in published packages so they use the same resolver when built outside the workspace.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Publishing with versionless development dependencies
+Version boundary: unversioned, documented as of 2026-12-20
+
+`cargo publish` accepts development dependencies without a `version` key. Cargo strips Git and path-only development dependencies without a version from the manifest before uploading the package.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Versionless local packages
+Version boundary: Changed in 1.75.0
+
+A manifest may omit `package.version`, in which case Cargo uses `0.0.0`. Publishing still requires an explicit `package.version`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Publishing options and crate archives
 
 ### Published crate archives with `build.build-dir`
 Version boundary: Changed in 1.91.0
@@ -157,6 +166,94 @@ Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 Version boundary: Changed in 1.93.0
 
 `cargo publish` now treats `.crate` tarballs as intermediate artifacts even when `build.build-dir` is unset.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### `cargo publish --token`
+Version boundary: Deprecated in 1.92.0
+
+The `--token` option for `cargo publish` is soft-deprecated and remains available.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Registry publish request content type
+Version boundary: Changed in 1.96.0
+
+`cargo publish` now sends the `Content-Type: application/octet-stream` header with registry API requests.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Registry indexes and API access
+
+### Registry API calls with source replacement
+Version boundary: Changed in 1.66.0
+
+When the crates.io source is replaced, registry API operations require an explicit `--registry <NAME>`, as in `cargo search serde --registry crates-io`. Cargo disallows publishing to the replacement with the crates.io token (`registry.token`), and the source’s `replace-with` may name an alternative registry defined in `[registries]`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Registry names sharing an index URL
+Version boundary: Changed in 1.67.0
+
+Cargo rejects a configuration that defines multiple registries with the same index URL.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Registries without API access
+Version boundary: unversioned, documented as of 2026-12-20
+
+A registry may omit the `api` key in its index's `config.json` to indicate that it provides no API access.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Registry index package type
+Version boundary: Added in 1.90.0
+
+`cargo-util-schemas` exposes `IndexPackage`, the type that describes a package in a registry index.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Optional registry index fields
+Version boundary: Changed in 1.84.0
+
+Registries may omit empty or default-valued fields in the index metadata JSON. Crates.io continues to emit them for backward compatibility.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Retry delays for registry rate limits
+Version boundary: Changed in 1.89.0
+
+When a registry responds with HTTP 429, Cargo honors the `Retry-After` header.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Stable publication timestamps in registry indexes
+Version boundary: Changed in 1.94.0
+
+The registry index field `pubtime` is now stable and records when a crate version was published. It can still be absent because crates.io will backfill it gradually as packages publish new versions.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Registry API base URL
+Version boundary: unversioned, documented as of 2026-07-09
+
+The `api` URL in a registry index’s `config.json` should omit the trailing slash.
+
+```json
+{"api": "https://registry.example.com"}
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Git dependencies with alternate registries
+Version boundary: Added in 1.96.0
+
+A dependency can combine `git` and an alternate `registry` in one manifest entry. Cargo can use the Git source during development and the named registry for the published dependency.
+
+```toml
+[dependencies]
+widget = { version = "1.2", git = "https://example.com/widget.git", registry = "my-registry" }
+```
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -204,64 +301,46 @@ Version boundary: Changed in 1.94.0
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Registry indexes and API operations
+## Installing and uninstalling packages
 
-### Registry API calls with source replacement
-Version boundary: Changed in 1.66.0
+### Uninstalling the current package
+Version boundary: Changed in 1.30.0
 
-When the crates.io source is replaced, registry API operations require an explicit `--registry <NAME>`, as in `cargo search serde --registry crates-io`. Cargo disallows publishing to the replacement with the crates.io token (`registry.token`), and the source’s `replace-with` may name an alternative registry defined in `[registries]`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Registry names sharing an index URL
-Version boundary: Changed in 1.67.0
-
-Cargo rejects a configuration that defines multiple registries with the same index URL.
+Run `cargo uninstall` from within a package to uninstall it without passing its name.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Registries without API access
+### Configuration for local installations
+Version boundary: Changed in 1.35
+
+`cargo install --path ./tool` loads `./tool/.cargo/config` from the directory being installed.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Locked installation without a lockfile
+Version boundary: Changed in 1.51.0
+
+`cargo install --locked` warns when it cannot find `Cargo.lock`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Obsolete binaries during installation upgrades
 Version boundary: unversioned, documented as of 2026-12-20
 
-A registry may omit the `api` key in its index's `config.json` to indicate that it provides no API access.
+When `cargo install` replaces an older package version, it deletes previously installed binaries that the new version no longer provides.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Optional registry index fields
-Version boundary: Changed in 1.84.0
+### Relative installation roots without a trailing slash
+Version boundary: Deprecated in 1.93.0
 
-Registries may omit empty or default-valued fields in the index metadata JSON. Crates.io continues to emit them for backward compatibility.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Registry index package type
-Version boundary: Added in 1.90.0
-
-`cargo-util-schemas` exposes `IndexPackage`, the type that describes a package in a registry index.
+A relative `install.root` path without a trailing slash still resolves from the current working directory and now triggers a deprecation warning. Cargo will resolve this case relative to the configuration file in a future release.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Stable publication timestamps in registry indexes
-Version boundary: Changed in 1.94.0
-
-The registry index field `pubtime` is now stable and records when a crate version was published. It can still be absent because crates.io will backfill it gradually as packages publish new versions.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Registry publish request content type
+### Installation with a non-default toolchain
 Version boundary: Changed in 1.96.0
 
-`cargo publish` now sends the `Content-Type: application/octet-stream` header with registry API requests.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Registry API base URL
-Version boundary: unversioned, documented as of 2026-07-09
-
-The `api` URL in a registry index’s `config.json` should omit the trailing slash.
-
-```json
-{"api": "https://registry.example.com"}
-```
+`cargo install` now warns when it runs with a non-default toolchain.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

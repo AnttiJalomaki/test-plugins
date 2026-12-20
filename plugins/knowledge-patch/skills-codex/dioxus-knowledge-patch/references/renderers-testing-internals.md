@@ -1,13 +1,101 @@
 # Renderers, Testing, Hot-Patching, and Internals
 
-- [Implement a renderer or work with the VirtualDOM](#implement-a-renderer-or-work-with-the-virtualdom)
-- [Dioxus Native](#dioxus-native)
-- [LiveView](#liveview)
-- [Rust hot-patching and RSX hot reloading](#rust-hot-patching-and-rsx-hot-reloading)
-- [Split WASM code](#split-wasm-code)
-- [Test components, hooks, and framework changes](#test-components-hooks-and-framework-changes)
+## Dioxus Native renderers
 
-## Implement a renderer or work with the VirtualDOM
+### Dioxus Native rendering
+Version boundary: Added in 0.7.0
+
+Dioxus Native renders HTML and CSS through Blitz and WGPU without a webview, with support for accessibility, events, and asset loading. Blitz is a work in progress with partial CSS support and limitations on pages that depend on JavaScript.
+
+Source: <https://dioxuslabs.com/blog/release-070#dioxus-native-and-blitz>
+
+### Dioxus Native without networking
+Version boundary: Changed in 0.7.1
+
+Dioxus Native can run with its `net` Cargo feature disabled.
+
+Source: dioxus-0.7.1.md
+
+### Dioxus Native prelude
+Version boundary: Added in 0.7.3
+
+Dioxus Native exposes a prelude through `use dioxus_native::prelude::*;`.
+
+Source: dioxus-0.7.3.md
+
+### Custom elements in Dioxus Native
+Version boundary: Added in 0.8.0-alpha.0
+
+Dioxus Native adds support for custom elements.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+### Synthetic clicks in the native DOM
+Version boundary: Added in 0.8.0-alpha.1
+
+The native DOM can generate synthetic click events.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+### Embedding Dioxus with the experimental WGPU renderer
+Version boundary: unversioned, documented as of 2026-07-31
+
+The crate docs list embedding Dioxus in Bevy or WGPU applications and running on embedded Linux among the uses of the experimental WGPU renderer.
+
+Source: <https://docs.rs/dioxus/0.8.0-alpha.1/dioxus/>
+
+> **Prerelease (`dioxus-0.8.0-alpha.1-docs`):** This guidance may change before stable release.
+
+### HTML attribute handling in Native
+Version boundary: Changed in 0.8.0-alpha.2
+
+HTML attributes default to the empty namespace. Dioxus Native removes falsy boolean attributes such as `disabled: false`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+### Native document access during rendering
+Version boundary: Changed in 0.8.0-alpha.3
+
+Dioxus Native applies document mutations after the VirtualDOM runs, so code running during a render sees the pre-render document. `NodeHandle` methods such as `set_focus`, `scroll_to`, and `get_client_rect` can be called from tasks, effects, and component bodies during a render without a double-borrow panic.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+### HTML builders in the Native prelude
+Version boundary: Changed in 0.8.0-alpha.3
+
+`use dioxus_native::prelude::*;` now brings `html` and the element prelude into scope, supplying the names `rsx!` needs.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+### Native pointer IDs
+Version boundary: Changed in 0.8.0-alpha.4
+
+`BlitzPointerId` is now a struct containing a `PointerKind`, and pen pointers have their own IDs.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+### Resize events in Dioxus Native
+Version boundary: Added in 0.8.0-alpha.4
+
+Dioxus Native now supports the `onresize` element event.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+## Custom renderers and the VirtualDOM
 
 ### Document and history integration for renderers
 Version boundary: Added in 0.6
@@ -16,34 +104,12 @@ A renderer can implement the `Document` trait from `dioxus-document` to support 
 
 Source: <https://dioxuslabs.com/blog/release-060#smaller-changes>
 
-### No-platform warning in third-party renderer builds
-Version boundary: unversioned, documented as of 2024-12-09
-
-When no renderer is enabled in the `dioxus` crate, enable its `third-party-renderer` Cargo feature to suppress the warning about having no active platform.
-
-```toml
-[dependencies]
-dioxus = { version = "0.6", default-features = false, features = ["third-party-renderer"] }
-```
-
-Source: <https://docs.rs/dioxus/0.6/dioxus/#dioxus-crate-features>
-
 ### Const serialization format
 Version boundary: Changed in 0.7.3
 
 Dioxus's const serializer now encodes data as CBOR.
 
 Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.3>
-
-### Attribute mutations in custom renderers
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.3
-
-Update `WriteMutations::set_attribute` implementations to accept `BorrowedAttributeValue<'_>` in place of `&AttributeValue`. The `Text` variant borrows a `&str`, and the `Listener` variant is absent from the borrowed type.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
 
 ### Owned callbacks in custom renderers
 Version boundary: Changed in 0.7
@@ -55,6 +121,15 @@ impl ::dioxus_core::prelude::SuperInto<::dioxus_core::ListenerCallback<$data>, _
 ```
 
 Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
+
+### Attribute mutations in custom renderers
+Version boundary: Changed in 0.8.0-alpha.3
+
+Update `WriteMutations::set_attribute` implementations to accept `BorrowedAttributeValue<'_>` in place of `&AttributeValue`. The `Text` variant borrows a `&str`, and the `Listener` variant is absent from the borrowed type.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
 ### Scope ID of the app component
 Version boundary: unversioned, documented as of 2026-12-20
@@ -91,124 +166,7 @@ A `VirtualDom` must stay on its original thread. In handlers that require `Send`
 
 Source: dioxus-docsite-0.7-guides.md
 
-## Dioxus Native
-
-### Dioxus Native rendering
-Version boundary: Added in 0.7.0
-
-Dioxus Native renders HTML and CSS through Blitz and WGPU without a webview, with support for accessibility, events, and asset loading. Blitz is a work in progress with partial CSS support and limitations on pages that depend on JavaScript.
-
-Source: <https://dioxuslabs.com/blog/release-070#dioxus-native-and-blitz>
-
-### Dioxus Native without networking
-Version boundary: Changed in 0.7.1
-
-Dioxus Native can run with its `net` Cargo feature disabled.
-
-Source: dioxus-0.7.1.md
-
-### Dioxus Native on the iOS Simulator
-Version boundary: Changed in 0.7.1
-
-Dioxus Native apps can run on the iOS Simulator.
-
-Source: dioxus-0.7.1.md
-
-### Dioxus Native prelude
-Version boundary: Added in 0.7.3
-
-Dioxus Native exposes a prelude through `use dioxus_native::prelude::*;`.
-
-Source: dioxus-0.7.3.md
-
-### Custom elements in Dioxus Native
-
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
-Version boundary: Added in 0.8.0-alpha.0
-
-Dioxus Native adds support for custom elements.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
-
-### Synthetic clicks in the native DOM
-
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
-
-Version boundary: Added in 0.8.0-alpha.1
-
-The native DOM can generate synthetic click events.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
-
-### Embedding Dioxus with the experimental WGPU renderer
-
-> **Prerelease (`dioxus-0.8.0-alpha.1-docs`):** This guidance may change before stable release.
-
-Version boundary: unversioned, documented as of 2026-07-31
-
-The crate docs list embedding Dioxus in Bevy or WGPU applications and running on embedded Linux among the uses of the experimental WGPU renderer.
-
-Source: <https://docs.rs/dioxus/0.8.0-alpha.1/dioxus/>
-
-### HTML attribute handling in Native
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.2
-
-HTML attributes default to the empty namespace. Dioxus Native removes falsy boolean attributes such as `disabled: false`.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
-
-### Native document access during rendering
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.3
-
-Dioxus Native applies document mutations after the VirtualDOM runs, so code running during a render sees the pre-render document. `NodeHandle` methods such as `set_focus`, `scroll_to`, and `get_client_rect` can be called from tasks, effects, and component bodies during a render without a double-borrow panic.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
-
-### HTML builders in the Native prelude
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.3
-
-`use dioxus_native::prelude::*;` now brings `html` and the element prelude into scope, supplying the names `rsx!` needs.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
-
-### Native pointer IDs
-
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.4
-
-`BlitzPointerId` is now a struct containing a `PointerKind`, and pen pointers have their own IDs.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
-
-### Resize events in Dioxus Native
-
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Version boundary: Added in 0.8.0-alpha.4
-
-Dioxus Native now supports the `onresize` element event.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
-
-## LiveView
-
-### LiveView router support
-Version boundary: Added in 0.5
-
-The Dioxus router works out of the box in LiveView apps.
-
-Source: <https://dioxuslabs.com/blog/release-050>
+## LiveView and TUI renderers
 
 ### Hosting a VirtualDOM for each LiveView connection
 Version boundary: unversioned, documented as of 2026-12-20
@@ -224,12 +182,12 @@ LiveView remains supported. Development has been deprioritized in favor of Fulls
 
 Source: dioxus-docsite-0.7-beyond.md
 
-### LiveView browser history
+### TUI renderer deprecation
 Version boundary: unversioned, documented as of 2026-12-20
 
-The Dioxus router does not integrate with browser history when using the LiveView renderer.
+The TUI renderer is deprecated and may be revisited once Blitz is more stable.
 
-Source: dioxus-docsite-0.7-guides-platforms.md
+Source: dioxus-docsite-0.7-beyond.md
 
 ### Client-side event handlers in LiveView
 Version boundary: unversioned, documented as of 2026-12-20
@@ -244,7 +202,7 @@ rsx! {
 
 Source: dioxus-docsite-0.7-guides-platforms.md
 
-## Rust hot-patching and RSX hot reloading
+## Hot reloading and Rust hot-patching
 
 ### Hot-reloading nested RSX and component props
 Version boundary: Changed in 0.6
@@ -281,6 +239,13 @@ Rust hot-patching works in Cargo workspace builds.
 
 Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.4>
 
+### Launch timing for native targets
+Version boundary: Changed in 0.7.4
+
+The CLI waits for a native target to finish building before opening it. It retries TCP connections during server startup to avoid showing the loading page.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.4>
+
 ### Linux linker search paths during hot-patching
 Version boundary: Changed in 0.7.5
 
@@ -296,24 +261,13 @@ The crate documentation shows `dx serve --hotpatch` for experimental Rust hot-pa
 Source: <https://docs.rs/dioxus/0.7.9/dioxus/>
 
 ### Rust hot-patching default
-
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
 Version boundary: Changed in 0.8.0-alpha.0
 
 `dx serve` now enables Rust hot-patching by default.
 
 Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
 
-### WebAssembly hot-patching with C dependencies
-
 > **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.0
-
-WebAssembly hot-patching now works with C dependencies.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
 
 ### Rust hot-patching with different binary and package names
 Version boundary: Changed in 0.7.10
@@ -321,26 +275,6 @@ Version boundary: Changed in 0.7.10
 Rust hot-patching now works when a binary target's crate name differs from its Cargo package name.
 
 Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.10>
-
-### WASM hot-patching in beta Linux builds
-
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.1
-
-WASM hot-patching works in beta Linux builds that use the new v0 symbol mangling.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
-
-### WebAssembly hot-patching with newer wasm-bindgen
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.2
-
-WebAssembly hot-patching works with wasm-bindgen 0.2.128 and newer.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
 
 ### Thread-local state during Rust hot-patching
 Version boundary: unversioned, documented as of 2026-12-20
@@ -356,7 +290,14 @@ Experimental Rust hot-patching tracks edits only in the application's top-level 
 
 Source: dioxus-docsite-0.7-essentials-ui.md
 
-## Split WASM code
+### Running without hot reload
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `dx run` to run the project with hot reload disabled.
+
+Source: dioxus-docsite-0.7-tutorial.md
+
+## WebAssembly splitting and hot-patching
 
 ### Route-level WASM splitting
 Version boundary: Added in 0.7.0
@@ -375,6 +316,40 @@ enum Route {
 
 Source: <https://dioxuslabs.com/blog/release-070#wasm-bundle-splitting-and-lazy-loading>
 
+### WebAssembly optimization on Windows ARM64
+Version boundary: Added in 0.7.5
+
+The Dioxus CLI supports running `wasm_opt` on AArch64 Windows hosts.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.5>
+
+### WebAssembly hot-patching with C dependencies
+Version boundary: Changed in 0.8.0-alpha.0
+
+WebAssembly hot-patching now works with C dependencies.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+### WASM hot-patching in beta Linux builds
+Version boundary: Changed in 0.8.0-alpha.1
+
+WASM hot-patching works in beta Linux builds that use the new v0 symbol mangling.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+### WebAssembly hot-patching with newer wasm-bindgen
+Version boundary: Changed in 0.8.0-alpha.2
+
+WebAssembly hot-patching works with wasm-bindgen 0.2.128 and newer.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
 ### Splitting individual WASM functions
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -389,7 +364,14 @@ async fn report_title() -> String {
 
 Source: 10-WASM-SPLIT.md
 
-## Test components, hooks, and framework changes
+### WebAssembly hot-patching with v0 symbol mangling
+Version boundary: Changed in 0.7.12
+
+`dx` fixes the `table index is out of bounds` error when hot-patching WebAssembly built with v0 symbol mangling.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases>
+
+## Testing apps and contributing to Dioxus
 
 ### Workspace checks for Dioxus contributions
 Version boundary: unversioned, documented as of 2026-12-20

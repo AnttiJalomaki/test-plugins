@@ -1,6 +1,6 @@
 # Activity and Effect Events
 
-## Hidden content and server rendering
+## Hidden Activity boundaries
 
 ### Activity pre-renders hidden content
 Version boundary: Added in 19.2
@@ -53,18 +53,11 @@ In development, Strict Mode invokes Effects twice during hydration and after Fas
 
 Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-## Transitions and `use()`
+## Transition scheduling
 
 ### Independent transitions
 Version boundary: Changed in 19.3.0
 
 React renders transitions independently, so a slow transition no longer blocks unrelated transitions from rendering.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-### Development warning for conditional `use()`
-Version boundary: Added in 19.3.0
-
-React warns in development when a component appears to have been unblocked because it called `use()` conditionally.
 
 Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>

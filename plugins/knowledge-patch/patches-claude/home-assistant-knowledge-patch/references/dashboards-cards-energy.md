@@ -1,13 +1,11 @@
 # Dashboards, Cards, and Energy
 
-- [Dashboard setup and layout](#dashboard-setup-and-layout)
-- [Cards badges and charts](#cards-badges-and-charts)
-- [Energy and water](#energy-and-water)
-- [Activity and History](#activity-and-history)
-- [Automation traces](automations-templates-assist.md#automation-and-script-editing)
-- [Custom dashboard strategies](custom-integration-development.md#custom-dashboard-strategy-registration)
+- [Build layouts and navigate dashboards](#build-layouts-and-navigate-dashboards)
+- [Configure cards and badges](#configure-cards-and-badges)
+- [Monitor energy, power, water, and statistics](#monitor-energy-power-water-and-statistics)
+- [Inspect activity and history](#inspect-activity-and-history)
 
-## Dashboard setup and layout
+## Build layouts and navigate dashboards
 
 ### Dashboard background image controls
 Version boundary: Added in 2025.1
@@ -30,6 +28,13 @@ In **Settings > Dashboards > Add Dashboard**, choose **Areas (experimental)** to
 
 Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
 
+### Entity picker context and entity IDs
+Version boundary: Changed in 2025.5
+
+Entity pickers show device and area names, use them in search, and hide entity IDs by default. To show the IDs, enable **Display entity IDs in picker** in your user settings.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
 ### Dashboard header badge overflow
 Version boundary: Added in 2025.5
 
@@ -44,6 +49,13 @@ The experimental dashboard puts scripts, automations, and scenes in **Actions**,
 
 Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
+### Sidebar preferences across devices
+Version boundary: Changed in 2025.6
+
+Sidebar item order and visibility are saved to your user profile and follow you across devices. The customization dialog lets you drag items into order and toggle visibility with the eye icon.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
 ### Media player grouping from a dashboard
 Version boundary: Added in 2025.6
 
@@ -51,12 +63,26 @@ Use the media player card to join or leave a group when the media players suppor
 
 Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
+### Area card controls and layout
+Version boundary: Changed in 2025.7
+
+Existing Area cards need their controls reconfigured. In a Sections view, use the compact icon-and-name layout or a detailed layout with a camera feed and reorderable controls, which now support covers.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
 ### Experimental Areas dashboard overview
 Version boundary: Changed in 2025.7
 
 The experimental dashboard's overview now uses Area cards to control main devices by room and open each area's detailed view. The overview may change and may not always work as intended.
 
 Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Areas dashboard card visuals
+Version boundary: Added in 2025.8
+
+In the Areas dashboard editor, choose whether an area card shows the first camera in the area, the area's image, or its icon.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
 ### Experimental Home dashboard
 Version boundary: Added in 2025.9
@@ -92,6 +118,13 @@ A dashboard background can use an image from any integration that provides image
 
 Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
+### Search across data table columns
+Version boundary: Changed in 2025.11
+
+A single search in a data table can match across multiple columns.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
 ### System and user dashboard defaults
 Version boundary: Changed in 2025.12
 
@@ -103,6 +136,13 @@ Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 Version boundary: Changed in 2025.12
 
 Home is now a built-in dashboard listed in dashboard settings and remains hidden by default, and its migration may require re-adding favorites. Existing Areas dashboards continue to work, but you can no longer create them.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Floor and area ordering
+Version boundary: Added in 2025.12
+
+Use **Reorder floors and areas** under **Settings** > **Areas, labels & zones** to drag floors and areas into the desired order. The order applies immediately across built-in dashboards that show them.
 
 Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
@@ -141,6 +181,27 @@ Add newly discovered devices from **For You**, or use the prompts on **Devices**
 
 Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
+### Quick search
+Version boundary: Changed in 2026.2
+
+Open Quick search with `⌘+K` on macOS or `Ctrl+K` on Windows and Linux, or assign it to a gesture on mobile. Search across Navigate, Commands, Entities, Devices, and Areas, or open directly with the Entities, Devices, or Commands filter selected using `e`, `d`, or `c`, respectively.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Developer tools location
+Version boundary: Changed in 2026.2
+
+Open **Developer tools** from **Settings**.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Sticky footer cards in Sections views
+Version boundary: Added in 2026.3
+
+Add a footer card to a Sections view to keep it at the bottom of the viewport.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
 ### Window covers on the Security dashboard
 Version boundary: Added in 2026.3
 
@@ -152,6 +213,24 @@ Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 Version boundary: Added in 2026.4
 
 Turn on **Background** in the section settings to choose a preset or custom hex color and set its opacity. Sections without a background automatically align with adjacent sections that have one on the same row.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Automatic card height and section spacing
+Version boundary: Changed in 2026.4
+
+The card layout editor offers **Auto height**, and Heading cards now use it by default, making headings between other cards about half a grid row tall while headings at the top of a section keep their existing layout. The default row gap between sections increased from 8 to 24 pixels, and you can restore the old spacing with this theme setting.
+
+```yaml
+ha-view-sections-row-gap: 8px
+```
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Network visualization search
+Version boundary: Added in 2026.4
+
+Use the search box in the ZHA, Z-Wave, or Bluetooth network graph to find a specific device.
 
 Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
@@ -169,6 +248,13 @@ With Logbook enabled, the built-in Security dashboard automatically shows a live
 
 Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
+### Entity-first dashboard card picker
+Version boundary: Changed in 2026.6
+
+The add-card dialog opens on **By entity** and shows live previews with your entity data after you select an entity. On mobile, entity and card selection are separate steps, and you can browse cards directly from **By card**.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
 ### Custom card suggestions
 Version boundary: Added in 2026.6
 
@@ -176,10 +262,66 @@ A custom card can opt in to entity-based suggestions by adding a `getEntitySugge
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
+### Device firmware column
+Version boundary: Added in 2026.6
+
+Enable the **Firmware** column from the Devices table options to see installed firmware versions. The column is hidden by default.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Label filters in configuration tables
+Version boundary: Added in 2026.6
+
+Filter the Helpers, Automations, Scenes, and Scripts tables by label.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Device, area, and label navigation
+Version boundary: Changed in 2026.6
+
+Device pages group related automations, scripts, and scenes in a **Related** card. Area pages link to tables and dashboards filtered to that area, and label navigation now includes scripts and scenes alongside automations.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Timestamp formats in card and badge editors
+Version boundary: Added in 2026.7
+
+For a timestamp entity on a Tile card, Entities card, or entity badge, choose **Time format** in the visual editor. Relative time has short and long styles.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Tools menu label
+Version boundary: Changed in 2026.8
+
+**Developer Tools** is now labeled **Tools**.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Entity ID ordering
+Version boundary: Added in 2026.8
+
+When renaming an entity ID in the UI, you can choose the order of its parts.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
 ### Dashboard card favorites
 Version boundary: Added in 2026.8
 
 In the card picker’s **By Card** tab, use a card’s corner star to pin it near the top. Select the star again to remove it from favorites.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Entity filters for device details
+Version boundary: Added in 2026.8
+
+Filter entities by their device’s manufacturer, model, or model ID.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Related items in search
+Version boundary: Changed in 2026.8.0
+
+A device or entity search can surface related groups, people associated with a person entity, and items that share a label or area.
 
 Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
@@ -211,7 +353,14 @@ Choose **Automatic section** to show one device's entities or to keep a section 
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
 
-## Cards badges and charts
+### Camera dialog playback
+Version boundary: Changed in 2026.12
+
+The camera player supports picture-in-picture for MJPEG, keeps the screen awake while the camera is open, and has zoom and pan. Select the stream badge to see whether the camera is using WebRTC, HLS, or MJPEG.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+## Configure cards and badges
 
 ### Logbook card targets
 Version boundary: Added in 2025.1
@@ -261,20 +410,6 @@ Version boundary: Added in 2025.4
 You can configure hold and double-tap actions on dashboard cards through the UI.
 
 Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
-
-### Area card controls and layout
-Version boundary: Changed in 2025.7
-
-Existing Area cards need their controls reconfigured. In a Sections view, use the compact icon-and-name layout or a detailed layout with a camera feed and reorderable controls, which now support covers.
-
-Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
-
-### Areas dashboard card visuals
-Version boundary: Added in 2025.8
-
-In the Areas dashboard editor, choose whether an area card shows the first camera in the area, the area's image, or its icon.
-
-Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
 ### Tile card trend chart
 Version boundary: Added in 2025.9
@@ -418,13 +553,6 @@ You can configure tap, hold, and double-tap actions on the dashboard Entity card
 
 Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
-### Sticky footer cards in Sections views
-Version boundary: Added in 2026.3
-
-Add a footer card to a Sections view to keep it at the bottom of the viewport.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
-
 ### Annual periods in statistics graphs
 Version boundary: Added in 2026.3
 
@@ -453,17 +581,6 @@ Tile and Light cards can show saved light colors and color temperatures as butto
 
 Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
 
-### Automatic card height and section spacing
-Version boundary: Changed in 2026.4
-
-The card layout editor offers **Auto height**, and Heading cards now use it by default, making headings between other cards about half a grid row tall while headings at the top of a section keep their existing layout. The default row gap between sections increased from 8 to 24 pixels, and you can restore the old spacing with this theme setting.
-
-```yaml
-ha-view-sections-row-gap: 8px
-```
-
-Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
-
 ### Shortcut card and badge
 Version boundary: Added in 2026.5
 
@@ -485,12 +602,12 @@ A card's state and numeric state visibility conditions can use **Current entity*
 
 Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-### Entity-first dashboard card picker
-Version boundary: Changed in 2026.6
+### Vacuum area cleaning from the more-info dialog
+Version boundary: Added in 2026.5
 
-The add-card dialog opens on **By entity** and shows live previews with your entity data after you select an entity. On mobile, entity and card selection are separate steps, and you can browse cards directly from **By card**.
+Open **Clean by area** in a compatible vacuum's more-info dialog to start cleaning one or more mapped Home Assistant areas. The dialog offers to set up the mapping when the vacuum has none.
 
-Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
 ### Tile weather forecasts
 Version boundary: Added in 2026.6
@@ -512,20 +629,6 @@ Version boundary: Added in 2026.6
 Choose a custom color per entity on the Statistics graph and History graph cards through the visual editor or YAML.
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
-
-### Timestamp formats in card and badge editors
-Version boundary: Added in 2026.7
-
-For a timestamp entity on a Tile card, Entities card, or entity badge, choose **Time format** in the visual editor. Relative time has short and long styles.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
-
-### Per-entity statistics graph editing
-Version boundary: Added in 2026.7
-
-Use the sub-editor in the Statistics graph card’s visual editor to configure each entity separately.
-
-Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
 ### Picture Elements tap targets
 Version boundary: Changed in 2026.8
@@ -555,19 +658,21 @@ When **Feature position** is **Inline**, the first feature sits beside the entit
 
 Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
-### Alert card colors and visual editor
-Version boundary: Changed in 2026.11
+### Keyboard and screen reader access to charts
+Version boundary: Added in 2026.9
 
-The Alert card has a visual editor for alarm control panels, binary sensors, covers, and locks. In a hand-written Alert card, replace `color` with `alert_color`, which defaults to red during alerts and accepts `none`. Use `clear_color` for the non-alert state. The card pulses only during an alert if pulsing is enabled.
+Tab into a line or bar chart and use the arrow keys to move through points, with screen reader announcements of times and values and tones during keyboard navigation. Press **H** for shortcuts. Timelines, Sankey diagrams, and network graphs are outside this support.
 
-```yaml
-alert_color: red
-clear_color: green
-```
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
-Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#backward-incompatible-changes>
+### Cover controls and reported position
+Version boundary: Changed in 2026.12
 
-## Energy and water
+Tap or drag the cover drawing to set its position, or swipe past halfway for an open/close-only cover. While a cover moves, the drawing shows the reported position and marks the requested position separately. Doors, windows, and dampers use a simpler panel.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+## Monitor energy, power, water, and statistics
 
 ### Energy and power sensor units
 Version boundary: Added in 2025.1
@@ -639,19 +744,19 @@ The date picker stays at the bottom of the screen while you scroll, so you can s
 
 Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
+### Enphase Envoy battery device class
+Version boundary: Changed in 2026.1.1
+
+Some Enphase Envoy battery entities now use the `energy_storage` device class.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
 ### Energy dashboard power sensor formats
 Version boundary: Added in 2026.2
 
 For grid or battery power, the Energy dashboard can use a single sensor with inverted polarity or two separate positive sensors for import and export or for charge and discharge. These formats can be configured without a template sensor.
 
 Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
-
-### Energy dashboard views and settings
-Version boundary: Changed in 2026.3
-
-The **Now** view displays live power use, gas flow rate, and water flow rate badges and a water Sankey chart. The **Energy** tab is now **Electricity**, and energy settings are split into **Electricity**, **Gas**, and **Water** tabs.
-
-Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
 ### Energy dashboard battery charge
 Version boundary: Added in 2026.6
@@ -667,6 +772,13 @@ Give grid, solar, battery, gas, and water sources custom names in the Energy das
 
 Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
+### Per-entity statistics graph editing
+Version boundary: Added in 2026.7
+
+Use the sub-editor in the Statistics graph card’s visual editor to configure each entity separately.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
 ### Capacity-weighted battery charge
 Version boundary: Added in 2026.8
 
@@ -681,14 +793,28 @@ When saving an individual device, solar panel, or whole-home consumption source 
 
 Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
 
-## Activity and History
+### Delete statistics for a time range
+Version boundary: Added in 2026.11
 
-### Logbook UI name
-Version boundary: Changed in 2025.10
+In **Settings** > **Tools** > **Statistics**, choose a statistic's delete option, select a date range, and preview the readings before deleting them. Use this to remove bad measurements while retaining the rest of the statistic's history.
 
-The UI now calls the Logbook **Activity**.
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#remove-bad-readings-from-your-history>
 
-Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+### Measured battery flows and usable capacity
+Version boundary: Added in 2026.12
+
+In Energy settings, configure the directions your battery measures, from the grid or solar and to the home or grid. The Energy cards and power flow chart use measurements where available and estimate the remaining flows. Select a usable-capacity sensor if the battery reports one, or enter a fixed capacity.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Gas devices and unused meters in Energy settings
+Version boundary: Added in 2026.12
+
+Add individual gas appliances to the Energy dashboard. The tabs in **Settings** > **Energy** also list eligible energy, gas, and water usage meters that have yet to be configured. Choose where a meter belongs and select **Add**, or select **Dismiss** to remove its suggestion.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+## Inspect activity and history
 
 ### Synchronized History chart zoom
 Version boundary: Changed in 2025.10
@@ -715,13 +841,6 @@ Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 Version boundary: Added in 2026.9
 
 Use **Sources** in History or Activity to select floors, areas, devices, or entities and filter by domain, device class, or integration. The panel remembers filters, and Activity can apply them without a selected target while History requires a selection before drawing a chart.
-
-Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
-
-### Keyboard and screen reader access to charts
-Version boundary: Added in 2026.9
-
-Tab into a line or bar chart and use the arrow keys to move through points, with screen reader announcements of times and values and tones during keyboard navigation. Press **H** for shortcuts. Timelines, Sankey diagrams, and network graphs are outside this support.
 
 Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 

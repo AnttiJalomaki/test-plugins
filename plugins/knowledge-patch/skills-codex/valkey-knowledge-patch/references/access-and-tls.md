@@ -1,6 +1,13 @@
 # Access control and TLS
 
-## Database permissions
+## Database, command, and key permissions
+
+### Resource sharing and ACL scope
+Version boundary: Added in 9.0.0
+
+Numbered databases share cluster resources. Database numbers are outside the scope of ACLs in Valkey 9.0.
+
+Source: <https://valkey.io/blog/numbered-databases>
 
 ### Database-level ACLs
 Version boundary: Added in 9.1.0
@@ -34,15 +41,6 @@ Version boundary: Changed in 9.1.2
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-## Command permissions
-
-### Sentinel failover permissions
-Version boundary: Changed in 9.0.1
-
-Sentinel removes the extra `+failover` ACL requirement from its failover path.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
-
 ### Write permission for HGETEX
 Version boundary: Changed in 9.0.6 and 9.1.2
 
@@ -57,7 +55,14 @@ Version boundary: Changed in 9.0.6 and 9.1.2
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-## ACL roles, verification, and reloads
+### Sentinel failover permissions
+Version boundary: Changed in 9.0.1
+
+Sentinel removes the extra `+failover` ACL requirement from its failover path.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+## ACL roles and reloads
 
 ### ACL roles
 Version boundary: Added in 9.2.0
@@ -84,7 +89,7 @@ Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## TLS certificates and OpenSSL
+## TLS certificates and randomness
 
 ### TLS certificate rotation and authentication
 Version boundary: Added in 9.1.0
@@ -99,13 +104,6 @@ Version boundary: Changed in 9.0.6 and 9.1.2
 When TLS certificate authentication uses the common name, Valkey compares the full name against the ACL username.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
-
-### OpenSSL randomness provider
-Version boundary: Changed in 9.2.0
-
-In builds with TLS, `ACL GENPASS` and the hash function seed draw randomness from the configured OpenSSL 3 provider. This supports deployments that require a validated cryptographic module.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### Alternate TLS server certificate
 Version boundary: Added in 9.2.0
@@ -125,3 +123,10 @@ Version boundary: Changed in 9.2.0 and 9.2.1
 9.2.0 rejects an empty `tls-ca-cert-dir` at startup and through `CONFIG SET`. 9.2.1 restores pre-9.2 startup and configuration loading behavior for certificates outside their validity period, such as expired roots in a `tls-ca-cert-file` bundle.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>, <https://github.com/valkey-io/valkey/releases/tag/9.2.1>
+
+### OpenSSL randomness provider
+Version boundary: Changed in 9.2.0
+
+In builds with TLS, `ACL GENPASS` and the hash function seed draw randomness from the configured OpenSSL 3 provider. This supports deployments that require a validated cryptographic module.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>

@@ -3,7 +3,7 @@ name: typescript-knowledge-patch
 description: "TypeScript"
 ---
 
-# TypeScript Knowledge Patch
+# TypeScript knowledge patch
 
 ## References
 
@@ -12,7 +12,7 @@ description: "TypeScript"
 - [Native Compiler and Tooling](references/native-compiler-and-tooling.md)
 - [Types and Standard Libraries](references/types-and-standard-library.md)
 
-## Breaking changes and deprecations
+## Breaking changes
 
 ### Hard errors for 6.0 deprecations
 Version boundary: Changed in 7.0.0
@@ -21,17 +21,36 @@ Compiler options and syntax deprecated in 6.0 now produce hard errors. To surfac
 
 Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-### Migration by task
+- [Compiler defaults and project layout](references/configuration-and-modules.md#compiler-defaults-and-project-layout)
+- [Parameter types and function signatures](references/javascript-and-jsdoc.md#parameter-types-and-function-signatures)
+- [JavaScript declarations and assignments](references/javascript-and-jsdoc.md#javascript-declarations-and-assignments)
+- [Compiler API compatibility](references/native-compiler-and-tooling.md#compiler-api-compatibility)
+- [Type inference and assignability](references/types-and-standard-library.md#type-inference-and-assignability)
 
-- [Compiler defaults and project migration](references/configuration-and-modules.md#compiler-defaults-and-project-migration) and [module resolution and emit](references/configuration-and-modules.md#module-resolution-and-emit)
-- [JavaScript checking and declaration emit](references/javascript-and-jsdoc.md#javascript-checking-and-declaration-emit) and [JSDoc annotations](references/javascript-and-jsdoc.md#jsdoc-annotations)
-- [Type checking and inference](references/types-and-standard-library.md#type-checking-and-inference) and [standard libraries](references/types-and-standard-library.md#standard-libraries)
-- [Compiler API and emit](references/native-compiler-and-tooling.md#compiler-api-and-emit)
+## Deprecations
+
+### Suppressing compiler option deprecations
+Version boundary: Changed in 6.0
+
+Set `"ignoreDeprecations": "6.0"` under `compilerOptions` to suppress diagnostics for options deprecated in this release. Those options are slated for removal in 7.0.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
+
+- [Compiler option and syntax migration](references/configuration-and-modules.md#compiler-option-and-syntax-migration)
+- [Import assertions](references/configuration-and-modules.md#import-assertions)
+- [JSDoc syntax and tags](references/javascript-and-jsdoc.md#jsdoc-syntax-and-tags)
 
 ## Common workflows
 
-- [Generate a compiler config with `tsc --init`](references/configuration-and-modules.md#additional-settings-generated-by-tsc---init)
-- [Install TypeScript 7.0 alongside 6.0](references/native-compiler-and-tooling.md#side-by-side-installation-with-typescript-60)
-- [Compare migration outputs with stable type ordering](references/native-compiler-and-tooling.md#stable-type-ordering-for-migration-checks)
-- [Run parallel project-reference builds](references/native-compiler-and-tooling.md#parallel-project-reference-builds)
-- [Switch the editor language server](references/native-compiler-and-tooling.md#editor-language-server-activation)
+### Explicit input files with a project config
+Version boundary: Changed in 6.0
+
+Running `tsc foo.ts` in a directory containing a `tsconfig.json` now reports TS5112. Use `tsc --ignoreConfig foo.ts` to compile the explicit file with TypeScript’s defaults.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
+
+- [Module resolution and import syntax](references/configuration-and-modules.md#module-resolution-and-import-syntax)
+- [Compiler installation and API compatibility](references/native-compiler-and-tooling.md#compiler-installation-and-api-compatibility)
+- [Build and type-checking options](references/native-compiler-and-tooling.md#build-and-type-checking-options)
+- [Editor integration](references/native-compiler-and-tooling.md#editor-integration)
+- [Standard library declarations](references/types-and-standard-library.md#standard-library-declarations)

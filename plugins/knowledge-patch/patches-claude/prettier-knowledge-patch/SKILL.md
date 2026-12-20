@@ -1,83 +1,42 @@
 ---
 name: prettier-knowledge-patch
-description: Use for version-specific Prettier formatting, parser, plugin, CLI, API, and configuration changes.
+description: Use when upgrading or configuring Prettier or checking version-specific formatting, parser inference, CLI, API, or plugin behavior.
 ---
 
 # Prettier knowledge patch
 
 ## References
 
-- [Angular](references/angular.md)
-- [CLI and formatting APIs](references/cli-and-api.md)
-- [Configuration and runtime](references/configuration.md)
-- [JSON, GraphQL, and YAML](references/data-languages.md)
-- [Flow](references/flow.md)
-- [JavaScript and TypeScript](references/javascript-and-typescript.md)
-- [Markdown and MDX](references/markdown.md)
-- [Parsers and plugin APIs](references/plugins.md)
-- [CSS and SCSS](references/styles.md)
-- [HTML and component templates](references/templates.md)
+- [Angular formatting](references/angular.md)
+- [Prettier CLI and formatting APIs](references/cli-and-api.md)
+- [Prettier configuration and runtime](references/configuration.md)
+- [JSON, GraphQL, and YAML formatting](references/data-languages.md)
+- [Flow formatting](references/flow.md)
+- [JavaScript and TypeScript formatting](references/javascript-and-typescript.md)
+- [Markdown and MDX formatting](references/markdown.md)
+- [Prettier parsers and plugin APIs](references/plugins.md)
+- [CSS and SCSS formatting](references/styles.md)
+- [HTML and component template formatting](references/templates.md)
 
-## Breaking changes and deprecations
+## Breaking changes and compatibility
 
-### Legacy JavaScript import assertions
-
-Version boundary: Removed in 3.9.0
-
-Prettier can no longer reliably parse or format static imports using `assert { ... }` after Babel 8 removed support. Migrate to import attributes, as in `import data from "./data.json" with { type: "json" };`.
-
-Source: <https://prettier.io/blog/2026/06/27/3.9.0>
-
-### Experimental JavaScript Records and Tuples
-
-Version boundary: Removed in 3.6.0
-
-Prettier dropped support for the experimental JavaScript Records and Tuples syntax after the proposal was withdrawn.
-
-Source: <https://prettier.io/blog/2025/06/23/3.6.0>
-
-### Compatibility changes
-
+- [Legacy JavaScript import assertions](references/javascript-and-typescript.md#legacy-javascript-import-assertions)
+- [Experimental JavaScript Records and Tuples](references/javascript-and-typescript.md#experimental-javascript-records-and-tuples)
 - [CommonJS entrypoint](references/configuration.md#commonjs-entrypoint)
-- [JavaScript inference for `.frag` files](references/configuration.md#javascript-inference-for-frag-files)
-- [CLI cache compatibility](references/cli-and-api.md#cli-cache-compatibility)
-- [CLI exit status for parser inference errors](references/cli-and-api.md#cli-exit-status-for-parser-inference-errors)
+- [Parser inference for `.eslintrc`](references/configuration.md#parser-inference-for-eslintrc)
+- [JavaScript inference for `.frag` files](references/javascript-and-typescript.md#javascript-inference-for-frag-files)
 - [Parenthesized JSON values](references/data-languages.md#parenthesized-json-values)
-- [Plugin precedence during parser inference](references/plugins.md#plugin-precedence-during-parser-inference)
+- [CLI exit status for parser inference errors](references/cli-and-api.md#cli-exit-status-for-parser-inference-errors)
+- [CLI cache compatibility](references/cli-and-api.md#cli-cache-compatibility)
 
-### Parser and plugin plans
+## Deprecations and announced plans
 
 - [Hermes parser for Flow](references/plugins.md#hermes-parser-for-flow)
 - [Asynchronous parser preprocessing](references/plugins.md#asynchronous-parser-preprocessing)
 
 ## Common workflows
 
-### TypeScript configuration files
-
-Version boundary: Added in 3.5.0
-
-Prettier recognizes `.prettierrc.{ts,mts,cts}` and `prettier.config.{ts,mts,cts}`. At release, native TypeScript support was experimental and required Node.js 22.6.0 or later, with `--experimental-strip-types` on Node.js 22.
-
-```ts
-// prettier.config.mts
-import type { Config } from "prettier";
-
-export default { singleQuote: true } satisfies Config;
-```
-
-Source: <https://prettier.io/blog/2025/02/09/3.5.0>
-
-### Per-file opt-out pragmas
-
-Version boundary: Added in 3.6.0
-
-With `checkIgnorePragma: true` in configuration or the API, or `--check-ignore-pragma` on the CLI, a top-of-file comment such as `/** @noformat */` or `/** @noprettier */` skips formatting when the parser supports the feature. Most built-in parsers support it, and language plugins can implement support.
-
-Source: <https://prettier.io/blog/2025/06/23/3.6.0>
-
-### Parser setup and caching
-
-- [Installing parser plugins](references/plugins.md#parser-installation)
-- [Parser inference for `tsconfig.json`](references/configuration.md#parser-inference-for-tsconfigjson)
-- [JSONC package configuration under Bun](references/configuration.md#jsonc-package-configuration-under-bun)
-- [Content-based CLI caching](references/cli-and-api.md#content-based-cli-caching)
+- Set up [TypeScript configuration files](references/configuration.md#typescript-configuration-files) or [ESM-only shared configuration packages](references/configuration.md#esm-only-shared-configuration-packages).
+- Find [optional parsers](references/plugins.md#optional-parsers), or check [configured plugins in file information](references/plugins.md#configured-plugins-in-file-information) and [plugin precedence during parser inference](references/plugins.md#plugin-precedence-during-parser-inference).
+- Check [per-file opt-out pragmas](references/cli-and-api.md#per-file-opt-out-pragmas), [cursor offsets with range formatting](references/cli-and-api.md#cursor-offsets-with-range-formatting), or [CLI caching](references/cli-and-api.md#cli-cache).
+- Look up [Angular template expressions](references/angular.md#template-expressions) or [code fences in Markdown](references/markdown.md#front-matter-and-code-fences).

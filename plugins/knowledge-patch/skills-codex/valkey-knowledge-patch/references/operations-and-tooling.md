@@ -1,6 +1,6 @@
 # Operations, observability, and tools
 
-## Server logs and redaction
+## Server logs and command logs
 
 ### Log formats and timestamps
 Version boundary: Added in 8.1.0
@@ -24,6 +24,32 @@ log-format json
 ```
 
 Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
+
+### Command logging for large payloads
+Version boundary: Added in 8.1.0
+
+`COMMANDLOG` records large requests and replies, so you can investigate the contribution of network payloads to end-to-end latency.
+
+Source: <https://valkey.io/blog/valkey-8-1-0-ga>
+
+### Large-payload log thresholds
+Version boundary: Changed in 9.2.0
+
+`commandlog-request-larger-than` and `commandlog-reply-larger-than` accept memory units.
+
+```conf
+commandlog-request-larger-than 10mb
+commandlog-reply-larger-than 10mb
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Transaction entries in the slow log and command log
+Version boundary: Changed in 9.2.0
+
+`EXEC` transactions appear in the slow log and command log when their total execution time crosses the respective threshold.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### Protocol-error log redaction
 Version boundary: Changed in 8.1.0
@@ -67,35 +93,7 @@ Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Command log and slow log
-
-### Command logging for large payloads
-Version boundary: Added in 8.1.0
-
-`COMMANDLOG` records large requests and replies, so you can investigate the contribution of network payloads to end-to-end latency.
-
-Source: <https://valkey.io/blog/valkey-8-1-0-ga>
-
-### Large-payload log thresholds
-Version boundary: Changed in 9.2.0
-
-`commandlog-request-larger-than` and `commandlog-reply-larger-than` accept memory units.
-
-```conf
-commandlog-request-larger-than 10mb
-commandlog-reply-larger-than 10mb
-```
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-### Transaction entries in the slow log and command log
-Version boundary: Changed in 9.2.0
-
-`EXEC` transactions appear in the slow log and command log when their total execution time crosses the respective threshold.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-## Client connections
+## Client connections and memory
 
 ### Paused clients
 Version boundary: Changed in 8.1.2
@@ -130,13 +128,6 @@ maxclients-reserved 10
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-### Priority polling for cluster and replication events
-Version boundary: Added in 9.2.0
-
-`priority-preemptive-poll-interval-us` tunes priority polling for system-critical events such as cluster heartbeats, replication, and slot migration during heavy client traffic.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
 ### Client memory reporting and eviction accounting
 Version boundary: Changed in 9.2.0
 
@@ -144,7 +135,7 @@ Watched key names and Pub/Sub channel and pattern names count toward `CLIENT INF
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Metrics and diagnostics
+## Latency, clock, and load diagnostics
 
 ### LATENCY LATEST response fields
 Version boundary: Changed in 8.1.0
@@ -153,30 +144,12 @@ Version boundary: Changed in 8.1.0
 
 Source: <https://valkey.io/blog/valkey-8-1-0-ga>
 
-### Module latency samples with monitoring disabled
-Version boundary: Changed in 7.2.9
-
-The module API's `LatencyAddSample` skips recording samples when `latency-monitor-threshold` is set to `0`.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
-
 ### Thread usage metrics
 Version boundary: Added in 9.1.0
 
 Cumulative usage metrics for the main thread and I/O threads help measure load when busy waiting makes CPU usage appear high.
 
 Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
-
-### Server-side hot key detection
-Version boundary: Added in 9.2.0
-
-Set `hotkeys-top-k` to enable detection. Read the results with `HOTKEYS GET` and clear them with `HOTKEYS RESET`.
-
-```conf
-hotkeys-top-k 10
-```
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### Hardware clock default
 Version boundary: Changed in 9.1.0
@@ -199,7 +172,25 @@ On virtual machines, Valkey uses raw TSC for its monotonic clock only when the k
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
-## Server configuration
+### Server-side hot key detection
+Version boundary: Added in 9.2.0
+
+Set `hotkeys-top-k` to enable detection. Read the results with `HOTKEYS GET` and clear them with `HOTKEYS RESET`.
+
+```conf
+hotkeys-top-k 10
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Priority polling for cluster and replication events
+Version boundary: Added in 9.2.0
+
+`priority-preemptive-poll-interval-us` tunes priority polling for system-critical events such as cluster heartbeats, replication, and slot migration during heavy client traffic.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Server configuration and process settings
 
 ### Active defragmentation build requirement
 Version boundary: Changed in 8.1.1
@@ -233,30 +224,7 @@ notify-keyspace-events AnK
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Builds and platforms
-
-### 32-bit ARM builds
-Version boundary: Changed in 9.0.1
-
-Valkey limits NEON use to AArch64, restoring builds on affected 32-bit ARM systems.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
-
-### Startup on 32-bit systems with 64-bit time_t
-Version boundary: Changed in 9.0.5
-
-This release fixes startup on affected 32-bit systems with a 64-bit `time_t`, including Alpine 3.23.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
-
-### CMake minimum version
-Version boundary: Changed in 9.2.0
-
-Building with CMake requires CMake 3.24 or newer.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-## CLI and benchmarking
+## CLI and benchmark tools
 
 ### CLI connection defaults
 Version boundary: Added in 9.2.0

@@ -2,13 +2,6 @@
 
 ## Axum
 
-### Minimum Rust version increases within 0.8
-Version boundary: Changed in 0.8.0, 0.8.5, and 0.8.9
-
-The minimum Rust version is 1.75 in 0.8.0, rises to 1.78 in 0.8.5, and rises to 1.80 in 0.8.9.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>
-
 ### 0.8.2 was yanked
 Version boundary: Changed in 0.8.2
 
@@ -16,7 +9,21 @@ Axum 0.8.2 was yanked from crates.io after an unforeseen breaking change.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>
 
-## axum-core
+### Minimum Rust version increases within 0.8
+Version boundary: Changed in 0.8.0, 0.8.5, and 0.8.9
+
+The minimum Rust version is 1.75 in 0.8.0, rises to 1.78 in 0.8.5, and rises to 1.80 in 0.8.9.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>
+
+### `tower-log` is opt-in
+Version boundary: unversioned, documented as of 2026-12-21
+
+Axum no longer enables `tower-log` by default. Enable the Cargo feature explicitly to keep `tower`’s `log` feature enabled through axum.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>
+
+## `axum-core`
 
 ### axum-core raises its minimum Rust version
 Version boundary: Changed in 0.5.3
@@ -32,7 +39,7 @@ Version boundary: Changed in 0.5.1
 
 Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
 
-## axum-extra
+## `axum-extra`
 
 ### Utilities require explicit Cargo features
 Version boundary: Changed in 0.12.0

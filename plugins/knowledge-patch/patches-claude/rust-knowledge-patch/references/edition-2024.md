@@ -1,6 +1,13 @@
 # Rust 2024 Edition
 
-## Cargo migration
+- [Workspace migration and dependencies](#workspace-migration-and-dependencies)
+- [Temporary scopes](#temporary-scopes)
+- [Never type and fallback](#never-type-and-fallback)
+- [Patterns, captures, and macros](#patterns-captures-and-macros)
+- [Unsafe process APIs](#unsafe-process-apis)
+- [Doctests and style edition](#doctests-and-style-edition)
+
+## Workspace migration and dependencies
 
 ### Ignored `default-features = false` on inherited dependencies
 Version boundary: Changed in 1.85.0
@@ -46,21 +53,25 @@ edition = "2024"
 
 Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
 
-## Patterns and temporary scopes
+### Overriding workspace dependency default features
+Version boundary: Changed in 1.99
 
-### Explicit reference patterns after implicit dereferencing
-Version boundary: Changed in Rust 2024
+A Rust 2024 package can override an inherited dependency's `default-features` setting. When several workspace members are built together, Cargo still unifies their features, so another member can enable the defaults.
 
-Within a pattern, `&` and `&mut` patterns and the binding modifiers `mut`, `ref`, and `ref mut` are allowed only while the default binding mode is still `move`. The `rust_2024_incompatible_pat` lint can make the skipped references explicit during `cargo fix --edition`.
+For example, with `regex = "1"` under `[workspace.dependencies]`, set this in the Rust 2024 member's manifest:
 
-```rust
-fn main() {
-    let &[&x, ref y] = &[&(), &()];
-    let _: ((), &&()) = (x, y);
-}
+```toml
+[dependencies]
+regex = { workspace = true, default-features = false }
 ```
 
+When migrating with `cargo fix --edition`, Cargo removes a previously ignored `default-features = false` in this situation. Add it back after changing editions if you want to disable the default features.
+
 Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
+
+## Temporary scopes
+
+- [Temporary lifetimes in pin! and formatting macros](language-and-macros.md#temporary-lifetimes-in-pin-and-formatting-macros)
 
 ### Review if let rewrites that retain temporary lifetimes
 Version boundary: Changed in Rust 2024
@@ -91,7 +102,64 @@ Rust 2024’s `if let` scrutinee scope now also covers temporaries created by `p
 
 Source: <https://releases.rs/docs/1.91.0/>
 
-## Macros and lifetime capture
+## Never type and fallback
+
+### Never-type fallback into unsafe code
+Version boundary: Changed in 1.85.0
+
+The Rust 2024 edition sets `never_type_fallback_flowing_into_unsafe` to deny.
+
+Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#rust-2024>
+
+### Never-type fallback in diverging branches
+Version boundary: Changed in Rust 2024
+
+When one branch diverges, Rust 2024 can infer `!` for an otherwise unconstrained branch that previously inferred `()`. Specify the type explicitly in code that relied on unit.
+
+```rust
+fn main() {
+    () = if true { Default::default() } else { return };
+}
+```
+
+Source: rust-edition-2024-never-type-fallback.md
+
+### Never-type fallback lint defaults
+Version boundary: Changed in 1.92.0
+
+Rustc now denies `dependency_on_unit_never_type_fallback` by default and extends the `never_type_fallback_flowing_into_unsafe` deny default to earlier editions. You can still use `#[allow]` for either lint, and Cargo reports affected dependencies with a future-incompatibility warning.
+
+Source: <https://blog.rust-lang.org/2025/12/11/Rust-1.92.0/>
+
+### The never type in all type positions
+Version boundary: Added in 1.100.0
+
+You can now name `!` anywhere a type is allowed, including as a type argument. `std::convert::Infallible` is now an alias for `!`, so existing APIs using `Infallible` accept the same type.
+
+```rust
+fn unwrap_infallible<T>(result: Result<T, !>) -> T {
+    let Ok(value) = result;
+    value
+}
+```
+
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
+
+### Never-type fallback in pre-2024 editions
+Version boundary: Changed in 1.100.0
+
+Rust 2015, 2018, and 2021 now fall back to `!` in places where never-type coercion previously fell back to `()`. This can affect inference when a generic return value is ignored and can make more code detectable as unreachable.
+
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
+
+### Never-type migration lint removed
+Version boundary: Removed in 1.100
+
+Rust removed the `dependency_on_unit_never_type_fallback` lint. When updating legacy code that relied on unit fallback, specify the type explicitly, for example `f::<()>()?` when an otherwise unconstrained generic return value must be unit.
+
+Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
+
+## Patterns, captures, and macros
 
 ### Adjacent hashes are reserved in macro input
 Version boundary: Changed in Rust 2024
@@ -123,43 +191,21 @@ fn keep_value<T>(_: &(), value: T) -> impl Sized + use<T> {
 
 Source: rust-edition-2024-rpit-lifetime-capture.md
 
-## Never-type fallback
-
-### Never-type fallback into unsafe code
-Version boundary: Changed in 1.85.0
-
-The Rust 2024 edition sets `never_type_fallback_flowing_into_unsafe` to deny.
-
-Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#rust-2024>
-
-### Never-type fallback in diverging branches
+### Explicit reference patterns after implicit dereferencing
 Version boundary: Changed in Rust 2024
 
-When one branch diverges, Rust 2024 can infer `!` for an otherwise unconstrained branch that previously inferred `()`. Specify the type explicitly in code that relied on unit.
+Within a pattern, `&` and `&mut` patterns and the binding modifiers `mut`, `ref`, and `ref mut` are allowed only while the default binding mode is still `move`. The `rust_2024_incompatible_pat` lint can make the skipped references explicit during `cargo fix --edition`.
 
 ```rust
 fn main() {
-    () = if true { Default::default() } else { return };
+    let &[&x, ref y] = &[&(), &()];
+    let _: ((), &&()) = (x, y);
 }
 ```
 
-Source: rust-edition-2024-never-type-fallback.md
+Source: <https://doc.rust-lang.org/stable/edition-guide/print.html>
 
-### Never-type fallback lint defaults
-Version boundary: Changed in 1.92.0
-
-Rustc now denies `dependency_on_unit_never_type_fallback` by default and extends the `never_type_fallback_flowing_into_unsafe` deny default to earlier editions. You can still use `#[allow]` for either lint, and Cargo reports affected dependencies with a future-incompatibility warning.
-
-Source: <https://blog.rust-lang.org/2025/12/11/Rust-1.92.0/>
-
-### Never-type fallback in pre-2024 editions
-Version boundary: Changed in 1.100.0
-
-Rust 2015, 2018, and 2021 now fall back to `!` in places where never-type coercion previously fell back to `()`. This can affect inference when a generic return value is ignored and can make more code detectable as unreachable.
-
-Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
-
-## Process setup
+## Unsafe process APIs
 
 ### `CommandExt::before_exec` requires unsafe in Rust 2024
 Version boundary: Changed in 1.85.0
@@ -168,7 +214,7 @@ In Rust 2024, `std::os::unix::process::CommandExt::before_exec` is an unsafe fun
 
 Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#rust-2024>
 
-## Doctests and formatting
+## Doctests and style edition
 
 ### Separate builds for doctests
 Version boundary: Changed in Rust 2024

@@ -3,31 +3,19 @@ name: tailwind-knowledge-patch
 description: "Tailwind CSS"
 ---
 
-# Tailwind CSS v4
+# Tailwind CSS knowledge patch
 
-## Reference index
+Load when upgrading from v3, configuring a v4 build, or checking which release changed a utility, variant, or integration.
 
-- [Configuration and Theming](references/configuration.md)
-- [Integrations and Ecosystem](references/integrations.md)
-- [Migration and Compatibility](references/migration.md)
-- [Utilities](references/utilities.md)
-- [Variants and States](references/variants.md)
+## References
+
+- [Migration and Compatibility](references/migration.md) covers v3 upgrades, browser and CSS compatibility, and canonicalization.
+- [Configuration and Theming](references/configuration.md) covers source registration, class detection, CSS directives, themes, and plugins.
+- [Integrations and Ecosystem](references/integrations.md) covers Vite, webpack, Rspack, Turbopack, PostCSS, the CLI, WASM scanning, Tailwind Plus, and Headless UI.
+- [Utilities](references/utilities.md) covers layout, typography, visual styles, arbitrary values, and custom utilities.
+- [Variants and States](references/variants.md) covers state and query variants, custom variants, and variants in CSS and plugin base styles.
 
 ## Breaking changes and deprecations
-
-### Unsupported and empty slash modifiers
-Version boundary: Changed in 4.3.4
-
-A modifier that a utility previously ignored now prevents CSS generation, as in `rounded-sm/[5]`, `shadow-sm/foo`, and `stroke-2/50`. Candidates with an empty additional modifier also generate no CSS, as in `bg-red-500/50/` and `group-hover/foo//bar:flex`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
-### Top-level exclamation marks in arbitrary properties
-Version boundary: Changed in 4.1.18
-
-Tailwind skips arbitrary property utilities with a top-level `!` in the value, such as `[color:red!important]`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
 
 ### Legacy logical inset names
 Version boundary: Deprecated in 4.2.0
@@ -43,6 +31,46 @@ The bare legacy inset classes `start` and `end` generate no CSS.
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.0>
 
+### Top-level exclamation marks in arbitrary properties
+Version boundary: Changed in 4.1.18
+
+Tailwind skips arbitrary property utilities with a top-level `!` in the value, such as `[color:red!important]`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
+
+### Placeholder color theme namespace
+Version boundary: Changed in 4.2.3
+
+Tailwind now looks up placeholder-specific theme colors under `--placeholder-color-*` for `placeholder-*` utilities. It previously looked under `--background-color-*`.
+
+```css
+@import "tailwindcss";
+
+@theme {
+  --placeholder-color-muted: #64748b;
+}
+```
+
+```html
+<input class="placeholder-muted" placeholder="Search">
+```
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.3>
+
+### Required value expression for functional utilities
+Version boundary: Changed in 4.3.0
+
+A functional `@utility` definition must contain a `--value(...)` expression.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
+### Unsupported and empty slash modifiers
+Version boundary: Changed in 4.3.4
+
+A modifier that a utility previously ignored now prevents CSS generation, as in `rounded-sm/[5]`, `shadow-sm/foo`, and `stroke-2/50`. Candidates with an empty additional modifier also generate no CSS, as in `bg-red-500/50/` and `group-hover/foo//bar:flex`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+
 ### Turbopack setup with CSS modules
 Version boundary: Changed in 4.3.5
 
@@ -52,8 +80,8 @@ Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.5>
 
 ## Common workflows
 
-- [Upgrade a v3 project](references/migration.md#upgrading-from-v3) or [look up class canonicalization](references/migration.md#canonicalizing-classes).
-- [Register or exclude sources](references/configuration.md#source-paths-and-exclusions), [safelist classes](references/configuration.md#inline-sources), or [check template scanning](references/configuration.md#class-detection-in-templates).
-- [Define a custom utility](references/configuration.md#custom-utilities) or [look up theme configuration](references/configuration.md#theme-values-and-lookups).
-- Configure [Vite](references/integrations.md#vite), [webpack, Rspack, or Turbopack](references/integrations.md#webpack-rspack-and-turbopack), [PostCSS](references/integrations.md#postcss), or [the CLI](references/integrations.md#cli).
-- [Look up utility syntax](references/utilities.md), [write custom variants](references/variants.md#variants-in-css), or [work with container queries](references/variants.md#container-queries).
+- Upgrade from v3. Check [CSS precedence during configuration migration](references/migration.md#css-precedence-during-configuration-migration) and [file selection during v3 upgrades](references/migration.md#file-selection-during-v3-upgrades).
+- Configure class detection. See [binary filtering in explicit sources](references/configuration.md#binary-filtering-in-explicit-sources) and [stepped ranges in inline sources](references/configuration.md#stepped-ranges-in-inline-sources).
+- Set up a build. See the [webpack loader configuration](references/integrations.md#webpack-loader-configuration) and the [Vite](references/integrations.md#vite), [PostCSS](references/integrations.md#postcss), and [CLI](references/integrations.md#cli) sections.
+- Write custom styles. See [defaults for functional utilities](references/utilities.md#defaults-for-functional-utilities) and [stacked and comma-separated variants in CSS](references/variants.md#stacked-and-comma-separated-variants-in-css).
+- [Canonicalize classes](references/migration.md#canonicalize-classes).

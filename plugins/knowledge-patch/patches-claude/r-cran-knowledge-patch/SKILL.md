@@ -1,11 +1,11 @@
 ---
 name: r-cran-knowledge-patch
-description: Use for CRAN package policy and R 4.6.0–4.6.2 changes when building, checking, submitting, or documenting packages or updating R code.
+description: Use for CRAN package policy and R 4.6.0 through R 4.6.2 changes in package builds, native code, documentation, language and runtime behavior, statistics, and graphics.
 ---
 
-# R and CRAN
+# R and CRAN Knowledge Patch
 
-## References
+## Reference index
 
 - [CRAN Package Policy](references/cran-policy.md)
 - [Documentation and Weaving](references/documentation-and-weaving.md)
@@ -15,15 +15,19 @@ description: Use for CRAN package policy and R 4.6.0–4.6.2 changes when buildi
 
 ## Breaking changes and deprecations
 
-- R 4.6.0 package builds and native code. [C++ defaults and retired settings](references/package-build-and-native-code.md#default-c-standard-and-retired-c1114-settings), [C API removals and header changes](references/package-build-and-native-code.md#c-api-removals-and-header-changes), [warnings for non-API C entry points](references/package-build-and-native-code.md#warnings-for-non-api-c-entry-points), and [graphics device API version](references/statistics-and-graphics.md#graphics-device-api-version).
-- R 4.6.0 runtime changes. [Attributes on `NULL` and primitive functions](references/language-and-runtime.md#attributes-on-null-and-primitive-functions) and [namespace argument and version validation](references/language-and-runtime.md#namespace-argument-and-version-validation).
-- R 4.6.0 Tcl/Tk deprecations. [Tcl/Tk child commands](references/language-and-runtime.md#tcltk-child-commands).
-- R 4.6.1 runtime changes. [Symbols passed to `all()`](references/language-and-runtime.md#symbols-passed-to-all).
+- [Default C++ standard and retired C++11/14 settings](references/package-build-and-native-code.md#default-c-standard-and-retired-c1114-settings)
+- [C API removals and header changes](references/package-build-and-native-code.md#c-api-removals-and-header-changes)
+- [Warnings for non-API C entry points](references/package-build-and-native-code.md#warnings-for-non-api-c-entry-points)
+- [Native access to character data and ALTREP](references/package-build-and-native-code.md#native-access-to-character-data-and-altrep)
+- [Attributes on `NULL` and primitive functions](references/language-and-runtime.md#attributes-on-null-and-primitive-functions)
+- [Namespace argument and version validation](references/language-and-runtime.md#namespace-argument-and-version-validation)
+- [Tcl/Tk child commands](references/language-and-runtime.md#tcltk-child-commands)
+- [Graphics device API version](references/statistics-and-graphics.md#graphics-device-api-version)
 
 ## Common workflows
 
-- Submit or resubmit a CRAN package. [Submission checks, maintainer confirmation, and resubmission](references/cran-policy.md#submission-and-resubmission).
-- Update a CRAN package. [Reverse-dependency checks](references/cran-policy.md#reverse-dependency-checks) and [disruptive updates and API changes](references/cran-policy.md#disruptive-updates-and-api-changes).
-- Build and verify packages. [Binary repositories and package verification](references/package-build-and-native-code.md#binary-repositories-and-package-verification).
-- Write package documentation. [Rd links and citations](references/documentation-and-weaving.md#rd-links-and-citations) and [Sweave and tangle output](references/documentation-and-weaving.md#sweave-and-tangle-output).
-- Run Wilcoxon tests. [Wilcoxon inference](references/statistics-and-graphics.md#wilcoxon-inference).
+- Submit or update a CRAN package. [Submitting and updating packages](references/cran-policy.md#submitting-and-updating-packages)
+- Prepare package sources and dependencies. [Preparing package sources and dependencies](references/cran-policy.md#preparing-package-sources-and-dependencies)
+- Build, sign, or check packages. [Binary packages and tarballs](references/package-build-and-native-code.md#binary-packages-and-tarballs) and [Build and check tools](references/package-build-and-native-code.md#build-and-check-tools)
+- Write Rd help or work with Sweave chunks. [Rd help, links, and citations](references/documentation-and-weaving.md#rd-help-links-and-citations) and [Sweave](references/documentation-and-weaving.md#sweave)
+- Run Wilcoxon tests or review model diagnostics. [Tests and model diagnostics](references/statistics-and-graphics.md#tests-and-model-diagnostics)

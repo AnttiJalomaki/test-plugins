@@ -1,6 +1,6 @@
 # Desktop Experience and Graphics
 
-## Desktop setup and sign-in
+## Desktop features and sign-in
 
 ### GNOME 50 on Ubuntu Desktop
 Version boundary: Changed in 26.04
@@ -8,20 +8,6 @@ Version boundary: Changed in 26.04
 Ubuntu Desktop ships GNOME 50.
 
 Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
-
-### Ubuntu Insights in initial setup
-Version boundary: Changed in Ubuntu 25.10
-
-GNOME Initial Setup integrates Ubuntu Insights in place of Ubuntu Report, and Insights can collect metrics periodically on an opt-in basis. Consent given to Ubuntu Report does not carry over.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
-### System-wide Ubuntu Insights opt-out
-Version boundary: Added in Ubuntu 26.10
-
-A system-wide opt-out causes Ubuntu Insights to treat individual opt-ins as opt-outs for system report collection. Users with sufficient permissions can set it in Settings or through the Ubuntu Insights CLI.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
 ### Myna speech-to-text preview
 Version boundary: Added in Ubuntu 26.10
@@ -44,7 +30,23 @@ You must enter a password at the desktop login screen. After signing in, you can
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Raspberry Pi Desktop
+## Initial setup and Ubuntu Insights
+
+### Ubuntu Insights in initial setup
+Version boundary: Changed in Ubuntu 25.10
+
+GNOME Initial Setup integrates Ubuntu Insights in place of Ubuntu Report, and Insights can collect metrics periodically on an opt-in basis. Consent given to Ubuntu Report does not carry over.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### System-wide Ubuntu Insights opt-out
+Version boundary: Added in Ubuntu 26.10
+
+A system-wide opt-out causes Ubuntu Insights to treat individual opt-ins as opt-outs for system report collection. Users with sufficient permissions can set it in Settings or through the Ubuntu Insights CLI.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Raspberry Pi Desktop images
 
 ### Raspberry Pi Desktop provisioning
 Version boundary: Changed in Ubuntu 25.04
@@ -95,3 +97,12 @@ Ubuntu Universe builds ROCm with the AMD LLVM fork from `llvm-toolchain-rocm`, w
 Use `sudo apt install rocm` for the whole stack or `sudo apt install rocm-dev` for development libraries and headers only.
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Application installation
+
+### Flatpak application installation
+Version boundary: unversioned, documented as of 2026-12-21
+
+The Ubuntu 25.10 release notes report that missing or incorrect AppArmor rules in the `fusermount3` profile cause Flatpak application installs to fail (LP #2122161).
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>

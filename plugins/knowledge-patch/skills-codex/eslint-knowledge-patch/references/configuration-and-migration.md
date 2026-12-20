@@ -1,11 +1,18 @@
 # Configuration and Migration
 
-## Runtime, dependencies, and support
+## Release support and dependencies
 
 ### ESLint 9 maintenance deadline
 Version boundary: unversioned, documented as of 2026-02-06
 
 ESLint 9.x reaches end of life on 2026-08-06. For continued support after that date, upgrade or consider long-term support options.
+
+Source: <https://eslint.org/version-support/>
+
+### ESLint release status and commercial support
+Version boundary: unversioned, documented as of 2026-12-21
+
+ESLint 10.x is the current release line, with maintenance and end-of-life dates listed as TBD. For end-of-life release lines, including `v9.0.0` through `v9.39.5`, commercial support provides drop-in replacements kept up to date for security and compliance issues.
 
 Source: <https://eslint.org/version-support/>
 
@@ -22,6 +29,13 @@ Version boundary: unversioned, documented as of 2026-08-19
 The documented minimum supported TypeScript version is 5.3.
 
 Source: <https://github.com/eslint/eslint/releases?page=2>
+
+### Jiti minimum for TypeScript configuration
+Version boundary: Changed in 10.0.0
+
+When loading TypeScript configuration files with Jiti, ESLint requires `jiti` 2.2.0 or later.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
 ### `@eslint/js` peer dependency
 Version boundary: Added in ESLint 10.0.1
@@ -44,21 +58,7 @@ ESLint requires `minimatch` 11.0.1 or later.
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-## Flat config and parser options
-
-### Jiti minimum for TypeScript configuration
-Version boundary: Changed in 10.0.0
-
-When loading TypeScript configuration files with Jiti, ESLint requires `jiti` 2.2.0 or later.
-
-Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
-
-### Parser option precedence
-Version boundary: unversioned, documented as of 2026-08-19
-
-When the same setting is supplied both ways, `languageOptions.parserOptions` takes precedence over `languageOptions`.
-
-Source: <https://github.com/eslint/eslint/releases?page=1>
+## Flat config
 
 ### `includeIgnoreFile` from `eslint/config`
 Version boundary: Added in 10.4.0
@@ -83,36 +83,6 @@ Use `import type { ConfigObject } from "eslint/config"` to type an individual fl
 
 Source: <https://github.com/eslint/eslint/releases?page=1>
 
-### Serializable rule options
-Version boundary: unversioned, documented as of 2026-11-27
-
-ESLint's documentation discourages non-serializable values in rule options.
-
-Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
-
-## CLI and programmatic APIs
-
-### Legacy configuration APIs
-Version boundary: Removed in 10.0.0
-
-`loadESLint()` always returns `ESLint`, and `new Linter({ configType: "eslintrc" })` throws because `"flat"` is the only supported value. `Linter` drops `defineParser()`, `defineRule()`, `defineRules()`, and `getRules()`, while `eslint/use-at-your-own-risk` drops `LegacyESLint` and `FileEnumerator` and its `shouldUseFlatConfig()` always returns `true`.
-
-Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
-
-### Delegated command failures
-Version boundary: Changed in 10.4.1
-
-ESLint's CLI propagates failures from commands it delegates to.
-
-Source: <https://github.com/eslint/eslint/releases?page=1>
-
-### Programmatic bulk suppressions
-Version boundary: Added in 10.1.0
-
-ESLint's programmatic API now supports bulk suppressions.
-
-Source: <https://github.com/eslint/eslint/releases?page=2>
-
 ### `ESLint.CalculatedConfig` type
 Version boundary: Added in 10.16.0
 
@@ -126,3 +96,33 @@ const config: ESLint.CalculatedConfig | undefined =
 ```
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
+
+### Parser option precedence
+Version boundary: unversioned, documented as of 2026-08-19
+
+When the same setting is supplied both ways, `languageOptions.parserOptions` takes precedence over `languageOptions`.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
+### Serializable rule options
+Version boundary: unversioned, documented as of 2026-11-27
+
+ESLint's documentation discourages non-serializable values in rule options.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
+
+## CLI and programmatic linting
+
+### Programmatic bulk suppressions
+Version boundary: Added in 10.1.0
+
+ESLint's programmatic API now supports bulk suppressions.
+
+Source: <https://github.com/eslint/eslint/releases?page=2>
+
+### Delegated command failures
+Version boundary: Changed in 10.4.1
+
+ESLint's CLI propagates failures from commands it delegates to.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>

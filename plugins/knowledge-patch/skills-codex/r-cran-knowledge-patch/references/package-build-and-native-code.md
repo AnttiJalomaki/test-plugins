@@ -1,6 +1,6 @@
 # Package Builds and Native Code
 
-## Native code and C++
+## C++ builds and native APIs
 
 ### Default C++ standard and retired C++11/14 settings
 Version boundary: Changed in R 4.6.0
@@ -34,13 +34,6 @@ Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 Version boundary: Added in R 4.6.0
 
 Use `R_GetBindingType` to inspect a binding without forcing delayed or active bindings, and `R_MakeDelayedBinding`, `R_MakeForcedBinding`, or `R_MakeMissingBinding` to create bindings, with `R_GetDotType` and related functions for inspecting `...`. For most lookups, `R_getVar` and `R_getVarEx` can replace the non-API `Rf_findVar` and `Rf_findVarInFrame`, with the experimental binding API covering other cases.
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-### Graphics device API version
-Version boundary: Changed in R 4.6.0
-
-`R_GE_version` is now 17, so packages that provide devices should be reinstalled. External devices can use `GEcreateDD()` and `GEfreeDD()` for `DevDesc` allocation and release, and on-screen devices should consider `R_eval_with_gd()` to protect a drawing callback from a device closure during evaluation.
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
@@ -85,7 +78,7 @@ Version boundary: Changed in R 4.6.0
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## Development checks and tags
+## R development checks and tags
 
 ### Development checks without recommended packages
 Version boundary: Changed in R 4.6.2

@@ -1,6 +1,6 @@
 # Networking, Security Policy, and Identity
 
-## Network profiles and firewall configuration
+## Network profiles and interface names
 
 ### NetworkManager ifcfg profiles
 Version boundary: Removed in Fedora 41
@@ -28,6 +28,15 @@ Fedora Cloud removes `net.ifnames=0` from the image kickstart. New images use pr
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#consistent-device-naming-in-fedora-cloud>
 
+### Network profiles on new Anaconda installations
+Version boundary: Changed in Fedora 44
+
+Anaconda writes NetworkManager profiles to the installed system only for devices configured during installation through boot options, Kickstart, or the installer UI. It no longer creates a default profile for every wired device.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Stop_Creating_Default_Network_Profiles_By_Anaconda>
+
+## Firewall policy
+
 ### Workstation IPv6 reverse-path filtering
 Version boundary: Changed in Fedora 42
 
@@ -35,18 +44,7 @@ Workstation defaults to `IPv6_rpfilter=loose` in `/etc/firewalld/firewalld.conf`
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#workstation-firewalld-loose>
 
-### Libvirt virtual-network firewall backend
-Version boundary: Changed in Fedora 41
-
-Libvirt prefers nftables for virtual networks when its userspace tools are installed, and firewalls other than firewalld can require explicit rules for guest-to-host DHCP, DNS, and SSH. If Docker's forwarding policy blocks guests, set the following in `/etc/libvirt/network.conf` and restart `virtnetworkd`.
-
-```ini
-firewall_backend = "iptables"
-```
-
-Source: <https://fedoraproject.org/wiki/Changes/LibvirtVirtualNetworkNFTables>
-
-## OpenSSL and FIPS policy
+## OpenSSL, system cryptographic policy, and GnuPG
 
 ### OpenSSL rejects SHA-1 signatures by default
 Version boundary: Changed in Fedora 41
@@ -76,6 +74,13 @@ Switching after installation is discouraged because installation and first boot 
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_fips_mode_setup_has_been_removed_from_fedora>, <https://fedoraproject.org/wiki/Changes/RemoveFipsModeSetup>
 
+### GnuPG subpackages
+Version boundary: Changed in Fedora 43
+
+Fedora splits the core GnuPG tools and optional utilities into separate RPMs. Dependencies that assumed the monolithic `gnupg2` package provided an optional utility need to account for the split.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Modular_GnuPG_packaging>
+
 ### OpenSSL certificate bundle paths
 Version boundary: Removed in Fedora 44
 
@@ -89,7 +94,7 @@ update-ca-trust extract --rhbz2387674
 
 Source: <https://fedoraproject.org/wiki/Changes/droppingOfCertPemFile>, <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Dropping_of_cert.pem_file>
 
-## Authentication and identity
+## Identity, authentication, and login records
 
 ### SSSD service user
 Version boundary: Changed in Fedora 41
@@ -118,3 +123,10 @@ Version boundary: Changed in Fedora 43
 `lastlog2` and `pam_lastlog2` replace the old command and PAM module, and a `lastlog` symlink preserves the command name. The upgrade imports existing records from `/var/log/lastlog` into the new SQLite database, with PAM recording subsequent logins.
 
 Source: <https://fedoraproject.org/wiki/Changes/Migrate_to_lastlog2>
+
+### 389 Directory Server database backend
+Version boundary: Changed in Fedora 43
+
+Starting with `389-ds-base` 3.1.3, the directory server requires LMDB for active databases. Instances still using Berkeley DB must migrate their data.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#389_Directory_Server_-_read-only_BDB_support>

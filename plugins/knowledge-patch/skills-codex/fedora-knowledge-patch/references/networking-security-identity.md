@@ -1,6 +1,6 @@
 # Networking, Security Policy, and Identity
 
-## Network configuration
+## Network profiles and firewall policy
 
 ### NetworkManager ifcfg profiles
 Version boundary: Removed in Fedora 41
@@ -28,7 +28,7 @@ Workstation defaults to `IPv6_rpfilter=loose` in `/etc/firewalld/firewalld.conf`
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#workstation-firewalld-loose>
 
-## Cryptographic policy and certificate trust
+## OpenSSL, FIPS, and GnuPG
 
 ### OpenSSL rejects SHA-1 signatures by default
 Version boundary: Changed in Fedora 41
@@ -58,6 +58,13 @@ Switching after installation is discouraged because installation and first boot 
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_fips_mode_setup_has_been_removed_from_fedora>, <https://fedoraproject.org/wiki/Changes/RemoveFipsModeSetup>
 
+### GnuPG subpackages
+Version boundary: Changed in Fedora 43
+
+Fedora splits the core GnuPG tools and optional utilities into separate RPMs. Dependencies that assumed the monolithic `gnupg2` package provided an optional utility need to account for the split.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Modular_GnuPG_packaging>
+
 ### OpenSSL certificate bundle paths
 Version boundary: Removed in Fedora 44
 
@@ -71,7 +78,7 @@ update-ca-trust extract --rhbz2387674
 
 Source: <https://fedoraproject.org/wiki/Changes/droppingOfCertPemFile>, <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Dropping_of_cert.pem_file>
 
-## Identity and authentication
+## Authentication and identity
 
 ### SSSD service user
 Version boundary: Changed in Fedora 41

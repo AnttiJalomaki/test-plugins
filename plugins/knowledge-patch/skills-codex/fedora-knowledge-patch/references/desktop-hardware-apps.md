@@ -2,6 +2,13 @@
 
 ## Desktop sessions and defaults
 
+### TuneD power profiles
+Version boundary: Changed in Fedora 41
+
+GNOME and KDE Plasma default to TuneD with `tuned-ppd`, which provides the interface existing `power-profiles-daemon` clients use. Customize the profiles exposed to the desktop in `/etc/tuned/ppd.conf`.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#tuned-def-pwr-mgmt-daemon>
+
 ### GNOME X11 session on Workstation and Silverblue
 Version boundary: Changed in Fedora 41
 
@@ -15,13 +22,6 @@ Version boundary: Removed in Fedora 43
 Fedora removes `gnome-session-xsession` and `gnome-classic-session-xsession` and automatically moves Workstation users of GNOME on Xorg to GNOME on Wayland on upgrade. In the final release, GDM itself requires Wayland and can launch other X11 desktop sessions.
 
 Source: <https://fedoraproject.org/wiki/Changes/WaylandOnlyGNOME>, <https://fedoramagazine.org/whats-new-fedora-workstation-43/>
-
-### Budgie sessions move to Wayland
-Version boundary: Changed in Fedora 44
-
-Fedora's Budgie 10.10 desktop switches its session from X11 to Wayland.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Budgie_10.10>
 
 ### Ptyxis is the Workstation terminal default
 Version boundary: Changed in Fedora 41
@@ -37,12 +37,26 @@ Showtime replaces Totem as the default video player on Fedora Workstation.
 
 Source: <https://fedoramagazine.org/whats-new-fedora-workstation-43/>
 
+### Plasma Setup after installation
+Version boundary: Changed in Fedora 44
+
+All Fedora KDE variants use Plasma Setup for initial configuration after installation. Anaconda disables the settings handled by Plasma Setup.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Unified_KDE_Out_of_Box_Experience>
+
 ### KDE Plasma Login Manager
 Version boundary: Changed in Fedora 44
 
 Plasma Login Manager replaces SDDM as the default login manager across Fedora KDE variants.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#KDE_Plasma_Login_Manager>
+
+### Budgie sessions move to Wayland
+Version boundary: Changed in Fedora 44
+
+Fedora's Budgie 10.10 desktop switches its session from X11 to Wayland.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Budgie_10.10>
 
 ### Default shell on the MiracleWM Spin
 Version boundary: Changed in Fedora 44
@@ -58,7 +72,7 @@ Fedora Games Lab switches from Xfce to KDE Plasma to use Plasma’s Wayland stac
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
 
-## Input methods
+## Input methods and voice input
 
 ### Traditional Chinese input method for Taiwan
 Version boundary: Changed in Fedora 41
@@ -88,7 +102,7 @@ Version boundary: Added in Fedora 44
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#ibus-speech-to-text_WhisperCpp_support>
 
-## Graphics, cameras, and printing
+## Graphics, cameras, compute, and gaming
 
 ### NVIDIA driver enrollment with Secure Boot
 Version boundary: Added in Fedora 41
@@ -104,28 +118,19 @@ Workstation supports Intel IPU6-attached MIPI cameras using the IPU6 receiver an
 
 Source: <https://fedoramagazine.org/announcing-fedora-linux-41/>, <https://fedoramagazine.org/whats-new-fedora-workstation-41/>
 
+### ROCm support in Fedora PyTorch
+Version boundary: Added in Fedora 41
+
+Fedora's ROCm 6.2 packages add support for AI workloads and integrate with Fedora's PyTorch, which moves to version 2.4.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#ROCm_6.2>, <https://fedoraproject.org/wiki/Releases/41/ChangeSet#PyTorch_2.4>
+
 ### Intel GPU compute support
 Version boundary: Changed in Fedora 42
 
 Updates to `intel-compute-runtime` and `intel-igc` drop support for older Intel GPUs released before 2020. `intel-media-driver` continues to support older generations for now.
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#intel-compute-runtime-upgrade>, <https://fedoraproject.org/wiki/Releases/42/ChangeSet#Intel_Compute_Runtime_-_Upgrade_with_HW_cut-off>
-
-### Foomatic command allowlist
-Version boundary: Changed in Fedora 43
-
-`foomatic-rip` requires allowlisted values for the PPD options `FoomaticRIPCommandLine`, `FoomaticRIPCommandLinePDF`, and `FoomaticRIPOptionSetting`. Use `foomatic-hash` to scan installed printer drivers and generate the allowlist file.
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Foomatic-Rip_rejects_unknown_values>
-
-## Power profiles and applications
-
-### TuneD power profiles
-Version boundary: Changed in Fedora 41
-
-GNOME and KDE Plasma default to TuneD with `tuned-ppd`, which provides the interface existing `power-profiles-daemon` clients use. Customize the profiles exposed to the desktop in `/etc/tuned/ppd.conf`.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#tuned-def-pwr-mgmt-daemon>
 
 ### NTSYNC for Wine and Steam
 Version boundary: Added in Fedora 44
@@ -144,6 +149,15 @@ sudo dnf install ntsync-autoload
 ```
 
 Source: <https://fedoramagazine.org/announcing-fedora-linux-44/>
+
+## Printing and office applications
+
+### Foomatic command allowlist
+Version boundary: Changed in Fedora 43
+
+`foomatic-rip` requires allowlisted values for the PPD options `FoomaticRIPCommandLine`, `FoomaticRIPCommandLinePDF`, and `FoomaticRIPOptionSetting`. Use `foomatic-hash` to scan installed printer drivers and generate the allowlist file.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Foomatic-Rip_rejects_unknown_values>
 
 ### LibreOffice Qt 5 integration
 Version boundary: Removed in Fedora 44

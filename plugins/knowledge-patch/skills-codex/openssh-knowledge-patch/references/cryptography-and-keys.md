@@ -1,6 +1,6 @@
 # Cryptography, Certificates, and Keys
 
-## Key exchange and transport algorithms
+## Key exchange and algorithm validation
 
 ### Finite-field Diffie–Hellman defaults and moduli
 Version boundary: Changed in 10.0
@@ -8,20 +8,6 @@ Version boundary: Changed in 10.0
 The server's default `KexAlgorithms` drops `diffie-hellman-group*` and `diffie-hellman-group-exchange-*`, both of which remain in the client's default list. When group exchange is enabled, `sshd` falls back to compiled-in groups only if the moduli file is absent. An existing file without a group in the client's requested range can cause the connection to fail.
 
 Source: <https://www.openssh.org/txt/release-10.0>
-
-### Rekeying with older peers
-Version boundary: Removed in 10.3
-
-`ssh` and `sshd` drop compatibility handling for implementations that lack rekeying support. A connection to such a peer will fail when the transport needs to rekey, even if the initial connection succeeds.
-
-Source: <https://www.openssh.org/txt/release-10.3>
-
-### Stricter post-authentication rekeying
-Version boundary: Changed in 10.4
-
-`ssh` and `sshd` disconnect peers that send non-key-exchange messages during post-authentication rekeying. Implementations that fail to observe the message restrictions in RFC 4253 §7.1 may be disconnected.
-
-Source: <https://www.openssh.com/txt/release-10.4>
 
 ### Cipher and MAC list validation
 Version boundary: Changed in 10.4
@@ -37,7 +23,42 @@ Version boundary: Added in 10.6
 
 Source: <https://www.openssh.com/releasenotes.html>
 
-## Hybrid post-quantum signatures
+## Signatures and certificates
+
+### RSA message signing with SHA-256
+Version boundary: Changed in 10.0
+
+For RSA keys, `ssh-keygen -Y sign` uses the requested hash to select the RSA signature algorithm. For example, `ssh-keygen -Y sign -f rsa_key -n file -O hashalg=sha256 message.txt` selects `rsa-sha2-256` for a signing backend that supports SHA-256 only.
+
+Source: <https://www.openssh.org/txt/release-10.0>
+
+### Certificate principal matching
+Version boundary: Changed in 10.3
+
+For CAs trusted via `authorized_keys`, a certificate with an empty principals section never matches a `principals=` restriction, and matching uses individual certificate principal entries. Wildcards are supported in host certificate principals. User certificate principals are matched without wildcard interpretation.
+
+Source: <https://www.openssh.org/txt/release-10.3>
+
+### ECDSA authentication allow-lists
+Version boundary: Changed in 10.3
+
+`sshd` enforces each listed ECDSA algorithm in `PubkeyAcceptedAlgorithms` and `HostbasedAcceptedAlgorithms` separately. For example, an allow-list containing only `ecdsa-sha2-nistp384` matches that ECDSA variant alone.
+
+Source: <https://www.openssh.org/txt/release-10.3>
+
+### Multiple revocation files
+Version boundary: Added in 10.3
+
+`RevokedHostKeys` in `ssh_config` and `RevokedKeys` in `sshd_config` accept multiple files in a single directive, for example `RevokedKeys /etc/ssh/local.krl /etc/ssh/site.krl`.
+
+Source: <https://www.openssh.org/txt/release-10.3>
+
+### WebAuthn signature acceptance
+Version boundary: Changed in 10.3
+
+FIDO/WebAuthn signatures are accepted by default, with certificate handling support.
+
+Source: <https://www.openssh.org/txt/release-10.3>
 
 ### Experimental ML-DSA 44 and Ed25519 signatures
 Version boundary: Added in 10.4
@@ -59,22 +80,6 @@ Version boundary: Changed in 10.6p2
 `ssh` and `sshd` allow `ssh-mldsa44-ed25519` as a CA signature algorithm for SSH certificates.
 
 Source: <https://www.openssh.com/releasenotes.html>
-
-## Certificate and authentication rules
-
-### Certificate principal matching
-Version boundary: Changed in 10.3
-
-For CAs trusted via `authorized_keys`, a certificate with an empty principals section never matches a `principals=` restriction, and matching uses individual certificate principal entries. Wildcards are supported in host certificate principals. User certificate principals are matched without wildcard interpretation.
-
-Source: <https://www.openssh.org/txt/release-10.3>
-
-### ECDSA authentication allow-lists
-Version boundary: Changed in 10.3
-
-`sshd` enforces each listed ECDSA algorithm in `PubkeyAcceptedAlgorithms` and `HostbasedAcceptedAlgorithms` separately. For example, an allow-list containing only `ecdsa-sha2-nistp384` matches that ECDSA variant alone.
-
-Source: <https://www.openssh.org/txt/release-10.3>
 
 ### Certificate dates and daylight saving time
 Version boundary: Changed in 10.6
@@ -106,13 +111,6 @@ Version boundary: Changed in 10.2
 
 Source: <https://www.openssh.org/txt/release-10.2>
 
-### WebAuthn signature acceptance
-Version boundary: Changed in 10.3
-
-FIDO/WebAuthn signatures are accepted by default, with certificate handling support.
-
-Source: <https://www.openssh.org/txt/release-10.3>
-
 ### Mixed-type resident FIDO keys
 Version boundary: Changed in 10.4
 
@@ -134,14 +132,7 @@ Version boundary: Changed in 10.6
 
 Source: <https://www.openssh.com/releasenotes.html>
 
-## Signing and key formats
-
-### RSA message signing with SHA-256
-Version boundary: Changed in 10.0
-
-For RSA keys, `ssh-keygen -Y sign` uses the requested hash to select the RSA signature algorithm. For example, `ssh-keygen -Y sign -f rsa_key -n file -O hashalg=sha256 message.txt` selects `rsa-sha2-256` for a signing backend that supports SHA-256 only.
-
-Source: <https://www.openssh.org/txt/release-10.0>
+## Key formats and private-key KDF
 
 ### Ed25519 output in PKCS#8 format
 Version boundary: Added in 10.3

@@ -1,6 +1,13 @@
 # Types and Standard Libraries
 
-## Assignability and inference
+## Type checking and inference
+
+### Generic type argument inference changes
+Version boundary: Changed in 5.9
+
+A fix for type variables leaking during inference may change inferred types or cause new errors. Adding explicit type arguments to affected generic function calls can often resolve those errors.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-5-9/>
 
 ### Stricter buffer assignability
 Version boundary: Changed in 5.9.0
@@ -15,13 +22,6 @@ const buffer: ArrayBuffer = bytes.buffer;
 If you encounter new errors involving Node.js `Buffer`, check that `@types/node` is up to date.
 
 Source: typescript-5.9.md
-
-### Generic type argument inference changes
-Version boundary: Changed in 5.9
-
-A fix for type variables leaking during inference may change inferred types or cause new errors. Adding explicit type arguments to affected generic function calls can often resolve those errors.
-
-Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-5-9/>
 
 ### Inference from methods that do not use `this`
 Version boundary: Changed in 6.0
@@ -49,6 +49,13 @@ TypeScript checks function expressions in generic calls differently, particularl
 
 Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
 
+### Declaration conflicts under skipLibCheck
+Version boundary: Changed in 7.0
+
+Declaration conflicts now report diagnostics at every contributing declaration. A conflict can surface in a non-`.d.ts` file with `--skipLibCheck` even if that option previously hid it.
+
+Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
+
 ### Unicode template-literal inference
 Version boundary: Changed in 7.0
 
@@ -61,7 +68,7 @@ type Result = First<"😀abc">; // "😀"
 
 Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
 
-## Namespaces and declaration files
+## Namespace syntax
 
 ### Legacy namespace syntax
 Version boundary: Deprecated in 6.0.0
@@ -76,14 +83,7 @@ namespace Foo {
 
 Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
 
-### Declaration conflicts under skipLibCheck
-Version boundary: Changed in 7.0
-
-Declaration conflicts now report diagnostics at every contributing declaration. A conflict can surface in a non-`.d.ts` file with `--skipLibCheck` even if that option previously hid it.
-
-Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
-
-## Standard and DOM library declarations
+## Standard library declarations
 
 ### Default library directives
 Version boundary: Removed in 6.0

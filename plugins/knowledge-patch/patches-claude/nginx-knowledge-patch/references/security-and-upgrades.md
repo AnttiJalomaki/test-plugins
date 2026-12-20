@@ -1,6 +1,20 @@
 # Security and upgrade boundaries
 
-## Security fixes in release notes
+## Stable and mainline release security fixes
+
+### December security fixes
+Version boundary: Changed in 1.30.9 and 1.31.11
+
+These releases fix vulnerabilities in request-body discard (CVE-2026-137663), TLS 1.3 keepalive (CVE-2026-141128), and `underscores_in_headers` with FastCGI, SCGI, or uWSGI backends (CVE-2026-141132). They also fix vulnerabilities involving `$document_root` (CVE-2026-141133), HTTP/3 with OCSP (CVE-2026-141135), and the MP4 module (CVE-2026-141138).
+
+Source: <https://nginx.org/en/CHANGES>, <https://nginx.org/en/security_advisories.html>
+
+### TLS early data security fix
+Version boundary: Changed in 1.30.8 and 1.31.10
+
+Both releases fix an excessive CPU usage vulnerability when using `ssl_early_data` (CVE-2026-132779).
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.30.8>, <https://github.com/nginx/nginx/releases/tag/release-1.31.10>
 
 ### November 18 security fixes
 Version boundary: Changed in 1.30.7 and 1.31.9
@@ -15,13 +29,6 @@ Version boundary: Changed in 1.31.9
 Mainline 1.31.9 fixes a null pointer dereference when using PROXY protocol version 2 (CVE-2026-120993).
 
 Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
-
-### TLS early data security fix
-Version boundary: Changed in 1.30.8 and 1.31.10
-
-Both releases fix an excessive CPU usage vulnerability when using `ssl_early_data` (CVE-2026-132779).
-
-Source: <https://github.com/nginx/nginx/releases/tag/release-1.30.8>, <https://github.com/nginx/nginx/releases/tag/release-1.31.10>
 
 ### October security fixes
 Version boundary: Changed in 1.30.6 and 1.31.7
@@ -149,7 +156,7 @@ Version boundary: Changed in 1.28.1
 
 Source: nginx-1.28.1-changelog-stable-1.28.md
 
-## Advisory version ranges and mainline fixes
+## Security advisory versions and affected ranges
 
 ### Regular expressions in `map`
 Version boundary: Changed in 1.30.4 and 1.31.3
@@ -235,10 +242,21 @@ CVE-2024-32760, CVE-2024-31079, CVE-2024-35200, and CVE-2024-34161 affect HTTP/3
 
 Source: <https://nginx.org/en/security_advisories.html>
 
-## Builds and binary compatibility
+## Build flags, platform support, and binary compatibility
 
-- [Sticky upstream module build flag](../SKILL.md#sticky-upstream-module-build-flag)
-- [Windows IOCP event module](../SKILL.md#windows-iocp-event-module)
+### Sticky upstream module build flag
+Version boundary: Changed in 1.31.0
+
+Use `--without-http_upstream_sticky_module` to disable the sticky upstream module at build time. The previous flag, `--without-http_upstream_sticky`, is deprecated.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Windows IOCP event module
+Version boundary: Removed in 1.31.8
+
+The Windows build no longer includes the `iocp` event module.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.8>
 
 ### Binary compatibility for third-party modules
 Version boundary: Changed in 1.31.4
@@ -247,12 +265,26 @@ NGINX restores binary compatibility for third-party modules that use script code
 
 Source: <https://nginx.org/en/CHANGES>
 
+### Stable branch compatibility with third-party modules
+Version boundary: Changed in 1.30.6
+
+The stable branch restores binary compatibility for third-party modules that use script codes, fixing a regression introduced in 1.30.4.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
 ### GCC builds with HTTP/2 or HTTP/3
 Version boundary: Changed in 1.28.0
 
 The release fixes GCC 15 builds with `ngx_http_v2_module` or `ngx_http_v3_module`. It also fixes a build failure that could occur with `ngx_http_v3_module` on GCC 14 or newer when using `-O3 -flto`.
 
 Source: nginx-1.28.0-changelog-stable-1.28.md
+
+### GCC 15.1 builds
+Version boundary: Changed in freenginx 1.29.0
+
+This release includes a compatibility workaround for GCC 15.1.
+
+Source: nginx-freenginx-1.29.0-freenginx-changelog.md
 
 ### Windows SDK for native release binaries
 Version boundary: Changed in 1.28.1
@@ -267,26 +299,3 @@ Version boundary: Changed in 1.28.1
 1.28.1 fixes a build failure on NetBSD 10.0.
 
 Source: nginx-1.28.1-changelog-stable-1.28.md
-
-### GCC 15.1 builds
-Version boundary: Changed in freenginx 1.29.0
-
-This release includes a compatibility workaround for GCC 15.1.
-
-Source: nginx-freenginx-1.29.0-freenginx-changelog.md
-
-## XSLT external entity loading
-
-### Mainline XSLT external entity loading
-Version boundary: Changed in 1.31.3
-
-Mainline disables external entity loading in `ngx_http_xslt_filter_module` and adds `xml_external_entities` to control it.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### External entities in the XSLT filter
-Version boundary: Changed in freenginx 1.29.3
-
-The HTTP XSLT filter disables loading external character entities declared in the internal DTD subset by default. `xml_external_entities` can enable loading them.
-
-Source: nginx-freenginx-1.29.3-freenginx-changelog.md

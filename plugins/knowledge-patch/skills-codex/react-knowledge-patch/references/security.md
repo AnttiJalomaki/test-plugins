@@ -1,6 +1,6 @@
 # React Server Components Security
 
-## Advisory and affected deployments
+## Affected releases and deployments
 
 ### React Server Components security upgrade
 Version boundary: Changed in 19.0.1, 19.1.2, and 19.2.1
@@ -16,7 +16,7 @@ CVE-2025-55182 affects versions `19.0`, `19.1.0`, `19.1.1`, and `19.2.0` of `rea
 
 Source: <https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components>
 
-## Upgrade affected packages
+## Framework and integration upgrades
 
 ### Next.js release-line upgrades
 Version boundary: Changed in Next.js 14.2.35, 15.0.8, 15.1.12, 15.2.9, 15.3.9, 15.5.10, 16.0.11, 16.1.5, and 16.1.0-canary.19

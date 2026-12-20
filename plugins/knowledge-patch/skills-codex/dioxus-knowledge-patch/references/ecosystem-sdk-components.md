@@ -1,12 +1,6 @@
 # Ecosystem SDK and Styled Components
 
-- [SDK setup and services](#sdk-setup-and-services)
-- [Install and compose styled components](#install-and-compose-styled-components)
-- [Selection and form controls](#selection-and-form-controls)
-- [Dialogs, overlays, and sidebars](#dialogs-overlays-and-sidebars)
-- [Avatars and lists](#avatars-and-lists)
-
-## SDK setup and services
+## SDK crates and platform services
 
 ### Selecting SDK crates
 Version boundary: unversioned, documented as of 2026-12-20
@@ -96,7 +90,16 @@ fn Counter() -> Element {
 
 Source: dioxus-sdk-docs.md
 
-## Install and compose styled components
+### Timer crate and imports
+Version boundary: Changed in 0.8.0-alpha.4
+
+`use_interval`, `use_timeout`, `use_debounce`, and `sleep` move from `dioxus-sdk-time` to `dioxus-timers`, which uses browser timers on WASM and `tokio::time` elsewhere. Depend on `dioxus-timers` directly for this alpha because the published `dioxus` crate does not yet expose the `timers` re-export feature.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+## Installing and updating styled components
 
 ### Installing styled components and their theme
 Version boundary: unversioned, documented as of 2026-12-20
@@ -108,6 +111,46 @@ dx components add button
 ```
 
 Source: dioxus-components-docs.md
+
+### Component registry branches on the 0.7 CLI
+Version boundary: Changed in 0.7.11
+
+`dx components` defaults its built-in registry to the `v0.7` branch to keep components compatible with Dioxus 0.7. This release also fixes remote branch checkout, refspec fetching in `dx components update`, and cache cleanup after a failed clone.
+
+Only `dioxus-cli` is published at 0.7.11. The rest of Dioxus stays at 0.7.10. Use `cargo binstall dioxus-cli@0.7.11` for the prebuilt CLI, or install it from source.
+
+```sh
+cargo install dioxus-cli@0.7.11 --locked
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases>
+
+### Using components from the 0.8 branch
+Version boundary: Changed in 0.8.0-alpha.3
+
+`dx components list`, `add`, and `update` fail with `there is no TLS stream available` because the `git2` build used to clone the registry lacks HTTPS support. In both alpha.2 and alpha.3, `dx components add` also selects `dioxus-primitives` from the default branch, which targets Dioxus 0.7 and cannot resolve in a 0.8 project.
+
+Copy the needed components and theme stylesheet from the components repository's `0.8` branch, then add the matching primitives dependency. [Component sources](https://github.com/DioxusLabs/components/tree/0.8/preview/src/components) · [dx-components-theme.css](https://github.com/DioxusLabs/components/blob/0.8/preview/assets/dx-components-theme.css)
+
+```toml
+[dependencies]
+dioxus-primitives = { git = "https://github.com/DioxusLabs/components", branch = "0.8", default-features = false }
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+### Registry cloning in `dx components`
+Version boundary: Changed in 0.8.0-alpha.4
+
+Prebuilt CLI binaries can clone HTTPS and SSH component registries. The crates.io source used by `cargo install dioxus-cli@0.8.0-alpha.4` lacks the fix, so prefer `cargo binstall` or `install.sh` to get the prebuilt binary.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+## Building component controls
 
 ### Building spreadable attributes with `attributes!`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -129,39 +172,39 @@ fn Example() -> Element {
 
 Source: dioxus-components-docs.md
 
-### Using components from the 0.8 branch
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.3
-
-`dx components list`, `add`, and `update` fail with `there is no TLS stream available` because the `git2` build used to clone the registry lacks HTTPS support. In both alpha.2 and alpha.3, `dx components add` also selects `dioxus-primitives` from the default branch, which targets Dioxus 0.7 and cannot resolve in a 0.8 project.
-
-Copy the needed components and theme stylesheet from the components repository's `0.8` branch, then add the matching primitives dependency. [Component sources](https://github.com/DioxusLabs/components/tree/0.8/preview/src/components) · [dx-components-theme.css](https://github.com/DioxusLabs/components/blob/0.8/preview/assets/dx-components-theme.css)
-
-```toml
-[dependencies]
-dioxus-primitives = { git = "https://github.com/DioxusLabs/components", branch = "0.8", default-features = false }
-```
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
-
-### Registry cloning in `dx components`
-
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Version boundary: Changed in 0.8.0-alpha.4
-
-Prebuilt CLI binaries can clone HTTPS and SSH component registries. The crates.io source used by `cargo install dioxus-cli@0.8.0-alpha.4` lacks the fix, so prefer `cargo binstall` or `install.sh` to get the prebuilt binary.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
-
-## Selection and form controls
-
 ### Indexes for accordions, tabs, and radio groups
 Version boundary: unversioned, documented as of 2026-12-20
 
 `AccordionItem` requires an `index` starting at zero for placement, and `RadioItem` uses `index` for order and a string `value` for selection. In `Tabs`, `TabTrigger` and `TabContent` use `index` for focus order, and each trigger needs a unique `value` that matches its content panel.
+
+Source: dioxus-components-docs.md
+
+### Confirmation dialog actions
+Version boundary: unversioned, documented as of 2026-12-20
+
+Control `AlertDialog` with `open` and `on_open_change` and place its confirmation and dismissal controls inside `AlertDialogActions`. Both `AlertDialogAction` and `AlertDialogCancel` close the dialog and call their optional `on_click` handler.
+
+```rust
+let mut open = use_signal(|| false);
+rsx! {
+    button { onclick: move |_| open.set(true), "Show confirmation" }
+    AlertDialog { open: open(), on_open_change: move |next| open.set(next),
+        AlertDialogTitle { "Continue?" }
+        AlertDialogDescription { "Confirm your choice." }
+        AlertDialogActions {
+            AlertDialogCancel { "Cancel" }
+            AlertDialogAction { "Continue" }
+        }
+    }
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Observing avatar image state
+Version boundary: unversioned, documented as of 2026-12-20
+
+`ImageAvatar` takes fallback content as children and reports loading, loaded, and failed states through `on_state_change: |state: AvatarState| { /* … */ }`.
 
 Source: dioxus-components-docs.md
 
@@ -268,65 +311,7 @@ Select::<String> {
 
 Source: dioxus-components-docs.md
 
-### Two-thumb range sliders
-Version boundary: unversioned, documented as of 2026-12-20
-
-Use `RangeSlider` for two thumbs. Its initial range and the range returned by `on_value_change` use `std::ops::Range<f64>`.
-
-```rust
-RangeSlider {
-    default_value: 20.0..80.0,
-    on_value_change: |range: std::ops::Range<f64>| {
-        println!("{} to {}", range.start, range.end);
-    },
-}
-```
-
-Source: dioxus-components-docs.md
-
-### Selectable and removable tags
-Version boundary: unversioned, documented as of 2026-12-20
-
-`TagGroup` provides keyboard navigation and optional selection and removal. For single selection, bind `value` and `on_value_change`, put indexed `Tag` entries inside `TagList`, and include `RemoveButton` inside removable entries.
-
-```rust
-TagGroup {
-    value: Some(value.into()),
-    on_value_change: move |next| value.set(next),
-    TagGroupLabel { "Labels" }
-    TagList {
-        TagGroupEmpty { "No tags" }
-        Tag { index: 0usize, value: "bug", "Bug" RemoveButton {} }
-        Tag { index: 1usize, value: "feature", disabled: true, "Feature" }
-    }
-}
-```
-
-Source: dioxus-components-docs.md
-
-## Dialogs, overlays, and sidebars
-
-### Confirmation dialog actions
-Version boundary: unversioned, documented as of 2026-12-20
-
-Control `AlertDialog` with `open` and `on_open_change` and place its confirmation and dismissal controls inside `AlertDialogActions`. Both `AlertDialogAction` and `AlertDialogCancel` close the dialog and call their optional `on_click` handler.
-
-```rust
-let mut open = use_signal(|| false);
-rsx! {
-    button { onclick: move |_| open.set(true), "Show confirmation" }
-    AlertDialog { open: open(), on_open_change: move |next| open.set(next),
-        AlertDialogTitle { "Continue?" }
-        AlertDialogDescription { "Confirm your choice." }
-        AlertDialogActions {
-            AlertDialogCancel { "Cancel" }
-            AlertDialogAction { "Continue" }
-        }
-    }
-}
-```
-
-Source: dioxus-components-docs.md
+## Layout, overlays, and lists
 
 ### Trigger-relative placement
 Version boundary: unversioned, documented as of 2026-12-20
@@ -395,6 +380,49 @@ SidebarMenuButton {
 
 Source: dioxus-components-docs.md
 
+### Two-thumb range sliders
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `RangeSlider` for two thumbs. Its initial range and the range returned by `on_value_change` use `std::ops::Range<f64>`.
+
+```rust
+RangeSlider {
+    default_value: 20.0..80.0,
+    on_value_change: |range: std::ops::Range<f64>| {
+        println!("{} to {}", range.start, range.end);
+    },
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Sortable lists with touch and keyboard input
+Version boundary: unversioned, documented as of 2026-12-20
+
+`DragAndDropList` takes `items` for a vertically sortable list that supports drag and drop, touch, and keyboard input. Set `is_removable` to allow item removal.
+
+Source: dioxus-components-docs.md
+
+### Selectable and removable tags
+Version boundary: unversioned, documented as of 2026-12-20
+
+`TagGroup` provides keyboard navigation and optional selection and removal. For single selection, bind `value` and `on_value_change`, put indexed `Tag` entries inside `TagList`, and include `RemoveButton` inside removable entries.
+
+```rust
+TagGroup {
+    value: Some(value.into()),
+    on_value_change: move |next| value.set(next),
+    TagGroupLabel { "Labels" }
+    TagList {
+        TagGroupEmpty { "No tags" }
+        Tag { index: 0usize, value: "bug", "Bug" RemoveButton {} }
+        Tag { index: 1usize, value: "feature", disabled: true, "Feature" }
+    }
+}
+```
+
+Source: dioxus-components-docs.md
+
 ### Toast context and keyboard focus
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -413,22 +441,6 @@ ToastProvider {
     }
 }
 ```
-
-Source: dioxus-components-docs.md
-
-## Avatars and lists
-
-### Observing avatar image state
-Version boundary: unversioned, documented as of 2026-12-20
-
-`ImageAvatar` takes fallback content as children and reports loading, loaded, and failed states through `on_state_change: |state: AvatarState| { /* … */ }`.
-
-Source: dioxus-components-docs.md
-
-### Sortable lists with touch and keyboard input
-Version boundary: unversioned, documented as of 2026-12-20
-
-`DragAndDropList` takes `items` for a vertically sortable list that supports drag and drop, touch, and keyboard input. Set `is_removable` to allow item removal.
 
 Source: dioxus-components-docs.md
 

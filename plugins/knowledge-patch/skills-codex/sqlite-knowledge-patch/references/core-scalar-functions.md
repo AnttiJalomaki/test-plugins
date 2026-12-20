@@ -1,6 +1,6 @@
 # Core Scalar Functions
 
-## Formatting and Unicode
+## Formatting numbers and strings
 
 ### Missing arguments and special conversions in SQL `format()`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -23,6 +23,27 @@ SQLite's built-in `printf()` and SQL `format()` omit the minus sign when the `#`
 
 Source: <https://www.sqlite.org/changes.html>
 
+### `printf()` field width with the `#` flag
+Version boundary: Changed in 3.55.0
+
+The built-in `printf()` counts the `0` or `0x` prefix toward the field width for these `#` conversions. For example, `SELECT printf('[%#6x]', 42);` returns `[  0x2a]`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Default floating-point text precision
+Version boundary: Changed in 3.53.0
+
+The default when converting floating-point values to text rises from 15 to 17 significant digits. Use `SQLITE_DBCONFIG_FP_DIGITS` with `sqlite3_db_config()` to change the precision.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Floating-point precision option
+Version boundary: Changed in 3.55.0
+
+`SQLITE_DBCONFIG_FP_DIGITS` is now a no-op. Passing it to `sqlite3_db_config()` no longer changes conversion precision.
+
+Source: <https://www.sqlite.org/changes.html>
+
 ### Unicode escapes with `unistr()`
 Version boundary: Added in 3.50.0
 
@@ -37,53 +58,7 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: sqlite-core-functions.md
 
-## Numeric conversion and rounding
-
-### Text-to-floating-point conversion on x64 and i386
-Version boundary: Changed in 3.47.2
-
-On x64 and i386, 3.47.0 introduced a conversion error for some numeric text values whose first 16 significant digits are `1844674407370955`. SQLite corrected the conversion in 3.47.2.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Default floating-point text precision
-Version boundary: Changed in 3.53.0
-
-The default when converting floating-point values to text rises from 15 to 17 significant digits. Use `SQLITE_DBCONFIG_FP_DIGITS` with `sqlite3_db_config()` to change the precision.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Negative precision in `round()`
-Version boundary: unversioned, documented as of 2026-12-20
-
-`round(X,Y)` treats negative precision as zero and returns a floating-point result. For example, `SELECT round(125.4, -1);` returns `125.0`.
-
-Source: sqlite-core-functions.md
-
-### Input conversion in `sign()`
-Version boundary: unversioned, documented as of 2026-12-20
-
-`sign()` returns NULL for BLOBs, NULL, and text that cannot be losslessly converted to a number. For example, `SELECT sign('-12'), sign('12x');` returns `-1` and NULL.
-
-Source: sqlite-core-functions.md
-
-## Date and time modifiers
-
-### Repeated time zone conversion
-Version boundary: Changed in 3.46.0
-
-The `utc` and `localtime` date and time modifiers leave the value unchanged if SQLite knows it is already in UTC or local time, respectively.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Backward weekday shifts and period ends
-Version boundary: Added in 3.54.0
-
-Use `weekday -N` to shift backward to a weekday and `end of` to move to a period end. For example, `SELECT date('2026-10-16', 'weekday -1'), date('2026-10-16', 'end of month');` selects a Monday and a month end.
-
-Source: <https://www.sqlite.org/releaselog/current.html>
-
-## Concatenation and empty strings
+## Concatenating values
 
 ### Empty strings in windowed `group_concat()`
 Version boundary: Changed in 3.46.1
@@ -117,23 +92,53 @@ Version boundary: Changed in 3.50.2
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Binary data
+## Dates and time zones
 
-### Minimum size of `randomblob()`
+### Repeated time zone conversion
+Version boundary: Changed in 3.46.0
+
+The `utc` and `localtime` date and time modifiers leave the value unchanged if SQLite knows it is already in UTC or local time, respectively.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Backward weekday shifts and period ends
+Version boundary: Added in 3.54.0
+
+Use `weekday -N` to shift backward to a weekday and `end of` to move to a period end. For example, `SELECT date('2026-10-16', 'weekday -1'), date('2026-10-16', 'end of month');` selects a Monday and a month end.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
+
+### End-of-month dates in December 9999
+Version boundary: Changed in 3.55.0
+
+`SELECT date('9999-12-01', 'end of month');` now returns `9999-12-31` instead of `NULL`.
+
+Source: <https://sqlite.org/news.html>
+
+## Numeric conversion and rounding
+
+### Text-to-floating-point conversion on x64 and i386
+Version boundary: Changed in 3.47.2
+
+On x64 and i386, 3.47.0 introduced a conversion error for some numeric text values whose first 16 significant digits are `1844674407370955`. SQLite corrected the conversion in 3.47.2.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Negative precision in `round()`
 Version boundary: unversioned, documented as of 2026-12-20
 
-`randomblob(N)` returns a one-byte BLOB when `N` is less than 1. For example, `SELECT length(randomblob(0));` returns `1`.
+`round(X,Y)` treats negative precision as zero and returns a floating-point result. For example, `SELECT round(125.4, -1);` returns `125.0`.
 
 Source: sqlite-core-functions.md
 
-### Separator handling in `unhex()`
+### Input conversion in `sign()`
 Version boundary: unversioned, documented as of 2026-12-20
 
-The optional second argument to `unhex()` lists non-hex characters the function can ignore, and the two digits of each byte must be adjacent. An unlisted non-hex character, an incomplete or split pair, or a NULL argument yields NULL. For example, `SELECT hex(unhex('aB:cD', ':')), unhex('a:B', ':');` returns `'ABCD'` and NULL.
+`sign()` returns NULL for BLOBs, NULL, and text that cannot be losslessly converted to a number. For example, `SELECT sign('-12'), sign('12x');` returns `-1` and NULL.
 
 Source: sqlite-core-functions.md
 
-## Collations and optional functions
+## Collations, BLOBs, and text functions
 
 ### Collation selection in `nullif()`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -142,10 +147,10 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: sqlite-core-functions.md
 
-### Changing functions and collations from an extension
+### Minimum size of `randomblob()`
 Version boundary: unversioned, documented as of 2026-12-20
 
-SQL `load_extension()` fails if the extension attempts to modify or delete an existing SQL function or collating sequence. Use the C API `sqlite3_load_extension()` to load an extension that makes those changes.
+`randomblob(N)` returns a one-byte BLOB when `N` is less than 1. For example, `SELECT length(randomblob(0));` returns `1`.
 
 Source: sqlite-core-functions.md
 
@@ -160,5 +165,12 @@ Source: sqlite-core-functions.md
 Version boundary: unversioned, documented as of 2026-12-20
 
 With the `SQLITE_ENABLE_OFFSET_SQL_FUNC` compile-time option, `sqlite_offset(X)` returns the byte offset of the record used to read an ordinary table column, which may be a table or index record depending on the query. Other arguments return NULL.
+
+Source: sqlite-core-functions.md
+
+### Separator handling in `unhex()`
+Version boundary: unversioned, documented as of 2026-12-20
+
+The optional second argument to `unhex()` lists non-hex characters the function can ignore, and the two digits of each byte must be adjacent. An unlisted non-hex character, an incomplete or split pair, or a NULL argument yields NULL. For example, `SELECT hex(unhex('aB:cD', ':')), unhex('a:B', ':');` returns `'ABCD'` and NULL.
 
 Source: sqlite-core-functions.md

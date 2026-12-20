@@ -1,6 +1,43 @@
 # Routing and Rendering
 
-## Route matching and parameters
+## Route matching and Proxy
+
+### Middleware checks with a single locale
+Version boundary: Changed in 15.5.21
+
+The update restores Middleware or Proxy checks for Turbopack-built App Router applications that configure a single entry in `i18n.locales`.
+
+Source: <https://nextjs.org/blog/july-2026-security-release>
+
+### External rewrite and redirect hostnames
+Version boundary: Changed in 15.5.21
+
+The update fixes enforcement of the destination hostname restriction for external `rewrites()` and `redirects()` whose hostname is built from request input.
+
+Source: <https://nextjs.org/blog/july-2026-security-release>
+
+### i18n routing for dynamic Pages API routes
+Version boundary: Changed in 16.3.1
+
+Next.js rolls back the i18n localization change for dynamic Pages Router API routes.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.3.1>
+
+### Strict App Router matching
+Version boundary: Changed in 16.4.0
+
+Strict route matching is enabled by default. Interception routes require a canonical route, incompatible parallel route slots are reported, and app pages that match no route cause errors.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+### Repeated query values in Proxy matchers
+Version boundary: Changed in 16.6.0-canary.21
+
+Proxy matchers test every value when a query key appears more than once.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+## Root parameters
 
 ### Client Component restriction for `unstable_rootParams`
 Version boundary: Changed in 15.4.0
@@ -8,6 +45,13 @@ Version boundary: Changed in 15.4.0
 Next.js disallows `unstable_rootParams` in Client Components.
 
 Source: <https://nextjs.org/blog/next-15-4>
+
+### Root parameter helper
+Version boundary: Removed in 16.0.0
+
+Next.js removed `unstable_rootParams()` and announced plans for a replacement in a later minor release.
+
+Source: <https://nextjs.org/blog/next-16>
 
 ### Root parameter accessors
 Version boundary: Added in 16.3
@@ -25,12 +69,65 @@ export default async function Page() {
 
 Source: <https://nextjs.org/blog/next-16-3>
 
-### i18n routing for dynamic Pages API routes
+## Route Handlers, Server Actions, and request APIs
+
+### HTTP 404 for unknown Server Action IDs
+Version boundary: Changed in 15.4.0
+
+A request with an unknown Server Action ID now receives HTTP 404.
+
+Source: <https://nextjs.org/blog/next-15-4>
+
+### Edge Server Action request size
+Version boundary: Changed in 15.5.21
+
+The update addresses unbounded Server Action request bodies in App Router applications using the Edge runtime.
+
+Source: <https://nextjs.org/blog/july-2026-security-release>
+
+### Live request headers
 Version boundary: Changed in 16.3.1
 
-Next.js rolls back the i18n localization change for dynamic Pages Router API routes.
+`headers()` again returns a live view of the incoming request's headers.
 
 Source: <https://github.com/vercel/next.js/releases/tag/v16.3.1>
+
+### Automatic Route Handler response compression
+Version boundary: Changed in 16.4.6
+
+Next.js automatically compresses uncompressed Route Handler responses.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.6>
+
+### Go Route Handlers
+Version boundary: Added in 16.5
+
+Next.js 16.5 introduces experimental Go Route Handlers through the `route.go` file convention.
+
+Source: <https://nextjs.org/blog>
+
+### `after()` during development validation
+Version boundary: Changed in 16.6.0-canary.23
+
+Next.js skips `after()` callbacks registered during background validation renders in development.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+## App Router file conventions
+
+### `pageExtensions` priority for App Router special files
+Version boundary: Changed in 16.6.0-canary.25
+
+When App Router special files differ only by extension, Next.js chooses among them in the configured `pageExtensions` order.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+### Deployment exports on the global not-found entry
+Version boundary: Changed in 16.6.0-canary.24
+
+Next.js ignores deployment exports on the global not-found entry.
+
+Source: <https://github.com/vercel/next.js/releases>
 
 ## Prerendering and navigation
 
@@ -67,7 +164,50 @@ Set `experimental.appNewScrollHandler: true` in `next.config.ts` to opt in to th
 
 Source: <https://nextjs.org/blog/next-16-2>
 
-## Error boundaries and retries
+### Loading shells during first-visit ISR
+Version boundary: Changed in 16.3
+
+With the opt-in Instant Navigations setup, a path omitted from `generateStaticParams` serves an instant loading shell on its first visit while the full page prerenders in the background. Later visitors get the prerendered content from the cache.
+
+Source: <https://nextjs.org/blog/next-16-3>
+
+### Experimental offline recovery
+Version boundary: Added in 16.3
+
+Opt in with `experimental.useOffline: true` to keep soft navigations, data fetches, and Server Actions pending when connectivity drops and retry them on reconnect. With Partial Prefetching, a prefetched route still renders its shell offline and streams its data on reconnect, while `useOffline()` reports offline status to Client Components.
+
+```ts
+// next.config.ts
+export default { experimental: { useOffline: true } }
+```
+
+```tsx
+'use client'
+
+import { useOffline } from 'next/offline'
+
+export function OfflineBanner() {
+  return useOffline() ? <p>Offline. Retrying when you reconnect.</p> : null
+}
+```
+
+Source: <https://nextjs.org/blog/next-16-3>
+
+### Static rendering requirements for route segments
+Version boundary: Added in 16.4.0
+
+Use the stable `ensureStatic` segment option to declare which stage must remain static. For example, set `export const ensureStatic = 'shell'`. The other levels are `'prefetch'` and `'navigation'`.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+### App Router scroll option
+Version boundary: Removed in 16.4.0
+
+The `experimental.appNewScrollHandler` opt-in is removed from Next.js configuration.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+## Error boundaries and retry
 
 ### Component-level error boundaries
 Version boundary: Added in 16.2.0
@@ -132,19 +272,7 @@ export default catchError(Fallback)
 
 Source: <https://nextjs.org/blog/next-16-3>
 
-## Script integrity and CSP
-
-### Subresource Integrity in Turbopack
-Version boundary: Added in 16.2
-
-Set `experimental.sri.algorithm` to generate JavaScript integrity hashes at build time with Turbopack, allowing browsers to verify scripts for a hash-based Content Security Policy.
-
-```js
-// next.config.js
-module.exports = { experimental: { sri: { algorithm: 'sha256' } } }
-```
-
-Source: <https://nextjs.org/blog/next-16-2-turbopack>
+## CSP nonces
 
 ### CSP nonces for loading and template scripts
 Version boundary: Changed in 16.3.5

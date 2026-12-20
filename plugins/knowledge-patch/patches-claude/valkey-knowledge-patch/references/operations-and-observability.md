@@ -1,6 +1,36 @@
 # Operations, protocols, and observability
 
-## Logs and redaction
+## Protocol parsing and replies
+
+### RESP request terminators
+Version boundary: Changed in 8.1.8
+
+The RESP request parser checks for exact CRLF terminators.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### COMMAND INFO in RESP3
+Version boundary: Changed in 8.1.9
+
+In RESP3, `COMMAND INFO` returns an empty array in the subcommands field for commands with no subcommands. Earlier versions returned an empty set there.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### LATENCY LATEST response fields
+Version boundary: Changed in 8.1.0
+
+`LATENCY LATEST` adds the sum of recorded latencies and the number of recorded spikes to each event in its response. Clients that parse the response need to accept the extra fields.
+
+Source: <https://valkey.io/blog/valkey-8-1-0-ga>
+
+### MONITOR output escaping
+Version boundary: Changed in 8.1.2
+
+`MONITOR` escapes double quotes and backslashes in its output.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+## Server logs and redaction
 
 ### Log formats and timestamps
 Version boundary: Added in 8.1.0
@@ -14,27 +44,6 @@ log-timestamp-format iso8601
 
 Source: <https://valkey.io/blog/valkey-8-1-0-ga>
 
-### Command logging for large payloads
-Version boundary: Added in 8.1.0
-
-`COMMANDLOG` records large requests and replies, so you can investigate the contribution of network payloads to end-to-end latency.
-
-Source: <https://valkey.io/blog/valkey-8-1-0-ga>
-
-### Protocol-error log redaction
-Version boundary: Changed in 8.1.0
-
-When `hide-user-data-from-log` is enabled, protocol-error logs omit input-buffer data.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
-
-### MONITOR output escaping
-Version boundary: Changed in 8.1.2
-
-`MONITOR` escapes double quotes and backslashes in its output.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
-
 ### JSON server logs
 Version boundary: Added in 9.1.0
 
@@ -46,6 +55,13 @@ log-format json
 
 Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
 
+### Protocol-error log redaction
+Version boundary: Changed in 8.1.0
+
+When `hide-user-data-from-log` is enabled, protocol-error logs omit input-buffer data.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
 ### Server log redaction
 Version boundary: Changed in 9.1.1
 
@@ -53,19 +69,28 @@ With `hide-user-data-from-log` enabled, additional server log messages redact ke
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
 
-### Command log redaction in transactions and scripts
-Version boundary: Changed in 9.1.2
-
-Command log redaction is applied independently to each command in a `MULTI` transaction. It also applies to commands executed from scripts.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
-
 ### Error text redaction in server logs
 Version boundary: Changed in 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
 When `hide-user-data-from-log` is enabled, Valkey redacts error reply text in the server log because the text can contain command arguments.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+## Command logging and redaction
+
+### Command logging for large payloads
+Version boundary: Added in 8.1.0
+
+`COMMANDLOG` records large requests and replies, so you can investigate the contribution of network payloads to end-to-end latency.
+
+Source: <https://valkey.io/blog/valkey-8-1-0-ga>
+
+### Command log redaction in transactions and scripts
+Version boundary: Changed in 9.1.2
+
+Command log redaction is applied independently to each command in a `MULTI` transaction. It also applies to commands executed from scripts.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
 ### Large-payload log thresholds
 Version boundary: Changed in 9.2.0
@@ -93,26 +118,12 @@ Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Protocols and connections
+## Client connections and memory
 
 ### Paused clients
 Version boundary: Changed in 8.1.2
 
 The server keeps command processing paused for affected clients, and `CLIENT UNBLOCK` leaves those clients paused.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
-
-### RESP request terminators
-Version boundary: Changed in 8.1.8
-
-The RESP request parser checks for exact CRLF terminators.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
-
-### COMMAND INFO in RESP3
-Version boundary: Changed in 8.1.9
-
-In RESP3, `COMMAND INFO` returns an empty array in the subcommands field for commands with no subcommands. Earlier versions returned an empty set there.
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
 
@@ -149,14 +160,7 @@ Watched key names and Pub/Sub channel and pattern names count toward `CLIENT INF
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Configuration and metrics
-
-### LATENCY LATEST response fields
-Version boundary: Changed in 8.1.0
-
-`LATENCY LATEST` adds the sum of recorded latencies and the number of recorded spikes to each event in its response. Clients that parse the response need to accept the extra fields.
-
-Source: <https://valkey.io/blog/valkey-8-1-0-ga>
+## Monitoring, clocks, and configuration
 
 ### Process title length
 Version boundary: Changed in 8.1.9
@@ -171,6 +175,27 @@ Version boundary: Added in 9.1.0
 Cumulative usage metrics for the main thread and I/O threads help measure load when busy waiting makes CPU usage appear high.
 
 Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
+
+### Hardware clock default
+Version boundary: Changed in 9.1.0
+
+Valkey enables hardware clock use by default.
+
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
+
+### Clocksource diagnostics
+Version boundary: Changed in 9.1.2
+
+`valkey-server --check-system` skips the clocksource check on hosts using a hardware clock. When it suggests a clocksource, it only lists choices available on that host.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
+
+### Monotonic clock selection on virtual machines
+Version boundary: Changed in 9.1.3
+
+On virtual machines, Valkey uses raw TSC for its monotonic clock only when the kernel clocksource is `tsc`.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
 ### Server-side hot key detection
 Version boundary: Added in 9.2.0
@@ -207,26 +232,3 @@ notify-keyspace-events AnK
 ```
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-## Clock selection and diagnostics
-
-### Hardware clock default
-Version boundary: Changed in 9.1.0
-
-Valkey enables hardware clock use by default.
-
-Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
-
-### Clocksource diagnostics
-Version boundary: Changed in 9.1.2
-
-`valkey-server --check-system` skips the clocksource check on hosts using a hardware clock. When it suggests a clocksource, it only lists choices available on that host.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
-
-### Monotonic clock selection on virtual machines
-Version boundary: Changed in 9.1.3
-
-On virtual machines, Valkey uses raw TSC for its monotonic clock only when the kernel clocksource is `tsc`.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.3>

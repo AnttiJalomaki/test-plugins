@@ -1,108 +1,6 @@
 # Databases and storage
 
-- [SQL client and queries](#sql-client-and-queries)
-- [PostgreSQL](#postgresql)
-- [SQLite](#sqlite)
-- [MySQL and MariaDB](#mysql-and-mariadb)
-- [Redis and Valkey](#redis-and-valkey)
-- [S3 object storage](#s3-object-storage)
-
-## SQL client and queries
-
-### Dynamic SQL columns and lists
-Version boundary: Added in Bun 1.2.5
-
-Pass column names after an object to select keys for an `INSERT` or `UPDATE SET`. An `UPDATE SET` can also use all keys via `sql(user)`, and `IN` can take an array of values or one selected property from an array of objects.
-
-```js
-const { sql } = Bun;
-const user = { id: 1, name: "Ada", email: "ada@example.com" };
-
-await sql`INSERT INTO users ${sql(user, "name", "email")}`;
-await sql`UPDATE users SET ${sql(user, "name", "email")} WHERE id = ${user.id}`;
-await sql`SELECT * FROM users WHERE id IN ${sql([1, 2, 3])}`;
-await sql`SELECT * FROM users WHERE id IN ${sql([{ id: 1 }, { id: 2 }], "id")}`;
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.5#dynamic-column-support-in-bun-sql>
-
-### TypeScript overloads for SQL inserts
-Version boundary: Changed in Bun 1.2.13
-
-Bun SQL's TypeScript declarations support `sql(user)` for a row object and column selection with `sql(user, "name")` or `sql(users, "name")` for one or more rows in an `INSERT`.
-
-Source: <https://bun.sh/blog/bun-v1.2.13>
-
-### Bun.SQL error classes
-Version boundary: Added in Bun 1.2.21
-
-Check errors with `instanceof` against `Bun.SQL.PostgresError`, `Bun.SQL.SQLiteError`, or `Bun.SQL.MySQLError`. All three extend `Bun.SQL.SQLError`, which can be used to catch errors across adapters.
-
-Source: <https://bun.sh/blog/bun-v1.2.21>
-
-### Database defaults and columns in SQL inserts
-Version boundary: Changed in Bun 1.3.6
-
-In an `INSERT`, the object helper `sql({ id, foo: undefined })` omits `foo`, allowing the database to apply its default. For bulk inserts, the helper includes columns found only in later rows, such as `bar` in `sql([{ foo: "a" }, { foo: "b", bar: "c" }])`.
-
-Source: <https://bun.sh/blog/bun-v1.3.6>
-
-### UTC decoding for SQL timestamps
-Version boundary: Changed in Bun 1.4.0
-
-`Bun.sql` interprets MySQL `DATETIME` and `TIMESTAMP` and PostgreSQL `timestamp` read through `.simple()` as UTC. Remove compensating local offset corrections.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
-### Query cancellation
-Version boundary: Changed in Bun 1.4.4
-
-`query.cancel()` asks PostgreSQL to cancel a running query, which rejects with the server's error. Unsent queries are suppressed and reject with `ERR_POSTGRES_QUERY_CANCELLED`, `ERR_MYSQL_QUERY_CANCELLED` or `ERR_SQLITE_QUERY_CANCELLED` for the respective adapter. A running MySQL or MariaDB query still runs to completion.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-### SQL column name transforms
-Version boundary: Added in Bun 1.4.4
-
-`SQL.camel`, `SQL.pascal` and `SQL.kebab` convert column names in both directions. `SQL.toCamel` only transforms result names and `SQL.fromCamel` only transforms names passed to `sql()` helpers. Pascal and kebab case have the same variants, and you can supply custom `from` and `to` functions.
-
-```js
-const sql = new Bun.SQL({ column: Bun.SQL.camel });
-```
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-### SQL result metadata
-Version boundary: Added in Bun 1.4.4
-
-Results expose `columns` and `statement`. PostgreSQL, MySQL and MariaDB report column metadata from the server, so `result.columns` can distinguish different SQL types that produce the same JavaScript value, such as PostgreSQL `jsonb` and `text[]`. `affectedRows` on PostgreSQL and SQLite now counts rows written and is `0` for a `SELECT`.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-### Database pools during hot reload
-Version boundary: Changed in Bun 1.4.4
-
-Under `bun --hot`, creating a new `SQL` instance with the same settings after a reload reuses the previous PostgreSQL or MySQL connections.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-### SQL connection options
-Version boundary: Changed in Bun 1.4.4
-
-PostgreSQL `channelBinding` accepts `"disable"` (default), `"prefer"` and `"require"`, also via `?channel_binding=` or `PGCHANNELBINDING`. On PostgreSQL, MySQL and MariaDB, `tls.checkServerIdentity(hostname, cert)` replaces the built-in hostname check and raises SSL modes below `verify-ca` to `verify-full`. MySQL and MariaDB accept `foundRows: true` or `?foundRows=true` to count matched rows in `affectedRows` for an `UPDATE`.
-
-PostgreSQL and MySQL URLs accept `connect_timeout`, `idle_timeout`, `max_lifetime` and `max`. PostgreSQL URLs also accept libpq keys `host`, `port`, `user`, `password`, `dbname`, `sslrootcert`, `sslcert`, `sslkey` and `sslpassword`. Bun reads `PGAPPNAME`, `PGOPTIONS` and `PGCONNECT_TIMEOUT` for PostgreSQL, and no longer reads the generic `PASSWORD` variable. Use `PGPASSWORD`, `MYSQL_PASSWORD`, the URL or the `password` option instead.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-### SQL template literals and loose transpilation
-Version boundary: Changed in Bun 1.4.4
-
-`Bun.SQL` throws a `TypeError` for tagged SQL templates compiled in Babel's or swc's loose mode. Disable loose mode for template literals.
-
-Source: <https://bun.com/blog/bun-v1.4.4>
-
-## PostgreSQL
+## SQL clients, connections, and query results
 
 ### Multi-statement PostgreSQL queries
 Version boundary: Added in Bun 1.2.3
@@ -160,6 +58,23 @@ Bun’s PostgreSQL client handles binary data such as `bytea` and custom type OI
 
 Source: <https://bun.sh/blog/bun-v1.2.4#fixed-binary-data-types-in-postgresql>
 
+### Dynamic SQL columns and lists
+Version boundary: Added in Bun 1.2.5
+
+Pass column names after an object to select keys for an `INSERT` or `UPDATE SET`. An `UPDATE SET` can also use all keys via `sql(user)`, and `IN` can take an array of values or one selected property from an array of objects.
+
+```js
+const { sql } = Bun;
+const user = { id: 1, name: "Ada", email: "ada@example.com" };
+
+await sql`INSERT INTO users ${sql(user, "name", "email")}`;
+await sql`UPDATE users SET ${sql(user, "name", "email")} WHERE id = ${user.id}`;
+await sql`SELECT * FROM users WHERE id IN ${sql([1, 2, 3])}`;
+await sql`SELECT * FROM users WHERE id IN ${sql([{ id: 1 }, { id: 2 }], "id")}`;
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.5#dynamic-column-support-in-bun-sql>
+
 ### PostgreSQL over Unix sockets
 Version boundary: Added in Bun 1.2.6
 
@@ -181,12 +96,68 @@ Bun's PostgreSQL client now implements `sql.flush()`, so you can explicitly flus
 
 Source: <https://bun.sh/blog/bun-v1.2.11>
 
+### TypeScript overloads for SQL inserts
+Version boundary: Changed in Bun 1.2.13
+
+Bun SQL's TypeScript declarations support `sql(user)` for a row object and column selection with `sql(user, "name")` or `sql(users, "name")` for one or more rows in an `INSERT`.
+
+Source: <https://bun.sh/blog/bun-v1.2.13>
+
 ### PostgreSQL connection at startup
 Version boundary: Added in Bun 1.2.19
 
 With `DATABASE_URL` set, run `bun --sql-preconnect index.js` to have Bun attempt a PostgreSQL connection before application code runs. If the attempt fails, the application continues and Bun retries on the first query.
 
 Source: <https://bun.sh/blog/bun-v1.2.19>
+
+### MySQL and MariaDB in Bun.SQL
+Version boundary: Added in Bun 1.2.21
+
+Pass a `mysql://` URL or an options object with `adapter: "mysql"` to `SQL` for either MySQL or MariaDB.
+
+```js
+import { SQL } from "bun";
+
+const db = new SQL("mysql://user:password@127.0.0.1:3306/app");
+console.log(await db`SELECT 1 AS value`);
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.21>
+
+### Bun.SQL error classes
+Version boundary: Added in Bun 1.2.21
+
+Check errors with `instanceof` against `Bun.SQL.PostgresError`, `Bun.SQL.SQLiteError`, or `Bun.SQL.MySQLError`. All three extend `Bun.SQL.SQLError`, which can be used to catch errors across adapters.
+
+Source: <https://bun.sh/blog/bun-v1.2.21>
+
+### MySQL write result metadata
+Version boundary: Added in Bun 1.2.22
+
+Read `result.affectedRows` from the MySQL query result to get the number of rows changed. For an insert, `result.lastInsertRowid` gives the ID of the last inserted row.
+
+Source: <https://bun.sh/blog/bun-v1.2.22>
+
+### MySQL integer and bit column results
+Version boundary: Changed in Bun 1.2.22
+
+Bun decodes `TINYINT` as a JavaScript number and `BIT(1)` as a boolean. With the binary protocol, it decodes `BIT(N)` for `N > 1` as a number.
+
+Source: <https://bun.sh/blog/bun-v1.2.22>
+
+### TLS connections for MySQL
+Version boundary: Added in Bun 1.2.22
+
+Pass the `tls` option to the `Bun.SQL` constructor to connect to MySQL over TLS. The option works the same way as for the PostgreSQL adapter.
+
+Source: <https://bun.sh/blog/bun-v1.2.22>
+
+### MySQL native password authentication
+Version boundary: Changed in Bun 1.2.22
+
+The MySQL adapter handles `mysql_native_password` and authentication switching.
+
+Source: <https://bun.sh/blog/bun-v1.2.22>
 
 ### Typed PostgreSQL array parameters
 Version boundary: Added in Bun 1.2.23
@@ -195,12 +166,54 @@ Pass the PostgreSQL element type as the second argument to `sql.array(values, ty
 
 Source: <https://bun.sh/blog/bun-v1.2.23>
 
+### Database defaults and columns in SQL inserts
+Version boundary: Changed in Bun 1.3.6
+
+In an `INSERT`, the object helper `sql({ id, foo: undefined })` omits `foo`, allowing the database to apply its default. For bulk inserts, the helper includes columns found only in later rows, such as `bar` in `sql([{ foo: "a" }, { foo: "b", bar: "c" }])`.
+
+Source: <https://bun.sh/blog/bun-v1.3.6>
+
+### MySQL binary query results
+Version boundary: Changed in Bun 1.3.6
+
+The Bun SQL MySQL driver returns `Buffer` values for `BINARY`, `VARBINARY`, and `BLOB` columns.
+
+Source: <https://bun.sh/blog/bun-v1.3.6>
+
+### MySQL text columns with binary collations
+Version boundary: Changed in Bun 1.3.7
+
+The Bun SQL MySQL driver returns strings for `VARCHAR`, `CHAR`, and `TEXT` columns with binary collations such as `utf8mb4_bin`.
+
+Source: <https://bun.sh/blog/bun-v1.3.7>
+
 ### PostgreSQL parameter limit error
 Version boundary: Changed in Bun 1.3.11
 
 A `bun:sql` PostgreSQL query with more than 65,535 parameters now throws a `PostgresError` with code `ERR_POSTGRES_TOO_MANY_PARAMETERS`.
 
 Source: <https://bun.sh/blog/bun-v1.3.11>
+
+### MySQL query results from compatible databases
+Version boundary: Changed in Bun 1.3.12
+
+The `Bun.SQL` MySQL adapter handles legacy EOF packets from MySQL-compatible servers without `CLIENT_DEPRECATE_EOF`, so SELECT queries can return rows from servers such as StarRocks, TiDB, and SingleStore.
+
+Source: <https://bun.sh/blog/bun-v1.3.12>
+
+### UTC decoding for SQL timestamps
+Version boundary: Changed in Bun 1.4.0
+
+`Bun.sql` interprets MySQL `DATETIME` and `TIMESTAMP` and PostgreSQL `timestamp` read through `.simple()` as UTC. Remove compensating local offset corrections.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### MariaDB JSON decoding
+Version boundary: Changed in Bun 1.4.0
+
+With MariaDB 10.5 or later, `Bun.sql` returns parsed values for `JSON` columns and JSON function results such as `JSON_OBJECT()` and `JSON_EXTRACT()`. Remove the extra `JSON.parse()` on those results.
+
+Source: <https://bun.sh/blog/bun-v1.4>
 
 ### PostgreSQL connection settings
 Version boundary: Changed in Bun 1.4.0
@@ -230,6 +243,13 @@ If a `sql.begin()` callback catches a failed PostgreSQL query and the server rol
 
 Source: <https://bun.com/blog/bun-v1.4.3>
 
+### Query cancellation
+Version boundary: Changed in Bun 1.4.4
+
+`query.cancel()` asks PostgreSQL to cancel a running query, which rejects with the server's error. Unsent queries are suppressed and reject with `ERR_POSTGRES_QUERY_CANCELLED`, `ERR_MYSQL_QUERY_CANCELLED` or `ERR_SQLITE_QUERY_CANCELLED` for the respective adapter. A running MySQL or MariaDB query still runs to completion.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
 ### PostgreSQL COPY streams
 Version boundary: Added in Bun 1.4.4
 
@@ -237,6 +257,17 @@ Use `query.writable()` with `COPY ... FROM STDIN` and `query.readable()` with `C
 
 ```js
 const output = await sql`COPY (SELECT 1) TO STDOUT`.readable();
+```
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### SQL column name transforms
+Version boundary: Added in Bun 1.4.4
+
+`SQL.camel`, `SQL.pascal` and `SQL.kebab` convert column names in both directions. `SQL.toCamel` only transforms result names and `SQL.fromCamel` only transforms names passed to `sql()` helpers. Pascal and kebab case have the same variants, and you can supply custom `from` and `to` functions.
+
+```js
+const sql = new Bun.SQL({ column: Bun.SQL.camel });
 ```
 
 Source: <https://bun.com/blog/bun-v1.4.4>
@@ -249,6 +280,36 @@ Bind JavaScript arrays or an `Int32Array` directly when PostgreSQL expects a bui
 ```js
 await sql`SELECT ${[1, 2, null]}::int4[]`;
 ```
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### SQL result metadata
+Version boundary: Added in Bun 1.4.4
+
+Results expose `columns` and `statement`. PostgreSQL, MySQL and MariaDB report column metadata from the server, so `result.columns` can distinguish different SQL types that produce the same JavaScript value, such as PostgreSQL `jsonb` and `text[]`. `affectedRows` on PostgreSQL and SQLite now counts rows written and is `0` for a `SELECT`.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### Database pools during hot reload
+Version boundary: Changed in Bun 1.4.4
+
+Under `bun --hot`, creating a new `SQL` instance with the same settings after a reload reuses the previous PostgreSQL or MySQL connections.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### SQL connection options
+Version boundary: Changed in Bun 1.4.4
+
+PostgreSQL `channelBinding` accepts `"disable"` (default), `"prefer"` and `"require"`, also via `?channel_binding=` or `PGCHANNELBINDING`. On PostgreSQL, MySQL and MariaDB, `tls.checkServerIdentity(hostname, cert)` replaces the built-in hostname check and raises SSL modes below `verify-ca` to `verify-full`. MySQL and MariaDB accept `foundRows: true` or `?foundRows=true` to count matched rows in `affectedRows` for an `UPDATE`.
+
+PostgreSQL and MySQL URLs accept `connect_timeout`, `idle_timeout`, `max_lifetime` and `max`. PostgreSQL URLs also accept libpq keys `host`, `port`, `user`, `password`, `dbname`, `sslrootcert`, `sslcert`, `sslkey` and `sslpassword`. Bun reads `PGAPPNAME`, `PGOPTIONS` and `PGCONNECT_TIMEOUT` for PostgreSQL, and no longer reads the generic `PASSWORD` variable. Use `PGPASSWORD`, `MYSQL_PASSWORD`, the URL or the `password` option instead.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### SQL template literals and loose transpilation
+Version boundary: Changed in Bun 1.4.4
+
+`Bun.SQL` throws a `TypeError` for tagged SQL templates compiled in Babel's or swc's loose mode. Disable loose mode for template literals.
 
 Source: <https://bun.com/blog/bun-v1.4.4>
 
@@ -393,87 +454,6 @@ The `setAuthorizer()` callback in Bun's bundled SQLite 3.54.1 now runs for funct
 
 Source: <https://bun.sh/blog/bun-v1.4.5>
 
-### SQLite backups, paths, and builds
-Version boundary: unversioned, documented as of 2026-12-20
-
-`node:sqlite` `backup()` blocks the event loop until the copy completes, and database paths passed as a `Buffer` or `Uint8Array` must be valid UTF-8 to avoid `ERR_INVALID_ARG_VALUE`. `loadExtension()` requires a full SQLite build, as do `createSession()` and `applyChangeset()` on older macOS releases.
-
-Select a full build with `require("bun:sqlite").Database.setCustomSQLite(path)` before opening a database.
-
-Source: <https://bun.sh/docs/runtime/nodejs-compat>
-
-## MySQL and MariaDB
-
-### MySQL and MariaDB in Bun.SQL
-Version boundary: Added in Bun 1.2.21
-
-Pass a `mysql://` URL or an options object with `adapter: "mysql"` to `SQL` for either MySQL or MariaDB.
-
-```js
-import { SQL } from "bun";
-
-const db = new SQL("mysql://user:password@127.0.0.1:3306/app");
-console.log(await db`SELECT 1 AS value`);
-```
-
-Source: <https://bun.sh/blog/bun-v1.2.21>
-
-### MySQL write result metadata
-Version boundary: Added in Bun 1.2.22
-
-Read `result.affectedRows` from the MySQL query result to get the number of rows changed. For an insert, `result.lastInsertRowid` gives the ID of the last inserted row.
-
-Source: <https://bun.sh/blog/bun-v1.2.22>
-
-### MySQL integer and bit column results
-Version boundary: Changed in Bun 1.2.22
-
-Bun decodes `TINYINT` as a JavaScript number and `BIT(1)` as a boolean. With the binary protocol, it decodes `BIT(N)` for `N > 1` as a number.
-
-Source: <https://bun.sh/blog/bun-v1.2.22>
-
-### TLS connections for MySQL
-Version boundary: Added in Bun 1.2.22
-
-Pass the `tls` option to the `Bun.SQL` constructor to connect to MySQL over TLS. The option works the same way as for the PostgreSQL adapter.
-
-Source: <https://bun.sh/blog/bun-v1.2.22>
-
-### MySQL native password authentication
-Version boundary: Changed in Bun 1.2.22
-
-The MySQL adapter handles `mysql_native_password` and authentication switching.
-
-Source: <https://bun.sh/blog/bun-v1.2.22>
-
-### MySQL binary query results
-Version boundary: Changed in Bun 1.3.6
-
-The Bun SQL MySQL driver returns `Buffer` values for `BINARY`, `VARBINARY`, and `BLOB` columns.
-
-Source: <https://bun.sh/blog/bun-v1.3.6>
-
-### MySQL text columns with binary collations
-Version boundary: Changed in Bun 1.3.7
-
-The Bun SQL MySQL driver returns strings for `VARCHAR`, `CHAR`, and `TEXT` columns with binary collations such as `utf8mb4_bin`.
-
-Source: <https://bun.sh/blog/bun-v1.3.7>
-
-### MySQL query results from compatible databases
-Version boundary: Changed in Bun 1.3.12
-
-The `Bun.SQL` MySQL adapter handles legacy EOF packets from MySQL-compatible servers without `CLIENT_DEPRECATE_EOF`, so SELECT queries can return rows from servers such as StarRocks, TiDB, and SingleStore.
-
-Source: <https://bun.sh/blog/bun-v1.3.12>
-
-### MariaDB JSON decoding
-Version boundary: Changed in Bun 1.4.0
-
-With MariaDB 10.5 or later, `Bun.sql` returns parsed values for `JSON` columns and JSON function results such as `JSON_OBJECT()` and `JSON_EXTRACT()`. Remove the extra `JSON.parse()` on those results.
-
-Source: <https://bun.sh/blog/bun-v1.4>
-
 ## Redis and Valkey
 
 ### Experimental Redis and Valkey client
@@ -559,7 +539,7 @@ For `rediss://` connections, `RedisClient` verifies the certificate against the 
 
 Source: <https://bun.sh/blog/bun-v1.4>
 
-## S3 object storage
+## S3 objects and presigned URLs
 
 ### S3 files as HTTP responses
 Version boundary: Added in Bun 1.2

@@ -1,6 +1,6 @@
 # Kubernetes, network, and storage
 
-## Kubernetes YAML generation and replay
+## Generate and run Kubernetes workloads
 
 ### Kubernetes Jobs
 Version boundary: Added in 5.3.0
@@ -72,7 +72,7 @@ Version boundary: Added in 6.2.0
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-## Kubernetes storage, devices, and container settings
+## Kubernetes resources, devices, and mounts
 
 ### Kubernetes image volumes
 Version boundary: Added in 5.3.0
@@ -137,7 +137,7 @@ With `podman kube play`, ConfigMap and Secret files mounted as executable can be
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.1>
 
-## Networks and DNS
+## Configure networks and name resolution
 
 ### Host aliases for one address
 Version boundary: Changed in 5.3.0
@@ -223,13 +223,6 @@ Repeat `ip=` within one network option to assign several static addresses, as in
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-### Published port and host address defaults
-Version boundary: Changed in 6.0.0
-
-Set `default_host_ips` in `containers.conf`, for example `default_host_ips = ["127.0.0.1"]`, to control the host addresses for published ports when the port mapping omits an IP. Containers created with `--net=host` now use `127.0.0.1` as the `host.containers.internal` address.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
-
 ### Blocking routes on container networks
 Version boundary: Added in 6.0.0
 
@@ -244,7 +237,14 @@ Run `podman network rm --ignore mynet` to suppress the error if `mynet` does not
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
 
-## Port forwarding
+## Publish ports and forward traffic
+
+### Published port and host address defaults
+Version boundary: Changed in 6.0.0
+
+Set `default_host_ips` in `containers.conf`, for example `default_host_ips = ["127.0.0.1"]`, to control the host addresses for published ports when the port mapping omits an IP. Containers created with `--net=host` now use `127.0.0.1` as the `host.containers.internal` address.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
 ### Experimental Pasta bridge forwarding
 Version boundary: Added in 6.0.0
@@ -259,6 +259,20 @@ Version boundary: Changed in 6.0.1
 Pesto now cleans up forwarding rules on container restart and network reload, fixing traffic forwarding failures when the experimental `rootless_port_forwarder="pasta"` setting is enabled.
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.1>
+
+### Container and pod creation checks
+Version boundary: Changed in 6.0.0
+
+Podman now rejects duplicate host port mappings when creating a container or pod. Containers with artifact mounts are checked for missing artifacts at creation time.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Port forwarding from the Windows host to WSL
+Version boundary: Added in 6.1.0
+
+Podman on WSL must have `force_port_listen` set in `containers.conf` for port forwarding from the Windows host. Podman sets it automatically on newly created Windows `podman machine` VMs that use the WSL provider.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
 
 ### IPv6 forwarding with Pesto
 Version boundary: Changed in 6.1.0
@@ -278,14 +292,7 @@ podman run --rm -p 0.0.0.0:8080:80 -p '[::]:8080:80' docker.io/library/nginx:alp
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.1>
 
-### gvproxy security update
-Version boundary: Changed in 5.8.9 and 6.1.4
-
-Podman updates gvproxy to v0.9.0, resolving CVE-2026-107935.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.9>, <https://github.com/podman-container-tools/podman/releases/tag/v6.1.4>
-
-## Volume mounts, transfers, and pruning
+## Manage volumes and mounts
 
 ### Rootless volumes with a symlinked home directory
 Version boundary: Changed in 5.2.2
@@ -349,20 +356,6 @@ Version boundary: Changed in 6.1.0
 `podman volume prune --all` now honors label filters. With `podman volume prune --all --filter label=foo`, only volumes with the `foo` label are eligible for pruning.
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
-
-### Tar extraction outside the destination
-Version boundary: Changed in 6.1.1
-
-Podman fixes CVE-2026-17106, which could let a crafted tar archive write outside the extraction directory.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.1>
-
-### Host file protection during image and volume imports
-Version boundary: Changed in 5.8.7 and 6.1.2
-
-Podman fixes CVE-2025-11395 in `podman load` and `podman volume import`. Importing a crafted image or volume archive could overwrite files on the host.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.7>, <https://github.com/podman-container-tools/podman/releases/tag/v6.1.2>
 
 ### Default handling of image volumes
 Version boundary: Changed in 6.2.0

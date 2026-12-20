@@ -1,13 +1,6 @@
 # Persistence and replication
 
-## RDB snapshots and validation
-
-### Sorted-set validation on load
-Version boundary: Changed in 7.2.14
-
-RDB loads and `RESTORE` reject `NaN` scores in listpack- and ziplist-encoded sorted sets.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+## RDB snapshots, validation, and compression
 
 ### RDB and RESTORE payload validation
 Version boundary: Changed in 9.0.6 and 9.1.2
@@ -16,12 +9,12 @@ RDB loads and `RESTORE` always validate listpacks and reject stream payloads wit
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-### Slot import metadata in RDB snapshots
-Version boundary: Changed in 9.0.6 and 9.1.2
+### Sorted-set validation on load
+Version boundary: Changed in 7.2.14
 
-RDB loading rejects slot import records with invalid slot ranges or invalid job name lengths.
+RDB loads and `RESTORE` reject `NaN` scores in listpack- and ziplist-encoded sorted sets.
 
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
 
 ### Listpack compatibility between 9.0 and 9.1
 Version boundary: Changed in 9.1.3
@@ -62,7 +55,7 @@ Active expiration of keys and hash fields increments the dirty counter, so confi
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## AOF recovery and replay
+## AOF recovery and validation
 
 ### AOF recovery of incomplete transactions
 Version boundary: Changed in 9.0.6 and 9.1.2
@@ -99,7 +92,7 @@ Version boundary: Changed in 9.0.8, 9.1.4, and 9.2.0
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Replication and full sync
+## Replica synchronization and throttling
 
 ### Dual-channel replication metadata
 Version boundary: Changed in 9.0.5
@@ -107,6 +100,13 @@ Version boundary: Changed in 9.0.5
 The RDB connection in dual-channel replication announces the configured `replica-announce-ip`, avoiding stale replica entries behind NAT. It also sends the replica version so full sync can handle data such as hash-field TTLs.
 
 Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Dual-channel resynchronization
+Version boundary: Changed in 9.2.1
+
+A replica aborts and resynchronizes if the primary link breaks while the replica is applying its local buffer during dual-channel replication.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.1>
 
 ### Replication throttling
 Version boundary: Added in 9.2.0
@@ -121,10 +121,3 @@ Version boundary: Added in 9.2.0
 `INFO replication` reports the replica's most recent full-sync duration in `last_successful_sync_duration_ms`.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-### Dual-channel resynchronization
-Version boundary: Changed in 9.2.1
-
-A replica aborts and resynchronizes if the primary link breaks while the replica is applying its local buffer during dual-channel replication.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.1>

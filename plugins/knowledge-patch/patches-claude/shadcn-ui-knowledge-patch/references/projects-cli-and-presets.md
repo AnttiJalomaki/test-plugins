@@ -1,6 +1,6 @@
 # Projects, CLI, and Presets
 
-## Project setup
+## Project initialization
 
 ### Scaffold a full project with `init`
 Version boundary: Changed in 4
@@ -20,14 +20,21 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: <https://ui.shadcn.com/docs/cli>
 
-### CLI skill for coding agents
-Version boundary: Added in 4.0
+### Choosing a component base
+Version boundary: unversioned, documented as of 2026-12-20
 
-Install the shadcn skill with `pnpm dlx skills add shadcn/ui` to give coding agents CLI and registry workflows and component patterns for both Radix and Base UI.
+Start a React Aria project with `pnpm dlx shadcn@latest init --base aria`. Use `base` for Base UI or `radix` for Radix.
 
-Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
+Source: <https://ui.shadcn.com/docs/cli>
 
-## Preset management
+### Component reinstallation during init
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `pnpm dlx shadcn@latest init --preset a2r6bw --no-reinstall` to skip reinstalling existing UI components, or pass `--reinstall` to reinstall them.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+## Design presets
 
 ### Apply and switch design presets
 Version boundary: Added in 4
@@ -39,13 +46,6 @@ pnpm dlx shadcn@latest init --preset a1Dg5eFl
 ```
 
 Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
-
-### Component reinstallation during init
-Version boundary: unversioned, documented as of 2026-12-20
-
-Use `pnpm dlx shadcn@latest init --preset a2r6bw --no-reinstall` to skip reinstalling existing UI components, or pass `--reinstall` to reinstall them.
-
-Source: <https://ui.shadcn.com/docs/cli>
 
 ### Applying part of a preset
 Version boundary: unversioned, documented as of 2026-12-20
@@ -61,7 +61,7 @@ Use `shadcn preset decode a2r6bw` to inspect a code and `shadcn preset resolve` 
 
 Source: <https://ui.shadcn.com/docs/cli>
 
-## Project inspection and documentation
+## Project and component documentation
 
 ### Inspect the current project with `info`
 Version boundary: Changed in 4
@@ -77,19 +77,19 @@ Version boundary: Added in 4
 
 Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-### Documentation link rewriting
-Version boundary: Changed in 4.21.1
-
-`shadcn docs` rewrites links only when the link host is `ui.shadcn.com`.
-
-Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.1>
-
 ### Documentation for a chosen component base
 Version boundary: unversioned, documented as of 2026-12-20
 
 `docs` defaults to the current project's base. Override it with `--base base`, `--base radix`, or `--base aria`, as in `pnpm dlx shadcn@latest docs combobox --base aria`.
 
 Source: <https://ui.shadcn.com/docs/cli>
+
+### Documentation link rewriting
+Version boundary: Changed in 4.21.1
+
+`shadcn docs` rewrites links only when the link host is `ui.shadcn.com`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.1>
 
 ## Project discovery and dependency management
 
@@ -113,3 +113,23 @@ Version boundary: Changed in 4.21.2
 When the CLI uses npm to install or remove dependencies or to create a project, it skips `npm audit` and the funding check.
 
 Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.2>
+
+## CLI skill and MCP setup
+
+### CLI skill for coding agents
+Version boundary: Added in 4.0
+
+Install the shadcn skill with `pnpm dlx skills add shadcn/ui` to give coding agents CLI and registry workflows and component patterns for both Radix and Base UI.
+
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
+
+### MCP support for multiple registries
+Version boundary: Changed in 3.0
+
+The MCP server automatically works with all registries in a project, including when the project uses multiple registries. Run this command to add the server to your project.
+
+```sh
+pnpm dlx shadcn@latest mcp init
+```
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>

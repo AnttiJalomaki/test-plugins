@@ -1,6 +1,6 @@
 # CRAN Package Policy
 
-## Submission and resubmission
+## Submitting and updating packages
 
 ### R versions for submission checks
 Version boundary: unversioned, documented as of 2026-12-20
@@ -16,21 +16,12 @@ If someone else submits a package, explain why and have the designated maintaine
 
 Source: <https://cran.r-project.org/web/packages/policies.html>
 
-### Timing of resubmissions
+### Package names and maintainer transfers
 Version boundary: unversioned, documented as of 2026-12-20
 
-While an upload is pending and you are awaiting a CRAN maintainer's reply, you should hold off on further uploads for that package. After publication, the package's CRAN check page can take at least 48 hours to finish updating, and you should wait for it to finish before submitting corrections.
+A proposed name should avoid case-insensitive collisions with all current and past CRAN packages and with current Bioconductor packages. CRAN generally does not permit renaming, and a takeover should have the previous maintainer's written agreement unless CRAN has formally orphaned the package.
 
 Source: <https://cran.r-project.org/web/packages/policies.html>
-
-### Apple Silicon resubmission checks
-Version boundary: unversioned, documented as of 2026-12-20
-
-If the CRAN check page reports a `macos-arm64` issue or lists an `M1mac` additional issue, the package should be checked with macbuilder before resubmission.
-
-Source: <https://cran.r-project.org/web/packages/policies.html>
-
-## Updates and archival
 
 ### Reverse-dependency checks
 Version boundary: unversioned, documented as of 2026-12-20
@@ -50,6 +41,20 @@ Significantly disruptive changes must be agreed with CRAN maintainers well befor
 
 Source: <https://cran.r-project.org/web/packages/policies.html>
 
+### Timing of resubmissions
+Version boundary: unversioned, documented as of 2026-12-20
+
+While an upload is pending and you are awaiting a CRAN maintainer's reply, you should hold off on further uploads for that package. After publication, the package's CRAN check page can take at least 48 hours to finish updating, and you should wait for it to finish before submitting corrections.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
+### Apple Silicon resubmission checks
+Version boundary: unversioned, documented as of 2026-12-20
+
+If the CRAN check page reports a `macos-arm64` issue or lists an `M1mac` additional issue, the package should be checked with macbuilder before resubmission.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
 ### Archival at an R release
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -57,14 +62,7 @@ When a new R `x.y.0` release arrives, CRAN will archive packages with a check er
 
 Source: <https://cran.r-project.org/web/packages/policies.html>
 
-### Package names and maintainer transfers
-Version boundary: unversioned, documented as of 2026-12-20
-
-A proposed name should avoid case-insensitive collisions with all current and past CRAN packages and with current Bioconductor packages. CRAN generally does not permit renaming, and a takeover should have the previous maintainer's written agreement unless CRAN has formally orphaned the package.
-
-Source: <https://cran.r-project.org/web/packages/policies.html>
-
-## Source, licensing, and dependencies
+## Preparing package sources and dependencies
 
 ### Source for generated files
 Version boundary: unversioned, documented as of 2026-12-20
@@ -108,15 +106,6 @@ Source tarballs should stay within 10 MB if possible. CRAN prefers bundling thir
 
 Source: <https://cran.r-project.org/web/packages/policies.html>
 
-## Platform requirements and per-user files
-
-### Compiler diagnostics
-Version boundary: unversioned, documented as of 2026-12-20
-
-CRAN packages should avoid attempts to suppress compiler diagnostics or remove diagnostic information such as symbols in shared objects.
-
-Source: <https://cran.r-project.org/web/packages/policies.html>
-
 ### Binary package eligibility
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -124,9 +113,69 @@ For Windows and macOS binaries, all CRAN package dependencies must be available 
 
 Source: <https://cran.r-project.org/web/packages/policies.html>
 
+## Package behavior
+
 ### Persistent per-user files
 Version boundary: unversioned, documented as of 2026-12-20
 
 On R 4.0 or later, CRAN packages may store per-user data, configuration, and caches in the corresponding directories returned by `tools::R_user_dir()`. Declare the R version dependency or use the directories conditionally, keep default sizes as small as possible, and actively manage the contents, including removing outdated material.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
+### Unavailable Internet resources
+Version boundary: unversioned, documented as of 2026-12-21
+
+CRAN packages that use Internet resources, including ports on `localhost`, should fail gracefully with an informative message if a resource is unavailable or has changed, without triggering a check warning or error.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
+### Website rate limits
+Version boundary: unversioned, documented as of 2026-12-21
+
+CRAN packages must minimize use of external resources and avoid website rate-limit errors such as HTTP 429 and 403. Account for other packages that may use the same resource.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
+### User confirmation before sending session information
+Version boundary: unversioned, documented as of 2026-12-21
+
+CRAN packages should obtain user confirmation before sending information about the R session to the maintainer’s site or a third-party site.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
+### External software in examples and tests
+Version boundary: unversioned, documented as of 2026-12-21
+
+CRAN packages should start external software such as a browser or PDF viewer during examples or tests only if they explicitly close that specific instance afterward.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
+### Package content and output
+Version boundary: unversioned, documented as of 2026-12-21
+
+CRAN packages should neither contain nor display material that could be considered divisive or cause offense, such as political slogans.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
+## Native code in CRAN packages
+
+### Public API use in packages
+Version boundary: unversioned, documented as of 2026-12-21
+
+CRAN packages should use only the public API, avoiding native entry points that installed headers do not declare as API, `.Internal()`, and `.Call()` or similar calls into base packages. They should avoid accessing undocumented or internal objects in base packages through `:::` or any other means, since these uses can break even in patched versions of R.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
+### Stack checking
+Version boundary: unversioned, documented as of 2026-12-21
+
+CRAN packages must not disable stack checking in the R process that loads them.
+
+Source: <https://cran.r-project.org/web/packages/policies.html>
+
+### Compiler diagnostics
+Version boundary: unversioned, documented as of 2026-12-20
+
+CRAN packages should avoid attempts to suppress compiler diagnostics or remove diagnostic information such as symbols in shared objects.
 
 Source: <https://cran.r-project.org/web/packages/policies.html>

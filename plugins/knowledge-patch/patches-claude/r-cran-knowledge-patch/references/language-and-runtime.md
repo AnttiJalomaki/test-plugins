@@ -1,6 +1,6 @@
 # Language and Runtime
 
-## Language, namespaces, and methods
+## Objects, vectors, and tables
 
 ### Attributes on `NULL` and primitive functions
 Version boundary: Changed in R 4.6.0
@@ -9,10 +9,63 @@ Version boundary: Changed in R 4.6.0
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Namespace argument and version validation
+### Open-ended substring indices
+Version boundary: Added in R 4.6.0
+
+`substr()` and `substring()` accept `NULL` as the ending index to go through the end of the string, including in replacement calls.
+
+```r
+x <- "foobar"
+substr(x, 4L, NULL) <- "baz"
+```
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+### Joint recycling in `sequence()`
+Version boundary: Added in R 4.6.0
+
+Pass `recycle = TRUE` to recycle `nvec`, `from`, and `by` jointly, or opt in using the `R_sequence_recycle` environment variable. The previous behavior remains the default for now.
+
+```r
+sequence(2L, from = 1L, by = c(1L, 2L), recycle = TRUE)
+```
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+### Sequences along non-vector objects
+Version boundary: Changed in R 4.6.2
+
+`seq.int()` now handles non-vector objects correctly when generating a sequence along the supplied object.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+### Character and complex summaries
 Version boundary: Changed in R 4.6.0
 
-`requireNamespace()` errors on unmatched arguments even when the namespace is already loaded, so spell `quietly` in full. An invalid `versionCheck` argument signals an error, and an unmet version requirement reports an error and returns `FALSE`.
+`summary.default()` gives more detail for character vectors and takes `character.method = "factor"` to produce factor-style counts, including for character columns in a data frame. For complex vectors, `polar` selects polar or Cartesian coordinates.
+
+```r
+summary(data.frame(group = c("b", "a", "b")), character.method = "factor")
+summary(c(1 + 2i, 2 + 3i), polar = TRUE)
+```
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+### Flat-table conversions
+Version boundary: Changed in R 4.6.0
+
+`ftable.default()` and `as.table.ftable()` gain `perm`, with a backward-compatible default. `as.table.ftable()` now leaves `dim()` unnamed by default, and `named.dim = TRUE` restores the previous behavior.
+
+```r
+as.table(ftable(Titanic), named.dim = TRUE)
+```
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+### Non-ASCII abbreviations
+Version boundary: Changed in R 4.6.1
+
+`abbreviate()` now handles lowercase and uppercase non-ASCII characters more reliably in labels.
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
@@ -20,6 +73,15 @@ Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 Version boundary: Changed in R 4.6.1
 
 Passing a symbol to `all()` now signals an error, as in `all(quote(x))`.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+## Namespaces and methods
+
+### Namespace argument and version validation
+Version boundary: Changed in R 4.6.0
+
+`requireNamespace()` errors on unmatched arguments even when the namespace is already loaded, so spell `quietly` in full. An invalid `versionCheck` argument signals an error, and an unmet version requirement reports an error and returns `FALSE`.
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
@@ -71,69 +133,7 @@ In the `C` locale, `strptime()` now accepts `0` for `%w` in valid inputs and ret
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## Strings, sequences, and tables
-
-### Open-ended substring indices
-Version boundary: Added in R 4.6.0
-
-`substr()` and `substring()` accept `NULL` as the ending index to go through the end of the string, including in replacement calls.
-
-```r
-x <- "foobar"
-substr(x, 4L, NULL) <- "baz"
-```
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-### Non-ASCII abbreviations
-Version boundary: Changed in R 4.6.1
-
-`abbreviate()` now handles lowercase and uppercase non-ASCII characters more reliably in labels.
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-### Joint recycling in `sequence()`
-Version boundary: Added in R 4.6.0
-
-Pass `recycle = TRUE` to recycle `nvec`, `from`, and `by` jointly, or opt in using the `R_sequence_recycle` environment variable. The previous behavior remains the default for now.
-
-```r
-sequence(2L, from = 1L, by = c(1L, 2L), recycle = TRUE)
-```
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-### Sequences along non-vector objects
-Version boundary: Changed in R 4.6.2
-
-`seq.int()` now handles non-vector objects correctly when generating a sequence along the supplied object.
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-### Character and complex summaries
-Version boundary: Changed in R 4.6.0
-
-`summary.default()` gives more detail for character vectors and takes `character.method = "factor"` to produce factor-style counts, including for character columns in a data frame. For complex vectors, `polar` selects polar or Cartesian coordinates.
-
-```r
-summary(data.frame(group = c("b", "a", "b")), character.method = "factor")
-summary(c(1 + 2i, 2 + 3i), polar = TRUE)
-```
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-### Flat-table conversions
-Version boundary: Changed in R 4.6.0
-
-`ftable.default()` and `as.table.ftable()` gain `perm`, with a backward-compatible default. `as.table.ftable()` now leaves `dim()` unnamed by default, and `named.dim = TRUE` restores the previous behavior.
-
-```r
-as.table(ftable(Titanic), named.dim = TRUE)
-```
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-## Files, downloads, and session options
+## Files and downloads
 
 ### Comments in DCF input
 Version boundary: Added in R 4.6.0
@@ -157,6 +157,17 @@ list.files(pattern = "[draft]", fixed = TRUE)
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
+### Libcurl basic authentication via netrc
+Version boundary: Added in R 4.6.0
+
+For downloads with `method = "libcurl"`, basic HTTP credentials can come from a netrc file whose path is set with `options(netrc = ...)`.
+
+```r
+options(netrc = path.expand("~/.netrc"))
+```
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
 ### Windows home expansion for non-ASCII user names
 Version boundary: Changed in R 4.6.2
 
@@ -171,16 +182,7 @@ On Windows, `file.copy()` now preserves the file time when requested, and concur
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Libcurl basic authentication via netrc
-Version boundary: Added in R 4.6.0
-
-For downloads with `method = "libcurl"`, basic HTTP credentials can come from a netrc file whose path is set with `options(netrc = ...)`.
-
-```r
-options(netrc = path.expand("~/.netrc"))
-```
-
-Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+## Sessions and Tcl/Tk
 
 ### Session quiet option
 Version boundary: Added in R 4.6.0
@@ -188,8 +190,6 @@ Version boundary: Added in R 4.6.0
 The logical `quiet` option defaults to `FALSE` and is set by `--quiet` and similar command-line options. You can change it during the session with `options(quiet = TRUE)`.
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
-
-## Tcl/Tk
 
 ### Tcl/Tk child commands
 Version boundary: Deprecated in R 4.6.0

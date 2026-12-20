@@ -1,11 +1,6 @@
 # Networking, DNS, IPAM, and Firewalls
 
-## Network creation, IPAM, and interface configuration
-
-Related rules in the skill
-
-- [Multiple networks and per-network addresses on container creation](../SKILL.md#multiple-networks-and-per-network-addresses-on-container-creation)
-- [Default gateway priority for network attachments](../SKILL.md#default-gateway-priority-for-network-attachments)
+## Network creation, IPAM, and IPv6
 
 ### Implicit IPv6 enablement from a subnet
 Version boundary: Changed in 25.0.0
@@ -25,28 +20,10 @@ Docker validates IPAM configuration when creating a network. It also automatical
 
 Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
-### MAC addresses on restart and upgrade
-Version boundary: Changed in 26.0.0
-
-On restart, Docker restores only explicitly configured MAC addresses. You must recreate containers created with 25.0.0 because they may have duplicate MACs, and those created with a configured MAC on 25.0.1 and started on 25.0.2 because that release assigned them generated addresses.
-
-Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
-
 ### Shared macvlan parent interfaces
 Version boundary: Changed in 27.0.1
 
 Multiple macvlan networks can use the same parent interface.
-
-Source: <https://docs.docker.com/engine/release-notes/27/#2701>
-
-### Per-interface sysctls on network attachments
-Version boundary: Added in 27.0.1
-
-Set per-interface sysctls through the `com.docker.network.endpoint.sysctls` driver option when creating a container or connecting it to a network. Use `IFNAME` in place of the interface name. The driver option will become mandatory for per-interface sysctls in a future release.
-
-```sh
-docker run --network name=mynet,driver-opt=com.docker.network.endpoint.sysctls=net.ipv4.conf.IFNAME.log_martians=1 alpine
-```
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
@@ -80,31 +57,6 @@ Version boundary: Removed in 27.0.1
 Docker ignores `DOCKER_ALLOW_IPV6_ON_IPV4_INTERFACE`. It previously let containers start when a read-only `/proc/sys/net` prevented Docker from disabling IPv6 on an interface. To explicitly allow IPv6, create the network with `--ipv6`. The release notes also list configuring the OS to disable IPv6 by default on new interfaces, mounting `/proc/sys/net` read-write, or using a kernel without IPv6 support.
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
-
-### Generated MAC addresses and default-bridge IPv6
-Version boundary: Changed in 28.0.0
-
-Docker now generates random MAC addresses for container interfaces on bridge and macvlan networks. On the default bridge, IPAM now assigns IPv6 addresses independently of those MAC addresses.
-
-Source: <https://docs.docker.com/engine/release-notes/28/#2800>
-
-### Custom container interface names
-Version boundary: Added in 28.0.0
-
-All built-in Linux network drivers accept `com.docker.network.endpoint.ifname` as an endpoint driver option. When creating a container on multiple networks, attachment order is unspecified and collisions with generated names can prevent startup. Use a distinct prefix such as `en` or a suffix high enough to avoid collisions, such as `eth100`.
-
-```sh
-docker run --rm --network name=bridge,driver-opt=com.docker.network.endpoint.ifname=en0 alpine ip link show en0
-```
-
-Source: <https://docs.docker.com/engine/release-notes/28/#2800>
-
-### Per-interface sysctls must use endpoint options
-Version boundary: Changed in 28.0.0
-
-Docker rejects per-interface settings such as `--sysctl net.ipv4.conf.eth0.log_martians=1` that it previously migrated to the endpoint. Set them through the `com.docker.network.endpoint.sysctls` driver option on the network attachment.
-
-Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
 ### Networks without IPv4 address assignment
 Version boundary: Added in 28.0.0
@@ -149,17 +101,104 @@ Container creation can request a specific IP address even when the network was c
 
 Source: <https://docs.docker.com/engine/release-notes/#2904>
 
-### Interface names from remote network drivers
-Version boundary: Added in 29.8.0
-
-A remote network-driver plugin can set the container-side interface name with the `DstName` field in its `Join` response.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
 ### Reserved network names
 Version boundary: Changed in 29.8.0
 
 New networks cannot be named `container` or `container:`.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+## Network attachments and endpoint settings
+
+### Multiple networks and per-network addresses on container creation
+Version boundary: Added in 25.0.0
+
+Repeat `--network` on `docker run` or `docker container create` to attach multiple networks at creation. The long form takes `mac-address` and `link-local-ip` for an individual attachment. With `frontend` and `backend` already created, run the following command.
+
+```sh
+docker run --network frontend --network name=backend,mac-address=02:42:ac:11:00:02,link-local-ip=169.254.10.20 alpine
+```
+
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
+
+### MAC addresses on restart and upgrade
+Version boundary: Changed in 26.0.0
+
+On restart, Docker restores only explicitly configured MAC addresses. You must recreate containers created with 25.0.0 because they may have duplicate MACs, and those created with a configured MAC on 25.0.1 and started on 25.0.2 because that release assigned them generated addresses.
+
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
+
+### Service network driver options in stack deployments
+Version boundary: Added in 27.0.1
+
+`docker stack deploy` accepts `driver_opts` on an individual service network attachment.
+
+```yaml
+version: "3.8"
+services:
+  web:
+    image: nginx:alpine
+    networks:
+      appnet:
+        driver_opts:
+          com.docker.network.endpoint.sysctls: "net.ipv4.conf.IFNAME.log_martians=1"
+networks:
+  appnet: {}
+```
+
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
+
+### Per-interface sysctls on network attachments
+Version boundary: Added in 27.0.1
+
+Set per-interface sysctls through the `com.docker.network.endpoint.sysctls` driver option when creating a container or connecting it to a network. Use `IFNAME` in place of the interface name. The driver option will become mandatory for per-interface sysctls in a future release.
+
+```sh
+docker run --network name=mynet,driver-opt=com.docker.network.endpoint.sysctls=net.ipv4.conf.IFNAME.log_martians=1 alpine
+```
+
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
+
+### Generated MAC addresses and default-bridge IPv6
+Version boundary: Changed in 28.0.0
+
+Docker now generates random MAC addresses for container interfaces on bridge and macvlan networks. On the default bridge, IPAM now assigns IPv6 addresses independently of those MAC addresses.
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
+
+### Default gateway priority for network attachments
+Version boundary: Added in 28.0.0
+
+The network with the highest `gw-priority` supplies the default gateway. Ties go to the network whose name sorts first lexicographically. With `docker run` or `docker container create`, use the long form of `--network`. With `docker network connect`, use `--gw-priority`. The Engine API exposes this setting per endpoint as `GwPriority`.
+
+```sh
+docker run --rm --network name=egress,gw-priority=1 --network appnet alpine ip route
+```
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
+
+### Custom container interface names
+Version boundary: Added in 28.0.0
+
+All built-in Linux network drivers accept `com.docker.network.endpoint.ifname` as an endpoint driver option. When creating a container on multiple networks, attachment order is unspecified and collisions with generated names can prevent startup. Use a distinct prefix such as `en` or a suffix high enough to avoid collisions, such as `eth100`.
+
+```sh
+docker run --rm --network name=bridge,driver-opt=com.docker.network.endpoint.ifname=en0 alpine ip link show en0
+```
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
+
+### Per-interface sysctls must use endpoint options
+Version boundary: Changed in 28.0.0
+
+Docker rejects per-interface settings such as `--sysctl net.ipv4.conf.eth0.log_martians=1` that it previously migrated to the endpoint. Set them through the `com.docker.network.endpoint.sysctls` driver option on the network attachment.
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
+
+### Interface names from remote network drivers
+Version boundary: Added in 29.8.0
+
+A remote network-driver plugin can set the container-side interface name with the `DstName` field in its `Join` response.
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
@@ -177,7 +216,23 @@ When creating a container or connecting it to a network, `--link-local-ip` must 
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-## DNS, host-loopback access, and legacy links
+## DNS, host mappings, and loopback
+
+### Host mappings for stack deployments
+Version boundary: Added in 26.0.0
+
+In a Compose file for `docker stack deploy`, `extra_hosts` entries accept `=` between the hostname and address and support bracketed IPv6 addresses.
+
+```yaml
+version: "3.8"
+services:
+  web:
+    image: nginx:alpine
+    extra_hosts:
+      - "gateway=[2001:db8::1]"
+```
+
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
 ### Host loopback in rootless mode
 Version boundary: Added in 26.0.0
@@ -226,6 +281,13 @@ The internal resolver for Windows containers on Windows forwards to external DNS
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
+### Windows DNS proxy feature flag
+Version boundary: Removed in 28.0.0
+
+The daemon removes the `windows-dns-proxy` feature flag that controlled external DNS forwarding for Windows containers.
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
+
 ### Host DNS namespace and fallback
 Version boundary: Changed in 28.0.0
 
@@ -243,13 +305,6 @@ When IPv6 is enabled on the default bridge, `--add-host host.docker.internal:hos
   "host-gateway-ips": ["192.0.2.1", "2001:db8::1111"]
 }
 ```
-
-Source: <https://docs.docker.com/engine/release-notes/28/#2800>
-
-### Windows DNS proxy feature flag
-Version boundary: Removed in 28.0.0
-
-The daemon removes the `windows-dns-proxy` feature flag that controlled external DNS forwarding for Windows containers.
 
 Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
@@ -274,14 +329,21 @@ The `pasta` network driver now enforces `--disable-host-loopback` in rootless mo
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Container domain names in user namespaces and rootless mode
-Version boundary: Changed in 29.9.1
+## Bridge firewalls, gateways, and published ports
 
-`--domainname` works with user namespaces and in rootless mode. It requires an OCI runtime that supports the `domainname` field, such as runc 1.2.0 or later.
+### Startup validation of the userland proxy path
+Version boundary: Changed in 25.0.0
 
-Source: <https://docs.docker.com/engine/release-notes/29/>
+The daemon validates `userland-proxy-path` at startup. An invalid configured path can now prevent the daemon from starting.
 
-## Bridge gateway modes, ports, and firewalls
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
+
+### Userland proxy search directories
+Version boundary: Changed in 27.0.1
+
+When looking up a userland proxy binary by a name beginning with `docker-`, the daemon also searches `/usr/local/libexec` and `/usr/libexec`.
+
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
 ### IPv6 firewall rules on Linux bridges
 Version boundary: Changed in 27.0.1
@@ -307,6 +369,13 @@ Version boundary: Changed in 27.0.1
 When a host port is unspecified or given as a range, Docker allocates the same host port on IPv4 and IPv6. This also applies to explicitly bound addresses, such as `-p 127.0.0.1::80 -p '[::1]::80'`. Container creation fails if no port is available on all required addresses.
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
+
+### Userland proxy compatibility on upgrade
+Version boundary: Changed in 28.0.0
+
+Older `docker-proxy` binaries are incompatible with the new `dockerd`. Docker also stopped using and distributing `rootlesskit-docker-proxy`.
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
 ### Linux kernel ipset and downgrade cleanup
 Version boundary: Changed in 28.0.0
@@ -390,7 +459,7 @@ If both `iptables` and `ip6tables` are disabled, Docker leaves bridge interfaces
 
 Source: <https://docs.docker.com/engine/release-notes/29/>
 
-## Swarm networking and encrypted overlays
+## Overlay and Swarm networking
 
 ### IPv6 transport for overlay networks
 Version boundary: Added in 25.0.0
@@ -405,42 +474,6 @@ Version boundary: Changed in 25.0.0
 The daemon no longer appends `ACCEPT` rules for encrypted overlay networks to the iptables `INPUT` chain. Depending on your firewall configuration, you may need a rule to permit incoming encrypted overlay traffic.
 
 Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
-
-### Host mappings for stack deployments
-Version boundary: Added in 26.0.0
-
-In a Compose file for `docker stack deploy`, `extra_hosts` entries accept `=` between the hostname and address and support bracketed IPv6 addresses.
-
-```yaml
-version: "3.8"
-services:
-  web:
-    image: nginx:alpine
-    extra_hosts:
-      - "gateway=[2001:db8::1]"
-```
-
-Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
-
-### Service network driver options in stack deployments
-Version boundary: Added in 27.0.1
-
-`docker stack deploy` accepts `driver_opts` on an individual service network attachment.
-
-```yaml
-version: "3.8"
-services:
-  web:
-    image: nginx:alpine
-    networks:
-      appnet:
-        driver_opts:
-          com.docker.network.endpoint.sysctls: "net.ipv4.conf.IFNAME.log_martians=1"
-networks:
-  appnet: {}
-```
-
-Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
 ### Encrypted overlays during mixed-version upgrades
 Version boundary: Changed in 29.2.1

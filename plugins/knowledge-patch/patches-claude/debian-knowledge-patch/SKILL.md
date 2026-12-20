@@ -1,17 +1,17 @@
 ---
 name: debian-knowledge-patch
-description: Debian upgrade and release guidance for Bookworm and Trixie, including point releases and preparation for Forky.
+description: Use for Debian Bookworm and Trixie release changes, installation and upgrade workflows, and Forky transition guidance.
 ---
 
 # Debian knowledge patch
 
-## Reference index
+## References
 
-- [Upgrade foundations](references/upgrade-foundations.md) covers APT, storage, and system services, including [temporary-file cleanup on upgraded systems](references/upgrade-foundations.md#temporary-file-cleanup-on-upgraded-systems).
-- [Release and platform](references/release-platform.md) covers installation and firmware, including [installer kernel ABIs by release](references/release-platform.md#installer-kernel-abis-by-release).
-- [Security and networking](references/security-networking.md) covers security support, authentication, certificates, and [network configuration and protocols](references/security-networking.md#network-configuration-and-protocols).
-- [Services and data migrations](references/services-data.md) covers mail, databases, and virtualization, including [RabbitMQ migration from Bookworm](references/services-data.md#rabbitmq-migration-from-bookworm).
-- [Packages, toolchains, and desktops](references/packages-toolchains-desktops.md) covers builds, locales, and desktop applications, including [Plasma 6 profile upgrades and application compatibility](references/packages-toolchains-desktops.md#plasma-6-profile-upgrades-and-application-compatibility).
+- Package availability, co-installation, build tools, language runtimes, and desktop applications. [Packages, toolchains, and desktops](references/packages-toolchains-desktops.md)
+- Support deadlines, installation and netboot images, boot firmware, hardware, and virtual machine images. [Release and platform](references/release-platform.md)
+- Security support, cryptography, SSH, VPNs, identity, network configuration, and HTTP and FTP behavior. [Security and networking](references/security-networking.md)
+- Virtualization, cloud services, databases, backups, mail, messaging, and other service changes. [Services and data migrations](references/services-data.md)
+- APT, package transitions, login accounting, system initialization, temporary files, storage, and time zones. [Upgrade foundations](references/upgrade-foundations.md)
 
 ## Breaking changes and deprecations
 
@@ -43,15 +43,6 @@ On `armel` and `armhf`, many libraries have a new 64-bit `time_t` ABI under the 
 
 Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
 
-### LXD migration tooling
-Version boundary: Deprecated in Debian 13 (trixie)
-
-Debian recommends moving from LXD to Incus because the `lxd` package is no longer being updated. The `incus-extra` package includes tools to migrate both containers and virtual machines.
-
-Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
-
-## Preparing for Debian 14 (forky)
-
 ### LDAP-backed sudo
 Version boundary: Deprecated in Debian 13 (trixie)
 
@@ -73,6 +64,20 @@ Version boundary: Removed in Debian 14 (forky)
 
 Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
+### LXD migration tooling
+Version boundary: Deprecated in Debian 13 (trixie)
+
+Debian recommends moving from LXD to Incus because the `lxd` package is no longer being updated. The `incus-extra` package includes tools to migrate both containers and virtual machines.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### Removing unused packages after deborphan
+Version boundary: Removed in Debian 13 (trixie)
+
+Debian recommends running `apt-mark minimize-manual` before using `apt autoremove` to replace the removed `deborphan` package.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
 ## Common upgrade workflows
 
 ### OpenSSH prerequisite for remote upgrades
@@ -89,6 +94,13 @@ Before upgrading, check that a separate `/boot` partition is at least 768 MB and
 
 Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
+### Existing plain-mode dm-crypt volumes
+Version boundary: Changed in Debian 13 (trixie)
+
+The plain-mode defaults are now `cipher=aes-xts-plain64` and `hash=sha256`. For a volume created with Bookworm’s defaults, specify `cipher=aes-cbc-essiv:sha256,size=256,hash=ripemd160` in `/etc/crypttab` so it remains readable after the upgrade.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
 ### Network interface names at the first reboot
 Version boundary: Changed in Debian 13 (trixie)
 
@@ -100,23 +112,14 @@ udevadm test-builtin net_setup_link /sys/class/net/enp1s0
 
 Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-### Existing plain-mode dm-crypt volumes
-Version boundary: Changed in Debian 13 (trixie)
+### UEFI bootloader update for arm64 cloud VMs
+Version boundary: unversioned, documented as of 2026-12-21
 
-The plain-mode defaults are now `cipher=aes-xts-plain64` and `hash=sha256`. For a volume created with Bookworm’s defaults, specify `cipher=aes-cbc-essiv:sha256,size=256,hash=ripemd160` in `/etc/crypttab` so it remains readable after the upgrade.
+Arm64 cloud VMs based on images from `cloud.debian.org` may fail to boot in some UEFI environments. When upgrading to Trixie, you should update the UEFI bootloader with these commands after `full-upgrade` and before rebooting.
 
-Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
-
-### PAM packages for login accounting
-Version boundary: Changed in Debian 13 (trixie)
-
-After upgrading, install both `wtmpdb` and `libpam-wtmpdb` to replace `last`, or both `lastlog2` and `libpam-lastlog2` to replace `lastlog`. The `util-linux` command `lslogins --failed` provides information similar to `lastb`.
-
-Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
-
-### Removing unused packages after deborphan
-Version boundary: Removed in Debian 13 (trixie)
-
-Debian recommends running `apt-mark minimize-manual` before using `apt autoremove` to replace the removed `deborphan` package.
+```sh
+touch /etc/grub.d/enable_cloud
+apt install grub-cloud-arm64
+```
 
 Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>

@@ -1,6 +1,6 @@
 # SQL Language and Schema
 
-## Table definitions and constraints
+## Column definitions and schema changes
 
 ### Large hexadecimal column defaults
 Version boundary: Changed in 3.46.0
@@ -46,36 +46,21 @@ Version boundary: Changed in 3.54.0
 
 Source: <https://www.sqlite.org/releaselog/current.html>
 
-### Deferring foreign-key `RESTRICT` actions
-Version boundary: Changed in 3.12.0
+### Renaming columns used in joins
+Version boundary: Changed in 3.55.0
 
-`PRAGMA defer_foreign_keys = ON;` also disables immediate foreign-key `RESTRICT` actions.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Transaction-level conflict policy
-Version boundary: Changed in 2.8.1
-
-In SQLite 2.8.1, an `ON CONFLICT` policy on `BEGIN` takes precedence over a policy on a constraint. This transaction ignores the duplicate even though the constraint specifies `ABORT`.
-
-```sql
-CREATE TABLE t(x INTEGER UNIQUE ON CONFLICT ABORT);
-BEGIN ON CONFLICT IGNORE;
-INSERT INTO t VALUES (1);
-INSERT INTO t VALUES (1);
-COMMIT;
-```
+`ALTER TABLE RENAME COLUMN` updates a renamed column in the `USING` clause of a self-join. It raises an error if the column is used in a `USING` clause or `NATURAL JOIN` and the rename cannot be done correctly.
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Triggers, views, and schema comments
+### DDL during writes or statement preparation
+Version boundary: Changed in 3.55.0
 
-### Comments in stored schemas
-Version boundary: Changed in 3.50.0
-
-When `SQLITE_DBCONFIG_ENABLE_COMMENTS` is off, comments are blocked only in new SQL. SQLite still allows comments when reading SQL from a pre-existing `sqlite_schema` table.
+SQLite blocks DDL if another statement on the same connection is partway through writing to the table being modified. It also blocks DDL while the same connection is preparing a statement, including reentrant calls from a virtual table’s `xBestIndex` method.
 
 Source: <https://www.sqlite.org/changes.html>
+
+## Triggers and foreign keys
 
 ### Comments in `CREATE TRIGGER` statements
 Version boundary: Changed in 3.50.3
@@ -98,58 +83,35 @@ With `SQLITE_DBCONFIG_DEFENSIVE` enabled, `CREATE TRIGGER` fails if any statemen
 
 Source: <https://www.sqlite.org/changes.html>
 
-### TEMP triggers and views under connection-level controls
-Version boundary: Changed in 3.35.0
+### Index creation on shadow tables in defensive mode
+Version boundary: Changed in 3.55.0
 
-`SQLITE_DBCONFIG_ENABLE_TRIGGER` and `SQLITE_DBCONFIG_ENABLE_VIEW` control their respective objects in `main` and attached database schemas. TEMP triggers and views are always allowed.
-
-Source: <https://www.sqlite.org/changes.html>
-
-## Analysis, indexes, and query plans
-
-### Analysis of tables with missing statistics
-Version boundary: Changed in 3.46.0
-
-`PRAGMA optimize` automatically reanalyzes tables that have no `sqlite_stat1` entries.
+Defensive mode blocks `CREATE INDEX` on shadow tables.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Covering indexes in query plan output
-Version boundary: Changed in 3.48.0
+### Deferring foreign-key `RESTRICT` actions
+Version boundary: Changed in 3.12.0
 
-`EXPLAIN QUERY PLAN` reports covering indexes differently starting in 3.48.0.
-
-Source: <https://www.sqlite.org/releaselog/3_48_0.html>
-
-### Rebuilding expression indexes
-Version boundary: Added in 3.53.0
-
-Run `REINDEX EXPRESSIONS;` to rebuild expression indexes and repair stale ones.
+`PRAGMA defer_foreign_keys = ON;` also disables immediate foreign-key `RESTRICT` actions.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Self-healing expression indexes
-Version boundary: Added in 3.53.0
+## Query semantics and correctness
 
-SQLite can repair stale expression indexes automatically through its self-healing index feature.
+### Multirow `VALUES` and the compound SELECT limit
+Version boundary: Changed in 3.46.1
 
-Source: <https://www.sqlite.org/changes.html>
-
-### Introspection PRAGMAs enabled by default
-Version boundary: Changed in 3.30.0
-
-`PRAGMA function_list`, `PRAGMA module_list`, and `PRAGMA pragma_list` are enabled by default in all builds. Compile with `-DSQLITE_OMIT_INTROSPECTION_PRAGMAS` to disable them.
+The number of rows in a `VALUES` clause is exempt from `SQLITE_LIMIT_COMPOUND_SELECT`, including when double-quoted string literals make some elements look like variables to SQLite.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Average row size in `sqlite_stat1`
-Version boundary: Added in 3.8.1
+### Function evaluation in `GROUP BY` queries
+Version boundary: Changed in 3.47.0
 
-An `sz=NNN` token at the end of `sqlite_stat1.stat` specifies the average row length in bytes for the corresponding table or index.
+In a query such as `SELECT func(a) FROM tab GROUP BY 1`, SQLite invokes `func()` only once per row.
 
-Source: <https://www.sqlite.org/changes.html>
-
-## `IN`, `EXISTS`, and subqueries
+Source: <https://www.sqlite.org/releaselog/3_47_0.html>
 
 ### Incorrect results for certain `IN` queries
 Version boundary: Changed in 3.47.1
@@ -158,12 +120,33 @@ Certain uncommon `IN` queries could return incorrect results because of query op
 
 Source: <https://sqlite.org/releaselog/3_47_1.html>
 
+### DISTINCT queries and the count-of-view optimization
+Version boundary: Changed in 3.49.2
+
+SQLite corrects results for `DISTINCT` queries affected by the count-of-view optimization.
+
+Source: <https://www.sqlite.org/changes.html>
+
 ### IN with a UNIQUE constraint containing the primary key
 Version boundary: Changed in 3.49.2
 
 SQLite fixes a possible incorrect result when an `IN` operator uses a table's `UNIQUE` constraint that includes its `PRIMARY KEY` column.
 
 Source: <https://www.sqlite.org/changes.html>
+
+### Transitive `IS` constraints in `RIGHT JOIN` queries
+Version boundary: Changed in 3.50.2
+
+SQLite corrects its handling of transitive `IS` constraints in `RIGHT JOIN` queries.
+
+Source: <https://sqlite.org/releaselog/3_50_2.html>
+
+### Incorrect results from an `AND` optimization
+Version boundary: Changed in 3.50.3
+
+SQLite fixes incorrect query results caused by over-optimizing an `AND` expression.
+
+Source: <https://sqlite.org/releaselog/3_50_3.html>
 
 ### Scalar subquery evaluation
 Version boundary: Changed in 3.51.0
@@ -200,28 +183,21 @@ A table-valued function with one output column can appear directly on the right 
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Query evaluation, limits, and joins
+## Query plans, indexes, and statistics
 
-### Multirow `VALUES` and the compound SELECT limit
-Version boundary: Changed in 3.46.1
+### Analysis of tables with missing statistics
+Version boundary: Changed in 3.46.0
 
-The number of rows in a `VALUES` clause is exempt from `SQLITE_LIMIT_COMPOUND_SELECT`, including when double-quoted string literals make some elements look like variables to SQLite.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Function evaluation in `GROUP BY` queries
-Version boundary: Changed in 3.47.0
-
-In a query such as `SELECT func(a) FROM tab GROUP BY 1`, SQLite invokes `func()` only once per row.
-
-Source: <https://www.sqlite.org/releaselog/3_47_0.html>
-
-### DISTINCT queries and the count-of-view optimization
-Version boundary: Changed in 3.49.2
-
-SQLite corrects results for `DISTINCT` queries affected by the count-of-view optimization.
+`PRAGMA optimize` automatically reanalyzes tables that have no `sqlite_stat1` entries.
 
 Source: <https://www.sqlite.org/changes.html>
+
+### Covering indexes in query plan output
+Version boundary: Changed in 3.48.0
+
+`EXPLAIN QUERY PLAN` reports covering indexes differently starting in 3.48.0.
+
+Source: <https://www.sqlite.org/releaselog/3_48_0.html>
 
 ### Memory error in the `NOT NULL` optimization
 Version boundary: Changed in 3.49.2
@@ -230,6 +206,43 @@ SQLite fixes a bug in the `NOT NULL` optimization introduced in 3.40.0 that coul
 
 Source: <https://sqlite.org/releaselog/3_49_2.html>
 
+### Rebuilding expression indexes
+Version boundary: Added in 3.53.0
+
+Run `REINDEX EXPRESSIONS;` to rebuild expression indexes and repair stale ones.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Self-healing expression indexes
+Version boundary: Added in 3.53.0
+
+SQLite can repair stale expression indexes automatically through its self-healing index feature.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Average row size in `sqlite_stat1`
+Version boundary: Added in 3.8.1
+
+An `sz=NNN` token at the end of `sqlite_stat1.stat` specifies the average row length in bytes for the corresponding table or index.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Parser behavior and statement limits
+
+### SQL parser stack overflow
+Version boundary: Changed in 3.46.0
+
+When the SQL parser stack fills up, SQLite can allocate more stack space so that statement preparation can continue past the old `parser stack overflow` failure point.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Default SQL function argument limit
+Version boundary: Changed in 3.48.0
+
+The default maximum number of arguments to an SQL function rises from 127 to 1000.
+
+Source: <https://www.sqlite.org/changes.html>
+
 ### Limit on aggregate terms
 Version boundary: Changed in 3.50.2
 
@@ -237,23 +250,33 @@ SQLite reports an error early if a query contains more aggregate terms than the 
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Transitive `IS` constraints in `RIGHT JOIN` queries
-Version boundary: Changed in 3.50.2
-
-SQLite corrects its handling of transitive `IS` constraints in `RIGHT JOIN` queries.
-
-Source: <https://sqlite.org/releaselog/3_50_2.html>
-
-### Incorrect results from an `AND` optimization
-Version boundary: Changed in 3.50.3
-
-SQLite fixes incorrect query results caused by over-optimizing an `AND` expression.
-
-Source: <https://sqlite.org/releaselog/3_50_3.html>
+## Legacy SQL and data import
 
 ### Oracle8 outer joins
 Version boundary: Removed in 2.8.7
 
 SQLite 2.8.7 removed support for Oracle8 outer join syntax.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Transaction-level conflict policy
+Version boundary: Changed in 2.8.1
+
+In SQLite 2.8.1, an `ON CONFLICT` policy on `BEGIN` takes precedence over a policy on a constraint. This transaction ignores the duplicate even though the constraint specifies `ABORT`.
+
+```sql
+CREATE TABLE t(x INTEGER UNIQUE ON CONFLICT ABORT);
+BEGIN ON CONFLICT IGNORE;
+INSERT INTO t VALUES (1);
+INSERT INTO t VALUES (1);
+COMMIT;
+```
+
+Source: <https://www.sqlite.org/changes.html>
+
+### NULLs and escaped newlines in `COPY` input
+Version boundary: Changed in 2.3.0
+
+`COPY` imports a field containing `\N` as SQL NULL. A backslash can escape a newline in the input.
 
 Source: <https://www.sqlite.org/changes.html>

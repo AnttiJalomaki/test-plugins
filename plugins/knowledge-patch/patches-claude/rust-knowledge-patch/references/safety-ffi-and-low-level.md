@@ -1,6 +1,14 @@
 # Safety, FFI, and Low-Level Programming
 
-## Pointers, initialization, and pinning
+- [Raw pointers, references, and vtables](#raw-pointers-references-and-vtables)
+- [Pinning and manual destruction](#pinning-and-manual-destruction)
+- [Allocation and initialization](#allocation-and-initialization)
+- [Atomic storage and alignment](#atomic-storage-and-alignment)
+- [Calling conventions and unwinding](#calling-conventions-and-unwinding)
+- [C types and representation](#c-types-and-representation)
+- [Inline assembly and target features](#inline-assembly-and-target-features)
+
+## Raw pointers, references, and vtables
 
 ### Raw trait-object pointer upcasts
 Version boundary: Added in 1.86.0
@@ -61,13 +69,6 @@ fn bits_ptr(word: &mut Word) -> *mut u32 {
 
 Source: <https://releases.rs/docs/1.92.0/>
 
-### Downstream `DerefMut` implementations for `Pin`
-Version boundary: Changed in 1.92.0
-
-A downstream crate can no longer implement `DerefMut` for `Pin<LocalType>`, even when it defines `LocalType`.
-
-Source: <https://releases.rs/docs/1.92.0/>
-
 ### Copying pointers byte by byte in const code
 Version boundary: Changed in 1.93.0
 
@@ -75,19 +76,21 @@ Const evaluation now supports copying a pointer one byte at a time.
 
 Source: <https://releases.rs/docs/1.93.0/>
 
-### Slice-wide initialization with MaybeUninit
-Version boundary: Added in 1.93.0
+### Trait object vtable generation
+Version boundary: Changed in 1.98.1
 
-A `[MaybeUninit<T>]` slice now supports `write_copy_of_slice` and `write_clone_of_slice` to initialize its elements and return an initialized mutable slice. The slice methods `assume_init_ref`, `assume_init_mut`, and `assume_init_drop` require every element to be initialized.
+In Rust 1.98.0, `rustc` could generate a trait object vtable with a null pointer where a function pointer should be. Rust 1.98.1 fixes the miscompilation, which caused undefined behavior and could lead to segmentation faults.
 
-Source: <https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/>
+Source: <https://blog.rust-lang.org/2026/09/03/Rust-1.98.1/>
 
-### Conversions for arrays of `MaybeUninit`
-Version boundary: Added in 1.95.0
+## Pinning and manual destruction
 
-`From` converts in either direction between `MaybeUninit<[T; N]>` and `[MaybeUninit<T>; N]`. The outer `MaybeUninit` also implements `AsRef` and `AsMut` for both the array `[MaybeUninit<T>; N]` and the slice `[MaybeUninit<T>]`.
+### Downstream `DerefMut` implementations for `Pin`
+Version boundary: Changed in 1.92.0
 
-Source: <https://blog.rust-lang.org/2026/04/16/Rust-1.95.0/>
+A downstream crate can no longer implement `DerefMut` for `Pin<LocalType>`, even when it defines `LocalType`.
+
+Source: <https://releases.rs/docs/1.92.0/>
 
 ### Unsizing coercions into `Pin<P>`
 Version boundary: Changed in 1.96.0
@@ -110,12 +113,43 @@ After `ManuallyDrop::drop(&mut value)` drops the box in a `ManuallyDrop<Box<T>>`
 
 Source: <https://blog.rust-lang.org/2026/08/20/Rust-1.98.0/>
 
-### Mutable views of atomic storage
-Version boundary: Added in 1.98.0
+## Allocation and initialization
 
-`from_mut` and `from_mut_slice` let supported atomic types borrow ordinary mutable values and slices as atomics. `get_mut_slice` gives a mutable view of the underlying values from a mutable slice of atomics.
+### Thread-local state in global allocators
+Version boundary: Changed in 1.93.0
 
-Source: <https://releases.rs/docs/1.98.0/>
+A Rust global allocator can now use `std::thread_local!` and `std::thread::current()` without those APIs re-entering the global allocator.
+
+Source: <https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/>
+
+### Slice-wide initialization with MaybeUninit
+Version boundary: Added in 1.93.0
+
+A `[MaybeUninit<T>]` slice now supports `write_copy_of_slice` and `write_clone_of_slice` to initialize its elements and return an initialized mutable slice. The slice methods `assume_init_ref`, `assume_init_mut`, and `assume_init_drop` require every element to be initialized.
+
+Source: <https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/>
+
+### Conversions for arrays of `MaybeUninit`
+Version boundary: Added in 1.95.0
+
+`From` converts in either direction between `MaybeUninit<[T; N]>` and `[MaybeUninit<T>; N]`. The outer `MaybeUninit` also implements `AsRef` and `AsMut` for both the array `[MaybeUninit<T>; N]` and the slice `[MaybeUninit<T>]`.
+
+Source: <https://blog.rust-lang.org/2026/04/16/Rust-1.95.0/>
+
+### Custom allocators for `Box` and `Vec`
+Version boundary: Added in 1.100.0
+
+The core `std::alloc::Allocator` API is stable, including the `Global` and `System` implementations. `Box::new_in`, `Vec::new_in`, and `Vec::with_capacity_in` let you choose the allocator for these types.
+
+```rust
+use std::alloc::System;
+
+fn boxed() -> Box<u32, System> {
+    Box::new_in(42, System)
+}
+```
+
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
 
 ### Constructing zero-sized values with `conjure_zst`
 Version boundary: Added in 1.100.0
@@ -124,7 +158,23 @@ Version boundary: Added in 1.100.0
 
 Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
 
-## FFI, data layout, and calling conventions
+## Atomic storage and alignment
+
+### Conditional compilation for atomic alignment
+Version boundary: Added in 1.97.0
+
+Stable code can use `#[cfg(target_has_atomic_primitive_alignment = "64")]` to select targets where 64-bit atomics and their corresponding primitive integers have the same alignment.
+
+Source: <https://releases.rs/docs/1.97.0/>
+
+### Mutable views of atomic storage
+Version boundary: Added in 1.98.0
+
+`from_mut` and `from_mut_slice` let supported atomic types borrow ordinary mutable values and slices as atomics. `get_mut_slice` gives a mutable view of the underlying values from a mutable slice of atomics.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
+## Calling conventions and unwinding
 
 ### Drop glue during unwinding in extern C functions
 Version boundary: Changed in 1.84.0
@@ -139,20 +189,6 @@ Version boundary: Changed in 1.84.0
 Declaring a function with a calling convention unsupported on the current target now produces a hard error.
 
 Source: <https://releases.rs/docs/1.84.0/#compiler>
-
-### Platform C char signedness
-Version boundary: Changed in 1.85.0
-
-`core::ffi::c_char` switches between `i8` and `u8` on many Tier 2 and Tier 3 targets, mostly embedded Arm and RISC-V, to better match the platform's C `char`. The `libc` crate matches the change as of 0.2.169.
-
-Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
-
-### C string conversion errors
-Version boundary: Changed in 1.86.0
-
-`CStr::from_bytes_with_nul` now uses an enum for `FromBytesWithNulError`, so callers can match on the reason the conversion failed.
-
-Source: <https://releases.rs/docs/1.86.0/>
 
 ### WebAssembly C ABI compatibility error
 Version boundary: Changed in 1.86.0
@@ -174,13 +210,6 @@ Version boundary: Changed in 1.89.0
 `i128` and `u128` can now appear in `extern "C"` functions without triggering `improper_ctypes_definitions`. The Rust types match the layout and ABI of C's `__int128` and `unsigned __int128` where available, but platforms without those types may have no C equivalent, and `_BitInt(128)` may use a different ABI, as on x86-64.
 
 Source: <https://blog.rust-lang.org/2025/08/07/Rust-1.89.0/>
-
-### 128-bit enum representations
-Version boundary: Added in 1.89.0
-
-Enums can use `#[repr(i128)]` or `#[repr(u128)]` on stable Rust, as in `#[repr(u128)] enum Tag { Large = 1u128 << 64 }`.
-
-Source: <https://releases.rs/docs/1.89.0/>
 
 ### Unsupported ABIs in function pointer types
 Version boundary: Changed in 1.90.0
@@ -215,6 +244,36 @@ unsafe extern "system" {
 
 Source: <https://releases.rs/docs/1.93.0/>
 
+### C `void` return types
+Version boundary: Added in 1.98.0
+
+The warn-by-default `c_void_returns` lint flags use of `core::ffi::c_void` as a return type.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
+## C types and representation
+
+### Platform C char signedness
+Version boundary: Changed in 1.85.0
+
+`core::ffi::c_char` switches between `i8` and `u8` on many Tier 2 and Tier 3 targets, mostly embedded Arm and RISC-V, to better match the platform's C `char`. The `libc` crate matches the change as of 0.2.169.
+
+Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
+
+### Integer casts of fieldless enums with Drop
+Version boundary: Changed in 1.86.0
+
+The `cenum_impl_drop_cast` warning is now a hard error when casting a fieldless enum that implements `Drop` to an integer.
+
+Source: <https://releases.rs/docs/1.86.0/>
+
+### 128-bit enum representations
+Version boundary: Added in 1.89.0
+
+Enums can use `#[repr(i128)]` or `#[repr(u128)]` on stable Rust, as in `#[repr(u128)] enum Tag { Large = 1u128 << 64 }`.
+
+Source: <https://releases.rs/docs/1.89.0/>
+
 ### Discriminant range for C enums
 Version boundary: Added in 1.93.0
 
@@ -236,20 +295,6 @@ On AVR targets, `c_double` is now `f32`, matching the default 32-bit C `double` 
 
 Source: <https://releases.rs/docs/1.96.0/>
 
-### `Copy` for `FromBytesUntilNulError`
-Version boundary: Added in 1.97.0
-
-`std::ffi::FromBytesUntilNulError` now implements `Copy`, so passing the error by value leaves it available for reuse.
-
-Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
-
-### C `void` return types
-Version boundary: Added in 1.98.0
-
-The warn-by-default `c_void_returns` lint flags use of `core::ffi::c_void` as a return type.
-
-Source: <https://releases.rs/docs/1.98.0/>
-
 ### Field layout in `repr(transparent)` types
 Version boundary: Changed in 1.98.0
 
@@ -257,7 +302,7 @@ A field's layout can no longer count as trivial for `#[repr(transparent)]` if th
 
 Source: <https://releases.rs/docs/1.98.0/>
 
-## Target features, intrinsics, and assembly
+## Inline assembly and target features
 
 ### Warnings for ABI-sensitive target features
 Version boundary: Added in 1.84.0
@@ -364,53 +409,3 @@ Version boundary: Added in 1.95.0
 Stable Rust now supports inline assembly on PowerPC and PowerPC64.
 
 Source: <https://releases.rs/docs/1.95.0/>
-
-## Runtime symbols and code generation attributes
-
-### Conflicting symbol attributes are linted
-Version boundary: Added in 1.85.0
-
-Rustc lints items that combine `no_mangle` and `export_name`.
-
-Source: <https://releases.rs/docs/1.85.0/#language>
-
-### Caller tracking on unmangled functions
-Version boundary: Changed in 1.92.0
-
-A function can combine `#[track_caller]` and `#[no_mangle]`. Every declaration of the function must also specify `#[track_caller]`.
-
-```rust
-#[track_caller]
-#[unsafe(no_mangle)]
-pub fn tracked() {}
-```
-
-Source: <https://releases.rs/docs/1.92.0/>
-
-### Code generation attributes on bodyless trait methods
-Version boundary: Added in 1.94.0
-
-Code generation attributes on trait methods without a body now trigger a future-compatibility warning. These attributes currently have no effect in that position.
-
-Source: <https://releases.rs/docs/1.94.0/>
-
-### Precedence of repeated symbol attributes
-Version boundary: Changed in 1.96.0
-
-When `export_name`, `link_name`, or `link_section` is repeated on an item, the first occurrence of that attribute takes precedence.
-
-Source: <https://releases.rs/docs/1.96.0/>
-
-### Empty export names
-Version boundary: Changed in 1.97.0
-
-Rustc now rejects an empty string in an `export_name` attribute.
-
-Source: <https://releases.rs/docs/1.97.0/>
-
-### Definitions of runtime symbols
-Version boundary: Added in 1.98.0
-
-`invalid_runtime_symbol_definitions` is deny-by-default and `suspicious_runtime_symbol_definitions` is warn-by-default. They currently target definitions of `core` runtime symbols such as `memcmp`, `memset`, and `strlen`.
-
-Source: <https://releases.rs/docs/1.98.0/>

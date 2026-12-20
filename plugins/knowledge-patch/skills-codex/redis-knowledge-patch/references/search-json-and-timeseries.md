@@ -1,6 +1,13 @@
 # Search, JSON, and Time Series
 
-## Search
+## Search configuration and indexes
+
+### Empty Search field names
+Version boundary: Changed in 8.10.0
+
+`FT.CREATE` and `FT.ALTER` now return an error when a field name is an empty string. Earlier versions accepted those schemas silently.
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
 ### Search timeout default
 Version boundary: Changed in 8.0.1
@@ -16,19 +23,42 @@ Search supports vector compression with the `SVS-VAMANA` index type. Starting in
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes>
 
-### Hybrid search and score fusion
-Version boundary: Added in 8.4.0
-
-`FT.HYBRID` can combine text and vector results using `RRF` or `LINEAR`. In 8.4.0, the default response contains only `key_id` and `score`. That release does not support `WITHCURSOR`, `EXPLAINSCORE`, `SHARD_K_RATIO`, `YIELD_DISTANCE_AS`, or `FILTER` after `COMBINE`.
-
-Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes>
-
 ### Configurable default Search scorer
 Version boundary: Added in 8.2.4 and 8.4.1
 
 `search-default-scorer` selects the default scorer for text and tag queries.
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes>
+
+### Listing Search index aliases
+Version boundary: Added in 8.10.0
+
+Use `FT.ALIASLIST` to list all aliases for a Search index.
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
+
+### Malay and Tagalog stemming
+Version boundary: Added in 8.10.0
+
+Search supports stemming for Malay and Tagalog.
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
+
+## Search and vector queries
+
+### Vector-set result options
+Version boundary: Added in 8.0.3, 8.0.4, and 8.2.2
+
+In 8.0.3, `VSIM WITHATTRIBS` can return each result's associated JSON attribute. The `EPSILON` argument sets a maximum distance starting in 8.0.4 and 8.2.2.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes>
+
+### Hybrid search and score fusion
+Version boundary: Added in 8.4.0
+
+`FT.HYBRID` can combine text and vector results using `RRF` or `LINEAR`. In 8.4.0, the default response contains only `key_id` and `score`. That release does not support `WITHCURSOR`, `EXPLAINSCORE`, `SHARD_K_RATIO`, `YIELD_DISTANCE_AS`, or `FILTER` after `COMBINE`.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes>
 
 ### Search aggregate result counts
 Version boundary: Added in 8.2.4 and 8.4.1
@@ -50,27 +80,6 @@ Version boundary: Added in 8.8.0
 Use the `HYBRID` mode of `FT.PROFILE` to profile an `FT.HYBRID` query.
 
 Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
-
-### Listing Search index aliases
-Version boundary: Added in 8.10.0
-
-Use `FT.ALIASLIST` to list all aliases for a Search index.
-
-Source: <https://github.com/redis/redis/releases/tag/8.10.0>
-
-### Malay and Tagalog stemming
-Version boundary: Added in 8.10.0
-
-Search supports stemming for Malay and Tagalog.
-
-Source: <https://github.com/redis/redis/releases/tag/8.10.0>
-
-### Empty Search field names
-Version boundary: Changed in 8.10.0
-
-`FT.CREATE` and `FT.ALTER` now return an error when a field name is an empty string. Earlier versions accepted those schemas silently.
-
-Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
 ## JSON
 

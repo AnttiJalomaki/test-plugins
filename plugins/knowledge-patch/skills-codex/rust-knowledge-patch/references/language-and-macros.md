@@ -1,6 +1,6 @@
 # Language, Traits, Macros, and Diagnostics
 
-## Traits, lifetimes, and coercions
+## Type inference, bounds, and trait objects
 
 ### Trait-object coercions can drop the principal trait
 Version boundary: Changed in 1.84.0
@@ -15,24 +15,24 @@ fn as_send(value: &(dyn std::fmt::Display + Send)) -> &dyn Send {
 
 Source: <https://releases.rs/docs/1.84.0/#language>
 
-### Async callable traits in every edition
-Version boundary: Added in 1.85.0
+### Associated types on repeated supertraits
+Version boundary: Changed in 1.85.0
 
-The prelude now includes `AsyncFn`, `AsyncFnMut`, and `AsyncFnOnce` in every edition. A callback bound such as `impl for<'a> AsyncFn(&'a str)` needs no import.
+Rustc now errors if several instantiations of a supertrait of `dyn Trait` require associated types to be specified and only one is supplied.
 
-Source: <https://releases.rs/docs/1.85.0/#libraries>
+Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
+
+### Methods bounded by Self: Sized in unsized implementations
+Version boundary: Changed in 1.87.0
+
+An implementation for an unsized type such as `[u8]` may omit trait methods that require `Self: Sized`, even when the trait provides no default body for those methods.
+
+Source: <https://releases.rs/docs/1.87.0/>
 
 ### Type inference with mixed where-clauses
 Version boundary: Changed in 1.85.0
 
 Rustc disables potentially incorrect type inference in cases with both trivial and nontrivial `where` clauses.
-
-Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
-
-### Associated types on repeated supertraits
-Version boundary: Changed in 1.85.0
-
-Rustc now errors if several instantiations of a supertrait of `dyn Trait` require associated types to be specified and only one is supplied.
 
 Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
 
@@ -49,17 +49,16 @@ trait Example {
 
 Source: <https://blog.rust-lang.org/2025/05/15/Rust-1.87.0/>
 
-### Methods bounded by Self: Sized in unsized implementations
-Version boundary: Changed in 1.87.0
-
-An implementation for an unsized type such as `[u8]` may omit trait methods that require `Self: Sized`, even when the trait provides no default body for those methods.
-
-Source: <https://releases.rs/docs/1.87.0/>
-
-### Mismatched lifetime syntax lint
+### Explicitly inferred const arguments
 Version boundary: Added in 1.89.0
 
-The warn-by-default `mismatched_lifetime_syntaxes` lint supersedes `elided_named_lifetimes` and flags a shared input and output lifetime written in different categories (hidden, visibly elided, or named). For an input of type `&[u8]`, write the output type as `std::slice::Iter<'_, u8>` to make its elided lifetime visible too.
+Use `_` to infer a const argument from context, including an array repeat count. Use an explicit const argument in place of `_` in signatures.
+
+```rust
+pub fn all_false<const N: usize>() -> [bool; N] {
+    [false; _]
+}
+```
 
 Source: <https://blog.rust-lang.org/2025/08/07/Rust-1.89.0/>
 
@@ -99,22 +98,6 @@ fn shorten<'long: 'short, 'short>(value: Cell<&'long mut i32>) -> Cell<&'short m
 
 Source: <https://releases.rs/docs/1.98.0/>
 
-### Recognition of existing `Iterator` implementations
-Version boundary: Changed in 1.100.1
-
-Rust 1.100.1 fixes a Rust 1.100.0 type inference regression that could cause the compiler to overlook a valid `Iterator` implementation, including in stable code.
-
-Source: <https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/>
-
-## Never type and fallback
-
-### Never-type fallback lint defaults
-Version boundary: Changed in 1.92.0
-
-Rustc now denies `dependency_on_unit_never_type_fallback` by default and extends the `never_type_fallback_flowing_into_unsafe` deny default to earlier editions. You can still use `#[allow]` for either lint, and Cargo reports affected dependencies with a future-incompatibility warning.
-
-Source: <https://blog.rust-lang.org/2025/12/11/Rust-1.92.0/>
-
 ### The never type in all type positions
 Version boundary: Added in 1.100.0
 
@@ -129,14 +112,38 @@ fn unwrap_infallible<T>(result: Result<T, !>) -> T {
 
 Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
 
-### Never-type fallback in pre-2024 editions
-Version boundary: Changed in 1.100.0
+### Recognition of existing `Iterator` implementations
+Version boundary: Changed in 1.100.1
 
-Rust 2015, 2018, and 2021 now fall back to `!` in places where never-type coercion previously fell back to `()`. This can affect inference when a generic return value is ignored and can make more code detectable as unreachable.
+Rust 1.100.1 fixes a Rust 1.100.0 type inference regression that could cause the compiler to overlook a valid `Iterator` implementation, including in stable code.
 
-Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
+Source: <https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/>
 
-## Patterns and temporary lifetimes
+## Expressions, patterns, and temporary lifetimes
+
+### Integer casts of fieldless enums with Drop
+Version boundary: Changed in 1.86.0
+
+The `cenum_impl_drop_cast` warning is now a hard error when casting a fieldless enum that implements `Drop` to an integer.
+
+Source: <https://releases.rs/docs/1.86.0/>
+
+### Unary operators before ranges with no start
+Version boundary: Changed in 1.87.0
+
+Rust now parses `..EXPR` directly after unary `!`, `-`, or `*`. This can change which macro arm matches the input.
+
+```rust
+macro_rules! as_text {
+    ($value:expr) => { stringify!($value) };
+}
+
+fn main() {
+    let _ = as_text!(!..3);
+}
+```
+
+Source: <https://releases.rs/docs/1.87.0/>
 
 ### Temporary lifetimes through tuple constructors
 Version boundary: Changed in 1.89.0
@@ -151,28 +158,6 @@ fn main() {
 ```
 
 Source: <https://releases.rs/docs/1.89.0/>
-
-### Binding interpolated format arguments
-Version boundary: Changed in 1.89.0
-
-You can store the result of `format_args!()` with interpolated arguments in a local variable and use it in a later statement.
-
-```rust
-fn main() {
-    let value = 42;
-    let message = format_args!("value = {value}");
-    println!("{message}");
-}
-```
-
-Source: <https://releases.rs/docs/1.89.0/>
-
-### Temporary lifetimes in `pin!` and formatting macros
-Version boundary: Changed in 1.92.0
-
-Rustc no longer applies temporary lifetime extension to the arguments of `pin!` and formatting macro invocations that are themselves outside a lifetime-extending position.
-
-Source: <https://releases.rs/docs/1.92.0/>
 
 ### Pattern matching and closure captures
 Version boundary: Changed in 1.94.0
@@ -218,6 +203,13 @@ In struct pattern field shorthand, `mut ref` and `mut ref mut` are now feature-g
 
 Source: <https://releases.rs/docs/1.95.0/>
 
+### Temporary scope in equality assertions
+Version boundary: Changed in 1.98.0
+
+`assert_eq!` and `assert_ne!` now give operand temporaries a scope inside the assertion, which can change when those temporaries are dropped.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
 ### Structural equality in constant patterns
 Version boundary: Changed in 1.98.0
 
@@ -225,57 +217,79 @@ Rust now rejects constant patterns that would match differently from a manual `P
 
 Source: <https://releases.rs/docs/1.98.0/>
 
-## Const arguments and evaluation
+## Imports, visibility, and the prelude
 
-### Explicitly inferred const arguments
-Version boundary: Added in 1.89.0
+### Async callable traits in every edition
+Version boundary: Added in 1.85.0
 
-Use `_` to infer a const argument from context, including an array repeat count. Use an explicit const argument in place of `_` in signatures.
+The prelude now includes `AsyncFn`, `AsyncFnMut`, and `AsyncFnOnce` in every edition. A callback bound such as `impl for<'a> AsyncFn(&'a str)` needs no import.
 
-```rust
-pub fn all_false<const N: usize>() -> [bool; N] {
-    [false; _]
-}
-```
+Source: <https://releases.rs/docs/1.85.0/#libraries>
 
-Source: <https://blog.rust-lang.org/2025/08/07/Rust-1.89.0/>
+### Visibility on unnamed constants
+Version boundary: Changed in 1.94.0
 
-### Constants referencing mutable or external memory
-Version boundary: Changed in 1.90.0
+A visibility modifier on an unnamed constant such as `pub const _: () = ();` now triggers the warn-by-default `unused_visibilities` lint.
 
-A constant's final value can contain references to mutable or external memory. Rustc rejects such constants when used as patterns.
+Source: <https://releases.rs/docs/1.94.0/>
 
-Source: <https://releases.rs/docs/1.90.0/>
+### Standard macros in the prelude
+Version boundary: Changed in 1.94.0
 
-### Static initializer writes
-Version boundary: Changed in 1.90.0
+Standard library macros now come from the prelude, so a custom `matches!` brought in by a glob import can make the name ambiguous and require an explicit import. An ambiguity between `core::panic!` and `std::panic!` triggers the `ambiguous_panic_imports` warning, which can occur when `#![no_std]` code glob-imports `std`.
 
-Const evaluation now reports an error if a static's initializer writes to that same static.
+Source: <https://releases.rs/docs/1.94.0/>
 
-Source: <https://releases.rs/docs/1.90.0/>
+### Ambiguous glob reexports across crates
+Version boundary: Changed in 1.94.0
 
-### Copying pointers byte by byte in const code
-Version boundary: Changed in 1.93.0
+Ambiguous glob reexports can now trigger ambiguity errors for downstream users, matching the behavior within the crate that reexports the names.
 
-Const evaluation now supports copying a pointer one byte at a time.
+Source: <https://releases.rs/docs/1.94.0/>
 
-Source: <https://releases.rs/docs/1.93.0/>
-
-### Constants with mutable references to statics
-Version boundary: Changed in 1.93.0
-
-Rustc now accepts `const` items that contain mutable references to statics. Those references still have to satisfy the safety requirements of `&mut`.
-
-Source: <https://releases.rs/docs/1.93.0/>
-
-### Implicit promotion of expressions with const blocks
+### Renamed imports of path-segment keywords
 Version boundary: Changed in 1.95.0
 
-Expressions involving fallible operations lose implicit constant promotion when eligibility depends on the result of a `const { ... }` block.
+Imports can now rename path-segment keywords with `as`, as in `use $crate as defining_crate;` inside a macro expansion. The unrenamed form `use $crate::{self};` now produces an error.
 
 Source: <https://releases.rs/docs/1.95.0/>
 
-## Macros and conditional compilation
+### Ambiguous glob imports of traits
+Version boundary: Added in 1.95.0
+
+Using a trait imported ambiguously by glob now triggers the `ambiguous_glob_imported_traits` future-incompatibility warning.
+
+Source: <https://releases.rs/docs/1.95.0/>
+
+### Standard pattern assertions require an import
+Version boundary: Added in 1.96.0
+
+Import `assert_matches!` and `debug_assert_matches!` explicitly, for example with `use std::{assert_matches, debug_assert_matches};`. Both are also available from `core` and show the value's `Debug` representation when a check fails.
+
+Source: <https://blog.rust-lang.org/2026/05/28/Rust-1.96.0/>
+
+### Module parents for braced `self` imports
+Version boundary: Changed in 1.96.0
+
+Braced `self` imports now require a module parent. For a struct `S`, both `use S::{self};` and `use S::{self as Other};` are rejected.
+
+Source: <https://releases.rs/docs/1.96.0/>
+
+### Generic arguments on module paths
+Version boundary: Changed in 1.97.0
+
+A module path segment cannot take generic arguments, even if the module reexports a generic enum variant.
+
+Source: <https://releases.rs/docs/1.97.0/>
+
+### Ambiguous glob imports
+Version boundary: Changed in 1.98.0
+
+Some cases previously reported by `ambiguous_glob_imports` now produce hard errors.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
+## Macros, includes, and conditional compilation
 
 ### Forward slashes in Windows include paths
 Version boundary: Changed in 1.84.0
@@ -305,22 +319,12 @@ When compiling a nested `macro_rules!` macro from an external crate, rustc now c
 
 Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
 
-### Unary operators before ranges with no start
-Version boundary: Changed in 1.87.0
+### Checking the test cfg
+Version boundary: Changed in 1.85.0
 
-Rust now parses `..EXPR` directly after unary `!`, `-`, or `*`. This can change which macro arm matches the input.
+With check-cfg enabled, rustc now requires callers to declare `test` explicitly using `--check-cfg=cfg(test)` to make it a known cfg. Cargo still declares it unconditionally in this release.
 
-```rust
-macro_rules! as_text {
-    ($value:expr) => { stringify!($value) };
-}
-
-fn main() {
-    let _ = as_text!(!..3);
-}
-```
-
-Source: <https://releases.rs/docs/1.87.0/>
+Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
 
 ### Macro invocations in crate_name
 Version boundary: Changed in 1.87.0
@@ -342,6 +346,21 @@ Version boundary: Changed in 1.88.0
 Rustc now rejects some previously accepted invalid declarative macros involving pasted tokens. A `tt` fragment specifier can often fix affected macros.
 
 Source: <https://releases.rs/docs/1.88.0/>
+
+### Binding interpolated format arguments
+Version boundary: Changed in 1.89.0
+
+You can store the result of `format_args!()` with interpolated arguments in a local variable and use it in a later statement.
+
+```rust
+fn main() {
+    let value = 42;
+    let message = format_args!("value = {value}");
+    println!("{message}");
+}
+```
+
+Source: <https://releases.rs/docs/1.89.0/>
 
 ### Missing macro fragment specifiers
 Version boundary: Changed in 1.89.0
@@ -370,13 +389,6 @@ Version boundary: Changed in 1.92.0
 The `invalid_macro_export_arguments` future-compatibility lint is now deny-by-default and is also reported for dependencies.
 
 Source: <https://releases.rs/docs/1.92.0/>
-
-### Standard macros in the prelude
-Version boundary: Changed in 1.94.0
-
-Standard library macros now come from the prelude, so a custom `matches!` brought in by a glob import can make the name ambiguous and require an explicit import. An ambiguity between `core::panic!` and `std::panic!` triggers the `ambiguous_panic_imports` warning, which can occur when `#![no_std]` code glob-imports `std`.
-
-Source: <https://releases.rs/docs/1.94.0/>
 
 ### Shebangs in expression includes
 Version boundary: Changed in 1.94.0
@@ -424,51 +436,7 @@ The `derive` macro is explicitly supported at `core::derive` and `std::derive`, 
 
 Source: <https://releases.rs/docs/1.98.0/>
 
-## Imports and paths
-
-### Ambiguous glob reexports across crates
-Version boundary: Changed in 1.94.0
-
-Ambiguous glob reexports can now trigger ambiguity errors for downstream users, matching the behavior within the crate that reexports the names.
-
-Source: <https://releases.rs/docs/1.94.0/>
-
-### Renamed imports of path-segment keywords
-Version boundary: Changed in 1.95.0
-
-Imports can now rename path-segment keywords with `as`, as in `use $crate as defining_crate;` inside a macro expansion. The unrenamed form `use $crate::{self};` now produces an error.
-
-Source: <https://releases.rs/docs/1.95.0/>
-
-### Ambiguous glob imports of traits
-Version boundary: Added in 1.95.0
-
-Using a trait imported ambiguously by glob now triggers the `ambiguous_glob_imported_traits` future-incompatibility warning.
-
-Source: <https://releases.rs/docs/1.95.0/>
-
-### Module parents for braced `self` imports
-Version boundary: Changed in 1.96.0
-
-Braced `self` imports now require a module parent. For a struct `S`, both `use S::{self};` and `use S::{self as Other};` are rejected.
-
-Source: <https://releases.rs/docs/1.96.0/>
-
-### Generic arguments on module paths
-Version boundary: Changed in 1.97.0
-
-A module path segment cannot take generic arguments, even if the module reexports a generic enum variant.
-
-Source: <https://releases.rs/docs/1.97.0/>
-
-### Ambiguous glob imports
-Version boundary: Changed in 1.98.0
-
-Some cases previously reported by `ambiguous_glob_imports` now produce hard errors.
-
-Source: <https://releases.rs/docs/1.98.0/>
-
-## Lints and diagnostics
+## Lints, diagnostics, and derives
 
 ### Nested deny under forbid
 Version boundary: Changed in 1.84.0
@@ -492,6 +460,13 @@ impl<T: Foo> Bar for T {}
 
 Source: <https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/#hiding-trait-implementations-from-diagnostics>
 
+### Mismatched lifetime syntax lint
+Version boundary: Added in 1.89.0
+
+The warn-by-default `mismatched_lifetime_syntaxes` lint supersedes `elided_named_lifetimes` and flags a shared input and output lifetime written in different categories (hidden, visibly elided, or named). For an input of type `&[u8]`, write the output type as `std::slice::Iter<'_, u8>` to make its elided lifetime visible too.
+
+Source: <https://blog.rust-lang.org/2025/08/07/Rust-1.89.0/>
+
 ### Diagnostic attribute lint group
 Version boundary: Changed in 1.90.0
 
@@ -506,34 +481,6 @@ When `E` is uninhabited, such as `Infallible`, `unused_must_use` now exempts dis
 
 Source: <https://blog.rust-lang.org/2025/12/11/Rust-1.92.0/>
 
-### Dead-code lint inheritance for trait implementations
-Version boundary: Changed in 1.94.0
-
-Trait implementations and their items inherit the `dead_code` lint levels of their corresponding traits and trait items, respectively.
-
-Source: <https://releases.rs/docs/1.94.0/>
-
-### Visibility on unnamed constants
-Version boundary: Changed in 1.94.0
-
-A visibility modifier on an unnamed constant such as `pub const _: () = ();` now triggers the warn-by-default `unused_visibilities` lint.
-
-Source: <https://releases.rs/docs/1.94.0/>
-
-### Code generation attributes on bodyless trait methods
-Version boundary: Added in 1.94.0
-
-Code generation attributes on trait methods without a body now trigger a future-compatibility warning. These attributes currently have no effect in that position.
-
-Source: <https://releases.rs/docs/1.94.0/>
-
-### `uninhabited_static` lint defaults
-Version boundary: Changed in 1.96.0
-
-`uninhabited_static` is now deny-by-default and is also reported in dependencies.
-
-Source: <https://releases.rs/docs/1.96.0/>
-
 ### Infallible wrappers in `unused_must_use`
 Version boundary: Changed in 1.97.0
 
@@ -541,9 +488,30 @@ The lint now treats `Result<T, E>` and `ControlFlow<E, T>` as their payload type
 
 Source: <https://releases.rs/docs/1.97.0/>
 
+### Dead-code lint inheritance for trait implementations
+Version boundary: Changed in 1.94.0
+
+Trait implementations and their items inherit the `dead_code` lint levels of their corresponding traits and trait items, respectively.
+
+Source: <https://releases.rs/docs/1.94.0/>
+
 ### Unused public items in binaries
 Version boundary: Added in 1.97.0
 
 Enable `#![warn(dead_code_pub_in_binary)]` to flag unused public items in binary crates. The lint is allow-by-default.
 
 Source: <https://releases.rs/docs/1.97.0/>
+
+### Panic source locations
+Version boundary: Changed in 1.98.0
+
+The location returned by `PanicInfo::location()` or `PanicHookInfo::location()` is now a reference to `Location<'static>`. The lifetime of the outer reference is still tied to the borrow of the panic information.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
+### Deriving `PartialOrd` and `Ord` together
+Version boundary: Changed in 1.98.0
+
+A `PartialOrd` derive can now use a fast path when `Ord` is also derived. This can break code that relies on inconsistent `PartialOrd` and `Ord` implementations.
+
+Source: <https://releases.rs/docs/1.98.0/>

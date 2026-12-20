@@ -1,9 +1,9 @@
 ---
 name: tailwind-knowledge-patch
-description: Tailwind CSS v4 rules for upgrades, configuration, utilities, variants, and build integrations. Load when upgrading from v3 or working with these features in v4.
+description: Tailwind CSS guidance for upgrades, configuration, class detection, utilities, variants, and build integrations. Load when working with Tailwind CSS 4.x, Tailwind Plus HTML blocks, or Headless UI for React dialogs.
 ---
 
-# Tailwind CSS
+# Tailwind knowledge patch
 
 ## Reference index
 
@@ -15,16 +15,72 @@ description: Tailwind CSS v4 rules for upgrades, configuration, utilities, varia
 
 ## Breaking changes and deprecations
 
-- Logical inset classes. [Legacy logical inset names](references/migration.md#legacy-logical-inset-names) and [bare legacy logical inset utilities](references/migration.md#bare-legacy-logical-inset-utilities).
-- Custom utilities and modifiers. [Required value expression for functional utilities](references/configuration.md#required-value-expression-for-functional-utilities), [top-level exclamation marks in arbitrary properties](references/utilities.md#top-level-exclamation-marks-in-arbitrary-properties), and [unsupported and empty slash modifiers](references/utilities.md#unsupported-and-empty-slash-modifiers).
-- Theme namespaces. [Placeholder color theme namespace](references/configuration.md#placeholder-color-theme-namespace).
-- Build integrations. [Turbopack setup with CSS modules](references/integrations.md#turbopack-setup-with-css-modules).
+### Legacy logical inset names
+Version boundary: Deprecated in 4.2.0
+
+Use `inset-s-*` in place of `start-*` and `inset-e-*` in place of `end-*`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
+### Bare legacy logical inset utilities
+Version boundary: Changed in 4.3.0
+
+The bare legacy inset classes `start` and `end` generate no CSS.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.0>
+
+### Top-level exclamation marks in arbitrary properties
+Version boundary: Changed in 4.1.18
+
+Tailwind skips arbitrary property utilities with a top-level `!` in the value, such as `[color:red!important]`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
+
+### Required value expression for functional utilities
+Version boundary: Changed in 4.3.0
+
+A functional `@utility` definition must contain a `--value(...)` expression.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
+### Unsupported and empty slash modifiers
+Version boundary: Changed in 4.3.4
+
+A modifier that a utility previously ignored now prevents CSS generation, as in `rounded-sm/[5]`, `shadow-sm/foo`, and `stroke-2/50`. Candidates with an empty additional modifier also generate no CSS, as in `bg-red-500/50/` and `group-hover/foo//bar:flex`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+
+### Placeholder color theme namespace
+Version boundary: Changed in 4.2.3
+
+Tailwind now looks up placeholder-specific theme colors under `--placeholder-color-*` for `placeholder-*` utilities. It previously looked under `--background-color-*`.
+
+```css
+@import "tailwindcss";
+
+@theme {
+  --placeholder-color-muted: #64748b;
+}
+```
+
+```html
+<input class="placeholder-muted" placeholder="Search">
+```
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.3>
+
+### Turbopack setup with CSS modules
+Version boundary: Changed in 4.3.5
+
+Omit `as: '*.css'` from the `@tailwindcss/turbopack` setup. That setting breaks CSS modules.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.5>
 
 ## Common workflows
 
-- Upgrade from v3. See [file selection during v3 upgrades](references/migration.md#file-selection-during-v3-upgrades), [CSS precedence during configuration migration](references/migration.md#css-precedence-during-configuration-migration), and [ignores when upgrading from a subdirectory](references/migration.md#ignored-files-when-upgrading-from-a-subdirectory).
-- Register classes and source paths. See [stepped ranges in inline sources](references/configuration.md#stepped-ranges-in-inline-sources), [re-including excluded sources](references/configuration.md#re-including-excluded-sources), and [class detection in templates and source files](references/configuration.md#class-detection-in-templates-and-source-files).
-- Configure a build or watch session. See [webpack loader configuration](references/integrations.md#webpack-loader-configuration), [Vite directive resolution](references/integrations.md#vite-directive-resolution), [PostCSS import resolution](references/integrations.md#postcss-import-resolution-without-from), and [polling in CLI watch mode](references/integrations.md#polling-in-cli-watch-mode).
-- Define utilities and variants. See [defaults for functional utilities](references/configuration.md#defaults-for-functional-utilities), [stacked and comma-separated variants in CSS](references/variants.md#stacked-and-comma-separated-variants-in-css), and [scoped variants](references/variants.md#scoped-variants).
-- Build layouts and visual effects. See [logical sizing](references/utilities.md#logical-sizing), [safe alignment in flex and grid](references/utilities.md#safe-alignment-in-flex-and-grid), [size containers](references/variants.md#size-containers), and [composable gradient masks](references/utilities.md#composable-gradient-masks).
-- Canonicalize classes. See [canonicalizing utility classes](references/migration.md#canonicalizing-utility-classes), [canonicalizing arbitrary values and spacing expressions](references/migration.md#canonicalizing-arbitrary-values-and-spacing-expressions), and [canonicalizing variants and theme values](references/migration.md#canonicalizing-variants-and-theme-values).
+- Upgrading from v3. [CSS precedence during configuration migration](references/migration.md#css-precedence-during-configuration-migration) and [File selection during v3 upgrades](references/migration.md#file-selection-during-v3-upgrades).
+- Registering sources. [Binary filtering in explicit sources](references/configuration.md#binary-filtering-in-explicit-sources), [Stepped ranges in inline sources](references/configuration.md#stepped-ranges-in-inline-sources), and [Re-including excluded sources](references/configuration.md#re-including-excluded-sources).
+- Resolving CSS directive paths. [Package subpath imports in CSS directives](references/configuration.md#package-subpath-imports-in-css-directives) and [Vite aliases in CSS directives](references/integrations.md#vite-aliases-in-css-directives).
+- Configuring builds and watch mode. [webpack loader configuration](references/integrations.md#webpack-loader-configuration), [Turbopack loader for Next.js](references/integrations.md#turbopack-loader-for-nextjs), and [Polling in CLI watch mode](references/integrations.md#polling-in-cli-watch-mode).
+- Writing utilities and variants. [Defaults for functional utilities](references/utilities.md#defaults-for-functional-utilities), [Stacked and comma-separated variants in CSS](references/variants.md#stacked-and-comma-separated-variants-in-css), and [Scoped variants](references/variants.md#scoped-variants).
+- Working with layout. [Safe alignment in flex and grid](references/utilities.md#safe-alignment-in-flex-and-grid), [Logical sizing](references/utilities.md#logical-sizing), and [Size containers](references/utilities.md#size-containers).

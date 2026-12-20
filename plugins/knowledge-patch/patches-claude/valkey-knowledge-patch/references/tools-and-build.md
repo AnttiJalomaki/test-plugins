@@ -1,20 +1,6 @@
 # CLI, benchmarks, and build requirements
 
-## CLI connections and cluster repair
-
-### Removing unreachable cluster nodes
-Version boundary: Changed in 8.1.8
-
-`valkey-cli --cluster del-node` can remove an unreachable node.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
-
-### Uncovered slot assignment during cluster repair
-Version boundary: Changed in 7.2.14
-
-`valkey-cli --cluster fix` uses random primary selection when assigning uncovered slots.
-
-Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+## CLI connection and cluster management
 
 ### CLI connection defaults
 Version boundary: Added in 9.2.0
@@ -37,6 +23,20 @@ valkey-cli --cluster check '[::1]:7000'
 ```
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Removing unreachable cluster nodes
+Version boundary: Changed in 8.1.8
+
+`valkey-cli --cluster del-node` can remove an unreachable node.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Uncovered slot assignment during cluster repair
+Version boundary: Changed in 7.2.14
+
+`valkey-cli --cluster fix` uses random primary selection when assigning uncovered slots.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
 
 ## Benchmarks
 

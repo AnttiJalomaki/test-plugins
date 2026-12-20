@@ -1,6 +1,13 @@
 # Language, Traits, Macros, and Diagnostics
 
-## Types, traits, and inference
+- [Traits, generics, and inference](#traits-generics-and-inference)
+- [Patterns, expressions, and temporary lifetimes](#patterns-expressions-and-temporary-lifetimes)
+- [Macros and conditional compilation](#macros-and-conditional-compilation)
+- [Imports and module paths](#imports-and-module-paths)
+- [Const evaluation and promotion](#const-evaluation-and-promotion)
+- [Diagnostics and lint levels](#diagnostics-and-lint-levels)
+
+## Traits, generics, and inference
 
 ### Trait-object coercions can drop the principal trait
 Version boundary: Changed in 1.84.0
@@ -35,13 +42,6 @@ Version boundary: Changed in 1.85.0
 Rustc now errors if several instantiations of a supertrait of `dyn Trait` require associated types to be specified and only one is supplied.
 
 Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
-
-### Integer casts of fieldless enums with Drop
-Version boundary: Changed in 1.86.0
-
-The `cenum_impl_drop_cast` warning is now a hard error when casting a fieldless enum that implements `Drop` to an integer.
-
-Source: <https://releases.rs/docs/1.86.0/>
 
 ### Precise captures in trait return types
 Version boundary: Added in 1.87.0
@@ -97,6 +97,20 @@ When checking auto traits such as `Send` or checking `Sized` for an associated t
 
 Source: <https://releases.rs/docs/1.92.0/>
 
+### Code generation attributes on bodyless trait methods
+Version boundary: Added in 1.94.0
+
+Code generation attributes on trait methods without a body now trigger a future-compatibility warning. These attributes currently have no effect in that position.
+
+Source: <https://releases.rs/docs/1.94.0/>
+
+### Deprecation of `Eq::assert_receiver_is_total_eq`
+Version boundary: Deprecated in 1.95.0
+
+Providing a manual implementation of `Eq::assert_receiver_is_total_eq` now triggers a future-compatibility warning.
+
+Source: <https://releases.rs/docs/1.95.0/>
+
 ### Floating-point inference through `From`
 Version boundary: Changed in 1.97.0
 
@@ -126,20 +140,6 @@ A `PartialOrd` derive can now use a fast path when `Ord` is also derived. This c
 
 Source: <https://releases.rs/docs/1.98.0/>
 
-### The never type in all type positions
-Version boundary: Added in 1.100.0
-
-You can now name `!` anywhere a type is allowed, including as a type argument. `std::convert::Infallible` is now an alias for `!`, so existing APIs using `Infallible` accept the same type.
-
-```rust
-fn unwrap_infallible<T>(result: Result<T, !>) -> T {
-    let Ok(value) = result;
-    value
-}
-```
-
-Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
-
 ### Recognition of existing `Iterator` implementations
 Version boundary: Changed in 1.100.1
 
@@ -147,7 +147,24 @@ Rust 1.100.1 fixes a Rust 1.100.0 type inference regression that could cause the
 
 Source: <https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/>
 
-## Patterns, captures, and temporary lifetimes
+## Patterns, expressions, and temporary lifetimes
+
+### Unary operators before ranges with no start
+Version boundary: Changed in 1.87.0
+
+Rust now parses `..EXPR` directly after unary `!`, `-`, or `*`. This can change which macro arm matches the input.
+
+```rust
+macro_rules! as_text {
+    ($value:expr) => { stringify!($value) };
+}
+
+fn main() {
+    let _ = as_text!(!..3);
+}
+```
+
+Source: <https://releases.rs/docs/1.87.0/>
 
 ### Temporary lifetimes through tuple constructors
 Version boundary: Changed in 1.89.0
@@ -158,21 +175,6 @@ Temporary lifetime extension in a `let` initializer now applies through tuple st
 fn main() {
     let label = Some(&String::from("ready"));
     assert_eq!(label.unwrap().as_str(), "ready");
-}
-```
-
-Source: <https://releases.rs/docs/1.89.0/>
-
-### Binding interpolated format arguments
-Version boundary: Changed in 1.89.0
-
-You can store the result of `format_args!()` with interpolated arguments in a local variable and use it in a later statement.
-
-```rust
-fn main() {
-    let value = 42;
-    let message = format_args!("value = {value}");
-    println!("{message}");
 }
 ```
 
@@ -229,6 +231,13 @@ In struct pattern field shorthand, `mut ref` and `mut ref mut` are now feature-g
 
 Source: <https://releases.rs/docs/1.95.0/>
 
+### Temporary scope in equality assertions
+Version boundary: Changed in 1.98.0
+
+`assert_eq!` and `assert_ne!` now give operand temporaries a scope inside the assertion, which can change when those temporaries are dropped.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
 ### Structural equality in constant patterns
 Version boundary: Changed in 1.98.0
 
@@ -236,44 +245,7 @@ Rust now rejects constant patterns that would match differently from a manual `P
 
 Source: <https://releases.rs/docs/1.98.0/>
 
-## Constant evaluation
-
-### Constants referencing mutable or external memory
-Version boundary: Changed in 1.90.0
-
-A constant's final value can contain references to mutable or external memory. Rustc rejects such constants when used as patterns.
-
-Source: <https://releases.rs/docs/1.90.0/>
-
-### Static initializer writes
-Version boundary: Changed in 1.90.0
-
-Const evaluation now reports an error if a static's initializer writes to that same static.
-
-Source: <https://releases.rs/docs/1.90.0/>
-
-### Constants with mutable references to statics
-Version boundary: Changed in 1.93.0
-
-Rustc now accepts `const` items that contain mutable references to statics. Those references still have to satisfy the safety requirements of `&mut`.
-
-Source: <https://releases.rs/docs/1.93.0/>
-
-### Visibility on unnamed constants
-Version boundary: Changed in 1.94.0
-
-A visibility modifier on an unnamed constant such as `pub const _: () = ();` now triggers the warn-by-default `unused_visibilities` lint.
-
-Source: <https://releases.rs/docs/1.94.0/>
-
-### Implicit promotion of expressions with const blocks
-Version boundary: Changed in 1.95.0
-
-Expressions involving fallible operations lose implicit constant promotion when eligibility depends on the result of a `const { ... }` block.
-
-Source: <https://releases.rs/docs/1.95.0/>
-
-## Macro definitions and expansion
+## Macros and conditional compilation
 
 ### Forward slashes in Windows include paths
 Version boundary: Changed in 1.84.0
@@ -303,23 +275,6 @@ When compiling a nested `macro_rules!` macro from an external crate, rustc now c
 
 Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
 
-### Unary operators before ranges with no start
-Version boundary: Changed in 1.87.0
-
-Rust now parses `..EXPR` directly after unary `!`, `-`, or `*`. This can change which macro arm matches the input.
-
-```rust
-macro_rules! as_text {
-    ($value:expr) => { stringify!($value) };
-}
-
-fn main() {
-    let _ = as_text!(!..3);
-}
-```
-
-Source: <https://releases.rs/docs/1.87.0/>
-
 ### Macro invocations in crate_name
 Version boundary: Changed in 1.87.0
 
@@ -340,6 +295,21 @@ Version boundary: Changed in 1.88.0
 Rustc now rejects some previously accepted invalid declarative macros involving pasted tokens. A `tt` fragment specifier can often fix affected macros.
 
 Source: <https://releases.rs/docs/1.88.0/>
+
+### Binding interpolated format arguments
+Version boundary: Changed in 1.89.0
+
+You can store the result of `format_args!()` with interpolated arguments in a local variable and use it in a later statement.
+
+```rust
+fn main() {
+    let value = 42;
+    let message = format_args!("value = {value}");
+    println!("{message}");
+}
+```
+
+Source: <https://releases.rs/docs/1.89.0/>
 
 ### Missing macro fragment specifiers
 Version boundary: Changed in 1.89.0
@@ -396,6 +366,13 @@ const PLATFORM: &str = cfg_select! {
 ```
 
 Source: <https://blog.rust-lang.org/2026/04/16/Rust-1.95.0/>
+
+### Standard pattern assertions require an import
+Version boundary: Added in 1.96.0
+
+Import `assert_matches!` and `debug_assert_matches!` explicitly, for example with `use std::{assert_matches, debug_assert_matches};`. Both are also available from `core` and show the value's `Debug` representation when a check fails.
+
+Source: <https://blog.rust-lang.org/2026/05/28/Rust-1.96.0/>
 
 ### Forwarding an `expr` macro fragment to `cfg`
 Version boundary: Added in 1.96.0
@@ -466,6 +443,36 @@ Some cases previously reported by `ambiguous_glob_imports` now produce hard erro
 
 Source: <https://releases.rs/docs/1.98.0/>
 
+## Const evaluation and promotion
+
+### Constants referencing mutable or external memory
+Version boundary: Changed in 1.90.0
+
+A constant's final value can contain references to mutable or external memory. Rustc rejects such constants when used as patterns.
+
+Source: <https://releases.rs/docs/1.90.0/>
+
+### Static initializer writes
+Version boundary: Changed in 1.90.0
+
+Const evaluation now reports an error if a static's initializer writes to that same static.
+
+Source: <https://releases.rs/docs/1.90.0/>
+
+### Constants with mutable references to statics
+Version boundary: Changed in 1.93.0
+
+Rustc now accepts `const` items that contain mutable references to statics. Those references still have to satisfy the safety requirements of `&mut`.
+
+Source: <https://releases.rs/docs/1.93.0/>
+
+### Implicit promotion of expressions with const blocks
+Version boundary: Changed in 1.95.0
+
+Expressions involving fallible operations lose implicit constant promotion when eligibility depends on the result of a `const { ... }` block.
+
+Source: <https://releases.rs/docs/1.95.0/>
+
 ## Diagnostics and lint levels
 
 ### Nested deny under forbid
@@ -508,6 +515,13 @@ Source: <https://blog.rust-lang.org/2025/12/11/Rust-1.92.0/>
 Version boundary: Changed in 1.94.0
 
 Trait implementations and their items inherit the `dead_code` lint levels of their corresponding traits and trait items, respectively.
+
+Source: <https://releases.rs/docs/1.94.0/>
+
+### Visibility on unnamed constants
+Version boundary: Changed in 1.94.0
+
+A visibility modifier on an unnamed constant such as `pub const _: () = ();` now triggers the warn-by-default `unused_visibilities` lint.
 
 Source: <https://releases.rs/docs/1.94.0/>
 

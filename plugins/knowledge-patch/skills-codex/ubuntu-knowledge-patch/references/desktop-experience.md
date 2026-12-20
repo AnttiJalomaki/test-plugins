@@ -1,13 +1,6 @@
 # Desktop Experience and Graphics
 
-## GNOME, sign-in, and initial setup
-
-### Ubuntu Insights in initial setup
-Version boundary: Changed in Ubuntu 25.10
-
-GNOME Initial Setup integrates Ubuntu Insights in place of Ubuntu Report, and Insights can collect metrics periodically on an opt-in basis. Consent given to Ubuntu Report does not carry over.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+## GNOME desktop and sign-in
 
 ### GNOME 50 on Ubuntu Desktop
 Version boundary: Changed in 26.04
@@ -36,6 +29,15 @@ Version boundary: Removed in Ubuntu 26.10 with GNOME 51
 You must enter a password at the desktop login screen. After signing in, you can still unlock the screen with a fingerprint.
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Ubuntu Insights
+
+### Ubuntu Insights in initial setup
+Version boundary: Changed in Ubuntu 25.10
+
+GNOME Initial Setup integrates Ubuntu Insights in place of Ubuntu Report, and Insights can collect metrics periodically on an opt-in basis. Consent given to Ubuntu Report does not carry over.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
 ### System-wide Ubuntu Insights opt-out
 Version boundary: Added in Ubuntu 26.10
@@ -69,7 +71,7 @@ Use `sudo apt install rocm` for the whole stack or `sudo apt install rocm-dev` f
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Raspberry Pi Desktop setup
+## Raspberry Pi Desktop images
 
 ### Raspberry Pi Desktop provisioning
 Version boundary: Changed in Ubuntu 25.04
@@ -93,5 +95,14 @@ Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 Version boundary: Changed in Ubuntu 25.10
 
 Cloud-init creates the Desktop swap file. To customize its size, edit `user-data` on the boot partition before the first boot.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+## Flatpak installations
+
+### Flatpak application installation
+Version boundary: unversioned, documented as of 2026-12-21
+
+The Ubuntu 25.10 release notes report that missing or incorrect AppArmor rules in the `fusermount3` profile cause Flatpak application installs to fail (LP #2122161).
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>

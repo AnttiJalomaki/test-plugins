@@ -1,41 +1,6 @@
 # Model Syntax and Estimation
 
-## R version, arguments, and syntax
-
-### Minimum R version
-Version boundary: unversioned, documented as of 2026-07-16
-
-The CRAN package for lavaan 0.7-2 requires R 3.4 or later.
-
-Source: <https://cran.r-project.org/package=lavaan>
-
-### Snake-case arguments and options
-Version boundary: Changed in 0.7-2
-
-Nearly all user-facing formal arguments now use snake case, for example `sampling_weights`, `sample_cov`, and `int_ov_free`, and lavaan options may be written in snake case or uppercase. Dotted names still work, are deprecated, and may be removed in a future release.
-
-Source: <https://lavaan.ugent.be/history/dot7.html>
-
-### List option names and selectors
-Version boundary: Changed in 0.7-3
-
-Elements of list-valued options such as `estimator_args`, `rotation_args`, and `fm_args` now also use snake case. Selectors such as `lavInspect()`'s `what`, fit measure names, `type`, and `method` accept dots or underscores and lower or upper case, and the old dotted names still work.
-
-Source: <https://lavaan.ugent.be/history/dot7.html>
-
-### List-valued arguments
-Version boundary: Added in 0.7-2
-
-You can pass `estimator`, `rotation`, and `bootstrap` as lists to supply their settings in the same argument in place of the separate `*.args` arguments.
-
-Source: <https://lavaan.ugent.be/history/dot7.html>
-
-### Default model parser
-Version boundary: Changed in 0.7-2
-
-The `open` syntax parser is now the default for lavaan models.
-
-Source: <https://lavaan.ugent.be/history/dot7.html>
+## Model specification
 
 ### Composing a CFA model from separate strings
 Version boundary: unversioned, documented as of 2026-12-20
@@ -53,6 +18,32 @@ fit <- lavaan::cfa(c(loadings, constraint), data = lavaan::HolzingerSwineford193
 
 Source: <https://lavaan.ugent.be/tutorial/syntax1.html>
 
+### Indexed names and variable ranges in model syntax
+Version boundary: Added in 0.7-4
+
+An index declaration such as `t in 2:4` expands a statement once per index value. An unindexed label like `a` is shared across the expanded statements, and `b[t]` gives each index value its own label. The `++` operator expands a series of variables.
+
+```r
+lagged_model <- 'wx[t in 2:4] ~ a*wx[t-1] + b[t]*wy[t-1]'
+measurement_model <- 'f =~ x1 ++ x9'
+```
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Composite models
+Version boundary: Changed in 0.7-2
+
+Composite models using `<~` gain robust mean structures, higher-order factors, multilevel support, and a `composites_cov` option. The analytic gradient lets you drop the `optim_gradient = "numerical"` workaround.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Poor marker indicators
+Version boundary: Changed in 0.7-3
+
+Lavaan now warns and retains the first indicator as the marker when it detects a poor marker. Set `bad_marker_switch = TRUE` to enable automatic switching.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
 ### Data-defined moderated parameters
 Version boundary: Added in 0.7-3
 
@@ -67,19 +58,33 @@ model <- '
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
-## Indicators and model structures
+### Backend registration for data-defined parameters
+Version boundary: Added in 0.7-4
 
-### Poor marker indicators
-Version boundary: Changed in 0.7-3
-
-Lavaan now warns and retains the first indicator as the marker when it detects a poor marker. Set `bad_marker_switch = TRUE` to enable automatic switching.
+Register an external estimation backend with `lavBackendRegister()`, select it with the `backend` option for data-defined parameters, and import the results into a lavaan object with `lavImportResults()`.
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Composite models
-Version boundary: Changed in 0.7-2
+## Covariates and correlation structures
 
-Composite models using `<~` gain robust mean structures, higher-order factors, multilevel support, and a `composites_cov` option. The analytic gradient lets you drop the `optim_gradient = "numerical"` workaround.
+### Covariances between latent and observed exogenous variables
+Version boundary: Added in 0.7-2
+
+Set `auto_cov_x = TRUE` to freely estimate covariances between latent and observed exogenous variables. The default in 0.7-2 is `FALSE`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Exogenous covariates under EQS and LISREL emulation
+Version boundary: Changed in 0.7-3
+
+Both `mimic = "EQS"` and `mimic = "LISREL"` now set `fixed_x = FALSE`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Thresholds for ordered exogenous covariates
+Version boundary: Changed in 0.7-4
+
+A covariate declared as ordered is modeled with thresholds when both `conditional_x = FALSE` and `fixed_x = FALSE`.
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
@@ -102,21 +107,7 @@ With `correlation = TRUE`, the default estimator is now ML. The release adds sup
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Covariances between latent and observed exogenous variables
-Version boundary: Added in 0.7-2
-
-Set `auto_cov_x = TRUE` to freely estimate covariances between latent and observed exogenous variables. The default in 0.7-2 is `FALSE`.
-
-Source: <https://lavaan.ugent.be/history/dot7.html>
-
-### Exogenous covariates under EQS and LISREL emulation
-Version boundary: Changed in 0.7-3
-
-Both `mimic = "EQS"` and `mimic = "LISREL"` now set `fixed_x = FALSE`.
-
-Source: <https://lavaan.ugent.be/history/dot7.html>
-
-## Estimators
+## Estimation with ordered and continuous data
 
 ### Declaring all endogenous variables ordered
 Version boundary: unversioned, documented as of 2026-12-20
@@ -153,6 +144,8 @@ For a robust variant of diagonally weighted least squares, you can set `estimato
 
 Source: <https://lavaan.ugent.be/tutorial/est.html>
 
+## Instrumental-variable and noniterative estimators
+
 ### Model-implied instrumental variables
 Version boundary: Added in 0.7-2
 
@@ -167,6 +160,13 @@ With `estimator = "IV"`, choose `iv_method = "LIML"` or `iv_method = "FULLER"`. 
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
+### Instrumental-variable estimation with ordered indicators and weights
+Version boundary: Changed in 0.7-4
+
+`estimator = "IV"` now supports mixed numeric and ordered indicators, equal thresholds across groups, `parameterization = "theta"`, and sampling weights. Its parameter covariance matrix now includes covariances between equations.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
 ### Noniterative James–Stein and multiple group estimators
 Version boundary: Changed in 0.7-3
 
@@ -174,12 +174,19 @@ The noniterative `JS` and `JSA` (James–Stein) and `MGM` (multiple group method
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
-## Missing data and sample statistics
+### James–Stein estimation with cross-loadings
+Version boundary: Changed in 0.7-4
 
-### Pairwise missing data with robust ML or GLS
-Version boundary: Changed in 0.7-3
+The `"JS"` and `"JSA"` estimators are now consistent with cross-loadings and accept the `js_lambda_floor` estimator argument for small samples.
 
-For continuous data containing missing values, ML and GLS now raise an error if `missing = "pairwise"` is combined with robust standard errors or robust test statistics.
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+## Missing data
+
+### Auxiliary variables for missing data
+Version boundary: Added in 0.7-2
+
+Use the `aux` argument to supply auxiliary variables when handling missing data.
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
@@ -190,10 +197,26 @@ For single-level continuous data, `conditional_x = TRUE` now works with full-inf
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Auxiliary variables for missing data
+### Pairwise missing data with robust ML or GLS
+Version boundary: Changed in 0.7-3
+
+For continuous data containing missing values, ML and GLS now raise an error if `missing = "pairwise"` is combined with robust standard errors or robust test statistics.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+## Fitting options and sample statistics
+
+### List-valued arguments
 Version boundary: Added in 0.7-2
 
-Use the `aux` argument to supply auxiliary variables when handling missing data.
+You can pass `estimator`, `rotation`, and `bootstrap` as lists to supply their settings in the same argument in place of the separate `*.args` arguments.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Gauss–Newton optimizer settings
+Version boundary: Changed in 0.7-2
+
+With `optim_method = "gn"`, pass optimizer settings through the `gn_args` list.
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
@@ -201,6 +224,13 @@ Source: <https://lavaan.ugent.be/history/dot7.html>
 Version boundary: Added in 0.7-3
 
 The new `rescale_data` option defaults to internally rescaling observed variables when their variances are very different. Lavaan transforms the solution back to the original metric.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Runaway solutions
+Version boundary: Changed in 0.7-3
+
+A parameter drifting to infinity now triggers runaway-solution detection and prevents the optimizer from reporting convergence.
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
@@ -218,19 +248,26 @@ Version boundary: Added in 0.7-3
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
-## Optimization and rotation
+## EFA and ESEM rotation
 
-### Runaway solutions
-Version boundary: Changed in 0.7-3
+### Correlation matrices supplied to EFA
+Version boundary: Changed in 0.7-4
 
-A parameter drifting to infinity now triggers runaway-solution detection and prevents the optimizer from reporting convergence.
+`efa()` now sets `correlation = TRUE` automatically when `sample_cov` is a correlation matrix. Other fitting functions give a note if the supplied covariance matrix or raw data appear standardized and `correlation` was omitted.
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Gauss–Newton optimizer settings
+### Rotation targets by EFA block
+Version boundary: Added in 0.7-2
+
+Use a named list of target matrices in `rotation_args$target` to specify separate ESEM rotation targets. Match the names to the EFA blocks, for example `rotation_args = list(target = list(block1 = target1, block2 = target2))`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Standard errors for rotated solutions
 Version boundary: Changed in 0.7-2
 
-With `optim_method = "gn"`, pass optimizer settings through the `gn_args` list.
+After the correction to standardization for oblique rotations, `rotation_se = "delta"` and `rotation_se = "bordered"` give identical results.
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
@@ -241,9 +278,16 @@ Gradient projection rotation now uses a Barzilai–Borwein step size. Set `rotat
 
 Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Rotation targets by EFA block
-Version boundary: Added in 0.7-2
+### Multigroup EFA and ESEM agreement rotation
+Version boundary: Changed in 0.7-4
 
-Use a named list of target matrices in `rotation_args$target` to specify separate ESEM rotation targets. Match the names to the EFA blocks, for example `rotation_args = list(target = list(block1 = target1, block2 = target2))`.
+With `rotation_args = list(mg_agreement = TRUE)`, agreement rotation now supports free factor scales, intercept alignment, group weights, and several loss functions. Set `mg_agreement` to `"mgfr"` or `"alignment"` for a preset. Standard errors now use the delta method, and `lavInspect()` accepts selectors including `"rotation"`, `"rotation_matrix"`, and `"rotation_criterion"`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Bifactor and simplimax rotation
+Version boundary: Changed in 0.7-4
+
+Bifactor criteria now always put the general factor first, and simplimax defaults to `k = p * (m - 1)`. Supplying `rotation` to a model without `efa()` blocks now gives a warning.
 
 Source: <https://lavaan.ugent.be/history/dot7.html>

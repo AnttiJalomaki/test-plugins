@@ -1,6 +1,6 @@
 # Virtualization, Routing, and Hardware Platforms
 
-## QEMU and libvirt
+## QEMU device and host compatibility
 
 ### QEMU serial port indexing
 Version boundary: Changed in Ubuntu 24.10 with QEMU 9.0.2
@@ -8,6 +8,29 @@ Version boundary: Changed in Ubuntu 24.10 with QEMU 9.0.2
 In a sequence of `-serial` options, a leading `-serial none` now suppresses the first serial port and the next `-serial` configures the second port. Remove the leading `-serial none` from invocations that depended on it being ignored.
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Removed QEMU interfaces
+Version boundary: Removed in Ubuntu 25.04
+
+Use `virtio-scsi` for SCSI passthrough after the removal of the `virtio-blk` device's `scsi` property. The migration commands drop the block migration options `blk` and `inc` in QMP and `-b` and `-i` in the human monitor, while `multifd` can provide compression after removal of the `compress` migration capability. For 9p shares using the removed `proxy` backend and `virtfs-proxy-helper`, use the `local` backend or migrate to `virtio-fs`.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### QEMU machine types and 32-bit hosts
+Version boundary: Changed in Ubuntu 25.10 with QEMU 10.1.0
+
+QEMU removes x86 machine types through 2.5 (through Ubuntu 16.04) and s390x types through 4.1 (through Ubuntu 19.10), so guests on those types need a newer machine type before moving to 25.10. QEMU has disabled configuration of 64-bit guests on 32-bit hosts since 10.0.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### QEMU hosts and MicroBlaze emulation
+Version boundary: Changed in Ubuntu 26.10 with QEMU 11.0
+
+QEMU drops armhf and i386 host builds, removing the `qemu-system` and `qemu-user` packages on 32-bit hosts. Libvirt also drops its QEMU driver on 32-bit architectures. Replace `qemu-system-microblazeel` with `qemu-system-microblaze -M endianness=little`. Every `qemu-system-ARCH` now depends on `ipxe-qemu` and `seabios`.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Libvirt setup and guest administration
 
 ### libvirt package layout and nested installation
 Version boundary: Changed in Ubuntu 25.04 with libvirt 10.10.0
@@ -30,13 +53,6 @@ Libvirt can take internal snapshots of QEMU guests using UEFI if the guest's NVR
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### Removed QEMU interfaces
-Version boundary: Removed in Ubuntu 25.04
-
-Use `virtio-scsi` for SCSI passthrough after the removal of the `virtio-blk` device's `scsi` property. The migration commands drop the block migration options `blk` and `inc` in QMP and `-b` and `-i` in the human monitor, while `multifd` can provide compression after removal of the `compress` migration capability. For 9p shares using the removed `proxy` backend and `virtfs-proxy-helper`, use the `local` backend or migrate to `virtio-fs`.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
-
 ### libvirt default URI overrides
 Version boundary: Changed in Ubuntu 25.10
 
@@ -55,13 +71,6 @@ Libvirt supports TDX as a `<launchSecurity/>` type, NVMe disks, and multiple I/O
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### QEMU machine types and 32-bit hosts
-Version boundary: Changed in Ubuntu 25.10 with QEMU 10.1.0
-
-QEMU removes x86 machine types through 2.5 (through Ubuntu 16.04) and s390x types through 4.1 (through Ubuntu 19.10), so guests on those types need a newer machine type before moving to 25.10. QEMU has disabled configuration of 64-bit guests on 32-bit hosts since 10.0.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
 ### libvirt socket access
 Version boundary: Changed in Ubuntu 26.10 with libvirt 12.6.0
 
@@ -76,14 +85,7 @@ Libvirt encrypts new secrets, with a one-shot systemd service provisioning the e
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### QEMU hosts and MicroBlaze emulation
-Version boundary: Changed in Ubuntu 26.10 with QEMU 11.0
-
-QEMU drops armhf and i386 host builds, removing the `qemu-system` and `qemu-user` packages on 32-bit hosts. Libvirt also drops its QEMU driver on 32-bit architectures. Replace `qemu-system-microblazeel` with `qemu-system-microblaze -M endianness=little`. Every `qemu-system-ARCH` now depends on `ipxe-qemu` and `seabios`.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
-## Virtual switching and routing
+## OVS, OVN, and FRRouting
 
 ### OVS and OVN TLS protocol settings
 Version boundary: Changed in Ubuntu 25.04 with OVS 3.5.0 and OVN 25.03.0

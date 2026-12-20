@@ -1,6 +1,6 @@
 # APIs, bindings, and observability
 
-## Connections and API compatibility
+## Remote connections and API compatibility
 
 ### HTTP path prefixes on TCP connections
 Version boundary: Changed in 5.3.0
@@ -8,13 +8,6 @@ Version boundary: Changed in 5.3.0
 `podman system connection add` honors the HTTP path prefix in a TCP URL, for example `podman system connection add proxy tcp://proxy.example.net:8080/podman`.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
-
-### API socket after a system reset
-Version boundary: Changed in 5.5.0
-
-`podman system reset` preserves the user's `podman.sock` API socket.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
 
 ### TLS for remote Podman connections
 Version boundary: Added in 5.7.0
@@ -53,7 +46,7 @@ Update Go imports from `github.com/containers/podman/v5` to `go.podman.io/podman
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-## Container and secret endpoints
+## Container endpoints
 
 ### CDI devices through the Compat Create API
 Version boundary: Changed in 5.4.0
@@ -83,20 +76,6 @@ Send `"Entrypoint": []` in the Compat container Create API request to set an emp
 
 Source: <https://github.com/containers/podman/releases/tag/v5.5.1>
 
-### Secret deletion through the Compat API
-Version boundary: Changed in 5.8.0
-
-Use `DELETE /secrets/{name}` to remove a secret through the Compat API. The path changed from the singular `/secret/{name}`.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.8.0>
-
-### Shell-backed secrets through the API
-Version boundary: Changed in 5.8.2
-
-The Secret Create API can create functional secrets using the `shell` driver.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.8.2>
-
 ### Container creation and update through the API
 Version boundary: Changed in 6.0.0
 
@@ -110,6 +89,13 @@ Version boundary: Changed in 6.0.0
 The Compat Containers List response includes `Health` and `HostConfig`, and Compat container creation returns HTTP 409 for a name conflict. The Compat Wait endpoint handles the `next-exit` condition without hanging indefinitely.
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Docker-compatible container inspect formatting
+Version boundary: Changed in 6.1.0
+
+Container inspection with `podman inspect --format` accepts additional Docker format specifiers, including `{{.HostIp}}`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
 
 ### Console size for API exec sessions
 Version boundary: Changed in 6.1.0
@@ -139,13 +125,6 @@ Sending an empty health check object (`{}`) to the Compat container create endpo
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-### Secret contents through the inspect API
-Version boundary: Changed in 6.2.0
-
-The `showsecret` query parameter is available only on the Libpod secret inspect endpoint.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
-
 ### Logs-only attaches through the API
 Version boundary: Changed in 6.2.0
 
@@ -160,7 +139,7 @@ A request to the Compat or Libpod container update endpoint preserves the existi
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-## Image and artifact endpoints
+## Image, build, and artifact endpoints
 
 ### Multi-platform image builds through the API
 Version boundary: Changed in 5.2.0
@@ -218,7 +197,14 @@ Use `GET /distribution/{name}/json` to inspect an image on a registry through th
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-## Quadlet endpoints
+## Quadlet and Kubernetes endpoints
+
+### Kubernetes Play API archive contexts
+Version boundary: Added in 5.3.0
+
+The Kubernetes Play API accepts compressed context directories with the media type `application/x-tar`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
 
 ### Quadlet listing over the Libpod API
 Version boundary: Added in 5.7.0
@@ -234,14 +220,81 @@ Use `GET /libpod/quadlets/{name}/file` for the file contents and `GET /libpod/qu
 
 Source: <https://github.com/containers/podman/releases/tag/v5.8.0>
 
-## Events and logs
+## Secret endpoints
 
-### HTTP status for container event and log streams
-Version boundary: Changed in 5.3.0
+### Secret deletion through the Compat API
+Version boundary: Changed in 5.8.0
 
-The container Events and Logs endpoints send the HTTP status immediately, even when no event or log line is ready to send.
+Use `DELETE /secrets/{name}` to remove a secret through the Compat API. The path changed from the singular `/secret/{name}`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.8.0>
+
+### Shell-backed secrets through the API
+Version boundary: Changed in 5.8.2
+
+The Secret Create API can create functional secrets using the `shell` driver.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.8.2>
+
+### Secret contents through the inspect API
+Version boundary: Changed in 6.2.0
+
+The `showsecret` query parameter is available only on the Libpod secret inspect endpoint.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+## Inspection and CLI output
+
+### Container inspection fields
+Version boundary: Added in 5.3.0
+
+Container inspection reports whether `--rmi` was set in `HostConfig.AutoRemoveImage`, exposed ports in `Config.ExposedPorts`, and the startup health check configuration in `Config.StartupHealthCheck`. The `Mounts[].SubPath` field reports the subpath set on an image or named volume.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
+### Environment variable secrets in container inspection
+Version boundary: Changed in 5.3.0
+
+`podman inspect` omits secrets supplied to the container as environment variables.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
+### Network IDs in container inspection
+Version boundary: Changed in 5.4.0
+
+Container output from `podman inspect` includes the ID of the network the container joined.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Labels and swappiness in scripts
+Version boundary: Changed in 6.0.0
+
+`podman ps`, `podman pod ps`, and `podman volume ls` now render `--format='{{json .Labels}}'` as comma-separated `key=value` pairs. In `podman inspect`, `MemorySwappiness` is nil when the user has left it unset.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Free host memory in podman info
+Version boundary: Changed in 6.1.0
+
+`podman info` now reports free host memory alongside used and total memory.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
+### Single-element commands in container inspection
+Version boundary: Changed in 6.1.0
+
+For a single-element container command, `podman inspect` reports the command only in `Path` and leaves `Args` empty.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
+### DNS names and init state in container inspection
+Version boundary: Changed in 6.2.0
+
+In `podman inspect`, `Aliases` lists only user-added DNS aliases and `DNSNames` lists all names by which the container is reachable. `IsInitCtr` reports whether the container is an init container, and `InitContainerType` reports its type when applicable.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+## Filters and events
 
 ### Network lifecycle events
 Version boundary: Added in 5.4.0
@@ -250,6 +303,13 @@ Version boundary: Added in 5.4.0
 
 Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
 
+### Filtering containers by executable
+Version boundary: Added in 5.5.0
+
+The `command` filter checks the first element of the container's command (`argv[0]`), as in `podman ps --filter command=nginx`. It also works with `podman pause`, `restart`, `rm`, `start`, `stop`, and `unpause`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
+
 ### Container ancestry and event-label filters
 Version boundary: Changed in 5.7.0
 
@@ -257,17 +317,10 @@ Version boundary: Changed in 5.7.0
 
 Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
 
-### Container log timestamp precision
-Version boundary: Changed in 5.8.0
+### Filtering containers by annotation
+Version boundary: Added in 6.0.0
 
-The Compat and Libpod container logs endpoints report timestamps with nanosecond precision.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.8.0>
-
-### Journald labels and tags
-Version boundary: Changed in 6.0.0
-
-With the `journald` log driver, `podman run` and `podman create` accept `--log-opt label=...` to attach additional labels to logged messages. `--log-opt tag=...` also requires the `journald` driver.
+`podman ps` and `podman container prune` accept `--filter annotation=...` to select containers by their annotations.
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
@@ -299,33 +352,33 @@ With the `journald` event driver, the logged event payload omits the timestamp. 
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-## Inspection and diagnostics
+### Excluding a container status
+Version boundary: Added in 6.2.0
 
-### Container inspection fields
-Version boundary: Added in 5.3.0
+The `status!` filter matches containers outside the specified state. For example, `podman ps -a --filter 'status!=running'` selects containers that are not running.
 
-Container inspection reports whether `--rmi` was set in `HostConfig.AutoRemoveImage`, exposed ports in `Config.ExposedPorts`, and the startup health check configuration in `Config.StartupHealthCheck`. The `Mounts[].SubPath` field reports the subpath set on an image or named volume.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+## Logs and diagnostics
 
-### Environment variable secrets in container inspection
+### HTTP status for container event and log streams
 Version boundary: Changed in 5.3.0
 
-`podman inspect` omits secrets supplied to the container as environment variables.
+The container Events and Logs endpoints send the HTTP status immediately, even when no event or log line is ready to send.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
 
-### Network IDs in container inspection
-Version boundary: Changed in 5.4.0
+### Container log timestamp precision
+Version boundary: Changed in 5.8.0
 
-Container output from `podman inspect` includes the ID of the network the container joined.
+The Compat and Libpod container logs endpoints report timestamps with nanosecond precision.
 
-Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+Source: <https://github.com/containers/podman/releases/tag/v5.8.0>
 
-### Labels and swappiness in scripts
+### Journald labels and tags
 Version boundary: Changed in 6.0.0
 
-`podman ps`, `podman pod ps`, and `podman volume ls` now render `--format='{{json .Labels}}'` as comma-separated `key=value` pairs. In `podman inspect`, `MemorySwappiness` is nil when the user has left it unset.
+With the `journald` log driver, `podman run` and `podman create` accept `--log-opt label=...` to attach additional labels to logged messages. `--log-opt tag=...` also requires the `journald` driver.
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
@@ -335,31 +388,3 @@ Version boundary: Changed in 6.0.1
 With `--log-level=debug`, Podman now displays OCI runtime error messages that it could previously omit.
 
 Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.1>
-
-### Free host memory in podman info
-Version boundary: Changed in 6.1.0
-
-`podman info` now reports free host memory alongside used and total memory.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
-
-### Single-element commands in container inspection
-Version boundary: Changed in 6.1.0
-
-For a single-element container command, `podman inspect` reports the command only in `Path` and leaves `Args` empty.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
-
-### Docker-compatible container inspect formatting
-Version boundary: Changed in 6.1.0
-
-Container inspection with `podman inspect --format` accepts additional Docker format specifiers, including `{{.HostIp}}`.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
-
-### DNS names and init state in container inspection
-Version boundary: Changed in 6.2.0
-
-In `podman inspect`, `Aliases` lists only user-added DNS aliases and `DNSNames` lists all names by which the container is reachable. `IsInitCtr` reports whether the container is an init container, and `InitContainerType` reports its type when applicable.
-
-Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>

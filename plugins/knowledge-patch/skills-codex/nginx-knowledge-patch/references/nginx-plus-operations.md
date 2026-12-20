@@ -1,6 +1,6 @@
 # NGINX Plus operations and modules
 
-## Release support, installation, and licensing
+## Upgrades, packaging, and licensing
 
 ### Release support windows
 Version boundary: unversioned, documented as of 2026-12-20
@@ -9,12 +9,47 @@ Routine development for a release ends when its successor ships, and critical pa
 
 Source: <https://docs.nginx.com/nginx/releases/#support> <https://docs.nginx.com/nginx/releases/#technical-support-services>
 
+### R36 platform changes
+Version boundary: Changed in R36
+
+R36 adds Debian 13, Rocky Linux 10, and SLES 16. It removes Alpine Linux 3.19 and deprecates Alpine Linux 3.20.
+
+Source: <https://docs.nginx.com/nginx/releases/#r36>
+
 ### Repository migration before upgrading
 Version boundary: Changed in R24
 
 Package repositories are separated by operating system distribution and license subscription. Before upgrading from an earlier release, you must reconfigure the repository to point to the correct location.
 
 Source: <https://docs.nginx.com/nginx/releases/#r24>
+
+### OpenTracing module removal
+Version boundary: Removed in R34
+
+OpenTracing was deprecated in R31 and is no longer available in R34. The recommended replacement is the OpenTelemetry dynamic module, available as `nginx-plus-module-otel` from R29.
+
+Source: <https://docs.nginx.com/nginx/releases/#r29> <https://docs.nginx.com/nginx/releases/#r31> <https://docs.nginx.com/nginx/releases/#r34>
+
+### Replacement for the upstream and status APIs
+Version boundary: Removed in R16
+
+R13 introduces the NGINX Plus API as the replacement for `upstream_conf` and Extended Status. R15 is the last release to support the legacy APIs, and R16 no longer distributes their modules.
+
+Source: <https://docs.nginx.com/nginx/releases/#r13> <https://docs.nginx.com/nginx/releases/#r15> <https://docs.nginx.com/nginx/releases/#r16>
+
+### Replacement for the extras package
+Version boundary: Removed in R11
+
+R10 is the last release to include `nginx-plus-extras`. To upgrade, migrate to `nginx-plus` and install the dynamic modules you need.
+
+Source: <https://docs.nginx.com/nginx/releases/#r10> <https://docs.nginx.com/nginx/releases/#r11>
+
+### HTTP/3 and QUIC packaging
+Version boundary: Changed in R30
+
+R29 offered experimental HTTP/3 and QUIC support in the `nginx-plus-quic` package. R30 adds native HTTP/3 and QUIC support to NGINX Plus.
+
+Source: <https://docs.nginx.com/nginx/releases/#r29> <https://docs.nginx.com/nginx/releases/#r30>
 
 ### Official container images
 Version boundary: Added in R32
@@ -37,7 +72,7 @@ The initial report should be sent at startup after installation or upgrade to R3
 
 Source: <https://docs.nginx.com/nginx/releases/#r33> <https://docs.nginx.com/nginx/releases/#r34>
 
-## Authentication, ACME, and numeric maps
+## Authentication and TLS
 
 ### Native OpenID Connect
 Version boundary: Added in R34
@@ -45,13 +80,6 @@ Version boundary: Added in R34
 `ngx_http_oidc_module` provides native OIDC authentication. R35 adds relying-party-initiated logout and UserInfo endpoint support, and R36 adds PKCE, front-channel logout, and POST client authentication.
 
 Source: <https://docs.nginx.com/nginx/releases/#r34> <https://docs.nginx.com/nginx/releases/#r35> <https://docs.nginx.com/nginx/releases/#r36>
-
-### Native ACME certificate automation
-Version boundary: Added in R35
-
-The ACME dynamic module supports automated certificate management through ACME. R36 adds support for configuring ACME challenges and for keys used in external account authorization.
-
-Source: <https://docs.nginx.com/nginx/releases/#r35> <https://docs.nginx.com/nginx/releases/#r36>
 
 ### Access decisions from variables
 Version boundary: Added in R35
@@ -74,14 +102,42 @@ Version boundary: Added in R25
 
 Source: <https://docs.nginx.com/nginx/releases/#r25> <https://docs.nginx.com/nginx/releases/#r27>
 
-### Numeric range maps
-Version boundary: Added in R36
+### Native ACME certificate automation
+Version boundary: Added in R35
 
-The `num_map` module in both `http` and `stream` can assign a variable based on an exact numeric value or a range of numbers.
+The ACME dynamic module supports automated certificate management through ACME. R36 adds support for configuring ACME challenges and for keys used in external account authorization.
 
-Source: <https://docs.nginx.com/nginx/releases/#r36>
+Source: <https://docs.nginx.com/nginx/releases/#r35> <https://docs.nginx.com/nginx/releases/#r36>
 
-## Upstream access, health checks, and affinity
+### Default TLS protocols
+Version boundary: Changed in R34
+
+`ssl_protocols` defaults to TLS 1.2 and TLS 1.3 when the OpenSSL library supports them. With OpenSSL 1.0.0 or older, the defaults are TLS 1.0 and TLS 1.1.
+
+Source: <https://docs.nginx.com/nginx/releases/#r34>
+
+### TLS session key logging
+Version boundary: Added in R33
+
+`ssl_key_log /var/log/nginx/tls.keys;` in HTTP or stream writes client connection keys to a Wireshark-compatible `SSLKEYLOGFILE`. Use `proxy_ssl_key_log`, `grpc_ssl_key_log`, or `uwsgi_ssl_key_log` for the corresponding upstream connections.
+
+Source: <https://docs.nginx.com/nginx/releases/#r33>
+
+### Automatic TLS ticket-key rotation
+Version boundary: Changed in R28
+
+Using shared memory for `ssl_session_cache`, for example `ssl_session_cache shared:TLS:10m;`, enables automatic rotation of TLS session ticket encryption keys.
+
+Source: <https://docs.nginx.com/nginx/releases/#r28>
+
+### Loading certificates from key-value storage
+Version boundary: Added in R18
+
+Use the `data:` prefix to load a certificate from the value itself, as in `ssl_certificate data:$certificate;` where `$certificate` comes from the key-value store.
+
+Source: <https://docs.nginx.com/nginx/releases/#r18>
+
+## Upstream routing and health checks
 
 ### Conditional access to upstream peers
 Version boundary: Added in R36
@@ -146,44 +202,7 @@ Version boundary: Added in R18
 
 Source: <https://docs.nginx.com/nginx/releases/#r18>
 
-## TLS configuration and credentials
-
-### Default TLS protocols
-Version boundary: Changed in R34
-
-`ssl_protocols` defaults to TLS 1.2 and TLS 1.3 when the OpenSSL library supports them. With OpenSSL 1.0.0 or older, the defaults are TLS 1.0 and TLS 1.1.
-
-Source: <https://docs.nginx.com/nginx/releases/#r34>
-
-### TLS session key logging
-Version boundary: Added in R33
-
-`ssl_key_log /var/log/nginx/tls.keys;` in HTTP or stream writes client connection keys to a Wireshark-compatible `SSLKEYLOGFILE`. Use `proxy_ssl_key_log`, `grpc_ssl_key_log`, or `uwsgi_ssl_key_log` for the corresponding upstream connections.
-
-Source: <https://docs.nginx.com/nginx/releases/#r33>
-
-### Automatic TLS ticket-key rotation
-Version boundary: Changed in R28
-
-Using shared memory for `ssl_session_cache`, for example `ssl_session_cache shared:TLS:10m;`, enables automatic rotation of TLS session ticket encryption keys.
-
-Source: <https://docs.nginx.com/nginx/releases/#r28>
-
-### Loading certificates from key-value storage
-Version boundary: Added in R18
-
-Use the `data:` prefix to load a certificate from the value itself, as in `ssl_certificate data:$certificate;` where `$certificate` comes from the key-value store.
-
-Source: <https://docs.nginx.com/nginx/releases/#r18>
-
-## Module runtimes and protocols
-
-### QuickJS in the CLI and modules
-Version boundary: Added in R32
-
-R32 adds QuickJS support to the njs CLI. R33 updates the njs module to 0.8.7 with QuickJS runtime support.
-
-Source: <https://docs.nginx.com/nginx/releases/#r32> <https://docs.nginx.com/nginx/releases/#r33>
+## Stream and protocol modules
 
 ### Handing stream connections to another listener
 Version boundary: Added in R32
@@ -191,13 +210,6 @@ Version boundary: Added in R32
 The `stream_pass` module hands an accepted connection directly to a configured listener in `http`, `stream`, `mail`, or a similar module.
 
 Source: <https://docs.nginx.com/nginx/releases/#r32>
-
-### HTTP/3 and QUIC packaging
-Version boundary: Changed in R30
-
-R29 offered experimental HTTP/3 and QUIC support in the `nginx-plus-quic` package. R30 adds native HTTP/3 and QUIC support to NGINX Plus.
-
-Source: <https://docs.nginx.com/nginx/releases/#r29> <https://docs.nginx.com/nginx/releases/#r30>
 
 ### MQTT stream modules and buffers
 Version boundary: Added in R29
@@ -213,7 +225,14 @@ The HTTP and stream PROXY protocol vendor modules expose provider-specific v2 TL
 
 Source: <https://docs.nginx.com/nginx/releases/#r28>
 
-## Monitoring and configuration synchronization
+## Monitoring, scripting, and synchronized state
+
+### QuickJS in the CLI and modules
+Version boundary: Added in R32
+
+R32 adds QuickJS support to the njs CLI. R33 updates the njs module to 0.8.7 with QuickJS runtime support.
+
+Source: <https://docs.nginx.com/nginx/releases/#r32> <https://docs.nginx.com/nginx/releases/#r33>
 
 ### Monitoring API versions
 Version boundary: Changed in R25, R27, R28, and R30
@@ -221,6 +240,13 @@ Version boundary: Changed in R25, R27, R28, and R30
 API v7 in R25 adds per-status-code HTTP counts for upstreams, server zones, and location zones. API v8 in R27 adds TLS statistics for HTTP and stream upstreams and server zones, with extended TLS statistics in R28, and API v9 in R30 adds per-worker connection and request counters.
 
 Source: <https://docs.nginx.com/nginx/releases/#r25> <https://docs.nginx.com/nginx/releases/#r27> <https://docs.nginx.com/nginx/releases/#r28> <https://docs.nginx.com/nginx/releases/#r30>
+
+### Numeric range maps
+Version boundary: Added in R36
+
+The `num_map` module in both `http` and `stream` can assign a variable based on an exact numeric value or a range of numbers.
+
+Source: <https://docs.nginx.com/nginx/releases/#r36>
 
 ### Key-value lookup modes and entry expiry
 Version boundary: Added in R19 and R20

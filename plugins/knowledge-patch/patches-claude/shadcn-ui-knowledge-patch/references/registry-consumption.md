@@ -1,6 +1,6 @@
 # Registry Consumption
 
-## Registry configuration and authentication
+## Registry configuration
 
 ### Registry namespace names
 Version boundary: unversioned, documented as of 2026-12-20
@@ -37,6 +37,8 @@ Version boundary: Added in 4.18.0
 The CLI merges registry definitions from `package.json` and `components.json` and can add registries to `package.json` when `components.json` is absent. The `add`, `search`, `view`, and `init` commands resolve registries from `package.json` in memory without persisting those entries to `components.json`.
 
 Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.18.0>
+
+## Authentication and proxies
 
 ### Private registry authentication
 Version boundary: Added in 3.0
@@ -81,7 +83,7 @@ export ALL_PROXY=socks5://127.0.0.1:1080
 
 Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.17.0>
 
-## Discovery and install previews
+## Discovery
 
 ### Registry discovery commands
 Version boundary: Added in 3.0
@@ -102,6 +104,8 @@ Version boundary: unversioned, documented as of 2026-12-20
 `search` and its alias `list` accept `--limit` to cap the results per registry (default 100) and `--offset` to skip items (default 0). For example, `pnpm dlx shadcn@latest search @shadcn --limit 20 --offset 20` skips the first 20 items.
 
 Source: <https://ui.shadcn.com/docs/cli>
+
+## Install previews and style filtering
 
 ### Preview registry installs and updates
 Version boundary: Added in 4

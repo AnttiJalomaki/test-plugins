@@ -3,9 +3,9 @@ name: sqlite-knowledge-patch
 description: "SQLite"
 ---
 
-# SQLite knowledge patch
+# SQLite Knowledge Patch
 
-## Reference files
+## Reference index
 
 - [C APIs and Configuration](references/c-api-and-configuration.md)
 - [CLI, Builds, and Utilities](references/cli-build-and-utilities.md)
@@ -15,7 +15,7 @@ description: "SQLite"
 - [SQL Language and Schema](references/sql-language-and-schema.md)
 - [Storage, Locking, and Correctness](references/storage-locking-and-correctness.md)
 
-## Breaking changes and upgrade compatibility
+## Breaking changes and compatibility
 
 ### Release withdrawal
 Version boundary: Changed in 3.52.0
@@ -24,41 +24,23 @@ SQLite withdrew 3.52.0 due to backward-compatibility issues with some new featur
 
 Source: <https://www.sqlite.org/changes.html>
 
-### WAL-reset database corruption
-Version boundary: Changed in 3.51.3
+- [OPFS SAHPool downgrade compatibility](references/storage-locking-and-correctness.md#opfs-sahpool-downgrade-compatibility)
+- [WAL-reset database corruption](references/storage-locking-and-correctness.md#wal-reset-database-corruption)
+- [Special column names in `ALTER TABLE`](references/sql-language-and-schema.md#special-column-names-in-alter-table)
+- [CLI output defaults](references/cli-build-and-utilities.md#cli-output-defaults) and [legacy CLI statement terminators](references/cli-build-and-utilities.md#legacy-cli-statement-terminators)
 
-SQLite fixes a bug that could corrupt a database when resetting its write-ahead log (WAL).
+## Deprecations and removals
 
-Source: <https://sqlite.org/releaselog/3_51_3.html>
-
-### OPFS SAHPool downgrade compatibility
-Version boundary: Changed in 3.50.0
-
-Older OPFS SAHPool VFS versions cannot read databases created in that VFS by SQLite 3.50.0 or later. SQLite 3.50.0 can still open existing databases created by older versions of the VFS.
-
-Source: <https://www.sqlite.org/changes.html>
-
-## Deprecations
-
-### Disk usage reporting
-Version boundary: Added in 3.54.0
-
-The optional `diskused()` SQL extension powers the CLI's `.diskused` command. The command replaces the standalone `sqlite3_analyzer` utility, which is now deprecated.
-
-Source: <https://www.sqlite.org/releaselog/current.html>
-
-### Custom page-cache configuration
-Version boundary: Deprecated in 3.7.10
-
-The `sqlite3_pcache_methods` structure and the `SQLITE_CONFIG_PCACHE` and `SQLITE_CONFIG_GETPCACHE` options are deprecated. Their replacements are `sqlite3_pcache_methods2`, `SQLITE_CONFIG_PCACHE2`, and `SQLITE_CONFIG_GETPCACHE2`.
-
-Source: <https://www.sqlite.org/changes.html>
+- [Disk usage reporting](references/cli-build-and-utilities.md#disk-usage-reporting) and [final release including `sqlite3_analyzer`](references/cli-build-and-utilities.md#final-release-including-sqlite3_analyzer)
+- [Windows RT support](references/cli-build-and-utilities.md#windows-rt-support) and [Windows build requirements](references/cli-build-and-utilities.md#windows-build-requirements)
+- [Custom page-cache configuration](references/c-api-and-configuration.md#custom-page-cache-configuration)
+- [`dbdump.c` and `vtshim.c` extensions](references/fts5-sessions-and-extensions.md#dbdumpc-and-vtshimc-extensions)
 
 ## Common workflows
 
-- Adjust table constraints or repair expression indexes. [Adding and removing constraints with `ALTER TABLE`](references/sql-language-and-schema.md#adding-and-removing-constraints-with-alter-table) · [Rebuilding expression indexes](references/sql-language-and-schema.md#rebuilding-expression-indexes)
-- Run scripts or configure tabular output in the CLI. [Running SQL and CLI scripts](references/cli-build-and-utilities.md#running-sql-and-cli-scripts) · [CLI output and display](references/cli-build-and-utilities.md#cli-output-and-display)
-- Validate SQL or prepare SQL derived from the schema. [Preparing SQL for validation without log warnings](references/c-api-and-configuration.md#preparing-sql-for-validation-without-log-warnings) · [Preparing SQL derived from the schema](references/c-api-and-configuration.md#preparing-sql-derived-from-the-schema)
-- Check JSONB structure or edit JSON arrays. [Validation of a JSONB input to `jsonb()`](references/json-and-jsonb.md#validation-of-a-jsonb-input-to-jsonb) · [Insertion into JSON arrays](references/json-and-jsonb.md#insertion-into-json-arrays)
-- Configure FTS5 tokenizers or look up tokens for prefix queries. [Locale-aware FTS5 tokenizers](references/fts5-sessions-and-extensions.md#locale-aware-fts5-tokenizers) · [FTS5 token lookup for prefix queries](references/fts5-sessions-and-extensions.md#fts5-token-lookup-for-prefix-queries)
-- Get WAL checkpoint status or copy a database. [WAL status without a checkpoint](references/storage-locking-and-correctness.md#wal-status-without-a-checkpoint) · [Database transfers with `sqlite3_rsync`](references/cli-build-and-utilities.md#database-transfers-with-sqlite3_rsync)
+- [Change a table schema](references/sql-language-and-schema.md#column-definitions-and-schema-changes) or [rebuild an expression index](references/sql-language-and-schema.md#rebuilding-expression-indexes).
+- [Validate JSON and JSONB](references/json-and-jsonb.md#validation-and-error-positions) or [edit and format JSON](references/json-and-jsonb.md#editing-formatting-and-walking-json).
+- [Prepare SQL and set limits](references/c-api-and-configuration.md#preparing-sql-setting-limits-and-tracing).
+- [Check WAL status](references/storage-locking-and-correctness.md#wal-status-without-a-checkpoint) or [set a blocking-lock timeout](references/storage-locking-and-correctness.md#blocking-lock-timeout).
+- [Run CLI scripts and tests](references/cli-build-and-utilities.md#scripts-timing-and-tests) or [copy databases with `sqlite3_rsync`](references/cli-build-and-utilities.md#replicating-databases).
+- [Set up FTS tokenizers](references/fts5-sessions-and-extensions.md#tokenizers-and-token-matching) or [capture and apply session changes](references/fts5-sessions-and-extensions.md#capturing-and-applying-session-changes).

@@ -1,6 +1,6 @@
-# Flow types and expressions
+# Flow declarations, types, and expressions
 
-## Types and declarations
+## Type parameters, bounds, and variance
 
 ### Flow `const` type parameters
 Version boundary: Added in 3.5.0
@@ -43,27 +43,6 @@ type T = { readonly foo: string };
 
 Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-### Implicit declarations in Flow ambient modules
-Version boundary: Added in 3.9.0
-
-Inside a `declare module` block, Prettier accepts bodyless function and component declarations without an explicit `declare` on each member.
-
-```flow
-declare module "foo" {
-  function greet(name: string): string;
-  component Button(label: string);
-}
-```
-
-Source: <https://prettier.io/blog/2026/06/27/3.9.0>
-
-### Flow ambient constants
-Version boundary: Added in 3.9.0
-
-Prettier formats multiple declarators in one ambient declaration, as in `declare const x: string, y: number;`, and literal initializers, as in `declare const s = "foo";`.
-
-Source: <https://prettier.io/blog/2026/06/27/3.9.0>
-
 ### Flow variance modifiers
 Version boundary: Added in 3.9.0
 
@@ -77,14 +56,7 @@ type Covariant<out T> = T;
 
 Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
-### Flow async components
-Version boundary: Changed in 3.9.0
-
-Prettier retains `async` when formatting declarations such as `async component MyAsyncComponent() {}`.
-
-Source: <https://prettier.io/blog/2026/06/27/3.9.0>
-
-## Expressions and annotations
+## Match expressions and records
 
 ### Flow match expressions
 Version boundary: Added in 3.7.0
@@ -118,9 +90,53 @@ const label = match (x) {
 
 Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
+## Declarations, components, and annotations
+
+### Implicit declarations in Flow ambient modules
+Version boundary: Added in 3.9.0
+
+Inside a `declare module` block, Prettier accepts bodyless function and component declarations without an explicit `declare` on each member.
+
+```flow
+declare module "foo" {
+  function greet(name: string): string;
+  component Button(label: string);
+}
+```
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
+### Flow ambient constants
+Version boundary: Added in 3.9.0
+
+Prettier formats multiple declarators in one ambient declaration, as in `declare const x: string, y: number;`, and literal initializers, as in `declare const s = "foo";`.
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
+### Flow async components
+Version boundary: Changed in 3.9.0
+
+Prettier retains `async` when formatting declarations such as `async component MyAsyncComponent() {}`.
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
 ### Flow comment annotations
 Version boundary: Changed in 3.9.0
 
 Prettier keeps parameter and return types written as Flow comments, preserving JavaScript syntax in code such as `function f(x /*: number */) /*: number */ { return x; }`.
 
 Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
+### Flow definite assignment assertions
+Version boundary: Added in 3.10.2
+
+Prettier formats `!:` definite assignment assertions on Flow variable declarations and class fields.
+
+```flow
+let count!: number;
+class Box {
+  value!: number;
+}
+```
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>

@@ -1,5 +1,98 @@
 # Configuration and Theming
 
+## Theme keys and colors
+
+### Case-sensitive JavaScript theme keys
+Version boundary: Changed in 4.1.18
+
+Tailwind preserves the original case of theme keys supplied by JavaScript configs and plugins.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
+
+### Default ring color in JavaScript configs
+Version boundary: Changed in 4.1.18
+
+A JavaScript config can set the default ring color through `ringColor.DEFAULT`.
+
+```js
+export default {
+  theme: {
+    extend: {
+      ringColor: { DEFAULT: "#0ea5e9" },
+    },
+  },
+};
+```
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
+
+### Default color palettes
+Version boundary: Added in 4.2.0
+
+The default theme includes mauve, olive, mist, and taupe, available in color utilities such as `bg-mist-100` and `text-mauve-900`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
+### JavaScript plugin lookups for overlapping theme colors
+Version boundary: Changed in 4.3.3
+
+In a JavaScript plugin, `theme('colors.foo')` resolves the color from `--color-foo` even when `--color-foo-bar` also exists.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
+
+### Mixing achromatic theme colors
+Version boundary: Changed in 4.3.3
+
+Achromatic theme colors no longer cause hue shifts when mixed in polar color spaces such as `oklch`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
+
+### Root theme namespace lookups
+Version boundary: Changed in 4.3.4
+
+In JavaScript plugins and config files, a root lookup such as `theme('colors')` returns the full namespace object even when it has a `DEFAULT` key.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+
+## CSS directives and plugins
+
+### Package subpath imports in CSS directives
+Version boundary: unversioned, documented as of 2025-01-22
+
+With the CLI, Vite, or PostCSS, `@import`, `@reference`, `@plugin`, and `@config` can resolve subpath imports defined in `package.json`.
+
+```json
+{
+  "imports": {
+    "#app.css": "./src/css/app.css"
+  }
+}
+```
+
+```css
+@reference "#app.css";
+
+.title {
+  @apply text-2xl;
+}
+```
+
+Source: <https://tailwindcss.com/docs/functions-and-directives#subpath-imports>
+
+### Plugin configuration type
+Version boundary: Added in 4.3.0
+
+`tailwindcss/plugin` exports the `PluginWithConfig` type for plugins that supply configuration.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
+### CSS mixin compatibility
+Version boundary: Changed in 4.3.1
+
+Tailwind supports using `@apply` in stylesheets that use CSS mixins.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
+
 ## Registering and watching sources
 
 ### Binary filtering in explicit sources
@@ -14,17 +107,6 @@ An explicit `@source` can register a directory excluded from automatic class det
 
 Source: <https://tailwindcss.com/blog/tailwindcss-v4>
 
-### Relative paths in `source()`
-Version boundary: Changed in 4.1.18
-
-Tailwind validates a relative path in `source()` from the directory of the stylesheet that contains it.
-
-```css
-@import "tailwindcss" source("../src");
-```
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
-
 ### Stepped ranges in inline sources
 Version boundary: Added in 4.1.0
 
@@ -37,26 +119,23 @@ Tailwind brace-expands `@source inline()` patterns, including nested alternative
 
 Source: <https://tailwindcss.com/blog/tailwindcss-v4-1#safelist-specific-utilities-with-source-inline>
 
+### Relative paths in `source()`
+Version boundary: Changed in 4.1.18
+
+Tailwind validates a relative path in `source()` from the directory of the stylesheet that contains it.
+
+```css
+@import "tailwindcss" source("../src");
+```
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
+
 ### Whitespace in inline sources
 Version boundary: Changed in 4.2.0
 
 `@source inline()` accepts whitespace around its argument, as in `@source inline( "underline" );`.
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
-
-### Jujutsu metadata
-Version boundary: Changed in 4.2.0
-
-Tailwind ignores `.jj` directories by default when scanning for classes.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
-
-### Environment files in automatic source detection
-Version boundary: Changed in 4.2.3
-
-Tailwind ignores `.env` and `.env.*` files by default when scanning for classes.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.3>
 
 ### Path matching in `@source` globs
 Version boundary: Changed in 4.3.1
@@ -100,14 +179,7 @@ Watch mode detects edits to symlinked files registered through `@source` even if
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 
-### Git ignore negations in automatic source detection
-Version boundary: Changed in 4.3.4
-
-Automatic source detection respects `.gitignore` negations that re-include paths after a broad exclusion, such as `/*` followed by `!/src/`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
-## Class detection in templates and source files
+## Automatic source detection
 
 ### Class detection in Ruby comments
 Version boundary: Changed in 4.1.18
@@ -130,6 +202,13 @@ Tailwind can extract classes from Rails strict locals declarations, such as `<%#
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
 
+### Jujutsu metadata
+Version boundary: Changed in 4.2.0
+
+Tailwind ignores `.jj` directories by default when scanning for classes.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
 ### Dots in classes inside MDX braces
 Version boundary: Changed in 4.2.1
 
@@ -140,6 +219,13 @@ Tailwind's scanner recognizes classes containing dots inside curly braces in MDX
 ```
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.1>
+
+### Environment files in automatic source detection
+Version boundary: Changed in 4.2.3
+
+Tailwind ignores `.env` and `.env.*` files by default when scanning for classes.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.3>
 
 ### Class detection in Twig attribute methods
 Version boundary: Changed in 4.3.1
@@ -162,167 +248,16 @@ Tailwind detects the `text-black` class in conditional Maud syntax such as `p.te
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
 
+### Git ignore negations in automatic source detection
+Version boundary: Changed in 4.3.4
+
+Automatic source detection respects `.gitignore` negations that re-include paths after a broad exclusion, such as `/*` followed by `!/src/`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+
 ### Ruby word-array delimiters
 Version boundary: Changed in 4.3.4
 
 Tailwind extracts class candidates from Ruby `%w` and `%W` literals with angle brackets or custom delimiters, including in Slim and Haml templates. For example, both `%w<flex>` and `%w|flex|` expose the `flex` candidate.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
-## CSS directives and custom utilities
-
-### Package subpath imports in CSS directives
-Version boundary: unversioned, documented as of 2025-01-22
-
-With the CLI, Vite, or PostCSS, `@import`, `@reference`, `@plugin`, and `@config` can resolve subpath imports defined in `package.json`.
-
-```json
-{
-  "imports": {
-    "#app.css": "./src/css/app.css"
-  }
-}
-```
-
-```css
-@reference "#app.css";
-
-.title {
-  @apply text-2xl;
-}
-```
-
-Source: <https://tailwindcss.com/docs/functions-and-directives#subpath-imports>
-
-### Escaped custom utility names
-Version boundary: Changed in 4.2.0
-
-`@utility` name validation follows the scanner's rules and allows CSS escapes. For example, `@utility label\-detail { font-weight: 600; }` defines the `label-detail` class.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
-
-### Trailing dashes in functional utility names
-Version boundary: Changed in 4.2.1
-
-For backward compatibility, a functional `@utility` name can again end in a dash before the `-*` suffix. The definition below accepts `code-order--2`.
-
-```css
-@utility code-order--* {
-  order: --value(integer);
-}
-```
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.1>
-
-### Defaults for functional utilities
-Version boundary: Added in 4.3.0
-
-Pass `--default(...)` as an argument to `--value(...)` or `--modifier(...)` to handle an omitted value or modifier. This definition sets `code-tab` to 4 and `code-tab-2` to 2.
-
-```css
-@utility code-tab-* {
-  tab-size: --value(integer, --default(4));
-}
-```
-
-Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
-
-### Multiple definitions for a functional utility
-Version boundary: Changed in 4.3.0
-
-You can register multiple functional `@utility` definitions with the same name when they accept different value types.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases>
-
-### Required value expression for functional utilities
-Version boundary: Changed in 4.3.0
-
-A functional `@utility` definition must contain a `--value(...)` expression.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases>
-
-### Whitespace in functional utility defaults
-Version boundary: Changed in 4.3.4
-
-Functional `@utility` definitions preserve spaces inside `--default(…)`. The bare `label` class below sets `--label` to `box alphabetic`.
-
-```css
-@utility label-* {
-  --label: --value(--default(box alphabetic));
-}
-```
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
-## Theme values and JavaScript plugins
-
-### Default color palettes
-Version boundary: Added in 4.2.0
-
-The default theme includes mauve, olive, mist, and taupe, available in color utilities such as `bg-mist-100` and `text-mauve-900`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
-
-### Placeholder color theme namespace
-Version boundary: Changed in 4.2.3
-
-Tailwind now looks up placeholder-specific theme colors under `--placeholder-color-*` for `placeholder-*` utilities. It previously looked under `--background-color-*`.
-
-```css
-@import "tailwindcss";
-
-@theme {
-  --placeholder-color-muted: #64748b;
-}
-```
-
-```html
-<input class="placeholder-muted" placeholder="Search">
-```
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.3>
-
-### Case-sensitive JavaScript theme keys
-Version boundary: Changed in 4.1.18
-
-Tailwind preserves the original case of theme keys supplied by JavaScript configs and plugins.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
-
-### Default ring color in JavaScript configs
-Version boundary: Changed in 4.1.18
-
-A JavaScript config can set the default ring color through `ringColor.DEFAULT`.
-
-```js
-export default {
-  theme: {
-    extend: {
-      ringColor: { DEFAULT: "#0ea5e9" },
-    },
-  },
-};
-```
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
-
-### Plugin configuration type
-Version boundary: Added in 4.3.0
-
-`tailwindcss/plugin` exports the `PluginWithConfig` type for plugins that supply configuration.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases>
-
-### JavaScript plugin lookups for overlapping theme colors
-Version boundary: Changed in 4.3.3
-
-In a JavaScript plugin, `theme('colors.foo')` resolves the color from `--color-foo` even when `--color-foo-bar` also exists.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
-
-### Root theme namespace lookups
-Version boundary: Changed in 4.3.4
-
-In JavaScript plugins and config files, a root lookup such as `theme('colors')` returns the full namespace object even when it has a `DEFAULT` key.
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>

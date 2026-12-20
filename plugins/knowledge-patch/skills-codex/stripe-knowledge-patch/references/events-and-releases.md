@@ -1,22 +1,6 @@
 # Events, Destinations, and API Releases
 
-[Node event notification support](node-sdk.md#event-notification-types-context-and-retrieval) and [Python event parsing and filters](python-sdk.md#event-parsing-context-and-filters).
-
-## API and SDK releases
-
-### SDK releases for each API version
-Version boundary: Changed in Acacia
-
-Each API release ships a new SDK for every supported language. The SDKs continue to use semantic versioning, with each SDK version directly associated with an API release.
-
-Source: <https://stripe.com/blog/introducing-stripes-new-api-release-process>
-
-### July Dahlia API pin
-Version boundary: Changed in Node v22.4.0 and Python v15.4.0
-
-Both SDKs pin API version `2026-07-29.dahlia` and accept it in `WebhookEndpointCreateParams.api_version`.
-
-Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
+## API releases and versioned SDKs
 
 ### List total counts
 Version boundary: Removed in 2025-03-31.basil
@@ -32,37 +16,28 @@ A unified OpenAPI specification includes v2 endpoints and events alongside v1 en
 
 Source: <https://docs.stripe.com/changelog/clover>
 
-## Event destination configuration
+### Batch jobs in API v2
+Version boundary: unversioned, documented as of 2026-07-29
 
-### Event destination pagination
-Version boundary: Removed in 2025-03-31.basil
-
-Event destination listing no longer accepts the `page` parameter.
-
-Source: <https://docs.stripe.com/changelog/basil>
-
-### Azure Event Grid event destination
-Version boundary: Added in 2026-04-22.dahlia
-
-Azure Event Grid is available as an event destination in GA after appearing in the March Dahlia public preview.
+In the March Dahlia public preview, v2 Batch Jobs can run API operations in bulk, such as creating customers or migrating subscriptions.
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-### Event destination sources
-Version boundary: Changed in 2026-03-25.dahlia
+### SDK releases for each API version
+Version boundary: Changed in Acacia
 
-The event destination `events_from` parameter accepts string values.
+Each API release ships a new SDK for every supported language. The SDKs continue to use semantic versioning, with each SDK version directly associated with an API release.
 
-Source: <https://docs.stripe.com/changelog/dahlia>
+Source: <https://stripe.com/blog/introducing-stripes-new-api-release-process>
 
-### Event destination limits
-Version boundary: unversioned, documented as of 2026-12-20
+### July Dahlia API pin
+Version boundary: Changed in Node v22.4.0 and Python v15.4.0
 
-You can register up to 16 event destinations per livemode or sandbox account. When using versions different from the merchant’s default, you can register up to three uniquely versioned snapshot event destinations.
+Both SDKs pin API version `2026-07-29.dahlia` and accept it in `WebhookEndpointCreateParams.api_version`.
 
-Source: <https://stripe.com/docs/event-destinations>
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-## Event payloads, retrieval, and delivery
+## Event payloads, retrieval, and access
 
 ### Thin event retrieval
 Version boundary: Added in 2024-09-30.acacia
@@ -116,6 +91,36 @@ Viewing events in the Dashboard requires the Admin or Developer role. A secret A
 
 Source: <https://stripe.com/docs/event-destinations>
 
+### Snapshot destination versions for typed SDKs
+Version boundary: unversioned, documented as of 2026-12-21
+
+For .NET, Java, and Go handlers, the API version on the snapshot event destination must match the version used to generate the SDK. A mismatch causes event deserialization to fail.
+
+Source: <https://stripe.com/docs/event-destinations>
+
+## Destination configuration, delivery, and recovery
+
+### Event destination pagination
+Version boundary: Removed in 2025-03-31.basil
+
+Event destination listing no longer accepts the `page` parameter.
+
+Source: <https://docs.stripe.com/changelog/basil>
+
+### Azure Event Grid event destination
+Version boundary: Added in 2026-04-22.dahlia
+
+Azure Event Grid is available as an event destination in GA after appearing in the March Dahlia public preview.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Event destination sources
+Version boundary: Changed in 2026-03-25.dahlia
+
+The event destination `events_from` parameter accepts string values.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
 ### Event history and redelivery
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -123,25 +128,30 @@ The Workbench Events tab shows 13 months of history, with full payloads, deliver
 
 Source: <https://stripe.com/docs/event-destinations>
 
-## Apps, Activity Logs, and batch jobs
+### Event destination limits
+Version boundary: unversioned, documented as of 2026-12-20
 
-### KYC prerequisite for app distribution
-Version boundary: Removed in 2026-04-22.dahlia
+You can register up to 16 event destinations per livemode or sandbox account. When using versions different from the merchant’s default, you can register up to three uniquely versioned snapshot event destinations.
 
-Stripe Apps no longer require payments KYC onboarding for app distribution.
+Source: <https://stripe.com/docs/event-destinations>
 
-Source: <https://docs.stripe.com/changelog/dahlia>
+### Recovering omitted event types
+Version boundary: unversioned, documented as of 2026-12-21
 
-### Activity Logs API
-Version boundary: Added in 2026-04-22.preview
+Adding types to `enabled_events` affects future delivery only, so query each affected source account separately for available events from the past 30 days using `Stripe-Account` for connected accounts and `Stripe-Context` for organization accounts or other account relationships. List snapshots through Events v1 with `type`, or list thin events through Events v2 with `types` and retrieve each complete event before processing.
 
-The v2 Activity Logs API is in public preview and provides programmatic access to account security activity such as API key management, user invitations, and role changes.
+Source: <https://stripe.com/docs/event-destinations>
 
-Source: <https://docs.stripe.com/changelog/dahlia>
+### Amazon EventBridge recovery
+Version boundary: unversioned, documented as of 2026-12-21
 
-### Batch jobs in API v2
-Version boundary: unversioned, documented as of 2026-07-29
+Stripe's manual resend is unavailable for EventBridge destinations, and EventBridge archives cover only events that reached the event bus. Recover available missing events through the Events API and process them directly in your application.
 
-In the March Dahlia public preview, v2 Batch Jobs can run API operations in bulk, such as creating customers or migrating subscriptions.
+Source: <https://stripe.com/docs/event-destinations>
 
-Source: <https://docs.stripe.com/changelog/dahlia>
+### Retries after disabling an event destination
+Version boundary: unversioned, documented as of 2026-12-21
+
+If an event destination is disabled or deleted when Stripe attempts a retry, Stripe stops retrying that event. If you re-enable the destination before the retry attempt, future retries can still occur.
+
+Source: <https://stripe.com/docs/event-destinations>

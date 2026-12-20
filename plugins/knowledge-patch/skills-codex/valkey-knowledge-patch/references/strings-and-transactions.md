@@ -1,6 +1,6 @@
 # String writes, conditions, and transactions
 
-## Conditional writes, deletes, and transactions
+## Conditional writes and deletes
 
 ### Conditional SET with IFEQ
 Version boundary: Added in 8.1.0
@@ -39,14 +39,7 @@ DELEX job:status IFEQ running
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-### Conditional transaction execution
-Version boundary: Added in 9.2.0
-
-`EXEC` accepts `IFEQ`, `IFNE`, `NX`, and `XX` conditions for optimistic locking in multi-key transactions without `WATCH`.
-
-Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
-
-## Atomic writes and expiration
+## Atomic writes, increments, and expiration
 
 ### MSETEX atomic writes with expiration
 Version boundary: Added in 9.1.0
@@ -72,3 +65,12 @@ Version boundary: Changed in 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 `SET`, `GETEX`, `RESTORE`, and `ValkeyModule_SetExpire` reject relative TTLs that would overflow when added to the current time.
 
 Source: <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+## Transaction conditions
+
+### Conditional transaction execution
+Version boundary: Added in 9.2.0
+
+`EXEC` accepts `IFEQ`, `IFNE`, `NX`, and `XX` conditions for optimistic locking in multi-key transactions without `WATCH`.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>

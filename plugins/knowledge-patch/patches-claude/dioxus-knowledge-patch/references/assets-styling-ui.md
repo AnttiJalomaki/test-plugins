@@ -1,16 +1,75 @@
 # Assets, Styling, RSX, and UI Escape Hatches
 
-- [Asset declarations, optimization, and runtime access](#asset-declarations-optimization-and-runtime-access)
-- [Stylesheets, Tailwind, and document head](#stylesheets-tailwind-and-document-head)
-- [RSX attributes, markup, and browser APIs](#rsx-attributes-markup-and-browser-apis)
-- [Prerelease 0.8.0-alpha.1](#prerelease-080-alpha1)
+- [Asset declaration and migration](#asset-declaration-and-migration)
+- [Asset bundling and runtime access](#asset-bundling-and-runtime-access)
+- [CSS, Tailwind, and reloads](#css-tailwind-and-reloads)
+- [Document head and style preloads](#document-head-and-style-preloads)
+- [RSX attributes and element builders](#rsx-attributes-and-element-builders)
+- [RSX props and web interop](#rsx-props-and-web-interop)
 
-## Asset declarations, optimization, and runtime access
+## Asset declaration and migration
 
 ### Beta asset bundling with `mg!`
 Version boundary: Added in 0.5
 
 Use `mg!` from the separate `manganis` crate to mark assets for the CLI to check, bundle, and optimize. The asset API is unstable in 0.5.
+
+Source: <https://dioxuslabs.com/blog/release-050>
+
+### Stable cross-platform assets
+Version boundary: Changed in 0.6
+
+Update 0.5 Manganis calls to the 0.6 `asset!` API, for example `rsx! { img { src: asset!("/assets/photo.png") } }`. The CLI also bundles and optimizes assets declared with `asset!` inside dependency crates, so libraries can ship their own images and stylesheets.
+
+Source: <https://dioxuslabs.com/blog/release-060#stabilizing-manganis-asset-system>
+
+### Fixed-path bundled assets
+Version boundary: Added in 0.7.0
+
+Place files such as `robots.txt` or `.well-known/` under the project-root `public/` directory to merge them into the bundle as-is. Assets declared with `asset!()` can also use hashless filenames.
+
+Source: <https://dioxuslabs.com/blog/release-070#improved-build-and-bundling>
+
+### Manganis asset options
+Version boundary: Changed in 0.7
+
+Use `AssetOptions::image()` in place of `ImageAssetOptions::new()`. Manganis now uses a single `AssetOptionsBuilder` for asset variants.
+
+```rust
+use manganis::{asset, Asset, AssetOptions, ImageFormat};
+
+const AVIF_ASSET: Asset =
+    asset!("/assets/image.png", AssetOptions::image().with_format(ImageFormat::Avif));
+```
+
+Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
+
+### Dioxus 0.7 asset fallback
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Removed in 0.8.0-alpha.1
+
+Dioxus removes the compatibility fallback for 0.7 assets.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### Generated assets
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Added in 0.8.0-alpha.1
+
+Dioxus can include generated files as assets.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+## Asset bundling and runtime access
+
+### Desktop custom asset handlers
+Version boundary: Added in 0.5
+
+Custom asset handlers can stream bytes directly from Rust to the Desktop webview without going through JavaScript.
 
 Source: <https://dioxuslabs.com/blog/release-050>
 
@@ -21,12 +80,12 @@ Manganis hashes bundled images and uses the hash in the generated filename, so t
 
 Source: dioxus-0.6.0-blog.md
 
-### Fixed-path bundled assets
-Version boundary: Added in 0.7.0
+### Relative paths for web files
+Version boundary: Changed in 0.7.2
 
-Place files such as `robots.txt` or `.well-known/` under the project-root `public/` directory to merge them into the bundle as-is. Assets declared with `asset!()` can also use hashless filenames.
+The file-path accessor on `WebFileData` now returns the browser's `webkitRelativePath`. The accessor previously returned the filename.
 
-Source: <https://dioxuslabs.com/blog/release-070#improved-build-and-bundling>
+Source: dioxus-0.7.2.md
 
 ### Manganis support for passive WebAssembly segments
 Version boundary: Changed in 0.7.3
@@ -42,17 +101,15 @@ Version boundary: Changed in 0.7.4
 
 Source: dioxus-0.7.4.md
 
-### Cargo feature for bundled asset resolution
-Version boundary: unversioned, documented as of 2026-03-28
+### Manganis on 32-bit Android
 
-Enable the `asset` feature to use `dioxus::asset_resolver` for cross-platform resolution of assets in Dioxus bundles.
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
 
-```toml
-[dependencies]
-dioxus = { version = "0.7.4", default-features = false, features = ["asset"] }
-```
+Version boundary: Added in 0.8.0-alpha.1
 
-Source: <https://docs.rs/dioxus/0.7.4/dioxus/>
+The Manganis JNI callback supports 32-bit Android targets.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
 
 ### Keeping unreferenced assets in the bundle
 Version boundary: unversioned, documented as of 2026-12-20
@@ -91,7 +148,7 @@ By default, `asset!` applies light optimizations to CSS, JavaScript, JSON, and i
 
 Source: dioxus-docsite-0.7-tutorial.md
 
-## Stylesheets, Tailwind, and document head
+## CSS, Tailwind, and reloads
 
 ### CSS hot reloading
 Version boundary: Added in 0.5
@@ -99,20 +156,6 @@ Version boundary: Added in 0.5
 `dx serve` enables hot reloading by default in development. On Web, Desktop, and Fullstack, it watches CSS files in the asset directory referenced by RSX, including Tailwind CSS generated by the Tailwind watcher.
 
 Source: <https://dioxuslabs.com/blog/release-050>
-
-### Document head components
-Version boundary: Added in 0.6
-
-Use components from `dioxus::document` to update the HTML document from RSX. `Link`, `Stylesheet`, and `Style` contribute to `<head>`, where their output is collected and deduplicated during server-side rendering.
-
-```rust
-rsx! {
-    document::Title { "My app" }
-    document::Stylesheet { href: asset!("/assets/main.css") }
-}
-```
-
-Source: <https://dioxuslabs.com/blog/release-060#document-elements-title---link---stylesheet--and-meta->
 
 ### Automatic Tailwind watcher
 Version boundary: Added in 0.7.0
@@ -135,13 +178,6 @@ The CLI respects `tailwind_input` when detecting whether the project uses Tailwi
 
 Source: dioxus-0.7.3.md
 
-### Document links with a shared URL
-Version boundary: Changed in 0.7.3
-
-Document links may share an `href` if their `rel` values differ.
-
-Source: dioxus-0.7.3.md
-
 ### CSS module identifiers
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -153,6 +189,16 @@ css_module!(Styles = "/my.module.css", AssetOptions::css_module());
 
 Source: 08-ASSETS.md
 
+### CSS module stylesheets on subsequent SSR requests
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.1
+
+Server-rendered pages continue to include CSS module stylesheets in the document head after the first request.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
 ### SCSS stylesheets
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -161,13 +207,6 @@ Pass a `.scss` file to `asset!` as you would a CSS file. During development, DX 
 ```rust
 rsx! { document::Stylesheet { href: asset!("/assets/styles.scss") } }
 ```
-
-Source: dioxus-docsite-0.7-essentials-ui.md
-
-### Marking a stylesheet as preloadable during SSR
-Version boundary: unversioned, documented as of 2026-12-20
-
-Use `document::Stylesheet` to mark a stylesheet as preloadable during SSR. A plain RSX `link` can load the stylesheet and leaves it out of SSR preloads.
 
 Source: dioxus-docsite-0.7-essentials-ui.md
 
@@ -201,7 +240,37 @@ Version boundary: Added in 0.7
 
 Source: <https://dioxuslabs.com/blog/release-070>
 
-## RSX attributes, markup, and browser APIs
+## Document head and style preloads
+
+### Document head components
+Version boundary: Added in 0.6
+
+Use components from `dioxus::document` to update the HTML document from RSX. `Link`, `Stylesheet`, and `Style` contribute to `<head>`, where their output is collected and deduplicated during server-side rendering.
+
+```rust
+rsx! {
+    document::Title { "My app" }
+    document::Stylesheet { href: asset!("/assets/main.css") }
+}
+```
+
+Source: <https://dioxuslabs.com/blog/release-060#document-elements-title---link---stylesheet--and-meta->
+
+### Document links with a shared URL
+Version boundary: Changed in 0.7.3
+
+Document links may share an `href` if their `rel` values differ.
+
+Source: dioxus-0.7.3.md
+
+### Marking a stylesheet as preloadable during SSR
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `document::Stylesheet` to mark a stylesheet as preloadable during SSR. A plain RSX `link` can load the stylesheet and leaves it out of SSR preloads.
+
+Source: dioxus-docsite-0.7-essentials-ui.md
+
+## RSX attributes and element builders
 
 ### Element attributes on wrapper components
 Version boundary: Added in 0.5
@@ -241,13 +310,6 @@ rsx! { div { class } }
 
 Source: <https://dioxuslabs.com/blog/release-050#shorthand-attributes>
 
-### Typed values from JavaScript evaluation
-Version boundary: Changed in 0.6
-
-Choose the Rust type when receiving a value from an evaluation, for example `let message = eval.recv::<String>().await?;`.
-
-Source: <https://dioxuslabs.com/blog/release-060#smaller-changes>
-
 ### Keys in RSX with multiple root nodes
 Version boundary: Added in 0.7.2
 
@@ -283,6 +345,16 @@ RSX supports the global HTML attribute `inert`. Use `rsx! { div { inert: true, "
 
 Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
 
+### RSX builders and HTML element names
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.2
+
+`rsx!` expands to a const builder API that you can call directly. HTML elements are trait-based, and `dioxus::html::define_elements!` defines your own elements. Element builders are ordinary Rust items outside the old `dioxus_elements` namespace, so qualify names that collide with local items. For a crate with a `main` function, use `rsx! { html::main {} }`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
+
 ### CSS properties as RSX attributes
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -297,45 +369,37 @@ When an element spreads multiple attribute lists, later lists take precedence fo
 
 Source: dioxus-docsite-0.7-essentials-ui.md
 
+## RSX props and web interop
+
+### Typed values from JavaScript evaluation
+Version boundary: Changed in 0.6
+
+Choose the Rust type when receiving a value from an evaluation, for example `let message = eval.recv::<String>().await?;`.
+
+Source: <https://dioxuslabs.com/blog/release-060#smaller-changes>
+
+### Building and spreading component props
+Version boundary: unversioned, documented as of 2026-12-20
+
+Build props outside RSX with the builder generated by `#[derive(Props)]`. Pass the result with `..props` and place explicit field overrides before the spread.
+
+```rust
+let props = CardProps::builder().title("Default".to_string()).build();
+rsx! { Card { title: "Chapter 1".to_string(), ..props } }
+```
+
+Source: dioxus-docsite-0.7-essentials-ui.md
+
+### Required optional props
+Version boundary: unversioned, documented as of 2026-12-20
+
+A prop of type `Option<T>` defaults to `None` when omitted. Annotate it with `#[props(!optional)]` to require callers to supply the prop, as in `#[props(!optional)] label: Option<String>`.
+
+Source: dioxus-docsite-0.7-essentials-ui.md
+
 ### Web Components in RSX
 Version boundary: unversioned, documented as of 2026-12-20
 
 RSX renders a dashed tag as an untyped Web Component. Quote each attribute name, as in `rsx! { my-web-component { "name": "Ada", "age": 37 } }`.
 
 Source: dioxus-docsite-0.7-essentials-ui.md
-
-### HTML input and RSX output with dx translate
-Version boundary: unversioned, documented as of 2026-12-20
-
-Pass an HTML file with `--file` or literal HTML with `--raw`. The command writes RSX to stdout by default. Use `--output` to write a file and `--component` to wrap the result in a component.
-
-```sh
-dx translate --file index.html --component --output index.rs
-```
-
-Source: dioxus-docsite-0.7-guides.md
-
-## Prerelease 0.8.0-alpha.1
-
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
-
-### Generated assets
-Version boundary: Added in 0.8.0-alpha.1
-
-Dioxus can include generated files as assets.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
-
-### CSS module stylesheets on subsequent SSR requests
-Version boundary: Changed in 0.8.0-alpha.1
-
-Server-rendered pages continue to include CSS module stylesheets in the document head after the first request.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
-
-### Manganis on 32-bit Android
-Version boundary: Added in 0.8.0-alpha.1
-
-The Manganis JNI callback supports 32-bit Android targets.
-
-Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>

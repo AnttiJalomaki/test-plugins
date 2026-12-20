@@ -1,6 +1,6 @@
 # Migration and configuration
 
-## BoltDB to SQLite migration
+## BoltDB migration
 
 ### BoltDB deprecation warning
 Version boundary: Added in 5.6.0
@@ -51,35 +51,56 @@ If database migration is required, Podman fails to run and tells you to use `pod
 
 Source: <https://docs.podman.io/en/latest/markdown/podman-system-migrate.1.html>
 
-## System maintenance and configuration
+## Build and package Podman
 
-### API socket after a system reset
+### Go build requirement
+Version boundary: Changed in 5.3.0
+
+Building Podman requires Go 1.22 or newer.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
+### Build origin in version and info output
+Version boundary: Added in 5.4.0
+
+Packagers can set `BUILD_ORIGIN` when building Podman with the Makefile, for example `BUILD_ORIGIN='Example distribution' make`. `podman version` and `podman info` report that value.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Go build requirement
 Version boundary: Changed in 5.5.0
 
-`podman system reset` preserves the user's `podman.sock` API socket.
+Building Podman requires Go 1.23 or later.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
 
-### Quick storage checks
+### Dynamic SQLite linking for builds
 Version boundary: Changed in 5.6.0
 
-`podman system check --quick` skips checking layer digests.
+The Makefile attempts to link SQLite dynamically when the local library and header are installed. Packagers building without the Makefile can force dynamic linking with the `libsqlite3` build tag.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
-### Temporary directory cleanup on reboot
-Version boundary: Changed in 5.6.1
+### Go build requirement
+Version boundary: Changed in 5.7.0
 
-The systemd tmpfiles script recursively removes Podman's temporary directories in `/tmp` so Podman works after reboot on hosts where `/tmp` is not a tmpfs.
-
-Source: <https://github.com/containers/podman/releases/tag/v5.6.1>
-
-### Log path and OCI runtime defaults
-Version boundary: Added in 5.7.0
-
-In `containers.conf`, `log_path` sets the default location of container logs for the `k8s-file` driver. Use `runtimes_flags` to set default flags for the OCI runtime.
+Building Podman requires Go 1.24.
 
 Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### Component and build requirements
+Version boundary: Changed in 6.0.0
+
+Podman 6.0.0 must be used with Buildah 1.44.0, Skopeo 1.23, Netavark and Aardvark 2.0.0, and the configuration files from the container-libs `common/v0.68.0` release. Building Podman requires Go 1.25 or newer.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Go build requirement
+Version boundary: Changed in 6.2.0
+
+Building Podman requires Go 1.26 or later.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
 ## Podman 6.0 configuration design target
 
@@ -186,3 +207,19 @@ Version boundary: Removed in 6.0 (design target)
 The design drops the single `storage.conf` path from `podman info` output because storage configuration can come from several files.
 
 Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
+
+## Storage checks and temporary files
+
+### Quick storage checks
+Version boundary: Changed in 5.6.0
+
+`podman system check --quick` skips checking layer digests.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
+
+### Temporary directory cleanup on reboot
+Version boundary: Changed in 5.6.1
+
+The systemd tmpfiles script recursively removes Podman's temporary directories in `/tmp` so Podman works after reboot on hosts where `/tmp` is not a tmpfs.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.1>

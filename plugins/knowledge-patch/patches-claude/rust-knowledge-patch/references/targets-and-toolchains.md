@@ -1,6 +1,12 @@
 # Targets, Linkers, and Toolchains
 
-## Target support and requirements
+- [Platform support and target defaults](#platform-support-and-target-defaults)
+- [Linking and platform ABIs](#linking-and-platform-abis)
+- [Symbols and linker diagnostics](#symbols-and-linker-diagnostics)
+- [Compiler flags, LLVM, and musl](#compiler-flags-llvm-and-musl)
+- [Build paths and remapping](#build-paths-and-remapping)
+
+## Platform support and target defaults
 
 ### LSX on LoongArch Linux
 Version boundary: Changed in 1.84.0
@@ -65,92 +71,6 @@ Version boundary: Changed in 1.91.0
 
 Source: <https://releases.rs/docs/1.91.0/>
 
-### Tier 2 support for PowerPC64 musl and Apple targets
-Version boundary: Changed in 1.95.0
-
-`powerpc64-unknown-linux-musl` is now Tier 2 with host tools. `aarch64-apple-tvos`, `aarch64-apple-watchos`, and `aarch64-apple-visionos` and their `-sim` variants are now Tier 2.
-
-Source: <https://releases.rs/docs/1.95.0/>
-
-### ABI field for AArch64 soft-float target specs
-Version boundary: Changed in 1.96.0
-
-A custom AArch64 soft-float JSON target spec must set `"rustc_abi": "softfloat"`.
-
-Source: <https://releases.rs/docs/1.96.0/>
-
-### Conditional compilation for atomic alignment
-Version boundary: Added in 1.97.0
-
-Stable code can use `#[cfg(target_has_atomic_primitive_alignment = "64")]` to select targets where 64-bit atomics and their corresponding primitive integers have the same alignment.
-
-Source: <https://releases.rs/docs/1.97.0/>
-
-### Tier 2 support for bare-metal Arm targets
-Version boundary: Changed in 1.98.0
-
-`thumbv7a-none-eabi`, `thumbv7a-none-eabihf`, `thumbv7r-none-eabi`, `thumbv7r-none-eabihf`, and `thumbv8r-none-eabihf` are now Tier 2 targets.
-
-Source: <https://releases.rs/docs/1.98.0/>
-
-## Compiler options and LLVM requirements
-
-### Gcov-style coverage flag
-Version boundary: Removed in 1.84.0
-
-The unstable `-Zprofile` flag for gcov-style coverage instrumentation is gone.
-
-Source: <https://releases.rs/docs/1.84.0/#compatibility-notes>
-
-### Polymorphization flag
-Version boundary: Removed in 1.85.0
-
-Rustc no longer accepts the unstable `-Zpolymorphize` flag.
-
-Source: <https://releases.rs/docs/1.85.0/#compiler>
-
-### Rustc optimization shorthand
-Version boundary: Changed in 1.86.0
-
-`rustc -O` now selects `-C opt-level=3`, matching Cargo's default release optimization level.
-
-Source: <https://releases.rs/docs/1.86.0/>
-
-### DWARF version selection
-Version boundary: Added in 1.88.0
-
-The stable `-C dwarf-version` flag selects which DWARF version rustc emits, as in `rustc -g -C dwarf-version=4 main.rs`.
-
-Source: <https://releases.rs/docs/1.88.0/>
-
-### Minimum external LLVM version
-Version boundary: Changed in 1.88.0
-
-Building rustc against an external LLVM now requires LLVM 19 or newer.
-
-Source: <https://releases.rs/docs/1.88.0/>
-
-### Minimum external LLVM version
-Version boundary: Changed in 1.92.0
-
-Building rustc against an external LLVM now requires LLVM 20 or newer.
-
-Source: <https://releases.rs/docs/1.92.0/>
-
-### Rustc jump table control
-Version boundary: Added in 1.93.0
-
-Use the stable `-C jump-tables=no` flag to disable jump tables. It replaces the unstable `-Zno-jump-tables`.
-
-Source: <https://releases.rs/docs/1.93.0/>
-
-### Paths emitted by the compiler
-Version boundary: Changed in 1.94.0
-
-Compiler-emitted paths now preserve whether the input paths were relative and honor the original `--remap-path-prefix` mappings. In Cargo builds, downstream diagnostics now show relative paths for local path dependencies and workspace members.
-
-Source: <https://releases.rs/docs/1.94.0/>
-
 ### Custom JSON target specs require nightly
 Version boundary: Changed in 1.95.0
 
@@ -158,10 +78,10 @@ Passing a custom JSON target spec to `rustc` now requires nightly with `-Z unsta
 
 Source: <https://releases.rs/docs/1.95.0/>
 
-### Path remapping scope
-Version boundary: Added in 1.95.0
+### Tier 2 support for PowerPC64 musl and Apple targets
+Version boundary: Changed in 1.95.0
 
-Stable `rustc` accepts `--remap-path-scope` to control which paths in the resulting binary are remapped.
+`powerpc64-unknown-linux-musl` is now Tier 2 with host tools. `aarch64-apple-tvos`, `aarch64-apple-watchos`, and `aarch64-apple-visionos` and their `-sim` variants are now Tier 2.
 
 Source: <https://releases.rs/docs/1.95.0/>
 
@@ -172,21 +92,28 @@ Rustc no longer accepts `-C soft-float`.
 
 Source: <https://releases.rs/docs/1.96.0/>
 
-### Minimum external LLVM version
+### ABI field for AArch64 soft-float target specs
 Version boundary: Changed in 1.96.0
 
-Building rustc against an external LLVM now requires LLVM 21 or newer.
+A custom AArch64 soft-float JSON target spec must set `"rustc_abi": "softfloat"`.
 
 Source: <https://releases.rs/docs/1.96.0/>
 
-### v0 symbol mangling by default
-Version boundary: Changed in 1.97.0
+### Tier 2 support for bare-metal Arm targets
+Version boundary: Changed in 1.98.0
 
-Stable rustc now uses v0 symbol mangling by default. Backtrace formatting may change, and some debuggers and profilers may fail to demangle the new names. The legacy scheme can only be enabled on nightly.
+`thumbv7a-none-eabi`, `thumbv7a-none-eabihf`, `thumbv7r-none-eabi`, `thumbv7r-none-eabihf`, and `thumbv8r-none-eabihf` are now Tier 2 targets.
 
-Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
+Source: <https://releases.rs/docs/1.98.0/>
 
-## Linking, unwinding, and system libraries
+### Windows MSVC Cargo executable manifest
+Version boundary: unversioned, documented as of 2026-12-21
+
+For Windows MSVC, the built `cargo.exe` has an application manifest that sets its code page to UTF-8 and enables long path awareness.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Linking and platform ABIs
 
 ### Windows standard library link to advapi32
 Version boundary: Changed in 1.87.0
@@ -229,13 +156,6 @@ The `mips64el-unknown-linux-muslabi64` target now links dynamically by default.
 
 Source: <https://releases.rs/docs/1.92.0/>
 
-### Bundled musl 1.2.5
-Version boundary: Changed in 1.93.0
-
-All `*-linux-musl` targets now ship musl 1.2.5, primarily affecting static builds for `x86_64`, `aarch64`, and `powerpc64le`. The update removes legacy symbols that the `libc` crate stopped relying on in 0.2.146.
-
-Source: <https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/>
-
 ### Emscripten unwinding ABI
 Version boundary: Changed in 1.93.0
 
@@ -250,6 +170,44 @@ WebAssembly targets now fail to link on undefined symbols by default. To keep im
 
 Source: <https://blog.rust-lang.org/2026/05/28/Rust-1.96.0/>
 
+### Emscripten exception handling
+Version boundary: Changed in 1.98.0
+
+Emscripten now always uses the WebAssembly exception handling ABI. The `-Zemscripten-wasm-eh=false` switch for JavaScript exceptions has been removed.
+
+Source: <https://releases.rs/docs/1.98.0/>
+
+## Symbols and linker diagnostics
+
+- [v0 symbol mangling by default](../SKILL.md#v0-symbol-mangling-by-default)
+
+### Conflicting symbol attributes are linted
+Version boundary: Added in 1.85.0
+
+Rustc lints items that combine `no_mangle` and `export_name`.
+
+Source: <https://releases.rs/docs/1.85.0/#language>
+
+### Caller tracking on unmangled functions
+Version boundary: Changed in 1.92.0
+
+A function can combine `#[track_caller]` and `#[no_mangle]`. Every declaration of the function must also specify `#[track_caller]`.
+
+```rust
+#[track_caller]
+#[unsafe(no_mangle)]
+pub fn tracked() {}
+```
+
+Source: <https://releases.rs/docs/1.92.0/>
+
+### Precedence of repeated symbol attributes
+Version boundary: Changed in 1.96.0
+
+When `export_name`, `link_name`, or `link_section` is repeated on an item, the first occurrence of that attribute takes precedence.
+
+Source: <https://releases.rs/docs/1.96.0/>
+
 ### Linker output on successful builds
 Version boundary: Changed in 1.97.0
 
@@ -263,14 +221,79 @@ linker_messages = "allow"
 
 Source: <https://blog.rust-lang.org/2026/07/09/Rust-1.97.0/>
 
-### Emscripten exception handling
-Version boundary: Changed in 1.98.0
+### Empty export names
+Version boundary: Changed in 1.97.0
 
-Emscripten now always uses the WebAssembly exception handling ABI. The `-Zemscripten-wasm-eh=false` switch for JavaScript exceptions has been removed.
+Rustc now rejects an empty string in an `export_name` attribute.
+
+Source: <https://releases.rs/docs/1.97.0/>
+
+### Definitions of runtime symbols
+Version boundary: Added in 1.98.0
+
+`invalid_runtime_symbol_definitions` is deny-by-default and `suspicious_runtime_symbol_definitions` is warn-by-default. They currently target definitions of `core` runtime symbols such as `memcmp`, `memset`, and `strlen`.
 
 Source: <https://releases.rs/docs/1.98.0/>
 
-## Compiler regressions
+## Compiler flags, LLVM, and musl
+
+- [Gcov-style coverage flag](../SKILL.md#gcov-style-coverage-flag)
+
+### Polymorphization flag
+Version boundary: Removed in 1.85.0
+
+Rustc no longer accepts the unstable `-Zpolymorphize` flag.
+
+Source: <https://releases.rs/docs/1.85.0/#compiler>
+
+### Rustc optimization shorthand
+Version boundary: Changed in 1.86.0
+
+`rustc -O` now selects `-C opt-level=3`, matching Cargo's default release optimization level.
+
+Source: <https://releases.rs/docs/1.86.0/>
+
+### DWARF version selection
+Version boundary: Added in 1.88.0
+
+The stable `-C dwarf-version` flag selects which DWARF version rustc emits, as in `rustc -g -C dwarf-version=4 main.rs`.
+
+Source: <https://releases.rs/docs/1.88.0/>
+
+### Minimum external LLVM version
+Version boundary: Changed in 1.88.0
+
+Building rustc against an external LLVM now requires LLVM 19 or newer.
+
+Source: <https://releases.rs/docs/1.88.0/>
+
+### Minimum external LLVM version
+Version boundary: Changed in 1.92.0
+
+Building rustc against an external LLVM now requires LLVM 20 or newer.
+
+Source: <https://releases.rs/docs/1.92.0/>
+
+### Bundled musl 1.2.5
+Version boundary: Changed in 1.93.0
+
+All `*-linux-musl` targets now ship musl 1.2.5, primarily affecting static builds for `x86_64`, `aarch64`, and `powerpc64le`. The update removes legacy symbols that the `libc` crate stopped relying on in 0.2.146.
+
+Source: <https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/>
+
+### Rustc jump table control
+Version boundary: Added in 1.93.0
+
+Use the stable `-C jump-tables=no` flag to disable jump tables. It replaces the unstable `-Zno-jump-tables`.
+
+Source: <https://releases.rs/docs/1.93.0/>
+
+### Minimum external LLVM version
+Version boundary: Changed in 1.96.0
+
+Building rustc against an external LLVM now requires LLVM 21 or newer.
+
+Source: <https://releases.rs/docs/1.96.0/>
 
 ### LLVM optimization miscompilation
 Version boundary: Changed in 1.97.1
@@ -279,9 +302,25 @@ Rust 1.97.1 backports a fix for an LLVM optimization miscompilation that had bee
 
 Source: <https://blog.rust-lang.org/2026/07/16/Rust-1.97.1/>
 
-### Trait object vtable generation
-Version boundary: Changed in 1.98.1
+## Build paths and remapping
 
-In Rust 1.98.0, `rustc` could generate a trait object vtable with a null pointer where a function pointer should be. Rust 1.98.1 fixes the miscompilation, which caused undefined behavior and could lead to segmentation faults.
+### Paths emitted by the compiler
+Version boundary: Changed in 1.94.0
 
-Source: <https://blog.rust-lang.org/2026/09/03/Rust-1.98.1/>
+Compiler-emitted paths now preserve whether the input paths were relative and honor the original `--remap-path-prefix` mappings. In Cargo builds, downstream diagnostics now show relative paths for local path dependencies and workspace members.
+
+Source: <https://releases.rs/docs/1.94.0/>
+
+### Path remapping scope
+Version boundary: Added in 1.95.0
+
+Stable `rustc` accepts `--remap-path-scope` to control which paths in the resulting binary are remapped.
+
+Source: <https://releases.rs/docs/1.95.0/>
+
+### Path remapping in build scripts
+Version boundary: unversioned, documented as of 2026-12-21
+
+With unstable `-Ztrim-paths`, Cargo exports `CARGO_TRIM_PATHS_REMAP` to build scripts so they can forward the remap pairs to compilers that embed local paths.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

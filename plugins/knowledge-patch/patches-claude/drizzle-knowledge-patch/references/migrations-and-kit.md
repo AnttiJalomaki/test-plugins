@@ -1,6 +1,6 @@
 # Migrations and Drizzle Kit
 
-## Migration commands and prompts
+## Migration commands and output
 
 ### Kit JSON output and SDK
 Version boundary: Added in v1.0.0-rc.4
@@ -26,6 +26,13 @@ Version boundary: Added in v1.0.0-rc.4
 `drizzle-kit mcp` serves the six migration commands as MCP tools over stdio. `drizzle-kit skills` installs the bundled skills into the project.
 
 Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+
+### Skipped migration warnings
+Version boundary: Changed in drizzle-kit@0.31.11
+
+`drizzle-kit check` now warns about migration skips that previously went unreported.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases/tag/drizzle-kit%400.31.11>
 
 ## Migration branches
 
@@ -54,14 +61,7 @@ Kit treats adding a PostgreSQL enum value as non-commutative and merges enum val
 
 Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-## Schema loading and CLI runtime
-
-### Schema file extensions and path aliases
-Version boundary: Changed in v1.0.0-beta.18 (aliases) and v1.0.0-beta.19 (extensions)
-
-Kit resolves TypeScript path aliases in schema imports, including wildcard aliases. It processes only schema files with extensions `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, and `.tsx`.
-
-Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+## Runtime and schema loading
 
 ### ESM and CommonJS module loading
 Version boundary: Changed in drizzle-kit@0.31.10
@@ -84,9 +84,23 @@ Drizzle Kit can now raise CLI errors in non-TTY environments.
 
 Source: <https://github.com/drizzle-team/drizzle-orm/releases/tag/drizzle-kit%400.31.10>
 
+### Schema file extensions and path aliases
+Version boundary: Changed in v1.0.0-beta.18 (aliases) and v1.0.0-beta.19 (extensions)
+
+Kit resolves TypeScript path aliases in schema imports, including wildcard aliases. It processes only schema files with extensions `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, and `.tsx`.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+
 ### Automatic node:sqlite support
 Version boundary: Added in v1.0.0-beta.18
 
 Kit automatically detects and uses `node:sqlite` for migrations and Studio when it is available at runtime.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+
+### SQLite dialect and migrator exports
+Version boundary: Changed in v1.0.0-rc.4
+
+`SQLiteSyncDialect` and `SQLiteAsyncDialect` were removed. The generic SQLite migrators are now `migrateSync` and `migrateAsync` in `drizzle-orm/sqlite-core/async/session`.
 
 Source: <https://github.com/drizzle-team/drizzle-orm/releases>

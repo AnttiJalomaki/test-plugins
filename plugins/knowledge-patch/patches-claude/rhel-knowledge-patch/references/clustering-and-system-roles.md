@@ -1,25 +1,11 @@
 # Clustering and System Roles
 
-## Cluster configuration, validation, and resource management
+## Cluster configuration and validation
 
 ### Pacemaker CIB schema on upgrade
 Version boundary: Changed in 10.0
 
 Ensure the CIB has a supported `validate-with` value before upgrading. Migration sets it to `pacemaker-4.0`, converts legacy `master` resources to promotable clones, and splits location constraints with multiple top-level rules. It also ignores a fence device’s `action` parameter as a default fencing action and defaults `concurrent-fencing` to `true`.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### pcs resource validation and confirmation
-Version boundary: Changed in 10.0
-
-Resource creation and updates ask the resource agent to validate parameters. Validation warns by default, and `--agent-validation` turns invalid parameters into errors. Use `--yes` to confirm destructive actions and `--force` to override validation errors.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### pcs waits and resource queries
-Version boundary: Added in 10.0
-
-`pcs status wait` waits for Pacemaker to finish applying Cluster Information Base (CIB) changes. Use `pcs status query resource` commands to check resource state, type, or placement from scripts. The older `--wait` option is deprecated on most resource commands, with `restart` and `move` excepted, and on `pcs cluster node add-guest` and `add-remote`.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
@@ -37,6 +23,36 @@ Version boundary: Changed in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
+## Resource management
+
+### pcs resource validation and confirmation
+Version boundary: Changed in 10.0
+
+Resource creation and updates ask the resource agent to validate parameters. Validation warns by default, and `--agent-validation` turns invalid parameters into errors. Use `--yes` to confirm destructive actions and `--force` to override validation errors.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### pcs waits and resource queries
+Version boundary: Added in 10.0
+
+`pcs status wait` waits for Pacemaker to finish applying Cluster Information Base (CIB) changes. Use `pcs status query resource` commands to check resource state, type, or placement from scripts. The older `--wait` option is deprecated on most resource commands, with `restart` and `move` excepted, and on `pcs cluster node add-guest` and `add-remote`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### IPaddr2 checks link state by default
+Version boundary: Changed in 10.1
+
+The Pacemaker `IPaddr2` agent now reports resource failure when its interface enters `DOWN` or `LOWERLAYERDOWN`, allowing the cluster to fail over. Set the resource parameter `check_link_status=false` to disable this check.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Pacemaker agent for encrypted volumes
+Version boundary: Added in 10.1
+
+The `crypt` resource agent manages local or network volumes through `cryptsetup`. It can unlock the volume using a `key_file` or network-bound unlocking with Tang and Clevis.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
 ### pcs validation of resource meta attributes
 Version boundary: Added in 10.2
 
@@ -51,7 +67,14 @@ When `-f` skips live cleanup for `pcs resource delete`, `pcs cluster node remove
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Fencing, Pacemaker Remote, and resource agents
+### Firewall backend for the portblock resource agent
+Version boundary: Changed in 10.2
+
+`portblock` uses nftables by default. Set the agent's `firewall` parameter to `iptables` where the older backend is required.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Fencing and Pacemaker Remote
 
 ### Pacemaker Remote certificate authentication
 Version boundary: Added in 10.0
@@ -81,28 +104,7 @@ With the new default `fence-remote-without-quorum=false`, Pacemaker skips fencin
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### IPaddr2 checks link state by default
-Version boundary: Changed in 10.1
-
-The Pacemaker `IPaddr2` agent now reports resource failure when its interface enters `DOWN` or `LOWERLAYERDOWN`, allowing the cluster to fail over. Set the resource parameter `check_link_status=false` to disable this check.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Pacemaker agent for encrypted volumes
-Version boundary: Added in 10.1
-
-The `crypt` resource agent manages local or network volumes through `cryptsetup`. It can unlock the volume using a `key_file` or network-bound unlocking with Tang and Clevis.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### Firewall backend for the portblock resource agent
-Version boundary: Changed in 10.2
-
-`portblock` uses nftables by default. Set the agent's `firewall` parameter to `iptables` where the older backend is required.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-## Cluster configuration exports
+## High availability system role
 
 ### Cluster configuration exported by the ha_cluster role
 Version boundary: Changed in 10.1
@@ -118,7 +120,49 @@ The role exports the `ha_cluster_constraints_location`, `ha_cluster_constraints_
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## System roles for hosts, networking, and applications
+## Other RHEL system roles
+
+### Activation checks in the network system role
+Version boundary: Added in 10.0
+
+Set `network_connections[].ip.wait_ip` to `any`, `ipv4`, `ipv6`, or `ipv4+ipv6` to declare which stacks must be configured before the connection counts as activated. Set `autoconnect_retries` on the connection to control NetworkManager’s automatic retries.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### SSH configuration variable in the sshd system role
+Version boundary: Deprecated in 10.1
+
+Use `sshd_config` to pass OpenSSH configuration to the role. The old `sshd` variable is deprecated and might be removed in a future major release.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### AD integration role domain section names
+Version boundary: Added in 10.1
+
+The `ad_integration` role defaults to the lowercase spelling of `ad_integration_realm` when naming the SSSD section. Set `ad_integration_sssd_realm_preserve_case: true` to retain the supplied case, and use `ad_integration_sssd_remove_duplicate_sections` to consolidate settings from duplicate sections into the selected section.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Package installation in the AD integration role
+Version boundary: Added in 10.1
+
+Set `ad_integration_manage_packages: false` when the required packages are already provisioned and the `ad_integration` role only needs to join the domain. The default `true` lets the role install those packages.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### TOML formatter in the podman system role
+Version boundary: Added in 10.1
+
+Set `podman_use_new_toml_formatter: true` to opt in to a formatter that can generate TOML tables and inline tables for Podman configuration. The role keeps the old formatter by default.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### IPv6 ipsets in the firewall system role
+Version boundary: Added in 10.2
+
+Use IPv6 addresses in `ipset_entries` for `hash:ip` or `hash:net` sets, with additional options in `ipset_options`. Keep IPv4, IPv6, and MAC addresses in separate `ipset_entries` lists.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
 ### RHEL system roles on ostree systems
 Version boundary: Added in 10.2
@@ -134,34 +178,9 @@ The `bootloader` system role rejects Boolean and null values for kernel argument
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Activation checks in the network system role
-Version boundary: Added in 10.0
-
-Set `network_connections[].ip.wait_ip` to `any`, `ipv4`, `ipv6`, or `ipv4+ipv6` to declare which stacks must be configured before the connection counts as activated. Set `autoconnect_retries` on the connection to control NetworkManager’s automatic retries.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### IPv6 ipsets in the firewall system role
-Version boundary: Added in 10.2
-
-Use IPv6 addresses in `ipset_entries` for `hash:ip` or `hash:net` sets, with additional options in `ipset_options`. Keep IPv4, IPv6, and MAC addresses in separate `ipset_entries` lists.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-### TOML formatter in the podman system role
-Version boundary: Added in 10.1
-
-Set `podman_use_new_toml_formatter: true` to opt in to a formatter that can generate TOML tables and inline tables for Podman configuration. The role keeps the old formatter by default.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
 ### ODBC license variable in the mssql system role
 Version boundary: Deprecated in 10.1
 
 Use `mssql_accept_microsoft_odbc_driver_for_sql_server_eula` for ODBC driver versions 17 and 18. The older `mssql_accept_microsoft_odbc_driver_17_for_sql_server_eula` variable still works and prompts you to use the replacement.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## Related tasks
-
-- [SSH configuration variable in the sshd system role](security-and-compliance.md#ssh-configuration-variable-in-the-sshd-system-role), [AD integration role domain section names](identity-and-directory-services.md#ad-integration-role-domain-section-names), [Package installation in the AD integration role](identity-and-directory-services.md#package-installation-in-the-ad-integration-role)

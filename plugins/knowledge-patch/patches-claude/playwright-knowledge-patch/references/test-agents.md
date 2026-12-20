@@ -1,6 +1,6 @@
 # Built-in Test Agents
 
-## Agent setup and test workflows
+## Agent definitions
 
 ### Generate test-agent definitions
 Version boundary: unversioned, documented as of 2026-12-20
@@ -8,6 +8,15 @@ Version boundary: unversioned, documented as of 2026-12-20
 Run `npx playwright init-agents --loop=opencode` to generate the project's agent definitions. The other documented values are `--loop=claude` and `--loop=vscode`. The VS Code integration requires version 1.105 for the agent workflow to function properly. The definitions should be regenerated whenever Playwright is updated to pick up new tools and instructions.
 
 Source: <https://playwright.dev/docs/test-agents>
+
+### Additional test-agent loop
+Version boundary: unversioned, documented as of 2026-12-21
+
+Run `npx playwright init-agents --loop=codex` to generate the project's definitions for that loop.
+
+Source: <https://playwright.dev/docs/test-agents>
+
+## Planning, generation, and healing
 
 ### Seed tests and generated tests
 Version boundary: unversioned, documented as of 2026-12-20

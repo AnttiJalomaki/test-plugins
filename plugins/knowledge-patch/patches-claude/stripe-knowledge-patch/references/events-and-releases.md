@@ -1,9 +1,6 @@
 # Events, Destinations, and API Releases
 
-- [Node SDK webhook verification and event notifications](node-sdk.md#webhook-verification-and-event-notifications)
-- [Python SDK event notifications and context](python-sdk.md#event-notifications-and-context)
-
-## API releases and versioning
+## API releases, pagination, and batch jobs
 
 ### SDK releases for each API version
 Version boundary: Changed in Acacia
@@ -11,15 +8,6 @@ Version boundary: Changed in Acacia
 Each API release ships a new SDK for every supported language. The SDKs continue to use semantic versioning, with each SDK version directly associated with an API release.
 
 Source: <https://stripe.com/blog/introducing-stripes-new-api-release-process>
-
-### July Dahlia API pin
-Version boundary: Changed in Node v22.4.0 and Python v15.4.0
-
-Both SDKs pin API version `2026-07-29.dahlia` and accept it in `WebhookEndpointCreateParams.api_version`.
-
-Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
-
-## API operations and schema
 
 ### List total counts
 Version boundary: Removed in 2025-03-31.basil
@@ -42,7 +30,14 @@ In the March Dahlia public preview, v2 Batch Jobs can run API operations in bulk
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-## Event destinations
+### July Dahlia API pin
+Version boundary: Changed in Node v22.4.0 and Python v15.4.0
+
+Both SDKs pin API version `2026-07-29.dahlia` and accept it in `WebhookEndpointCreateParams.api_version`.
+
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
+
+## Event destinations and event types
 
 ### Event destination pagination
 Version boundary: Removed in 2025-03-31.basil
@@ -65,29 +60,6 @@ Azure Event Grid is available as an event destination in GA after appearing in t
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-### Event destination limits
-Version boundary: unversioned, documented as of 2026-12-20
-
-You can register up to 16 event destinations per livemode or sandbox account. When using versions different from the merchant’s default, you can register up to three uniquely versioned snapshot event destinations.
-
-Source: <https://stripe.com/docs/event-destinations>
-
-## Thin and snapshot events
-
-### Thin event retrieval
-Version boundary: Added in 2024-09-30.acacia
-
-The v2 API can retrieve thin events. These events are unversioned and identify related objects by ID.
-
-Source: <https://docs.stripe.com/changelog/acacia>
-
-### Events v2 type filter
-Version boundary: Added in 2025-10-29.clover
-
-The Events v2 API supports filtering events by type.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
 ### Thin events for API v1 resources
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -95,12 +67,28 @@ Thin events for API v1 resources are available in private preview.
 
 Source: <https://stripe.com/docs/event-destinations>
 
-### Snapshot events from API v2
+### Event destination limits
 Version boundary: unversioned, documented as of 2026-12-20
 
-API v2 endpoints can generate snapshot events, which you access through the Events v1 API. Snapshot payloads are versioned, so manage API versions on both the event destination and the client.
+You can register up to 16 event destinations per livemode or sandbox account. When using versions different from the merchant’s default, you can register up to three uniquely versioned snapshot event destinations.
 
 Source: <https://stripe.com/docs/event-destinations>
+
+### Snapshot destination versions for typed SDKs
+Version boundary: unversioned, documented as of 2026-12-21
+
+For .NET, Java, and Go handlers, the API version on the snapshot event destination must match the version used to generate the SDK. A mismatch causes event deserialization to fail.
+
+Source: <https://stripe.com/docs/event-destinations>
+
+## Fetching events, permissions, and recovery
+
+### Events v2 type filter
+Version boundary: Added in 2025-10-29.clover
+
+The Events v2 API supports filtering events by type.
+
+Source: <https://docs.stripe.com/changelog/clover>
 
 ### Fetching thin event details
 Version boundary: unversioned, documented as of 2026-12-20
@@ -119,8 +107,6 @@ if (notification instanceof V1BillingMeterErrorReportTriggeredEventNotification)
 
 Source: <https://stripe.com/docs/event-destinations>
 
-## Event access, history, and activity logs
-
 ### Event access permissions
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -135,9 +121,23 @@ The Workbench Events tab shows 13 months of history, with full payloads, deliver
 
 Source: <https://stripe.com/docs/event-destinations>
 
-### Activity Logs API
-Version boundary: Added in 2026-04-22.preview
+### Recovering omitted event types
+Version boundary: unversioned, documented as of 2026-12-21
 
-The v2 Activity Logs API is in public preview and provides programmatic access to account security activity such as API key management, user invitations, and role changes.
+Adding types to `enabled_events` affects future delivery only, so query each affected source account separately for available events from the past 30 days using `Stripe-Account` for connected accounts and `Stripe-Context` for organization accounts or other account relationships. List snapshots through Events v1 with `type`, or list thin events through Events v2 with `types` and retrieve each complete event before processing.
 
-Source: <https://docs.stripe.com/changelog/dahlia>
+Source: <https://stripe.com/docs/event-destinations>
+
+### Amazon EventBridge recovery
+Version boundary: unversioned, documented as of 2026-12-21
+
+Stripe's manual resend is unavailable for EventBridge destinations, and EventBridge archives cover only events that reached the event bus. Recover available missing events through the Events API and process them directly in your application.
+
+Source: <https://stripe.com/docs/event-destinations>
+
+### Retries after disabling an event destination
+Version boundary: unversioned, documented as of 2026-12-21
+
+If an event destination is disabled or deleted when Stripe attempts a retry, Stripe stops retrying that event. If you re-enable the destination before the retry attempt, future retries can still occur.
+
+Source: <https://stripe.com/docs/event-destinations>

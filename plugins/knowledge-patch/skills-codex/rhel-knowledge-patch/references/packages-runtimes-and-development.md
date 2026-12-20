@@ -1,21 +1,5 @@
 # Packages, Runtimes, and Development
 
-## Registration and entitlements
-
-### Feature selection during registration
-Version boundary: Added in 10.0
-
-Use `rhc connect --enable-feature` and `--disable-feature` to select registration features. Content, analytics, and remote management are enabled by default, their dependencies are enforced, and `--format json` reports feature enablement.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-### Entitlement clock skew in DNF output
-Version boundary: Changed in 10.1
-
-When `subscription-manager` detects a time difference greater than two seconds from the entitlement server, a DNF transaction prints a clock-skew message to stdout. `/var/log/rhsm/rhsm.log` records it at `DEBUG`, rising to `WARNING` above 15 minutes.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
 ## DNF transactions and repository metadata
 
 ### DNF filelists metadata
@@ -53,6 +37,13 @@ Version boundary: Changed in 10.0
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
+### Entitlement clock skew in DNF output
+Version boundary: Changed in 10.1
+
+When `subscription-manager` detects a time difference greater than two seconds from the entitlement server, a DNF transaction prints a clock-skew message to stdout. `/var/log/rhsm/rhsm.log` records it at `DEBUG`, rising to `WARNING` above 15 minutes.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
 ### DNF Automatic release selection with EPEL
 Version boundary: Changed in 10.1
 
@@ -60,7 +51,7 @@ With EPEL enabled, DNF Automatic now resolves the EPEL metalink using the system
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## RPM builds, digests, and signatures
+## RPM packaging, signing, and verification
 
 ### Multilib RPM build configuration
 Version boundary: Deprecated in 10.0
@@ -106,13 +97,6 @@ cp /usr/share/doc/rpm/macros.rpmsign-sequoia /etc/rpm/
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Ansible rpm_key and the OpenPGP v6 release key
-Version boundary: Changed in 10.1
-
-The release key at `/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release` uses OpenPGP v6 with a post-quantum public key. Ansible's `rpm_key` module fails on this key because its GnuPG tools cannot handle that format and key type.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
 ### Verification of RPMs with multiple signatures
 Version boundary: Changed in 10.2
 
@@ -120,7 +104,14 @@ A signature whose algorithm is disallowed by system policy is classified as `NOT
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Compilers, libraries, and language runtimes
+### Ansible rpm_key and the OpenPGP v6 release key
+Version boundary: Changed in 10.1
+
+The release key at `/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release` uses OpenPGP v6 with a post-quantum public key. Ansible's `rpm_key` module fails on this key because its GnuPG tools cannot handle that format and key type.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## Compilers, ABI, and library APIs
 
 ### IBM Power long double ABI
 Version boundary: Changed in 10.0
@@ -150,6 +141,8 @@ Version boundary: Added in 10.1
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
+## Language runtimes and databases
+
 ### Node.js 24 package and binary names
 Version boundary: Added in 10.1
 
@@ -170,8 +163,6 @@ Version boundary: Added in 10.0
 Install `java-21-ibm-semeru-certified-jdk-devel` from the Supplementary repository for IBM Semeru Java 21. OpenJDK is available in AppStream.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-## Database installation and upgrades
 
 ### MariaDB 11.8 installation and upgrade
 Version boundary: Added in 10.2

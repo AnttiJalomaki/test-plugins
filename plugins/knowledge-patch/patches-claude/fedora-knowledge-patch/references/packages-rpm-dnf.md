@@ -1,6 +1,6 @@
 # Package Management, RPM, and Base-System Packaging
 
-## Package managers and repositories
+## DNF workflows and PackageKit
 
 ### DNF5 transaction history and DNF4 fallback
 Version boundary: Changed in Fedora 41
@@ -16,6 +16,13 @@ Version boundary: Changed in Fedora 41
 
 Source: <https://fedoraproject.org/wiki/Changes/SwitchToDnf5>
 
+### Cross-release repository queries
+Version boundary: Added in Fedora 41
+
+Install `fedora-repoquery` to query Fedora, EPEL, ELN, and CentOS Stream package repositories from one system. Run `fedora-repoquery --help` for the repository selection options.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#repoquery-tool>
+
 ### Expired DNF5 repository keys
 Version boundary: Changed in Fedora 42
 
@@ -30,12 +37,21 @@ PackageKit clients now perform package operations through the DNF5 backend, whic
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#PackageKit-DNF5>
 
-### Cross-release repository queries
-Version boundary: Added in Fedora 41
+## Base system and repository metadata
 
-Install `fedora-repoquery` to query Fedora, EPEL, ELN, and CentOS Stream package repositories from one system. Run `fedora-repoquery --help` for the repository selection options.
+### Separate package for dtrace
+Version boundary: Changed in Fedora 41
 
-Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#repoquery-tool>
+Fedora moves `/usr/bin/dtrace` out of `systemtap-sdt-devel` into a separate package.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Separate_package_for_dtrace_from_systemtap-sdt-devel>
+
+### acpica-tools drops s390x
+Version boundary: Removed in Fedora 41
+
+The `acpica-tools` package drops big-endian support and is no longer built for `s390x`.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#acpica-tools:_Remove_Big_Endian_Support>
 
 ### Repository metadata for Fedora composes
 Version boundary: Changed in Fedora 41
@@ -44,6 +60,29 @@ Fedora moves the systems that produce release composes to `createrepo_c` newer t
 
 Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Upgrade_systems_to_createrepo_c_1.0_and_change_repositories_metadata_settings>
 
+### /usr/bin and /usr/sbin unification
+Version boundary: Changed in Fedora 42
+
+New installs link `/usr/sbin` to `/usr/bin` and `/usr/local/sbin` to `/usr/local/bin`, removing `/usr/sbin` from the default `PATH`. Upgrades can defer the merge if files under `/usr/sbin` are still provided by packages that have yet to move them.
+
+RPM's `%{_sbindir}` now expands to `%{_bindir}`. Specs may keep the macro, but packages that hardcode installation into `/usr/sbin` and use `%{_sbindir}` in `%files` must align the paths.
+
+Source: <https://fedoraproject.org/wiki/Changes/Unify_bin_and_sbin>
+
+### RPM creates system accounts from sysusers.d
+Version boundary: Changed in Fedora 42
+
+Fedora uses RPM's built-in account creation from the `sysusers.d` snippets shipped in package payloads, replacing per-package user-creation scriptlets. The snippets can declare system users and groups.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#sysusers.d-rpm-support>, <https://fedoraproject.org/wiki/Releases/42/ChangeSet#RPM_Support_For_Systemd_Sysusers.d>
+
+### RPM dependencies on the Git executable
+Version boundary: Changed in Fedora 42
+
+Packages that need only the `git` executable should depend on `git-core`.
+
+Source: <https://fedoraproject.org/wiki/Releases/42/ChangeSet#Switch_to_git-core>, <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#switch-to-git-core>
+
 ### Nix package manager
 Version boundary: Added in Fedora 44
 
@@ -51,7 +90,7 @@ Fedora packages the Nix functional package manager.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Nix_package_tool>
 
-## RPM formats and queries
+## RPM formats and compatibility
 
 ### Fedora's RPM 6 defaults
 Version boundary: Changed in Fedora 43
@@ -78,18 +117,7 @@ RPM 6 removes v3 installation support and retains the ability to query v3 packag
 
 Source: <https://rpm.org/releases/6.0.0#compatibility-notes>
 
-### RPM query interfaces
-Version boundary: Changed in RPM 6.0.0 (Fedora 43)
-
-RPM adds the `RPMFORMAT` and `OPENPGP` query tags, the `:hashalgo` formatter, and `--filemime` for per-file MIME information. It removes the `--pkgid` and `--hdrid` query switches.
-
-```sh
-rpm -qp --qf '%{RPMFORMAT}\n' example.rpm
-```
-
-Source: <https://rpm.org/releases/6.0.0>
-
-## RPM keyrings and signing
+## RPM signing and key management
 
 ### RPM keyring commands
 Version boundary: Changed in RPM 6.0.0 (Fedora 43)
@@ -101,13 +129,6 @@ rpmkeys --import RPM-GPG-KEY-example
 ```
 
 Source: <https://fedoraproject.org/wiki/Changes/RPM-6.0>, <https://rpm.org/releases/6.0.0>
-
-### librpm keyring interfaces
-Version boundary: Added in RPM 6.0.0 (Fedora 43)
-
-Use `rpmtxnImportPubkey()`, `rpmtxnDeletePubkey()`, and `rpmtxnRebuildKeystore()` to operate on a transaction's persistent key store. Use `rpmKeyringLookupKey()` for lookup and `rpmKeyringInitIterator()`, `rpmKeyringIteratorNext()`, and `rpmKeyringIteratorFree()` to iterate over its keys.
-
-Source: <https://rpm.org/releases/6.0.0>
 
 ### RPM signing and multiple signatures
 Version boundary: Changed in RPM 6.0.0 (Fedora 43)
@@ -133,14 +154,25 @@ Select the signing key with `%_openpgp_sign_id`, which falls back to `%{?_gpg_na
 
 Source: <https://rpm.org/releases/6.0.0>, <https://fedoraproject.org/wiki/Changes/RPM-6.0>
 
-## RPM builds and transactions
+### librpm keyring interfaces
+Version boundary: Added in RPM 6.0.0 (Fedora 43)
 
-### RPM packaging interfaces
-Version boundary: Added in Fedora 41
+Use `rpmtxnImportPubkey()`, `rpmtxnDeletePubkey()`, and `rpmtxnRebuildKeystore()` to operate on a transaction's persistent key store. Use `rpmKeyringLookupKey()` for lookup and `rpmKeyringInitIterator()`, `rpmKeyringIteratorNext()`, and `rpmKeyringIteratorFree()` to iterate over its keys.
 
-RPM 4.20 supports declarative build systems, spec-local dependency generators, file-trigger scriptlet arguments, and the sysusers `m` directive. Builds get a guaranteed per-build directory, and RPM exposes a public plugin API.
+Source: <https://rpm.org/releases/6.0.0>
 
-Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#rpm-4-20>
+## RPM query and transaction behavior
+
+### RPM query interfaces
+Version boundary: Changed in RPM 6.0.0 (Fedora 43)
+
+RPM adds the `RPMFORMAT` and `OPENPGP` query tags, the `:hashalgo` formatter, and `--filemime` for per-file MIME information. It removes the `--pkgid` and `--hdrid` query switches.
+
+```sh
+rpm -qp --qf '%{RPMFORMAT}\n' example.rpm
+```
+
+Source: <https://rpm.org/releases/6.0.0>
 
 ### RPM scriptlet and trigger failures
 Version boundary: Changed in RPM 6.0.0 (Fedora 43)
@@ -149,31 +181,6 @@ Scriptlet errors now contribute to the transaction result code, and failing `%tr
 
 Source: <https://rpm.org/releases/6.0.0>
 
-### Automatic hardlinking in RPM builds
-Version boundary: Changed in Fedora 44
-
-Fedora's RPM build macros now hardlink identical files under `/usr` by default in a post-build step.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Hardlink_identical_files_in_packages_by_default>
-
-## Base-system paths, accounts, and dependencies
-
-### /usr/bin and /usr/sbin unification
-Version boundary: Changed in Fedora 42
-
-New installs link `/usr/sbin` to `/usr/bin` and `/usr/local/sbin` to `/usr/local/bin`, removing `/usr/sbin` from the default `PATH`. Upgrades can defer the merge if files under `/usr/sbin` are still provided by packages that have yet to move them.
-
-RPM's `%{_sbindir}` now expands to `%{_bindir}`. Specs may keep the macro, but packages that hardcode installation into `/usr/sbin` and use `%{_sbindir}` in `%files` must align the paths.
-
-Source: <https://fedoraproject.org/wiki/Changes/Unify_bin_and_sbin>
-
-### RPM creates system accounts from sysusers.d
-Version boundary: Changed in Fedora 42
-
-Fedora uses RPM's built-in account creation from the `sysusers.d` snippets shipped in package payloads, replacing per-package user-creation scriptlets. The snippets can declare system users and groups.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#sysusers.d-rpm-support>, <https://fedoraproject.org/wiki/Releases/42/ChangeSet#RPM_Support_For_Systemd_Sysusers.d>
-
 ### RPM passwd and group lookup paths
 Version boundary: Changed in RPM 6.0.0 (Fedora 43)
 
@@ -181,23 +188,45 @@ Version boundary: Changed in RPM 6.0.0 (Fedora 43)
 
 Source: <https://rpm.org/releases/6.0.0#compatibility-notes>
 
-### RPM dependencies on the Git executable
-Version boundary: Changed in Fedora 42
+## RPM build interfaces and build output
 
-Packages that need only the `git` executable should depend on `git-core`.
+### RPM packaging interfaces
+Version boundary: Added in Fedora 41
 
-Source: <https://fedoraproject.org/wiki/Releases/42/ChangeSet#Switch_to_git-core>, <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#switch-to-git-core>
+RPM 4.20 supports declarative build systems, spec-local dependency generators, file-trigger scriptlet arguments, and the sysusers `m` directive. Builds get a guaranteed per-build directory, and RPM exposes a public plugin API.
 
-### acpica-tools drops s390x
-Version boundary: Removed in Fedora 41
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#rpm-4-20>
 
-The `acpica-tools` package drops big-endian support and is no longer built for `s390x`.
+### Package-specific RPM compiler flags
+Version boundary: Added in Fedora 43
 
-Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#acpica-tools:_Remove_Big_Endian_Support>
+The `_pkg_extra_*flags` macros let an RPM spec append package-specific flags to Fedora's defaults.
 
-### GnuPG subpackages
+```rpm-spec
+%global _pkg_extra_cflags -Wcast-align
+```
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Package-specific_RPM_Macros_For_Build_Flags>
+
+### Static library debuginfo
 Version boundary: Changed in Fedora 43
 
-Fedora splits the core GnuPG tools and optional utilities into separate RPMs. Dependencies that assumed the monolithic `gnupg2` package provided an optional utility need to account for the split.
+Fedora no longer strips static libraries by default during RPM builds. The updated debugedit handles their debuginfo so it is available when debugging statically linked code.
 
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Modular_GnuPG_packaging>
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Let's_Preserve_Debuginfo_in_Static_Libraries>
+
+### Automatic hardlinking in RPM builds
+Version boundary: Changed in Fedora 44
+
+Fedora's RPM build macros now hardlink identical files under `/usr` by default in a post-build step.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Hardlink_identical_files_in_packages_by_default>
+
+> **Prerelease (`44-update-3`):** This guidance may change before stable release.
+
+### Reproducible package builds
+Version boundary: Changed in Fedora 44
+
+All package builds are expected to be reproducible for the final Fedora 44 release. Fedora will file bugs against packages when it detects irreproducible builds.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44-beta/>

@@ -1,101 +1,6 @@
 # Scripts, build scripts, and subcommands
 
-## Script manifests and editions
-
-### Cargo script manifest editing
-Version boundary: Added in 1.85.0
-
-With nightly’s `-Zscript`, Cargo can add and remove dependencies in script manifests and migrate those manifests across editions.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Cargo script frontmatter validation
-Version boundary: Changed in 1.92.0
-
-With unstable `-Zscript`, only horizontal whitespace may follow a frontmatter fence. Cargo also rejects manifest fields that are unsupported in scripts.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Cargo script binary name
-Version boundary: Changed in 1.92.0
-
-With unstable `-Zscript`, `bin.name` defaults to `package.name`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Edition insertion when fixing Cargo scripts
-Version boundary: Changed in 1.96.0
-
-With unstable `-Zscript`, `cargo fix` inserts an edition into scripts that lack one.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Unused feature lint in Cargo scripts
-Version boundary: Changed in 1.96.0
-
-With unstable `-Zscript`, Cargo suppresses the `unused_features` lint for embedded manifests.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Cargo script edition warnings in quiet mode
-Version boundary: Changed in 1.96.0
-
-With unstable `-Zscript`, Cargo emits script edition warnings even in quiet mode.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-## Script builds and configuration
-
-### Release profile for Cargo scripts
-Version boundary: Changed in 1.85.0
-
-With nightly’s `-Zscript`, Cargo no longer overrides the release profile for scripts.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Package IDs for Cargo scripts
-Version boundary: Added in 1.86.0
-
-With the unstable `-Zscript` flag, `cargo pkgid` can print the package ID of a Cargo script.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Workspace lookup for Cargo scripts
-Version boundary: Changed in 1.89.0
-
-With unstable `-Zscript`, Cargo scripts now ignore workspaces.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Cargo script lockfiles and target directories
-Version boundary: Changed in 1.92.0
-
-With unstable `-Zscript`, Cargo stores the script's lockfile in its build directory. Cargo uses build-directory templating to determine the script's target directory.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Cargo scripts with paths that cannot be canonicalized
-Version boundary: Changed in 1.93.0
-
-With unstable `-Zscript`, Cargo can use the original path for `workspace-path-hash` if canonicalization fails. This lets scripts with paths such as `memfd` work.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Cargo script configuration lookup
-Version boundary: Changed in 1.95.0
-
-With unstable `-Zscript`, Cargo loads configuration relative to the script's directory.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Cargo script lockfiles and build directories
-Version boundary: Changed in 1.95.0
-
-With unstable `-Zscript`, each script's lockfile is specific to the script and independent of the configured build directory.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-## Build scripts and native linking
+## Build scripts
 
 ### Activated features in build scripts
 Version boundary: Added in 1.85.0
@@ -111,10 +16,10 @@ Version boundary: Changed in 1.86.0
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Library search precedence for `OUT_DIR`
-Version boundary: Changed in 1.88.0
+### `cdylib` linker arguments in tests
+Version boundary: Changed in 1.87.0
 
-Cargo orders library search paths under `OUT_DIR` ahead of external library search paths.
+Cargo now omits linker arguments from the `cargo::rustc-link-arg-cdylib` build script directive when linking tests.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -122,6 +27,27 @@ Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 Version boundary: Added in 1.93.0
 
 Cargo sets `CARGO_CFG_DEBUG_ASSERTIONS` for build scripts when the build profile enables debug assertions.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Multiple build scripts in one package
+Version boundary: Added in 1.90.0
+
+The unstable `multiple-build-scripts` feature allows a package to use more than one build script.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Output directories for multiple build scripts
+Version boundary: Changed in 1.91.0
+
+With the unstable `multiple-build-scripts` feature, Cargo makes each build script’s `OUT_DIR` accessible in build-script order.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Per-script `OUT_DIR` variables
+Version boundary: Added in 1.92.0
+
+With the unstable `multiple-build-scripts` feature, each build script's `OUT_DIR` is available via `<script-name>_OUT_DIR`, such as `prepare_OUT_DIR` for a script named `prepare`.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -153,42 +79,100 @@ include_dir = "/opt/foo/include"
 
 Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-## Multiple build scripts
+## Cargo scripts
 
-### Multiple build scripts in one package
-Version boundary: Added in 1.90.0
+### Cargo script manifest editing
+Version boundary: Added in 1.85.0
 
-The unstable `multiple-build-scripts` feature allows a package to use more than one build script.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Output directories for multiple build scripts
-Version boundary: Changed in 1.91.0
-
-With the unstable `multiple-build-scripts` feature, Cargo makes each build script’s `OUT_DIR` accessible in build-script order.
+With nightly’s `-Zscript`, Cargo can add and remove dependencies in script manifests and migrate those manifests across editions.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Per-script `OUT_DIR` variables
-Version boundary: Added in 1.92.0
+### Release profile for Cargo scripts
+Version boundary: Changed in 1.85.0
 
-With the unstable `multiple-build-scripts` feature, each build script's `OUT_DIR` is available via `<script-name>_OUT_DIR`, such as `prepare_OUT_DIR` for a script named `prepare`.
+With nightly’s `-Zscript`, Cargo no longer overrides the release profile for scripts.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Package IDs for Cargo scripts
+Version boundary: Added in 1.86.0
+
+With the unstable `-Zscript` flag, `cargo pkgid` can print the package ID of a Cargo script.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Cargo executable, subcommands, and completion
+### Workspace lookup for Cargo scripts
+Version boundary: Changed in 1.89.0
 
-### Overriding built-in short aliases
-Version boundary: unversioned, documented as of 2026-12-20
-
-User aliases may override the built-in short aliases `b`, `r`, `t`, and `c`.
-
-```toml
-[alias]
-b = "build --release"
-```
+With unstable `-Zscript`, Cargo scripts now ignore workspaces.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script frontmatter validation
+Version boundary: Changed in 1.92.0
+
+With unstable `-Zscript`, only horizontal whitespace may follow a frontmatter fence. Cargo also rejects manifest fields that are unsupported in scripts.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script lockfiles and target directories
+Version boundary: Changed in 1.92.0
+
+With unstable `-Zscript`, Cargo stores the script's lockfile in its build directory. Cargo uses build-directory templating to determine the script's target directory.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script binary name
+Version boundary: Changed in 1.92.0
+
+With unstable `-Zscript`, `bin.name` defaults to `package.name`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo scripts with paths that cannot be canonicalized
+Version boundary: Changed in 1.93.0
+
+With unstable `-Zscript`, Cargo can use the original path for `workspace-path-hash` if canonicalization fails. This lets scripts with paths such as `memfd` work.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script configuration lookup
+Version boundary: Changed in 1.95.0
+
+With unstable `-Zscript`, Cargo loads configuration relative to the script's directory.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script lockfiles and build directories
+Version boundary: Changed in 1.95.0
+
+With unstable `-Zscript`, each script's lockfile is specific to the script and independent of the configured build directory.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Edition insertion when fixing Cargo scripts
+Version boundary: Changed in 1.96.0
+
+With unstable `-Zscript`, `cargo fix` inserts an edition into scripts that lack one.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Unused feature lint in Cargo scripts
+Version boundary: Changed in 1.96.0
+
+With unstable `-Zscript`, Cargo suppresses the `unused_features` lint for embedded manifests.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script edition warnings in quiet mode
+Version boundary: Changed in 1.96.0
+
+With unstable `-Zscript`, Cargo emits script edition warnings even in quiet mode.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Subcommands, help, and completion
 
 ### Bash completion for third-party subcommands
 Version boundary: Added in 1.87.0

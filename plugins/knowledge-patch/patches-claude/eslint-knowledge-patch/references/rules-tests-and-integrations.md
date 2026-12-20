@@ -1,6 +1,57 @@
 # Rules, Tests, and Integrations
 
-## Declare rule metadata and options
+## ESLint 10 changes for rule and parser authors
+
+### Deprecated rule context members
+Version boundary: Removed in 10.0.0
+
+Replace `context.getCwd()`, `getFilename()`, `getPhysicalFilename()`, and `getSourceCode()` with `context.cwd`, `context.filename`, `context.physicalFilename`, and `context.sourceCode`, respectively. Replace `context.parserOptions` with `context.languageOptions` or `context.languageOptions.parserOptions` as appropriate, and remove uses of `context.parserPath`, which has no replacement.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Deprecated `SourceCode` methods
+Version boundary: Removed in 10.0.0
+
+Replace `getTokenOrCommentBefore(node)` and `getTokenOrCommentAfter(node)` with `getTokenBefore(node, { includeComments: true })` and `getTokenAfter(node, { includeComments: true })`. Use `isSpaceBetween()` in place of `isSpaceBetweenTokens()` and remove uses of `getJSDocComment()`, which has no replacement.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Diagnostic node-type fields
+Version boundary: Removed in 10.0.0
+
+Lint results no longer expose `LintMessage.nodeType`, and `RuleTester` error expectations no longer support `TestCaseError.type`.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Rule fixer text must be a string
+Version boundary: Changed in 10.0.0
+
+All `RuleFixer` methods that take a `text` argument now assert that it is a string.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### `Program.range` covers the entire source
+Version boundary: Changed in 10.0.0
+
+The `Program` node's range now includes leading and trailing comments and whitespace.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Scope manager global registration
+Version boundary: Changed in 10.0.0
+
+ESLint uses `ScopeManager#addGlobals()` to register globals, which affects parsers that provide their own scope manager.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Bundled Espree and ESLint Scope types
+Version boundary: Added in Espree 11.1.0 and ESLint Scope 9.1.0
+
+`espree` and `eslint-scope` ship their own type definitions. Check for differences when migrating code that relied on `@types/espree` or `@types/eslint-scope`.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+## Rule metadata and source analysis
 
 ### Rule language compatibility
 Version boundary: Added in 10.2.0
@@ -16,56 +67,12 @@ Rule documentation can declare supported dialects through `meta.docs.dialects`.
 
 Source: <https://github.com/eslint/eslint/releases?page=1>
 
-### Serializable rule options
-Version boundary: unversioned, documented as of 2026-11-27
+### Generator resumption in code-path analysis
+Version boundary: Changed in 10.2.1
 
-ESLint's documentation discourages non-serializable values in rule options.
+Code-path analysis models paths that resume execution after a generator yields.
 
-Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
-
-## Work with source, scope, and code paths
-
-### Bundled Espree and ESLint Scope types
-Version boundary: Added in Espree 11.1.0 and ESLint Scope 9.1.0
-
-`espree` and `eslint-scope` ship their own type definitions. Check for differences when migrating code that relied on `@types/espree` or `@types/eslint-scope`.
-
-Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
-
-### Scope manager global registration
-Version boundary: Changed in 10.0.0
-
-ESLint uses `ScopeManager#addGlobals()` to register globals, which affects parsers that provide their own scope manager.
-
-Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
-
-### JSX identifiers are scope references
-Version boundary: Changed in 10.0.0
-
-A JSX tag such as `<Card />` counts as a reference to the `Card` binding. The reference counts as a use for `no-unused-vars` and can be reported by `no-undef` if `Card` is undefined.
-
-Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
-
-### `Program.range` covers the entire source
-Version boundary: Changed in 10.0.0
-
-The `Program` node's range now includes leading and trailing comments and whitespace.
-
-Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
-
-### Tokens and comments in `SourceCode#getText()`
-Version boundary: Added in 10.12.0
-
-Custom rules can pass a token or comment directly to `context.sourceCode.getText()`, for example `context.sourceCode.getText(comment)`.
-
-Source: <https://github.com/eslint/eslint/releases/tag/v10.12.0>
-
-### Rule fixer text must be a string
-Version boundary: Changed in 10.0.0
-
-All `RuleFixer` methods that take a `text` argument now assert that it is a string.
-
-Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
 ### Types for code-path analysis
 Version boundary: Added in 10.4.1
@@ -74,14 +81,14 @@ ESLint's TypeScript declarations include `CodePath` and `CodePathSegment` for ru
 
 Source: <https://github.com/eslint/eslint/releases?page=1>
 
-### Generator resumption in code-path analysis
-Version boundary: Changed in 10.2.1
+### Tokens and comments in `SourceCode#getText()`
+Version boundary: Added in 10.12.0
 
-Code-path analysis models paths that resume execution after a generator yields.
+Custom rules can pass a token or comment directly to `context.sourceCode.getText()`, for example `context.sourceCode.getText(comment)`.
 
-Source: <https://github.com/eslint/eslint/releases?page=1>
+Source: <https://github.com/eslint/eslint/releases/tag/v10.12.0>
 
-## Test rules and integrate lint results
+## Rule testing, formatting, and timing
 
 ### Assertion options for `RuleTester`
 Version boundary: Added in 10.0.0
@@ -130,6 +137,57 @@ The `TimePass` type and documentation allow `parse` to be absent.
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.11.0>
 
+## Core rule options and diagnostic locations
+
+### Explicit `radix` settings
+Version boundary: Deprecated in 10.0.0
+
+The `radix` rule deprecates the explicit option values `"always"` and `"as-needed"`.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Computed `Number.parseInt` and signed radixes
+Version boundary: Changed in 10.7.0
+
+`radix` checks computed calls such as `Number["parseInt"]("10")` and reports invalid signed numeric radixes such as `-2` in `parseInt("10", -2)`.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
+### TypeScript `this` parameters in `max-params`
+Version boundary: Added in 10.0.0
+
+Use `"max-params": ["error", { max: 2, countThis: "never" }]` to exclude any TypeScript `this` parameter when counting parameters. The new `countThis` option supersedes the deprecated `countVoidThis`.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Duplicate flags in `no-invalid-regexp` options
+Version boundary: Changed in 10.0.0
+
+The rule's array of extra allowed flags must contain unique entries.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Custom error classes in `preserve-caught-error`
+Version boundary: Added in 10.7.0
+
+Use `"preserve-caught-error": ["error", { errorClassNames: ["AppError"] }]` to have the rule check your custom error class when it verifies that a newly thrown error preserves the caught error.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
+### Constructor callbacks in `max-nested-callbacks`
+Version boundary: Added in 10.7.0
+
+The rule has an option that controls whether callbacks passed to constructors count toward the nesting limit.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
+### Relational checks and built-in calls in `no-constant-binary-expression`
+Version boundary: Changed in 10.6.0
+
+Use `"no-constant-binary-expression": ["error", { checkRelationalComparisons: true }]` to enable checks of relational comparisons. The rule also recognizes built-in `Symbol()` and `BigInt()` calls in its constant-expression analysis.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
 ### Diagnostic locations for core rules
 Version boundary: Changed in 10.5.0
 
@@ -144,7 +202,14 @@ Version boundary: Changed in 10.15.0
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-## Check identifiers, scope, and TypeScript
+## Scopes, identifiers, and bindings
+
+### JSX identifiers are scope references
+Version boundary: Changed in 10.0.0
+
+A JSX tag such as `<Card />` counts as a reference to the `Card` binding. The reference counts as a use for `no-unused-vars` and can be reported by `no-undef` if `Card` is undefined.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
 ### Default `globalThis` shadowing check
 Version boundary: Changed in 10.0.0
@@ -174,20 +239,6 @@ Version boundary: Changed in 10.16.0
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
 
-### Type assertions in `no-invalid-this`
-Version boundary: Changed in 10.15.0
-
-`no-invalid-this` accounts for TypeScript type assertions when checking uses of `this`.
-
-Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
-
-### Type assertions on callees in `no-invalid-this`
-Version boundary: Changed in 10.16.0
-
-`no-invalid-this` also handles TypeScript type assertions on the callee of a call expression.
-
-Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
-
 ### References inside IIFEs in `no-use-before-define`
 Version boundary: Changed in 10.13.0
 
@@ -202,7 +253,7 @@ Version boundary: Changed in 10.16.0
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
 
-## Check control flow and callbacks
+## Control flow and calls
 
 ### `Array.fromAsync` callback returns
 Version boundary: Changed in 10.0.0
@@ -211,12 +262,26 @@ Version boundary: Changed in 10.0.0
 
 Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-### Constructor callbacks in `max-nested-callbacks`
-Version boundary: Added in 10.7.0
+### Browser `self` in `no-implied-eval`
+Version boundary: Changed in 10.0.0
 
-The rule has an option that controls whether callbacks passed to constructors count toward the nesting limit.
+`no-implied-eval` now covers calls through `self`, such as `self.setTimeout("tick()", 0)`.
 
-Source: <https://github.com/eslint/eslint/releases?page=1>
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### `Temporal` in ES2026
+Version boundary: Added in 10.2.0
+
+`Temporal` is included in the ES2026 globals. `no-obj-calls` now reports calls such as `Temporal()`.
+
+Source: <https://github.com/eslint/eslint/releases?page=2>
+
+### `globalThis` in `no-obj-calls`
+Version boundary: Changed in 10.13.0
+
+`no-obj-calls` reports calls to the global `globalThis`, such as `globalThis()`.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.13.0>
 
 ### Sequence expressions in `for-direction`
 Version boundary: Changed in 10.4.0
@@ -239,56 +304,21 @@ Version boundary: Changed in 10.13.0
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.13.0>
 
-## Check calls and expressions
+### Type assertions in `no-invalid-this`
+Version boundary: Changed in 10.15.0
 
-### `Temporal` in ES2026
-Version boundary: Added in 10.2.0
+`no-invalid-this` accounts for TypeScript type assertions when checking uses of `this`.
 
-`Temporal` is included in the ES2026 globals. `no-obj-calls` now reports calls such as `Temporal()`.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-Source: <https://github.com/eslint/eslint/releases?page=2>
+### Type assertions on callees in `no-invalid-this`
+Version boundary: Changed in 10.16.0
 
-### `globalThis` in `no-obj-calls`
-Version boundary: Changed in 10.13.0
+`no-invalid-this` also handles TypeScript type assertions on the callee of a call expression.
 
-`no-obj-calls` reports calls to the global `globalThis`, such as `globalThis()`.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
 
-Source: <https://github.com/eslint/eslint/releases/tag/v10.13.0>
-
-### Browser `self` in `no-implied-eval`
-Version boundary: Changed in 10.0.0
-
-`no-implied-eval` now covers calls through `self`, such as `self.setTimeout("tick()", 0)`.
-
-Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
-
-### Computed `Number.parseInt` and signed radixes
-Version boundary: Changed in 10.7.0
-
-`radix` checks computed calls such as `Number["parseInt"]("10")` and reports invalid signed numeric radixes such as `-2` in `parseInt("10", -2)`.
-
-Source: <https://github.com/eslint/eslint/releases?page=1>
-
-### Duplicate flags in `no-invalid-regexp` options
-Version boundary: Changed in 10.0.0
-
-The rule's array of extra allowed flags must contain unique entries.
-
-Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
-
-### Relational checks and built-in calls in `no-constant-binary-expression`
-Version boundary: Changed in 10.6.0
-
-Use `"no-constant-binary-expression": ["error", { checkRelationalComparisons: true }]` to enable checks of relational comparisons. The rule also recognizes built-in `Symbol()` and `BigInt()` calls in its constant-expression analysis.
-
-Source: <https://github.com/eslint/eslint/releases?page=1>
-
-### Custom error classes in `preserve-caught-error`
-Version boundary: Added in 10.7.0
-
-Use `"preserve-caught-error": ["error", { errorClassNames: ["AppError"] }]` to have the rule check your custom error class when it verifies that a newly thrown error preserves the caught error.
-
-Source: <https://github.com/eslint/eslint/releases?page=1>
+## Objects and functions
 
 ### Global built-in exemptions in `new-cap`
 Version boundary: Changed in 10.11.0
@@ -303,8 +333,6 @@ Version boundary: Changed in 10.12.0
 `new-cap` applies its capitalization checks to Unicode letters outside the Basic Multilingual Plane, such as the lowercase Deseret letter in `new 𐐨()`.
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.12.0>
-
-## Check properties and function names
 
 ### Quoted constructor names in `object-shorthand`
 Version boundary: Changed in 10.11.0
@@ -363,7 +391,7 @@ Version boundary: Changed in 10.15.0
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-## Review fixes and suggestions
+## Autofixes and suggestions
 
 ### `no-var` autofix behavior
 Version boundary: Changed in 10.1.0
@@ -386,6 +414,20 @@ When `no-var` and `one-var` autofix together, ESLint avoids producing a redeclar
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.13.0>
 
+### Inline type imports in `no-useless-rename` autofixes
+Version boundary: Changed in 10.15.0
+
+When removing a redundant import alias such as `type Widget as Widget`, the autofix preserves the inline `type` modifier.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
+
+### Generic callbacks in `prefer-arrow-callback` autofixes
+Version boundary: Changed in 10.15.0
+
+The autofix preserves TypeScript type parameters when converting a generic function callback to an arrow function.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
+
 ### Suggestions in `no-compare-neg-zero`
 Version boundary: Added in 10.7.0
 
@@ -404,20 +446,6 @@ Source: <https://github.com/eslint/eslint/releases?page=1>
 Version boundary: Changed in 10.15.0
 
 `no-prototype-builtins` withholds its suggestion for reported calls on `super`, such as `super.hasOwnProperty(key)`.
-
-Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
-
-### Inline type imports in `no-useless-rename` autofixes
-Version boundary: Changed in 10.15.0
-
-When removing a redundant import alias such as `type Widget as Widget`, the autofix preserves the inline `type` modifier.
-
-Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
-
-### Generic callbacks in `prefer-arrow-callback` autofixes
-Version boundary: Changed in 10.15.0
-
-The autofix preserves TypeScript type parameters when converting a generic function callback to an arrow function.
 
 Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 

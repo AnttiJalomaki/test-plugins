@@ -1,6 +1,6 @@
 # Virtualization, Routing, and Hardware Platforms
 
-## Virtual machine hosts and guests
+## QEMU interfaces and host compatibility
 
 ### QEMU serial port indexing
 Version boundary: Changed in Ubuntu 24.10 with QEMU 9.0.2
@@ -8,6 +8,29 @@ Version boundary: Changed in Ubuntu 24.10 with QEMU 9.0.2
 In a sequence of `-serial` options, a leading `-serial none` now suppresses the first serial port and the next `-serial` configures the second port. Remove the leading `-serial none` from invocations that depended on it being ignored.
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Removed QEMU interfaces
+Version boundary: Removed in Ubuntu 25.04
+
+Use `virtio-scsi` for SCSI passthrough after the removal of the `virtio-blk` device's `scsi` property. The migration commands drop the block migration options `blk` and `inc` in QMP and `-b` and `-i` in the human monitor, while `multifd` can provide compression after removal of the `compress` migration capability. For 9p shares using the removed `proxy` backend and `virtfs-proxy-helper`, use the `local` backend or migrate to `virtio-fs`.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### QEMU machine types and 32-bit hosts
+Version boundary: Changed in Ubuntu 25.10 with QEMU 10.1.0
+
+QEMU removes x86 machine types through 2.5 (through Ubuntu 16.04) and s390x types through 4.1 (through Ubuntu 19.10), so guests on those types need a newer machine type before moving to 25.10. QEMU has disabled configuration of 64-bit guests on 32-bit hosts since 10.0.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### QEMU hosts and MicroBlaze emulation
+Version boundary: Changed in Ubuntu 26.10 with QEMU 11.0
+
+QEMU drops armhf and i386 host builds, removing the `qemu-system` and `qemu-user` packages on 32-bit hosts. Libvirt also drops its QEMU driver on 32-bit architectures. Replace `qemu-system-microblazeel` with `qemu-system-microblaze -M endianness=little`. Every `qemu-system-ARCH` now depends on `ipxe-qemu` and `seabios`.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Libvirt installation and guest administration
 
 ### libvirt package layout and nested installation
 Version boundary: Changed in Ubuntu 25.04 with libvirt 10.10.0
@@ -30,13 +53,6 @@ Libvirt can take internal snapshots of QEMU guests using UEFI if the guest's NVR
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### Removed QEMU interfaces
-Version boundary: Removed in Ubuntu 25.04
-
-Use `virtio-scsi` for SCSI passthrough after the removal of the `virtio-blk` device's `scsi` property. The migration commands drop the block migration options `blk` and `inc` in QMP and `-b` and `-i` in the human monitor, while `multifd` can provide compression after removal of the `compress` migration capability. For 9p shares using the removed `proxy` backend and `virtfs-proxy-helper`, use the `local` backend or migrate to `virtio-fs`.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
-
 ### libvirt default URI overrides
 Version boundary: Changed in Ubuntu 25.10
 
@@ -55,13 +71,6 @@ Libvirt supports TDX as a `<launchSecurity/>` type, NVMe disks, and multiple I/O
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### QEMU machine types and 32-bit hosts
-Version boundary: Changed in Ubuntu 25.10 with QEMU 10.1.0
-
-QEMU removes x86 machine types through 2.5 (through Ubuntu 16.04) and s390x types through 4.1 (through Ubuntu 19.10), so guests on those types need a newer machine type before moving to 25.10. QEMU has disabled configuration of 64-bit guests on 32-bit hosts since 10.0.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
 ### libvirt socket access
 Version boundary: Changed in Ubuntu 26.10 with libvirt 12.6.0
 
@@ -76,14 +85,16 @@ Libvirt encrypts new secrets, with a one-shot systemd service provisioning the e
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### QEMU hosts and MicroBlaze emulation
-Version boundary: Changed in Ubuntu 26.10 with QEMU 11.0
+## Nova Compute
 
-QEMU drops armhf and i386 host builds, removing the `qemu-system` and `qemu-user` packages on 32-bit hosts. Libvirt also drops its QEMU driver on 32-bit architectures. Replace `qemu-system-microblazeel` with `qemu-system-microblaze -M endianness=little`. Every `qemu-system-ARCH` now depends on `ipxe-qemu` and `seabios`.
+### Nova Compute on the release archive
+Version boundary: unversioned, documented as of 2025-10-09
 
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+At release, Nova Compute in Ubuntu 25.10 was non-functional due to a Python 3.13 incompatibility. The Ubuntu Cloud Archive was unaffected.
 
-## Virtual switching and routing
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+## Virtual networking and routing
 
 ### OVS and OVN TLS protocol settings
 Version boundary: Changed in Ubuntu 25.04 with OVS 3.5.0 and OVN 25.03.0
@@ -122,22 +133,6 @@ Ubuntu supports the RVA23 SpacemiT K3 Pico-ITX and CoM260 kit and the SiFive Big
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Raspberry Pi firmware and first boot
-
-### Raspberry Pi boot partition and firmware
-Version boundary: Changed in Ubuntu 25.10
-
-The new boot partition layout tests newly written boot assets before committing them as known good, and it requires Raspberry Pi 4 boot firmware dated 2022-11-25 or later. Run `sudo rpi-eeprom-update` to check the date, and if it is older, run `sudo rpi-eeprom-update -a` from Ubuntu 24.04 or later and reboot.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
-### Raspberry Pi Server first-boot Wi-Fi
-Version boundary: unversioned, documented as of 2026-12-20
-
-On the Server image, `wlan0` may fail to activate on the first boot, causing cloud-init tasks that require it to fail. You can run `sudo netplan apply` after boot to bring up the interface.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
 ## IBM Z key management
 
 ### IBM Z secure key administration
@@ -151,21 +146,5 @@ Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 Version boundary: Added in Ubuntu 26.10
 
 `zpckey` manages Ultravisor retrievable secrets through the local `zpc` provider, and `libzpc2` adds provider support. OpenCryptoki adds ML-DSA and ML-KEM on the Soft and EP11 tokens, and ML-DSA on the CCA token.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
-## WSL
-
-### WSL image downloads
-Version boundary: Changed in Ubuntu 25.04
-
-WSL images are now published at <https://cdimage.ubuntu.com/ubuntu-wsl/>.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
-
-### Ubuntu Pro for WSL on ARM64
-Version boundary: Added in Ubuntu 26.10
-
-The Ubuntu Pro for WSL app is published for ARM64 as well as AMD64.
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>

@@ -1,6 +1,6 @@
 # Package Builds and Native Code
 
-## Compilers and native APIs
+## C++ builds and native APIs
 
 ### Default C++ standard and retired C++11/14 settings
 Version boundary: Changed in R 4.6.0
@@ -37,7 +37,7 @@ Use `R_GetBindingType` to inspect a binding without forcing delayed or active bi
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## Binary repositories and package verification
+## Binary packages and tarballs
 
 ### Custom binary package types
 Version boundary: Added in R 4.6.0
@@ -71,7 +71,7 @@ Tar-based source and binary packages can carry a detached GnuPG signature of the
 
 Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## Checks and tags
+## Build and check tools
 
 ### Tarball filenames in `R CMD check`
 Version boundary: Changed in R 4.6.0

@@ -1,6 +1,6 @@
-# Angular templates and embedded styles
+# Angular templates and inline styles
 
-## Template syntax and attributes
+## Template expressions and attributes
 
 ### Angular template expressions
 Version boundary: Added in 3.6.0
@@ -27,6 +27,38 @@ Prettier formats assignment operators introduced in Angular 20.1, such as `??=`,
 
 Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
+### Angular spread elements
+Version boundary: Added in 3.8.0
+
+Prettier formats Angular 21.1 template expressions with spreads in array literals (`[...items]`), object literals (`{ ...base, ...extra }`), and function calls (`fn(...args)`).
+
+Source: <https://prettier.io/blog/2026/01/14/3.8.0>
+
+### Angular attributes with a single literal
+Version boundary: Changed in 3.8.0
+
+When an Angular attribute value consists of a single template or string literal, Prettier keeps the literal adjacent to the attribute’s quotes.
+
+Source: <https://prettier.io/blog/2026/01/14/3.8.0>
+
+### Comments in Angular opening tags
+Version boundary: Added in 3.9.0
+
+Prettier preserves `//` line comments and `/* ... */` block comments among attributes in Angular opening tags.
+
+```html
+<div
+  // Heading
+  id="title"
+  /* Styling */
+  class="heading"
+></div>
+```
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
+## Template blocks and control flow
+
 ### Angular consecutive switch cases
 Version boundary: Added in 3.8.0
 
@@ -40,20 +72,6 @@ Prettier formats Angular 21.1 `@switch` blocks where consecutive `@case` labels 
   }
 }
 ```
-
-Source: <https://prettier.io/blog/2026/01/14/3.8.0>
-
-### Angular spread elements
-Version boundary: Added in 3.8.0
-
-Prettier formats Angular 21.1 template expressions with spreads in array literals (`[...items]`), object literals (`{ ...base, ...extra }`), and function calls (`fn(...args)`).
-
-Source: <https://prettier.io/blog/2026/01/14/3.8.0>
-
-### Angular attributes with a single literal
-Version boundary: Changed in 3.8.0
-
-When an Angular attribute value consists of a single template or string literal, Prettier keeps the literal adjacent to the attribute’s quotes.
 
 Source: <https://prettier.io/blog/2026/01/14/3.8.0>
 
@@ -89,22 +107,6 @@ Prettier parses and formats named `@content` blocks in Angular templates.
 
 Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
-### Comments in Angular opening tags
-Version boundary: Added in 3.9.0
-
-Prettier preserves `//` line comments and `/* ... */` block comments among attributes in Angular opening tags.
-
-```html
-<div
-  // Heading
-  id="title"
-  /* Styling */
-  class="heading"
-></div>
-```
-
-Source: <https://prettier.io/blog/2026/06/27/3.9.0>
-
 ### Angular exhaustive checks with an expression
 Version boundary: Added in 3.9.5
 
@@ -118,7 +120,22 @@ Prettier preserves the expression in `@default never(state);` inside an Angular 
 
 Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-## Embedded styles and Markdown
+### Angular error boundaries
+Version boundary: Added in 3.9.7
+
+Prettier formats Angular `@boundary` blocks with an `@error` branch, including a local error binding.
+
+```html
+@boundary {
+  <complex-chart [data]="data" />
+} @error (let err) {
+  <p>{{ err.message }}</p>
+}
+```
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+## Inline styles
 
 ### Angular inline styles in a single template literal
 Version boundary: Added in 3.2.5
@@ -137,16 +154,3 @@ export class ExampleComponent {}
 ```
 
 Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
-
-### Angular code fences in Markdown
-Version boundary: Added in 3.8.0
-
-Use `angular-html` for Angular templates and `angular-ts` for TypeScript with inline Angular templates. Prettier formats the Angular syntax in both kinds of fences.
-
-````markdown
-```angular-html
-<p>Hello, {{ name }}!</p>
-```
-````
-
-Source: <https://prettier.io/blog/2026/01/14/3.8.0>

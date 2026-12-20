@@ -1,86 +1,13 @@
 # Unstable analysis, lints, and build controls
 
-## Compiler and build controls
+## Build analysis and timing reports
 
-### Restricting nightly Cargo features
-Version boundary: Added in 1.53.0
+### Package IDs in unit graphs
+Version boundary: Changed in 1.88.0
 
-Nightly Cargo accepts `-Zallow-features` to restrict which unstable features a command can use.
-
-```sh
-cargo +nightly -Zallow-features=build-std build
-```
+The unstable unit graph output now uses Package ID Specification syntax for package IDs.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Metadata in separate `.rmeta` files
-Version boundary: Added in 1.89.0
-
-Run `cargo +nightly -Zno-embed-metadata build` to pass `-Zembed-metadata=no` to the compiler. The compiler then stores metadata only in `.rmeta` files and omits it from `rlib` and `dylib` artifacts.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Mostly-unused hint in build profiles
-Version boundary: Added in 1.89.0
-
-Cargo exposes the compiler's `-Zhint-mostly-unused` flag as an unstable build profile option.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Compile-time dependencies in `cargo build`
-Version boundary: Added in 1.89.0
-
-`cargo build` accepts the permanently unstable `--compile-time-deps` option.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Path remapping with `trim-paths`
-Version boundary: Changed in 1.89.0
-
-With unstable `trim-paths` enabled, Cargo remaps all paths to `build.build-dir`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Configuring code generation backends
-Version boundary: Changed in 1.89.0
-
-Cargo's unstable codegen backend configuration now allows arbitrary backends.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Mostly-unused hint in package manifests
-Version boundary: Added in 1.90.0
-
-The unstable `-Zprofile-hint-mostly-unused` feature lets a package declare the `mostly-unused` hint in the `[hints]` table of its `Cargo.toml`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Immediate-abort panic strategy
-Version boundary: Added in 1.92.0
-
-With the unstable `immediate-abort` feature, Cargo accepts `panic = "immediate-abort"` in build profiles such as `[profile.release]`.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Artifact dependencies on build-time units
-Version boundary: Changed in 1.93.0
-
-With unstable `-Zbindeps`, Cargo stops propagating artifact dependencies to procedural macros or build dependencies.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Compiler diagnostics in Cargo's JSON output
-Version boundary: unversioned, documented as of 2026-12-20
-
-`--message-format` accepts multiple occurrences and comma-separated values. For JSON messages, `json-diagnostic-short` selects short compiler diagnostics and `json-diagnostic-rendered-ansi` includes ANSI formatting in the rendered diagnostics.
-
-```sh
-cargo build --message-format=json,json-diagnostic-rendered-ansi
-```
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-## Timing reports and build analysis
 
 ### Timings for individual compilation sections
 Version boundary: Added in 1.91.0
@@ -93,6 +20,13 @@ Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 Version boundary: Added in 1.91.0
 
 The unstable `-Zbuild-analysis` flag records build timings and rebuild reasons across Cargo runs. New commands let you query past builds.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Build plan removal
+Version boundary: Removed in 1.93.0
+
+Cargo removed the unstable `build-plan` feature entirely.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -131,30 +65,62 @@ With unstable `-Zbuild-analysis`, the `BuildStarted` message now includes a `com
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## SBOM output
+### Build run ID in JSON output
+Version boundary: unversioned, documented as of 2026-12-21
 
-### SBOM precursor files
-Version boundary: Added in 1.87.0
-
-With the unstable `-Zsbom` flag, `build.sbom = true` generates an SBOM precursor file alongside each compiled artifact. Run `cargo +nightly -Zsbom --config build.sbom=true build`.
+With unstable `-Zbuild-analysis`, Cargo emits a `build-started` JSON message containing `run_id`.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Package IDs in SBOM precursor files
-Version boundary: unversioned, documented as of 2025-09-18
+## Nightly feature and profile controls
 
-The package IDs emitted by unstable `-Zsbom` are fully qualified package ID specifications.
+### Restricting nightly Cargo features
+Version boundary: Added in 1.53.0
+
+Nightly Cargo accepts `-Zallow-features` to restrict which unstable features a command can use.
+
+```sh
+cargo +nightly -Zallow-features=build-std build
+```
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Empty SBOM path lists
-Version boundary: Changed in 1.94.0
+### Mostly-unused hint in build profiles
+Version boundary: Added in 1.89.0
 
-With unstable `-Zsbom`, Cargo leaves `CARGO_SBOM_PATH` unset when the path list is empty.
+Cargo exposes the compiler's `-Zhint-mostly-unused` flag as an unstable build profile option.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Cargo lints
+### Mostly-unused hint in package manifests
+Version boundary: Added in 1.90.0
+
+The unstable `-Zprofile-hint-mostly-unused` feature lets a package declare the `mostly-unused` hint in the `[hints]` table of its `Cargo.toml`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Configuring code generation backends
+Version boundary: Changed in 1.89.0
+
+Cargo's unstable codegen backend configuration now allows arbitrary backends.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Immediate-abort panic strategy
+Version boundary: Added in 1.92.0
+
+With the unstable `immediate-abort` feature, Cargo accepts `panic = "immediate-abort"` in build profiles such as `[profile.release]`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### MSRV-aware compiler diagnostics
+Version boundary: unversioned, documented as of 2026-12-21
+
+Run `cargo +nightly -Zhint-msrv check` to pass the package’s `rust-version` to rustc as an MSRV hint for diagnostics.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Cargo lint configuration and availability
 
 ### Lint for global use of `hint-mostly-unused`
 Version boundary: Added in 1.92.0
@@ -191,6 +157,29 @@ With unstable `-Zcargo-lints`, Cargo skips lints that are enabled by default whe
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
+### Explicit Cargo lint levels
+Version boundary: Changed in 1.97.0
+
+With unstable `-Zcargo-lints`, explicitly configured lint levels take precedence over default levels.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Hyphenated lint names in manifests
+Version boundary: unversioned, documented as of 2026-12-21
+
+Cargo now warns about hyphenated names in `[lints]`. In `[lints.rust]`, for example, use `unexpected_cfgs` in place of `unexpected-cfgs`. A future edition will reject the hyphenated spelling.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Changes to unstable Cargo lints and groups
+Version boundary: unversioned, documented as of 2026-12-21
+
+With unstable `-Zcargo-lints`, use `manual_readme` in place of `redundant_readme`. Cargo removed `new_implicit_minimum_version_req` and the `complexity`, `perf`, and `nursery` groups. The `blanket_hint_mostly_unused` lint now requires `-Zprofile-hint-mostly-unused`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Unused dependency diagnostics
+
 ### Implicit standard-library dependencies and unused-crate warnings
 Version boundary: Changed in 1.96.0
 
@@ -202,13 +191,6 @@ Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 Version boundary: Added in 1.96.0
 
 Unstable `-Zcargo-lints` adds the `unused_dependencies` lint for unused dependencies declared in the manifest.
-
-Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
-
-### Explicit Cargo lint levels
-Version boundary: Changed in 1.97.0
-
-With unstable `-Zcargo-lints`, explicitly configured lint levels take precedence over default levels.
 
 Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
@@ -253,3 +235,10 @@ warnings = "deny"
 ```
 
 Source: <https://doc.rust-lang.org/cargo/reference/config.html#buildwarnings>
+
+### Cargo lints during installation and under `build.warnings`
+Version boundary: unversioned, documented as of 2026-12-21
+
+With unstable `-Zcargo-lints`, `cargo install` runs Cargo lints as well as rustc lints. The `build.warnings` policy now also applies to Cargo lints.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

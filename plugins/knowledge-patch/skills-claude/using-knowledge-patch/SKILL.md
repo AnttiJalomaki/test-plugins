@@ -15,7 +15,7 @@ The table summarizes selected updates. The patch body and references give the de
 | Caddy | After 2.8.x through 2.11.2 | `../../patches-claude/caddy-knowledge-patch/SKILL.md` |
 | Cargo | After 1.84.x through 1.97.0 | `../../patches-claude/cargo-knowledge-patch/SKILL.md` |
 | Debian | After 12 through 13.6 | `../../patches-claude/debian-knowledge-patch/SKILL.md` |
-| Dioxus | After 0.4.x through 0.8.0-alpha.1 | `../../patches-claude/dioxus-knowledge-patch/SKILL.md` |
+| Dioxus | After 0.4.x through 0.8.0-alpha.4 | `../../patches-claude/dioxus-knowledge-patch/SKILL.md` |
 | Docker | After 24.x through 29.7.0 | `../../patches-claude/docker-knowledge-patch/SKILL.md` |
 | Drizzle ORM | After 0.30.x through 0.45.2 | `../../patches-claude/drizzle-knowledge-patch/SKILL.md` |
 | ESLint | After 9.x through 10.8.1 | `../../patches-claude/eslint-knowledge-patch/SKILL.md` |
@@ -48,7 +48,7 @@ The table summarizes selected updates. The patch body and references give the de
 | systemd | After 255 through 261.2 | `../../patches-claude/systemd-knowledge-patch/SKILL.md` |
 | Tailwind CSS | After 3.x through 4.3.3 | `../../patches-claude/tailwind-knowledge-patch/SKILL.md` |
 | Tokio | After 1.39.x through 1.53.1 | `../../patches-claude/tokio-knowledge-patch/SKILL.md` |
-| Turborepo | After 2.3.x through 2.10.12 | `../../patches-claude/turborepo-knowledge-patch/SKILL.md` |
+| Turborepo | After 2.3.x through 2.11.15 | `../../patches-claude/turborepo-knowledge-patch/SKILL.md` |
 | TypeScript | After 5.8 through 7.0.0 | `../../patches-claude/typescript-knowledge-patch/SKILL.md` |
 | Ubuntu | After 24.04 through 26.04 | `../../patches-claude/ubuntu-knowledge-patch/SKILL.md` |
 | Valkey | After 8.0.2 through 9.1.0 | `../../patches-claude/valkey-knowledge-patch/SKILL.md` |

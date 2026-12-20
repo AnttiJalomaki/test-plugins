@@ -1,6 +1,6 @@
 # Activity and Effect Events
 
-## Activity and hydration
+## Hidden Activities
 
 ### Activity pre-renders hidden content
 Version boundary: Added in 19.2
@@ -37,7 +37,7 @@ Server Components can render `<Activity>`.
 
 Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-## Effects, transitions, and use
+## Effect Events and Strict Mode
 
 ### Effect Event scope and identity
 Version boundary: unversioned, documented as of 2025-10-01
@@ -50,19 +50,5 @@ Source: <https://react.dev/reference/react/useEffectEvent>
 Version boundary: Changed in 19.3.0
 
 In development, Strict Mode invokes Effects twice during hydration and after Fast Refresh. It no longer invokes Effects on children just because they moved.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-### Independent transitions
-Version boundary: Changed in 19.3.0
-
-React renders transitions independently, so a slow transition no longer blocks unrelated transitions from rendering.
-
-Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
-
-### Development warning for conditional `use()`
-Version boundary: Added in 19.3.0
-
-React warns in development when a component appears to have been unblocked because it called `use()` conditionally.
 
 Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>

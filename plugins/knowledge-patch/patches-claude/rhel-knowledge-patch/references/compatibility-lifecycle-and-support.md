@@ -1,6 +1,6 @@
 # Compatibility, Lifecycle, and Support
 
-## RHEL release dates and kernel builds
+## General availability and kernel builds
 
 ### RHEL 10 kernel builds at general availability
 Version boundary: Changed in 10.1
@@ -16,6 +16,13 @@ RHEL 10.2 became generally available on 2026-05-19 with kernel `6.12.0-211.7.1.e
 
 Source: <https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates>
 
+### RHEL 10.3 kernel and erratum at general availability
+Version boundary: Changed in 10.3
+
+RHEL 10.3 became generally available on 2026-11-10 with kernel `6.12.0-264.9.1.el10_3`. The `redhat-release` erratum `RHBA-2026:97036` is dated the same day.
+
+Source: <https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates>
+
 ### RHEL 9.8 kernel and erratum at general availability
 Version boundary: Changed in 9.8
 
@@ -23,14 +30,14 @@ RHEL 9.8 became generally available on 2026-05-19 with kernel `5.14.0-687.5.1.el
 
 Source: <https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates>
 
-## Satellite channel cloning and Extended Update Support
+### RHEL 9.9 kernel and erratum at general availability
+Version boundary: Changed in 9.9
 
-### Errata dates for Satellite channel cloning
-Version boundary: unversioned, documented as of 2026-12-20
-
-The `redhat-release` errata date can help when cloning a minor-version channel with `spacewalk-clone-by-date` or the Satellite web UI to include all errata before the next minor release. The RHEL 10.1 `redhat-release` erratum (`RHBA-2025:19954`) is dated 2025-11-10, and the general availability date is 2025-11-11.
+RHEL 9.9 became generally available on 2026-11-10 with kernel `5.14.0-741.14.1.el9_9`. The `redhat-release` erratum `RHBA-2026:97422` is dated the same day.
 
 Source: <https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates>
+
+## Extended Update Support and Satellite
 
 ### EUS repository release selection
 Version boundary: unversioned, documented as of 2026-05-20
@@ -39,6 +46,9 @@ For Extended Update Support, pin DNF's `releasever` by putting the required mino
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Related tasks
+### Errata dates for Satellite channel cloning
+Version boundary: unversioned, documented as of 2026-12-20
 
-- [In-place upgrades and prerequisites](installation-and-image-mode.md#in-place-upgrades-and-prerequisites)
+The `redhat-release` errata date can help when cloning a minor-version channel with `spacewalk-clone-by-date` or the Satellite web UI to include all errata before the next minor release. The RHEL 10.1 `redhat-release` erratum (`RHBA-2025:19954`) is dated 2025-11-10, and the general availability date is 2025-11-11.
+
+Source: <https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates>

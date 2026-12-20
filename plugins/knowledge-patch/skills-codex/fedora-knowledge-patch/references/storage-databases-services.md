@@ -1,6 +1,6 @@
 # Storage, Databases, and Network Services
 
-## Volumes, snapshots, and encryption
+## File browsing, filesystems, and storage pools
 
 ### Device Mapper VDO
 Version boundary: Added in Fedora 41
@@ -23,7 +23,14 @@ Stratis 3.8 allows up to 15 encryption bindings per pool, including multiple key
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#Stratis-3.8>
 
-## Database upgrades
+### Cockpit Files replaces Navigator
+Version boundary: Changed in Fedora 42
+
+`cockpit-files` replaces `cockpit-navigator` and appears as **Tools → File browser**. The replacement still lacks support for creating symlinks.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#cockpit-navigator-replaced>
+
+## Database streams and migrations
 
 ### Redis-to-Valkey migration
 Version boundary: Changed in Fedora 41
@@ -81,14 +88,7 @@ Starting with `389-ds-base` 3.1.3, the directory server requires LMDB for active
 
 Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#389_Directory_Server_-_read-only_BDB_support>
 
-## System and network services
-
-### Cockpit Files replaces Navigator
-Version boundary: Changed in Fedora 42
-
-`cockpit-files` replaces `cockpit-navigator` and appears as **Tools → File browser**. The replacement still lacks support for creating symlinks.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#cockpit-navigator-replaced>
+## Network service configuration and tools
 
 ### Traffic Server configuration migration
 Version boundary: Changed in Fedora 42

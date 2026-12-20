@@ -1,6 +1,6 @@
 # Security and Compliance
 
-## FIPS activation and providers
+## FIPS and cryptographic policies
 
 ### FIPS activation and detection
 Version boundary: Removed in 10.0
@@ -26,8 +26,6 @@ dnf swap openssl-fips-provider fips-provider-next
 ```
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-## Post-quantum cryptographic policies
 
 ### Post-quantum cryptographic policy preview
 Version boundary: Added in 10.0
@@ -56,7 +54,25 @@ The `FUTURE` system-wide cryptographic policy now allows only hybrid ML-KEM key 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Certificates, keys, and PKCS #11
+### Migration of OpenSSL post-quantum private keys
+Version boundary: Changed in 10.1
+
+OpenSSL 3.5 provides native ML-KEM and ML-DSA and uses standard private-key formats. Convert keys generated in the old `oqsprovider` format before using them with the updated implementation.
+
+```sh
+openssl pkcs8 -in old-private-key.pem -nocrypt -topk8 -out standard-private-key.pem
+```
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### NSS password changes with ML-DSA keys
+Version boundary: Changed in 10.0
+
+With the `RHBA-2026:3809` update, changing the NSS database password preserves the ML-DSA seed. Seeds lost before the update cannot be recovered.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+## Certificate bundles and PKCS #11
 
 ### CA bundle path for direct consumers
 Version boundary: Changed in 10.0
@@ -86,25 +102,7 @@ Install `p11-kit-client` to get the remote PKCS #11 module `p11-kit-client.so`, 
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Migration of OpenSSL post-quantum private keys
-Version boundary: Changed in 10.1
-
-OpenSSL 3.5 provides native ML-KEM and ML-DSA and uses standard private-key formats. Convert keys generated in the old `oqsprovider` format before using them with the updated implementation.
-
-```sh
-openssl pkcs8 -in old-private-key.pem -nocrypt -topk8 -out standard-private-key.pem
-```
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
-
-### NSS password changes with ML-DSA keys
-Version boundary: Changed in 10.0
-
-With the `RHBA-2026:3809` update, changing the NSS database password preserves the ML-DSA seed. Seeds lost before the update cannot be recovered.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
-
-## SSH authentication and configuration
+## OpenSSH authentication and key exchange
 
 ### Kerberos authentication indicators in sshd
 Version boundary: Added in 10.1
@@ -113,12 +111,12 @@ Use `GSSAPIIndicators` in an `sshd_config` `Match` block to evaluate Kerberos ti
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### SSH configuration variable in the sshd system role
-Version boundary: Deprecated in 10.1
+### Canonical usernames in sshd match rules
+Version boundary: Added in 10.2
 
-Use `sshd_config` to pass OpenSSH configuration to the role. The old `sshd` variable is deprecated and might be removed in a future major release.
+Enable `CanonicalMatchUser` in `sshd_config` to match `Match User` conditions against the username resolved through the account database. The `sshd` system role exposes `sshd_CanonicalMatchUser` for this setting.
 
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
 ### Hybrid ML-KEM for SSH
 Version boundary: Changed in 10.2
@@ -127,14 +125,7 @@ All predefined crypto policies enable `mlkem768nistp256-sha256`, `mlkem1024nistp
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Canonical usernames in sshd match rules
-Version boundary: Added in 10.2
-
-Enable `CanonicalMatchUser` in `sshd_config` to match `Match User` conditions against the username resolved through the account database. The `sshd` system role exposes `sshd_CanonicalMatchUser` for this setting.
-
-Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
-
-## SELinux policy and relabeling
+## SELinux and Audit
 
 ### SELinux file contexts for custom policy
 Version boundary: Changed in 10.0
@@ -157,8 +148,6 @@ Version boundary: Added in 10.2
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Audit, application trust, and compliance
-
 ### Audit filtering before forwarding
 Version boundary: Added in 10.0
 
@@ -166,10 +155,19 @@ The `audisp-filter` plugin uses `ausearch` expressions to allowlist or blocklist
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
+## Application trust and vulnerability data
+
 ### fapolicyd trust database and ignored mounts
 Version boundary: Added in 10.2
 
 Set `db_max_size = auto` in the daemon configuration for automatic trust database sizing. Use `fapolicyd-cli --check-ignore_mounts --verbose` to check the ignored-mount configuration.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### PPD allowlist for foomatic-rip
+Version boundary: Changed in 10.2
+
+The filter now rejects PPD values absent from the approved hash list. For new installations, scan PPD files with `foomatic-hash` and place approved hashes in `/etc/foomatic/hashes.d/`. For existing installations, review the automatically allowed values in `/var/tmp/foomatic.*`.
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
@@ -180,7 +178,7 @@ The RHEL 10 CVE OVALv2 feed is unavailable. CSAF and VEX files replace the feed,
 
 Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-## Attestation and disk unlocking
+## Encrypted volume unlocking
 
 ### Clevis unlocking through Trustee attestation
 Version boundary: Added in 10.2

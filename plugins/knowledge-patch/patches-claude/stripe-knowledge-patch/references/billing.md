@@ -1,16 +1,6 @@
 # Billing, Invoicing, and Subscriptions
 
-- [Node SDK billing and subscription changes](node-sdk.md#billing-and-subscriptions)
-- [Python SDK billing and invoice item changes](python-sdk.md#billing-and-invoice-items)
-
-## Usage-based billing and credits
-
-### Legacy usage-based billing
-Version boundary: Removed in 2025-03-31.basil
-
-Basil removes the legacy usage-based billing API.
-
-Source: <https://docs.stripe.com/changelog/basil>
+## Usage metering and billing credits
 
 ### Usage-based billing alerts
 Version boundary: Added in 2024-09-30.acacia
@@ -75,51 +65,6 @@ Creating a grant fails if the customer already has 100 unused grants. An unvoide
 
 Source: <https://stripe.com/docs/billing/subscriptions/usage-based/billing-credits>
 
-## Billing modes and prorations
-
-### Billing mode defaults
-Version boundary: Changed in 2025-09-30.clover
-
-The default for new API-created subscriptions is `flexible` starting with `2025-09-30.clover` and `classic` on earlier API versions. The Dashboard’s **Settings → Billing → Subscriptions and emails → Default billing mode** controls new Dashboard-created subscriptions, including subscriptions from Dashboard-generated Payment Links and Pricing Tables.
-
-Source: <https://stripe.com/docs/billing/subscriptions/billing-mode>
-
-### Flexible billing migration
-Version boundary: Added in 2025-06-30.basil
-
-With `2025-06-30.basil` or later, use the subscription migrate API for the one-way move to flexible mode, which applies only to new activity and leaves existing resources, including pending proration invoice items, as calculated (the Dashboard can migrate subscriptions regardless of API version). Flexible billing bases credit prorations on the original debited amount, prices usage at the rate in effect when reported, and never resets the billing cycle anchor automatically.
-
-Source: <https://stripe.com/docs/billing/subscriptions/billing-mode>
-
-### Billing mode on scheduled subscriptions
-Version boundary: unversioned, documented as of 2026-12-20
-
-Use the subscription migrate API for a subscription with an active schedule, since the API updates the schedule’s `billing_mode` automatically and the Dashboard can’t migrate it. An unstarted schedule with no active subscription must be canceled and recreated with `billing_mode` set to `flexible`, and a schedule created with `from_subscription` inherits the subscription’s mode and rejects an explicit `billing_mode`.
-
-Source: <https://stripe.com/docs/billing/subscriptions/billing-mode>
-
-### Proration discount itemization
-Version boundary: Added in 2025-09-30.clover
-
-Proration discount amounts can be itemized.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
-### Proration discount display on flexible subscriptions
-Version boundary: unversioned, documented as of 2026-12-20
-
-On creation or migration, set `billing_mode[flexible][proration_discounts]=itemized` to show gross proration amounts with separate discount amounts, or use `included` for net prorations with zero monetary discount amounts. Itemized display requires API version `2025-06-30.basil` or later.
-
-```bash
-curl https://api.stripe.com/v1/subscriptions -u "$STRIPE_SECRET_KEY:" \
-  -H 'Stripe-Version: 2025-06-30.basil' \
-  -d "customer=$CUSTOMER_ID" -d "items[0][price]=$PRICE_ID" \
-  -d 'billing_mode[type]=flexible' \
-  -d 'billing_mode[flexible][proration_discounts]=itemized'
-```
-
-Source: <https://stripe.com/docs/billing/subscriptions/billing-mode>
-
 ## Subscriptions, schedules, and trials
 
 ### Subscription schedule iterations
@@ -143,13 +88,6 @@ When deleting a subscription item, you can control the payment behavior.
 
 Source: <https://docs.stripe.com/changelog/clover>
 
-### Item discounts on pending subscription updates
-Version boundary: Added in 2026-07-29.dahlia
-
-Pending subscription updates preserve item-level discounts.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
 ### Trials on subscription schedule phases
 Version boundary: Added in 2026-07-29.dahlia
 
@@ -171,20 +109,6 @@ In the July Dahlia public preview, you can retrieve a Trial Offer by ID or list 
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-### Subscription prebilling
-Version boundary: Added in 2026-05-27.dahlia
-
-You can specify a billing schedule when creating, updating, or previewing a subscription to collect payment for future billing periods before they begin.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Subscription item prebilling data
-Version boundary: unversioned, documented as of 2026-07-29
-
-In the May Dahlia public preview, `billed_until` on subscription items is includable and omitted by default.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
 ### Pausing an active subscription
 Version boundary: unversioned, documented as of 2026-07-29
 
@@ -199,14 +123,66 @@ In the June Dahlia public preview, you can preview the effects of pausing a subs
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-### Test Clock advancement
-Version boundary: Changed in 2024-09-30.acacia
+### Subscription prebilling
+Version boundary: Added in 2026-05-27.dahlia
 
-Test Clock objects have required `status_details`. An advancing clock exposes `target_frozen_time`.
+You can specify a billing schedule when creating, updating, or previewing a subscription to collect payment for future billing periods before they begin.
 
-Source: <https://docs.stripe.com/changelog/acacia>
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-## Discounts and promotion codes
+### Subscription item prebilling data
+Version boundary: unversioned, documented as of 2026-07-29
+
+In the May Dahlia public preview, `billed_until` on subscription items is includable and omitted by default.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Pending invoice item intervals in Checkout
+Version boundary: Added in 2026-03-25.dahlia
+
+When creating a subscription through Checkout, you can configure the billing interval for pending invoice items on the Checkout Session.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+## Flexible billing and prorations
+
+### Proration discount itemization
+Version boundary: Added in 2025-09-30.clover
+
+Proration discount amounts can be itemized.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Billing mode on scheduled subscriptions
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use the subscription migrate API for a subscription with an active schedule, since the API updates the schedule’s `billing_mode` automatically and the Dashboard can’t migrate it. An unstarted schedule with no active subscription must be canceled and recreated with `billing_mode` set to `flexible`, and a schedule created with `from_subscription` inherits the subscription’s mode and rejects an explicit `billing_mode`.
+
+Source: <https://stripe.com/docs/billing/subscriptions/billing-mode>
+
+### Proration discount display on flexible subscriptions
+Version boundary: unversioned, documented as of 2026-12-20
+
+On creation or migration, set `billing_mode[flexible][proration_discounts]=itemized` to show gross proration amounts with separate discount amounts, or use `included` for net prorations with zero monetary discount amounts. Itemized display requires API version `2025-06-30.basil` or later.
+
+```bash
+curl https://api.stripe.com/v1/subscriptions -u "$STRIPE_SECRET_KEY:" \
+  -H 'Stripe-Version: 2025-06-30.basil' \
+  -d "customer=$CUSTOMER_ID" -d "items[0][price]=$PRICE_ID" \
+  -d 'billing_mode[type]=flexible' \
+  -d 'billing_mode[flexible][proration_discounts]=itemized'
+```
+
+Source: <https://stripe.com/docs/billing/subscriptions/billing-mode>
+
+### Flexible billing item limit
+Version boundary: Changed in 2026-08-26.dahlia
+
+The item limit for subscriptions and subscription schedules in flexible billing mode increases from 20 to 100.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+## Coupons and discounts
 
 ### Coupon duration
 Version boundary: Removed in 2025-03-31.basil
@@ -214,13 +190,6 @@ Version boundary: Removed in 2025-03-31.basil
 Basil removes support for discount coupons without a specified end time.
 
 Source: <https://docs.stripe.com/changelog/basil>
-
-### Forever duration for amount-off coupons
-Version boundary: Added in 2026-01-28.clover
-
-Amount-off coupons can again use `duration=forever`.
-
-Source: <https://docs.stripe.com/changelog/clover>
 
 ### Promotion Code coupon references
 Version boundary: Changed in 2025-09-30.clover
@@ -236,6 +205,20 @@ The Discount object replaces its `coupon` property with `source`.
 
 Source: <https://docs.stripe.com/changelog/clover>
 
+### Forever duration for amount-off coupons
+Version boundary: Added in 2026-01-28.clover
+
+Amount-off coupons can again use `duration=forever`.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Item discounts on pending subscription updates
+Version boundary: Added in 2026-07-29.dahlia
+
+Pending subscription updates preserve item-level discounts.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
 ### Discount eligibility for add-on invoice items
 Version boundary: Added in 2026-05-27.dahlia
 
@@ -243,7 +226,7 @@ The Subscriptions and Preview Invoice APIs let you set discount eligibility on i
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
-## Invoices, quotes, and the Billing Portal
+## Invoicing and invoice payments
 
 ### Invoice Rendering Templates
 Version boundary: Added in 2024-09-30.acacia
@@ -266,27 +249,6 @@ Manual tax amounts on invoices have fields for jurisdiction level and taxability
 
 Source: <https://docs.stripe.com/changelog/basil>
 
-### Klarna on the Hosted Invoice Page
-Version boundary: Added in 2025-03-31.basil
-
-Customers can use Klarna to pay through the Hosted Invoice Page.
-
-Source: <https://docs.stripe.com/changelog/basil>
-
-### Saved payment methods on the Hosted Invoice Page
-Version boundary: Added in 2025-03-31.basil
-
-The Hosted Invoice Page supports configuring saved payment methods for one-time payments.
-
-Source: <https://docs.stripe.com/changelog/basil>
-
-### Billing Portal subscription updates
-Version boundary: Changed in 2024-09-30.acacia
-
-Product and price changes are optional in Billing Portal subscription updates.
-
-Source: <https://docs.stripe.com/changelog/acacia>
-
 ### Webhook events for invoice payments outside Stripe
 Version boundary: Added in 2025-10-29.clover
 
@@ -308,19 +270,26 @@ You can expand invoice pricing details in the same API request.
 
 Source: <https://docs.stripe.com/changelog/clover>
 
-### Customer Portal billing cycle anchor
-Version boundary: Added in 2025-12-15.clover
-
-You can configure the billing cycle anchor that applies when a customer updates their subscription from the Customer Portal.
-
-Source: <https://docs.stripe.com/changelog/clover>
-
 ### Reopening an invoice by detaching a payment
 Version boundary: Added in 2026-01-28.preview
 
 In public preview, detaching a PaymentIntent from a paid invoice lets you reopen the invoice.
 
 Source: <https://docs.stripe.com/changelog/clover>
+
+### Decimal invoice item quantities
+Version boundary: Added in 2026-03-25.dahlia
+
+Creating or updating Invoice Items and Invoice Line Items supports decimal quantities with up to 12 decimal places of precision.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Subscription invoice descriptions, footers, and custom fields
+Version boundary: Added in 2026-06-24.dahlia
+
+The Subscriptions API can set the description, footer, and custom fields for every invoice generated by that subscription.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
 
 ### Subscription metadata in invoice previews
 Version boundary: Added in 2026-07-29.dahlia
@@ -336,24 +305,33 @@ The Subscription Schedules and Quotes APIs can set invoice descriptions, footers
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
+## Payment methods for invoices and subscriptions
+
+### Klarna on the Hosted Invoice Page
+Version boundary: Added in 2025-03-31.basil
+
+Customers can use Klarna to pay through the Hosted Invoice Page.
+
+Source: <https://docs.stripe.com/changelog/basil>
+
+### Saved payment methods on the Hosted Invoice Page
+Version boundary: Added in 2025-03-31.basil
+
+The Hosted Invoice Page supports configuring saved payment methods for one-time payments.
+
+Source: <https://docs.stripe.com/changelog/basil>
+
+### Recurring Pix payments
+Version boundary: Added in 2026-04-22.dahlia
+
+Subscriptions can use Pix for recurring payments from customers in Brazil.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
 ### Alipay for invoices sent for collection
 Version boundary: Added in 2026-07-29.dahlia
 
 Alipay is supported for invoices and subscriptions that send invoices for collection.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Subscription invoice descriptions, footers, and custom fields
-Version boundary: Added in 2026-06-24.dahlia
-
-The Subscriptions API can set the description, footer, and custom fields for every invoice generated by that subscription.
-
-Source: <https://docs.stripe.com/changelog/dahlia>
-
-### Decimal invoice item quantities
-Version boundary: Added in 2026-03-25.dahlia
-
-Creating or updating Invoice Items and Invoice Line Items supports decimal quantities with up to 12 decimal places of precision.
 
 Source: <https://docs.stripe.com/changelog/dahlia>
 
@@ -363,3 +341,49 @@ Version boundary: Added in Node v22.4.0 and Python v15.4.0
 `payment_settings.payment_method_types` on invoices and subscriptions supports `mb_way` in create and update parameters and on returned objects.
 
 Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
+
+### MB WAY on the Hosted Invoice Page
+Version boundary: Added in 2026-07-29.dahlia
+
+Customers can select MB WAY when paying an invoice on the Hosted Invoice Page.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Billie for invoices sent for collection
+Version boundary: Added in 2026-08-26.dahlia
+
+Invoices and subscriptions using `send_invoice` can accept Billie payments, including on the Hosted Invoice Page.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+## Billing Portal and customer entitlements
+
+### Billing Portal subscription updates
+Version boundary: Changed in 2024-09-30.acacia
+
+Product and price changes are optional in Billing Portal subscription updates.
+
+Source: <https://docs.stripe.com/changelog/acacia>
+
+### Customer Portal billing cycle anchor
+Version boundary: Added in 2025-12-15.clover
+
+You can configure the billing cycle anchor that applies when a customer updates their subscription from the Customer Portal.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Customer entitlements and Billing Portal access
+Version boundary: Added in 2026-08-26.dahlia
+
+Customer Sessions can provide access to the customer's active entitlements and the hosted Billing Portal. Billing Portal Sessions can also deep-link customers directly to the flow for updating their billing information.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+## Test clocks
+
+### Test Clock advancement
+Version boundary: Changed in 2024-09-30.acacia
+
+Test Clock objects have required `status_details`. An advancing clock exposes `target_frozen_time`.
+
+Source: <https://docs.stripe.com/changelog/acacia>

@@ -1,11 +1,25 @@
 # CLI, Builds, and Utilities
 
-## Opening databases and running scripts
+## Opening databases and running commands
 
 ### Existing database files in the CLI
 Version boundary: Added in 3.51.0
 
 Use `--ifexists` to require an existing database file when starting the CLI or opening a database from it. For example, run `sqlite3 --ifexists app.db` or enter `.open --ifexists app.db`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### CLI `.www` command
+Version boundary: Added in 3.47.0
+
+The SQLite CLI includes the `.www` dot-command.
+
+Source: <https://www.sqlite.org/releaselog/3_47_0.html>
+
+### Trailing semicolons in CLI dot commands
+Version boundary: Changed in 3.53.0
+
+The CLI silently ignores bare, unquoted semicolons at the end of dot commands. For example, `.tables;` runs `.tables`.
 
 Source: <https://www.sqlite.org/changes.html>
 
@@ -16,13 +30,6 @@ The CLI interprets an argument naming a non-empty `*.sql` or `*.txt` file as a s
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Trailing semicolons in CLI dot commands
-Version boundary: Changed in 3.53.0
-
-The CLI silently ignores bare, unquoted semicolons at the end of dot commands. For example, `.tables;` runs `.tables`.
-
-Source: <https://www.sqlite.org/changes.html>
-
 ### Legacy CLI statement terminators
 Version boundary: Changed in 3.54.0
 
@@ -30,56 +37,7 @@ A line consisting only of `go` or `/` terminates SQL input only in CLI builds co
 
 Source: <https://www.sqlite.org/releaselog/current.html>
 
-### CLI prompt customization
-Version boundary: Changed in 3.54.0
-
-CLI prompt strings may contain escape sequences that show session state. At startup, the CLI uses `SQLITE_PS1` and `SQLITE_PS2` if set, as in `SQLITE_PS1='db> ' SQLITE_PS2='...> ' sqlite3`. The default prompt uses escape sequences and honors `NO_COLOR`.
-
-Source: <https://www.sqlite.org/releaselog/current.html>
-
-### CLI testing commands require opt-in
-Version boundary: Changed in 3.42.0
-
-Testing dot commands such as `.testctrl` require the `--unsafe-testing` CLI startup option.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### CLI script test commands
-Version boundary: Changed in 3.53.0
-
-The `.testcase` and `.check` dot commands now work in CLI scripts. SQLite uses both commands in the standard test suite included with the source tree.
-
-Source: <https://sqlite.org/releaselog/3_53_0.html>
-
-## Output and formatting
-
-### CLI output defaults
-Version boundary: Changed in 3.53.0
-
-Interactive CLI sessions default to Unicode box-drawing output via QRF, while batch sessions use the legacy output format. Tabular output modes right-align numeric values by default.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Column headers and row counts in the CLI
-Version boundary: Changed in 3.54.0
-
-Columnar modes show column headers even for empty results by default (`--titles always`). Use `.mode column --rowcount on` to show the row count or `.mode column -titles on` to restore the previous header behavior.
-
-Source: <https://www.sqlite.org/releaselog/current.html>
-
-### Integer and floating-point formats in the CLI
-Version boundary: Added in 3.54.0
-
-The `.mode` options `--ifmt` and `--fpfmt` take printf-style formats for integers and floating-point values, respectively. For example, `.mode column --ifmt %06lld --fpfmt %.2f` sets both formats.
-
-Source: <https://www.sqlite.org/releaselog/current.html>
-
-### Display limits with `-csv`
-Version boundary: Changed in 3.54.0
-
-The CLI's `-csv` startup option automatically disables display limits for legacy compatibility.
-
-Source: <https://www.sqlite.org/releaselog/current.html>
+## Prompts and output formatting
 
 ### Separator resets when changing CLI modes
 Version boundary: Changed in 3.17.0
@@ -102,12 +60,93 @@ The CLI's `box` and `column` modes account for double-width characters when alig
 
 Source: <https://sqlite.org/releaselog/3_51_0.html>
 
+### CLI output defaults
+Version boundary: Changed in 3.53.0
+
+Interactive CLI sessions default to Unicode box-drawing output via QRF, while batch sessions use the legacy output format. Tabular output modes right-align numeric values by default.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### CLI prompt customization
+Version boundary: Changed in 3.54.0
+
+CLI prompt strings may contain escape sequences that show session state. At startup, the CLI uses `SQLITE_PS1` and `SQLITE_PS2` if set, as in `SQLITE_PS1='db> ' SQLITE_PS2='...> ' sqlite3`. The default prompt uses escape sequences and honors `NO_COLOR`.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
+
+### Column headers and row counts in the CLI
+Version boundary: Changed in 3.54.0
+
+Columnar modes show column headers even for empty results by default (`--titles always`). Use `.mode column --rowcount on` to show the row count or `.mode column -titles on` to restore the previous header behavior.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
+
+### Integer and floating-point formats in the CLI
+Version boundary: Added in 3.54.0
+
+The `.mode` options `--ifmt` and `--fpfmt` take printf-style formats for integers and floating-point values, respectively. For example, `.mode column --ifmt %06lld --fpfmt %.2f` sets both formats.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
+
+### Display limits with `-csv`
+Version boundary: Changed in 3.54.0
+
+The CLI's `-csv` startup option automatically disables display limits for legacy compatibility.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
+
 ### Zero bytes in CLI BLOB output
 Version boundary: Changed in 3.54.0
 
 On Unix, the CLI preserves zero bytes when it outputs unformatted BLOB values.
 
 Source: <https://www.sqlite.org/releaselog/current.html>
+
+## Inspection and disk usage
+
+### `WITHOUT ROWID` statistics in `sqlite3_analyzer`
+Version boundary: Changed in 3.47.0
+
+`sqlite3_analyzer` reports a separate breakdown of statistics for `WITHOUT ROWID` tables.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Disk usage reporting
+Version boundary: Added in 3.54.0
+
+The optional `diskused()` SQL extension powers the CLI's `.diskused` command. The command replaces the standalone `sqlite3_analyzer` utility, which is now deprecated.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
+
+### Final release including `sqlite3_analyzer`
+Version boundary: Changed in 3.54.0
+
+SQLite 3.54.0 is the last release to include the standalone `sqlite3_analyzer` utility.
+
+Source: <https://sqlite.org/news.html>
+
+### Read-only CLI imposter tables
+Version boundary: Changed in 3.51.0
+
+The `.imposter` command provides read-only imposter tables that work with `VACUUM` without requiring `--unsafe-testing`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Index-name matching in `.indexes`
+Version boundary: Changed in 3.53.0
+
+The `.indexes` command applies `PATTERN` to index names, replacing the previous table-name matching. For example, `.indexes idx_orders_customer` looks for an index named `idx_orders_customer`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Dumps, archives, and recovery scripts
+
+### Database text output in the CLI
+Version boundary: Added in 3.48.0
+
+Run `.dbtotxt` in the SQLite CLI to output a text representation of the database.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### CLI control characters and `.dump` output
 Version boundary: Changed in 3.50.0
@@ -116,7 +155,42 @@ The CLI avoids writing most control characters directly. The `.dump` command enc
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Timing statements
+### Partial indexes in CLI schema output
+Version boundary: Changed in 3.50.0
+
+The SQLite CLI formats complex partial indexes differently in the output of `.schema --indent`.
+
+Source: <https://www.sqlite.org/releaselog/3_50_0.html>
+
+### Updating files in a CLI archive
+Version boundary: Changed in 3.28.0
+
+The `.archive --update` option skips unchanged files already in the archive. Use the new `--insert` option for the previous `--update` behavior.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Opening ZIP archives directly in the CLI
+Version boundary: Added in 3.22.0
+
+Pass a ZIP archive as the filename argument, for example `sqlite3 archive.zip`. The CLI detects the archive and opens it through the Zipfile virtual table.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Safe mode in recovery scripts
+Version boundary: Added in 3.55.0
+
+The `.safe` dot command puts the CLI in safe mode. Scripts generated by `.recover` now start with `.safe`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Testing and timing
+
+### CLI testing commands require opt-in
+Version boundary: Changed in 3.42.0
+
+Testing dot commands such as `.testctrl` require the `--unsafe-testing` CLI startup option.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### Microsecond precision in CLI timing
 Version boundary: Changed in 3.51.0
@@ -139,42 +213,50 @@ Add `--timeout S` to `.progress` to interrupt SQL statements after `S` seconds.
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Database inspection and archives
-
-### Partial indexes in CLI schema output
-Version boundary: Changed in 3.50.0
-
-The SQLite CLI formats complex partial indexes differently in the output of `.schema --indent`.
-
-Source: <https://www.sqlite.org/releaselog/3_50_0.html>
-
-### Index-name matching in `.indexes`
+### CLI script test commands
 Version boundary: Changed in 3.53.0
 
-The `.indexes` command applies `PATTERN` to index names, replacing the previous table-name matching. For example, `.indexes idx_orders_customer` looks for an index named `idx_orders_customer`.
+The `.testcase` and `.check` dot commands now work in CLI scripts. SQLite uses both commands in the standard test suite included with the source tree.
+
+Source: <https://sqlite.org/releaselog/3_53_0.html>
+
+### Conditional CLI scripts
+Version boundary: Added in 3.55.0
+
+CLI scripts can branch with `.if`, `.elseif`, `.else`, and `.endif`. The CLI SQL function `capable(X)` can query compile-time options and available features for feature- or OS-dependent tests.
+
+```text
+.if 1
+SELECT 'then';
+.else
+SELECT 'else';
+.endif
+```
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Database text output in the CLI
-Version boundary: Added in 3.48.0
+### CLI output checks
+Version boundary: Changed in 3.55.0
 
-Run `.dbtotxt` in the SQLite CLI to output a text representation of the database.
+The `.check` command accepts `--any`, `--not`, and `--regexp`. It treats all whitespace as equal unless `--exact` is used. Start the CLI with `-v` to show each successful `.check`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Running CLI test scripts
+Version boundary: Added in 3.55.0
+
+`sqlite3 --runtests a.sql b.sql` runs the named scripts and reports the number of tests and failures in each.
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Disk usage reporting
-Version boundary: Added in 3.54.0
+### CLI test functions
+Version boundary: Added in 3.55.0
 
-The optional `diskused()` SQL extension powers the CLI's `.diskused` command. The command replaces the standalone `sqlite3_analyzer` utility, which is now deprecated.
-
-Source: <https://www.sqlite.org/releaselog/current.html>
-
-### `WITHOUT ROWID` statistics in `sqlite3_analyzer`
-Version boundary: Changed in 3.47.0
-
-`sqlite3_analyzer` reports a separate breakdown of statistics for `WITHOUT ROWID` tables.
+The CLI provides `tryeval()` and `dualrep()` SQL functions for testing. Both are subject to change or removal in future releases.
 
 Source: <https://www.sqlite.org/changes.html>
+
+## Database comparison and replication
 
 ### Missing second database in `sqldiff`
 Version boundary: Changed in 3.47.0
@@ -182,45 +264,6 @@ Version boundary: Changed in 3.47.0
 `sqldiff` avoids creating an empty database when the file named by its second argument is missing.
 
 Source: <https://www.sqlite.org/changes.html>
-
-### Read-only CLI imposter tables
-Version boundary: Changed in 3.51.0
-
-The `.imposter` command provides read-only imposter tables that work with `VACUUM` without requiring `--unsafe-testing`.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### CLI `.www` command
-Version boundary: Added in 3.47.0
-
-The SQLite CLI includes the `.www` dot-command.
-
-Source: <https://www.sqlite.org/releaselog/3_47_0.html>
-
-### Opening ZIP archives directly in the CLI
-Version boundary: Added in 3.22.0
-
-Pass a ZIP archive as the filename argument, for example `sqlite3 archive.zip`. The CLI detects the archive and opens it through the Zipfile virtual table.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Updating files in a CLI archive
-Version boundary: Changed in 3.28.0
-
-The `.archive --update` option skips unchanged files already in the archive. Use the new `--insert` option for the previous `--update` behavior.
-
-Source: <https://www.sqlite.org/changes.html>
-
-## SQL functions in the CLI
-
-### Percentile functions in the CLI
-Version boundary: Added in 3.47.0
-
-The SQLite CLI includes the extension functions `median()`, `percentile()`, `percentile_cont()`, and `percentile_disc()`.
-
-Source: <https://www.sqlite.org/changes.html>
-
-## Database copying with sqlite3_rsync
 
 ### Experimental `sqlite3_rsync`
 Version boundary: Added in 3.47.0
@@ -257,7 +300,28 @@ Use `-p` or `--port` to select the port for a remote `sqlite3_rsync` transfer.
 
 Source: <https://www.sqlite.org/changes.html>
 
-## Builds and installation
+### Remote database paths in `sqlite3_rsync`
+Version boundary: Changed in 3.55.0
+
+`sqlite3_rsync` escapes remote command lines more thoroughly. The remote shell no longer interprets `~` or `=` in the remote database pathname.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Builds and platform support
+
+### UTF-8 builds of SQLite 1
+Version boundary: Changed in 1.0.29
+
+Pass `--enable-utf8` to `configure` to make SQLite treat stored data as UTF-8. The default remains ISO-8859, and the encoding choice affects only `LIKE`, `GLOB`, `length()`, and `substr()`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Structured Exception Handling in Microsoft C builds
+Version boundary: Changed in 3.44.0
+
+Builds using the Microsoft C compiler enable `SQLITE_USE_SEH` by default. Compile with `-DSQLITE_OMIT_SEH` to disable it.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### Staged installation with `DESTDIR`
 Version boundary: Changed in 3.47.1
@@ -294,13 +358,6 @@ Use `SQLITE_USE_W32_FOR_CONSOLE_IO` to select Win32 APIs in place of stdio for c
 
 Source: <https://www.sqlite.org/changes.html>
 
-### Structured Exception Handling in Microsoft C builds
-Version boundary: Changed in 3.44.0
-
-Builds using the Microsoft C compiler enable `SQLITE_USE_SEH` by default. Compile with `-DSQLITE_OMIT_SEH` to disable it.
-
-Source: <https://www.sqlite.org/changes.html>
-
 ### Building the CLI file I/O extension with MinGW
 Version boundary: Changed in 3.50.2
 
@@ -315,6 +372,13 @@ SQLite improves build support on Cygwin, MinGW, and similar environments, as wel
 
 Source: <https://www.sqlite.org/releaselog/3_50_0.html>
 
+### 64-bit JavaScript/WASM builds
+Version boundary: Added in 3.51.0
+
+SQLite supports custom 64-bit JavaScript/WASM builds with `make`. The canonical builds remain 32-bit.
+
+Source: <https://www.sqlite.org/changes.html>
+
 ### Windows RT support
 Version boundary: Removed in 3.53.0
 
@@ -328,54 +392,3 @@ Version boundary: Changed in 3.54.0
 Windows builds now require Windows Vista or later, dropping support for Windows XP, earlier Windows versions, and Windows CE. Compile UWP and WebUI applications with `-DSQLITE_UWP=1`.
 
 Source: <https://www.sqlite.org/releaselog/current.html>
-
-### 64-bit JavaScript/WASM builds
-Version boundary: Added in 3.51.0
-
-SQLite supports custom 64-bit JavaScript/WASM builds with `make`. The canonical builds remain 32-bit.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Linking SQLite 2.8 and 3.0 together
-Version boundary: Changed in 3.0.7
-
-SQLite 2.8 and 3.0 can be linked into the same program and used from the same ANSI C source file.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### UTF-8 builds of SQLite 1
-Version boundary: Changed in 1.0.29
-
-Pass `--enable-utf8` to `configure` to make SQLite treat stored data as UTF-8. The default remains ISO-8859, and the encoding choice affects only `LIKE`, `GLOB`, `length()`, and `substr()`.
-
-Source: <https://www.sqlite.org/changes.html>
-
-## Tcl interfaces
-
-### Tcl 9 support
-Version boundary: Added in 3.47.0
-
-The SQLite Tcl interface supports Tcl 9, and SQLite encourages users to upgrade to it. Earlier Tcl releases from 8.5 onward probably still work, with no guarantee.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Tcl query rows as dictionaries
-Version boundary: Added in 3.51.0
-
-Pass `-asdict` to Tcl's database `eval` command to bind each row as a dict instead of an array. For example, `db eval -asdict {SELECT 1 AS n} row {puts [dict get $row n]}` prints `1`.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### SQL NULL from Tcl functions
-Version boundary: Changed in 3.51.0
-
-A user-defined SQL function implemented in Tcl may return SQL NULL by calling `break`. For example, `db function null_value {break}` registers a function that returns NULL when SQL calls `null_value()`.
-
-Source: <https://www.sqlite.org/changes.html>
-
-### Query Result Formatter in Tcl
-Version boundary: Added in 3.53.0
-
-The Query Result Formatter (QRF) formats SQL query results for fixed-width displays. The Tcl database interface exposes it through its `format` method.
-
-Source: <https://www.sqlite.org/changes.html>

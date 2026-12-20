@@ -1,13 +1,11 @@
 ---
 name: rhel-knowledge-patch
-description: Version-specific RHEL 10 guidance for installation, upgrades, compatibility, and system administration.
+description: Use when installing, upgrading, or administering RHEL and checking release-specific behavior.
 ---
 
 # RHEL knowledge patch
 
-Load this skill when planning a RHEL 10 installation or upgrade, checking release compatibility, or configuring a RHEL 10 system. Use each item's version boundary when applying its guidance.
-
-## Reference index
+## Reference files
 
 - [Clustering and System Roles](references/clustering-and-system-roles.md)
 - [Compatibility, Lifecycle, and Support](references/compatibility-lifecycle-and-support.md)
@@ -21,21 +19,34 @@ Load this skill when planning a RHEL 10 installation or upgrade, checking releas
 - [System Services and Operations](references/system-services-and-operations.md)
 - [Virtualization and Cloud](references/virtualization-and-cloud.md)
 
-## Breaking changes and deprecations
+## Breaking changes
 
-- [Graphical Anaconda installation over RDP](references/installation-and-image-mode.md#graphical-anaconda-installation-over-rdp), [Kickstart syntax removals](references/installation-and-image-mode.md#kickstart-syntax-removals), [Anaconda disk label boot option](references/installation-and-image-mode.md#anaconda-disk-label-boot-option), [Kickstart module command](references/installation-and-image-mode.md#kickstart-module-command)
-- [Network team migration before upgrade](references/installation-and-image-mode.md#network-team-migration-before-upgrade), [Legacy firewall packages](references/networking.md#legacy-firewall-packages)
-- [Podman runtime migration](references/containers.md#podman-runtime-migration), [Podman network backend](references/containers.md#podman-network-backend), [Podman BoltDB migration](references/containers.md#podman-boltdb-migration)
-- [FIPS activation and detection](references/security-and-compliance.md#fips-activation-and-detection), [Key exchange in the FUTURE policy](references/security-and-compliance.md#key-exchange-in-the-future-policy)
-- [XFS V4 mounts](references/kernel-storage-and-hardware.md#xfs-v4-mounts), [Native NVMe multipathing](references/kernel-storage-and-hardware.md#native-nvme-multipathing)
-- [Bootc disk image builder](references/installation-and-image-mode.md#bootc-disk-image-builder), [qcow2-v2 image compatibility](references/virtualization-and-cloud.md#qcow2-v2-image-compatibility)
-- [Local identities and the SSSD files provider](references/identity-and-directory-services.md#local-identities-and-the-sssd-files-provider), [Directory Server LMDB migration](references/identity-and-directory-services.md#directory-server-lmdb-migration), [IdM NIS server emulation](references/identity-and-directory-services.md#idm-nis-server-emulation)
+- [Network team migration before upgrade](references/installation-and-image-mode.md#network-team-migration-before-upgrade)
+- [Kickstart syntax removals](references/installation-and-image-mode.md#kickstart-syntax-removals)
+- [FIPS activation and detection](references/security-and-compliance.md#fips-activation-and-detection)
+- [Key exchange in the FUTURE policy](references/security-and-compliance.md#key-exchange-in-the-future-policy)
+- [XFS V4 mounts](references/kernel-storage-and-hardware.md#xfs-v4-mounts)
+- [Podman runtime migration](references/containers.md#podman-runtime-migration)
+- [Podman network backend](references/containers.md#podman-network-backend)
+- [IdM NIS server emulation](references/identity-and-directory-services.md#idm-nis-server-emulation)
+
+## Deprecations
+
+- [Kickstart module command](references/installation-and-image-mode.md#kickstart-module-command)
+- [Anaconda disk label boot option](references/installation-and-image-mode.md#anaconda-disk-label-boot-option)
+- [Bootc disk image builder](references/installation-and-image-mode.md#bootc-disk-image-builder)
+- [Legacy firewall packages](references/networking.md#legacy-firewall-packages)
+- [FTP packages](references/system-services-and-operations.md#ftp-packages)
+- [MySQL 8.0 and Python 3.11 container images](references/containers.md#mysql-80-and-python-311-container-images)
+- [i440fx machine type and live migration](references/virtualization-and-cloud.md#i440fx-machine-type-and-live-migration)
 
 ## Common workflows
 
-- [In-place upgrades and prerequisites](references/installation-and-image-mode.md#in-place-upgrades-and-prerequisites), [RHEL release dates and kernel builds](references/compatibility-lifecycle-and-support.md#rhel-release-dates-and-kernel-builds)
-- [Anaconda and Kickstart](references/installation-and-image-mode.md#anaconda-and-kickstart), [Bootable container installation](references/installation-and-image-mode.md#bootable-container-installation), [Image Builder and disk images](references/installation-and-image-mode.md#image-builder-and-disk-images)
-- [Registration and DNF transactions](references/packages-runtimes-and-development.md#registration-and-dnf-transactions), [Satellite channel cloning and Extended Update Support](references/compatibility-lifecycle-and-support.md#satellite-channel-cloning-and-extended-update-support)
-- [Cluster configuration, validation, and resource management](references/clustering-and-system-roles.md#cluster-configuration-validation-and-resource-management), [Cluster configuration exports](references/clustering-and-system-roles.md#cluster-configuration-exports)
-- [IdM migration and Active Directory integration](references/identity-and-directory-services.md#idm-migration-and-active-directory-integration)
-- [Disaster recovery and crash dumps](references/system-services-and-operations.md#disaster-recovery-and-crash-dumps)
+- [In-place upgrades](references/installation-and-image-mode.md#in-place-upgrades)
+- [Remote graphical installation](references/installation-and-image-mode.md#remote-graphical-installation)
+- [Installing bootable containers](references/installation-and-image-mode.md#installing-bootable-containers)
+- [DNF filelists metadata](references/packages-runtimes-and-development.md#dnf-filelists-metadata)
+- [DNS resolution and encryption](references/networking.md#dns-resolution-and-encryption)
+- [Resource management](references/clustering-and-system-roles.md#resource-management)
+- [IdM-to-IdM migration](references/identity-and-directory-services.md#idm-to-idm-migration)
+- [Extended Update Support and Satellite](references/compatibility-lifecycle-and-support.md#extended-update-support-and-satellite)

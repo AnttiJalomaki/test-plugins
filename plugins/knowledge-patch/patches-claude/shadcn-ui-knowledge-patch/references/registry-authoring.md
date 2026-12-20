@@ -1,6 +1,6 @@
 # Registry Authoring
 
-## Source registry composition and publishing
+## Source registries
 
 ### Compose a source registry with `include`
 Version boundary: unversioned, documented as of 2026-12-20
@@ -35,6 +35,13 @@ Root `registry.json`
 
 Source: <https://ui.shadcn.com/docs/changelog/2026-05-registry-include>
 
+### Registry builds with slash-separated item names
+Version boundary: Changed in 4.16.1
+
+`shadcn build` accepts item names such as `extension/foo` and creates the nested output directories before writing the item.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.16.1>
+
 ### Validate a source registry
 Version boundary: unversioned, documented as of 2026-12-20
 
@@ -45,13 +52,6 @@ pnpm dlx shadcn registry validate
 ```
 
 Source: <https://ui.shadcn.com/docs/changelog/2026-05-registry-include>
-
-### Registry builds with slash-separated item names
-Version boundary: Changed in 4.16.1
-
-`shadcn build` accepts item names such as `extension/foo` and creates the nested output directories before writing the item.
-
-Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.16.1>
 
 ### Publish a source registry on GitHub
 Version boundary: unversioned, documented as of 2026-12-20
@@ -83,7 +83,95 @@ export async function GET(
 
 Source: <https://ui.shadcn.com/docs/changelog/2026-05-registry-include>
 
-## Dependencies and install targets
+## File placement and environment defaults
+
+### Resolve anywhere
+Version boundary: Added in 2.5.0
+
+Registries can place files anywhere in an app and can add files outside the registry itself. The CLI resolves imports and aliases for the files during installation.
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-04-shadcn-2-5>
+
+### Bundle project files in a registry item
+Version boundary: unversioned, documented as of 2026-12-20
+
+A GitHub registry can define a `registry:item` that installs project files. Use `registry:file` for each entry and prefix its `target` with `~/` to place it relative to the installing project's root.
+
+```json
+{
+  "name": "project-conventions",
+  "type": "registry:item",
+  "files": [
+    {
+      "path": "docs/conventions.md",
+      "type": "registry:file",
+      "target": "~/docs/conventions.md"
+    }
+  ]
+}
+```
+
+Source: <https://ui.shadcn.com/docs/changelog/2026-06-github-registries>
+
+### File targets relative to project aliases
+Version boundary: unversioned, documented as of 2026-12-20
+
+File entries of type `registry:page` or `registry:file` must specify a `target`. A leading `@components/`, `@ui/`, `@lib/`, or `@hooks/` resolves to the matching directory alias in `components.json`, regardless of the project's import prefix. The rest of the path is preserved, and the target may point to a different directory than the file type would select.
+
+For example, `"target": "@ui/ai/prompt-input.tsx"` places the file at `ai/prompt-input.tsx` under the configured UI directory. Embedded placeholders are ordinary path text, an unknown prefix such as `@foo/bar.ts` becomes `foo/bar.ts`, and `@utils/` is unsupported because the alias points to a file.
+
+Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
+
+### Environment defaults on install
+Version boundary: unversioned, documented as of 2026-12-20
+
+The installer adds `envVars` entries to `.env.local` or `.env` and preserves existing values. Reserve this field for development or example values, such as `"envVars": { "NEXT_PUBLIC_APP_URL": "http://localhost:4000" }`.
+
+Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
+
+## Design systems and fonts
+
+### Distribute a design system as a registry item
+Version boundary: Added in 4
+
+Use `registry:base` to distribute components, dependencies, CSS variables, fonts, and project configuration in one install.
+
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
+
+### Install and configure fonts from a registry
+Version boundary: Added in 4
+
+Define a `registry:font` item with a top-level `font` object. Install it with `add` the same way you install a component.
+
+```json
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "font-inter",
+  "type": "registry:font",
+  "font": {
+    "family": "'Inter Variable', sans-serif",
+    "provider": "google",
+    "import": "Inter",
+    "variable": "--font-sans",
+    "subsets": ["latin"]
+  }
+}
+```
+
+```sh
+pnpm dlx shadcn@latest add font-inter
+```
+
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
+
+### Font options for different frameworks
+Version boundary: unversioned, documented as of 2026-12-20
+
+In a `registry:font` item, the optional `font.dependency` names the npm package for non-Next.js projects, for example `"dependency": "@fontsource-variable/inter"`. The only provider currently supported is `google`. The optional `weight` field takes an array of strings, and `selector` defaults to `html`.
+
+Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
+
+## Dependencies and overrides
 
 ### Cross-registry dependencies
 Version boundary: Added in 3.0
@@ -132,110 +220,6 @@ To customize an upstream item, declare it in `registryDependencies` and use the 
 ```
 
 Source: <https://ui.shadcn.com/docs/registry/namespace>
-
-### Resolve anywhere
-Version boundary: Added in 2.5.0
-
-Registries can place files anywhere in an app and can add files outside the registry itself. The CLI resolves imports and aliases for the files during installation.
-
-Source: <https://ui.shadcn.com/docs/changelog/2025-04-shadcn-2-5>
-
-### File targets relative to project aliases
-Version boundary: unversioned, documented as of 2026-12-20
-
-File entries of type `registry:page` or `registry:file` must specify a `target`. A leading `@components/`, `@ui/`, `@lib/`, or `@hooks/` resolves to the matching directory alias in `components.json`, regardless of the project's import prefix. The rest of the path is preserved, and the target may point to a different directory than the file type would select.
-
-For example, `"target": "@ui/ai/prompt-input.tsx"` places the file at `ai/prompt-input.tsx` under the configured UI directory. Embedded placeholders are ordinary path text, an unknown prefix such as `@foo/bar.ts` becomes `foo/bar.ts`, and `@utils/` is unsupported because the alias points to a file.
-
-Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
-
-### Bundle project files in a registry item
-Version boundary: unversioned, documented as of 2026-12-20
-
-A GitHub registry can define a `registry:item` that installs project files. Use `registry:file` for each entry and prefix its `target` with `~/` to place it relative to the installing project's root.
-
-```json
-{
-  "name": "project-conventions",
-  "type": "registry:item",
-  "files": [
-    {
-      "path": "docs/conventions.md",
-      "type": "registry:file",
-      "target": "~/docs/conventions.md"
-    }
-  ]
-}
-```
-
-Source: <https://ui.shadcn.com/docs/changelog/2026-06-github-registries>
-
-## Design systems and fonts
-
-### Distribute a design system as a registry item
-Version boundary: Added in 4
-
-Use `registry:base` to distribute components, dependencies, CSS variables, fonts, and project configuration in one install.
-
-Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
-
-### Install and configure fonts from a registry
-Version boundary: Added in 4
-
-Define a `registry:font` item with a top-level `font` object. Install it with `add` the same way you install a component.
-
-```json
-{
-  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
-  "name": "font-inter",
-  "type": "registry:font",
-  "font": {
-    "family": "'Inter Variable', sans-serif",
-    "provider": "google",
-    "import": "Inter",
-    "variable": "--font-sans",
-    "subsets": ["latin"]
-  }
-}
-```
-
-```sh
-pnpm dlx shadcn@latest add font-inter
-```
-
-Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
-
-### Font options for different frameworks
-Version boundary: unversioned, documented as of 2026-12-20
-
-In a `registry:font` item, the optional `font.dependency` names the npm package for non-Next.js projects, for example `"dependency": "@fontsource-variable/inter"`. The only provider currently supported is `google`. The optional `weight` field takes an array of strings, and `selector` defaults to `html`.
-
-Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
-
-## Theme and environment settings
-
-### Tailwind v4 theme tokens and CSS rules
-Version boundary: unversioned, documented as of 2026-12-20
-
-For Tailwind v4 projects, the registry item's `tailwind` field is deprecated in favor of `cssVars.theme`. Use `css` to add rules to the project's stylesheet, with selectors and at-rules such as `@utility` as keys.
-
-```json
-{
-  "cssVars": { "theme": { "font-heading": "Poppins, sans-serif" } },
-  "css": {
-    "@utility text-magic": { "font-size": "var(--text-base)" }
-  }
-}
-```
-
-Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
-
-### Environment defaults on install
-Version boundary: unversioned, documented as of 2026-12-20
-
-The installer adds `envVars` entries to `.env.local` or `.env` and preserves existing values. Reserve this field for development or example values, such as `"envVars": { "NEXT_PUBLIC_APP_URL": "http://localhost:4000" }`.
-
-Source: <https://ui.shadcn.com/docs/registry/registry-item-json>
 
 ## Search and error responses
 

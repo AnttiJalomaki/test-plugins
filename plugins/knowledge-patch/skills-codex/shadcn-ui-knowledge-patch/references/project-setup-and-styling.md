@@ -1,6 +1,6 @@
 # Project Setup and Styling
 
-## Project initialization and presets
+## Initialize projects and work with presets
 
 ### Scaffold a full project with `init`
 Version boundary: Changed in 4
@@ -20,12 +20,18 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: <https://ui.shadcn.com/docs/cli>
 
-### Choosing a component base
+### Visual styles in `create`
 Version boundary: unversioned, documented as of 2026-12-20
 
-Start a React Aria project with `pnpm dlx shadcn@latest init --base aria`. Use `base` for Base UI or `radix` for Radix.
+The initial styles in `create` change the generated component code, including spacing and structure.
 
-Source: <https://ui.shadcn.com/docs/cli>
+- Vega keeps the classic shadcn/ui look.
+- Nova reduces padding and margins for compact layouts.
+- Maia uses rounded shapes and generous spacing.
+- Lyra uses sharp, boxy shapes and pairs well with monospace fonts.
+- Mira is compact for dense interfaces.
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-12-shadcn-create>
 
 ### Apply and switch design presets
 Version boundary: Added in 4
@@ -59,20 +65,43 @@ Use `shadcn preset decode a2r6bw` to inspect a code and `shadcn preset resolve` 
 
 Source: <https://ui.shadcn.com/docs/cli>
 
-### Visual styles in `create`
+### Programmatic preset codes
 Version boundary: unversioned, documented as of 2026-12-20
 
-The initial styles in `create` change the generated component code, including spacing and structure.
+`encodePreset` accepts a partial preset config and fills omitted fields from `DEFAULT_PRESET_CONFIG` before producing a version-prefixed, URL-safe code. `decodePreset` returns the full config or `null` for a missing or invalid code.
 
-- Vega keeps the classic shadcn/ui look.
-- Nova reduces padding and margins for compact layouts.
-- Maia uses rounded shapes and generous spacing.
-- Lyra uses sharp, boxy shapes and pairs well with monospace fonts.
-- Mira is compact for dense interfaces.
+```ts
+import { decodePreset, encodePreset } from "shadcn/preset"
 
-Source: <https://ui.shadcn.com/docs/changelog/2025-12-shadcn-create>
+const preset = decodePreset(encodePreset({ style: "vega", theme: "blue" }))
+```
 
-## Tailwind v4 upgrade
+Source: <https://ui.shadcn.com/docs/registry/api-reference>
+
+## Project discovery and configuration
+
+### Unreadable directories during project discovery
+Version boundary: Changed in 4.18.0
+
+The CLI skips unreadable directories during file scans and monorepo target resolution, so a file scan can continue past a directory that would have caused `EACCES`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.18.0>
+
+### UTF-8 byte order marks in project configuration
+Version boundary: Changed in 4.21.2
+
+The CLI accepts a leading UTF-8 byte order mark in `components.json` and `package.json`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.2>
+
+### npm audit and funding checks
+Version boundary: Changed in 4.21.2
+
+When the CLI uses npm to install or remove dependencies or to create a project, it skips `npm audit` and the funding check.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.2>
+
+## Upgrade to Tailwind v4
 
 ### Component installs in existing Tailwind v3 projects
 Version boundary: unversioned, documented as of 2026-12-20
@@ -139,7 +168,7 @@ The command overwrites existing components, so the guide recommends committing c
 
 Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-## Typography
+## Style rendered content
 
 ### Typeset
 Version boundary: unversioned, documented as of 2026-12-20

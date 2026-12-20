@@ -1,13 +1,8 @@
 # Migration and Compatibility
 
-## Upgrade and dump compatibility
+See also [Breaking changes and deprecations](../SKILL.md#breaking-changes-and-deprecations), [Common workflows](../SKILL.md#common-workflows), and [Release availability and support](../SKILL.md#release-availability-and-support).
 
-### Standard string syntax and old dumps
-Version boundary: Changed in 19.0
-
-The server keeps `standard_conforming_strings` on and removes `escape_string_warning`, while clients still support servers with `standard_conforming_strings = off`. Dumps made with pre-19 `pg_dump` or `pg_dumpall` and `standard_conforming_strings = off` will fail to load correctly into 19 and later, so users should use 19 or later dump tools or set `standard_conforming_strings = on` when creating dumps.
-
-Source: <https://www.postgresql.org/docs/19/release-19.html>
+## Upgrade compatibility
 
 ### Database, role, and tablespace names
 Version boundary: Changed in 19.0
@@ -16,22 +11,6 @@ Database, role, and tablespace names cannot contain carriage returns or line fee
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
-### GiST operator classes for network addresses
-Version boundary: Changed in 19.0
-
-The built-in GiST operator classes are now the defaults for `inet` and `cidr`. `pg_upgrade` rejects clusters with indexes that use the `btree_gist` operator classes for those types because they can omit matching rows.
-
-Source: <https://www.postgresql.org/docs/19/release-19.html>
-
-### MULE_INTERNAL encoding
-Version boundary: Removed in 19.0
-
-Databases using `MULE_INTERNAL` must be dumped and restored with a different encoding.
-
-Source: <https://www.postgresql.org/docs/19/release-19.html>
-
-## Upgrade settings and statistics
-
 ### Lock capacity after upgrade
 Version boundary: Changed in 19.0
 
@@ -39,42 +18,7 @@ Version boundary: Changed in 19.0
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
-### Optimizer statistics during pg_upgrade
-Version boundary: Changed in 18.0
-
-`pg_upgrade` now preserves optimizer statistics by default, except for extended statistics. Use `--no-statistics` to skip preservation.
-
-Source: <https://www.postgresql.org/docs/18/release-18.html>
-
-## Reindexing and stored values
-
-### Full-text search and trigram indexes after upgrade
-Version boundary: Changed in 18.0
-
-Full-text search reads configuration files and dictionaries using the cluster's default collation provider. After `pg_upgrade`, reindexing all full-text search and `pg_trgm` indexes is recommended for clusters whose non-libc provider handles characters differently from libc under `LC_CTYPE`.
-
-Source: <https://www.postgresql.org/docs/18/release-18.html>
-
-### Character classification for full-text search and trigrams
-Version boundary: Changed in 19.0
-
-Full-text search and `pg_trgm` now use the database's locale provider to classify characters during parsing. If a database uses a non-libc provider whose locale behaves differently from its `LC_CTYPE`, some results can change and after `pg_upgrade` users should reindex all indexes that use full-text search or `pg_trgm` and recompute any stored `tsvector` values.
-
-Source: <https://www.postgresql.org/docs/19/release-19.html>
-
-### Non-ASCII characters in fuzzystrmatch
-Version boundary: Changed in 19.0
-
-`dmetaphone()` and `dmetaphone_alt()` uppercase input using the database's default collation, while `soundex()`, `metaphone()`, and `difference()` treat only ASCII letters as letters. After `pg_upgrade`, users should reindex any indexes that use these functions.
-
-Source: <https://www.postgresql.org/docs/19/release-19.html>
-
-### Reindexing ltree columns
-Version boundary: Changed in 18.2
-
-After updating, rebuild indexes on `ltree` columns, regardless of access method, unless the database uses both the libc collation provider and a single-byte encoding. Otherwise, index searches can miss matching entries.
-
-Source: <https://www.postgresql.org/docs/18/release-18-2.html>
+## Reindexing after an upgrade or update
 
 ### Reindexing float and bit-string btree_gist indexes
 Version boundary: Changed in 14.24
@@ -90,18 +34,90 @@ After updating, you should reindex B-tree indexes on `ltree` values with more th
 
 Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>
 
-## Release availability and support
+### Full-text search and trigram indexes after upgrade
+Version boundary: Changed in 18.0
 
-### August 2026 release availability
-Version boundary: unversioned, documented as of 2026-12-20
+Full-text search reads configuration files and dictionaries using the cluster's default collation provider. After `pg_upgrade`, reindexing all full-text search and `pg_trgm` indexes is recommended for clusters whose non-libc provider handles characters differently from libc under `LC_CTYPE`.
 
-The August 13, 2026 announcement includes maintenance releases 18.6, 17.11, 16.15, and 15.19. PostgreSQL 19 Beta 3 was released alongside them as a prerelease.
+Source: <https://www.postgresql.org/docs/18/release-18.html>
 
-Source: <https://www.postgresql.org/docs/release/>
+### Character classification for full-text search and trigrams
+Version boundary: Changed in 19.0
 
-### PostgreSQL 14 end of support
-Version boundary: unversioned, documented as of 2026-12-20
+Full-text search and `pg_trgm` now use the database's locale provider to classify characters during parsing. If a database uses a non-libc provider whose locale behaves differently from its `LC_CTYPE`, some results can change and after `pg_upgrade` users should reindex all indexes that use full-text search or `pg_trgm` and recompute any stored `tsvector` values.
 
-November 12, 2026 was the scheduled end of fixes for PostgreSQL 14. The release announcement recommends planning an upgrade to a newer, supported version for production deployments.
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Reindexing ltree columns
+Version boundary: Changed in 18.2
+
+After updating, rebuild indexes on `ltree` columns, regardless of access method, unless the database uses both the libc collation provider and a single-byte encoding. Otherwise, index searches can miss matching entries.
+
+Source: <https://www.postgresql.org/docs/18/release-18-2.html>
+
+### GiST operator classes for network addresses
+Version boundary: Changed in 19.0
+
+The built-in GiST operator classes are now the defaults for `inet` and `cidr`. `pg_upgrade` rejects clusters with indexes that use the `btree_gist` operator classes for those types because they can omit matching rows.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Non-ASCII characters in fuzzystrmatch
+Version boundary: Changed in 19.0
+
+`dmetaphone()` and `dmetaphone_alt()` uppercase input using the database's default collation, while `soundex()`, `metaphone()`, and `difference()` treat only ASCII letters as letters. After `pg_upgrade`, users should reindex any indexes that use these functions.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+## Constraint repairs and partition detach
+
+### Repairing foreign keys after partition detach
+Version boundary: Changed in 17.1
+
+A table detached on a pre-17.1 release could be missing enforcement triggers for foreign keys referencing a partitioned table. Drop and recreate each affected constraint on the detached table, and correct any violating rows before retrying a failed constraint creation.
+
+Source: postgres-17.1.md
+
+### Repairing self-referential foreign keys on partitioned tables
+Version boundary: Changed in 17.5
+
+Drop and recreate a partitioned table’s self-referential foreign key if partitions were created or attached on a pre-17.5 release after the key was defined. If existing rows violate the constraint, correct them before retrying.
+
+Source: postgres-17.5.md
+
+### Collations on foreign keys
+Version boundary: Changed in 18.0
+
+The referencing and referenced columns must use either deterministic collations or the same nondeterministic collation. If an existing foreign key violates that rule, change the schema before restoring a dump or running `pg_upgrade`.
+
+Source: <https://www.postgresql.org/docs/18/release-18.html>
+
+### Constraints after concurrent hash partition detach
+Version boundary: Changed in 18.1
+
+`ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY` skips copying a hash partitioning constraint to the detached table. The copied hash expression could depend on the former parent's OID and cause problems on restore or after dropping the parent.
+
+Source: postgres-18.1.md
+
+### Restoring foreign-key deferrability
+Version boundary: Changed in 18.4
+
+A `DEFERRABLE INITIALLY DEFERRED` foreign key could lose its deferrability after being switched to `NOT ENFORCED` and back to `ENFORCED`. After updating, you can repair an affected constraint by repeating that transition.
+
+Source: <https://www.postgresql.org/docs/release/18.4/>
+
+## Time zones
+
+### Time-zone changes in tzdata 2026c
+Version boundary: Changed in 14.24
+
+`America/Edmonton` switches to year-round UTC−06 beginning in November 2026, with `CST` as its assumed abbreviation, which could change. `Africa/Casablanca` switches to year-round UTC+00 without daylight-saving transitions on September 20, 2026.
 
 Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>
+
+### Time zone abbreviation precedence
+Version boundary: Changed in 18.0
+
+A time zone abbreviation is resolved against the session's current time zone first, then against `timezone_abbreviations`. An abbreviation defined in both can therefore resolve differently after upgrading.
+
+Source: <https://www.postgresql.org/docs/18/release-18.html>

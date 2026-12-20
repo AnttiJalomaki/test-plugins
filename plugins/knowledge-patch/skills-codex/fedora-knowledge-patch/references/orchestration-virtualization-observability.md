@@ -1,6 +1,6 @@
 # Orchestration, Virtualization, CI, and Observability
 
-## Kubernetes, Helm, and Ansible
+## Kubernetes and Helm
 
 ### Versioned Kubernetes and CRI packages
 Version boundary: Changed in Fedora 41
@@ -19,6 +19,8 @@ Version boundary: Changed in Fedora 44
 The `helm` package and command now use Helm 4. Automation that depends on Helm 3 must install the parallel-installable `helm3` package and invoke `helm3`.
 
 Source: <https://fedoraproject.org/wiki/Changes/Helm4>
+
+## Ansible compatibility
 
 ### Ansible controller and managed-node Python support
 Version boundary: Changed in Fedora 42
@@ -75,7 +77,7 @@ Fedora drops QEMU builds for 32-bit hosts.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Drop_QEMU_32-bit_Host_Builds>
 
-## CI and image builds
+## Package CI and image builds
 
 ### Standard Test Interface jobs
 Version boundary: Removed in Fedora 43
@@ -98,7 +100,7 @@ Packit replaces Fedora CI and Zuul as the mechanism that starts Testing Farm bui
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Packit_as_a_dist-git_CI>
 
-## Tracing and verification
+## Tracing, debugging, and runtime verification
 
 ### Separate package for dtrace
 Version boundary: Changed in Fedora 41

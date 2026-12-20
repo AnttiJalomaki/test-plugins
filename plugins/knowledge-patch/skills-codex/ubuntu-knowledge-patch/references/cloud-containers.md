@@ -1,49 +1,5 @@
 # Cloud Images, Provisioning, and Containers
 
-## Cloud images and providers
-
-### Cloud image package diffs
-Version boundary: unversioned, documented as of 2024-10-10
-
-Read the `.image_changelog.json` files accompanying public cloud images to see package additions, removals, updates, changelog entries, and addressed CVEs. Ubuntu publishes comparisons against both the previous daily image and the previous release image, including for earlier Ubuntu releases.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### Azure offer and socket receive buffer defaults
-Version boundary: Changed in Ubuntu 24.10
-
-Use the `ubuntu-24_10` Azure offer for all 24.10 images, with variants such as minimized Server exposed as plans. Newly published Azure images set both `net.core.rmem_max` and `net.core.rmem_default` to `1048576`, a change also backported to 20.04, 22.04, and 24.04 images.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### Intel TDX support on Google Compute Engine
-Version boundary: Added in Ubuntu 24.10
-
-Ubuntu images supporting Intel TDX Confidential VMs advertise `TDX_CAPABLE` in their guest OS feature metadata. Support is also available on Ubuntu 22.04 and 24.04 Google Compute Engine images.
-
-Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
-
-### Azure VM utilities
-Version boundary: Added in Ubuntu 25.10
-
-Azure images include `azure-vm-utils`, which supplies consistent disk names across SCSI and NVMe and handles MANA and Mellanox accelerated networking. These setups no longer require custom udev or Netplan configuration.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
-### Nova Compute on the release archive
-Version boundary: unversioned, documented as of 2025-10-09
-
-At release, Nova Compute in Ubuntu 25.10 was non-functional due to a Python 3.13 incompatibility. The Ubuntu Cloud Archive was unaffected.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
-### Cloud image package defaults
-Version boundary: Changed in Ubuntu 26.10
-
-Google Compute Engine minimal images omit recommended packages. The `server-cloud-minimal` seed drops `pollinate`, and minimal images also lose `xxd`, which it previously pulled in.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
 ## Cloud-init provisioning
 
 ### cloud-init provisioning support
@@ -88,7 +44,67 @@ The NetworkManager renderer supports `route-metric`. Azure can disable network `
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Containers and container networking
+## Cloud image packages and networking
+
+### Cloud image package diffs
+Version boundary: unversioned, documented as of 2024-10-10
+
+Read the `.image_changelog.json` files accompanying public cloud images to see package additions, removals, updates, changelog entries, and addressed CVEs. Ubuntu publishes comparisons against both the previous daily image and the previous release image, including for earlier Ubuntu releases.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### DHCP search domains on cloud images
+Version boundary: Changed in Ubuntu 25.04
+
+Cloud images set `UseDomains=true` in `/etc/systemd/networkd.conf.d/50-cloudimg-settings.conf`, so DHCP-provided search domains are again added to `/etc/resolv.conf`.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Cloud image package defaults
+Version boundary: Changed in Ubuntu 26.10
+
+Google Compute Engine minimal images omit recommended packages. The `server-cloud-minimal` seed drops `pollinate`, and minimal images also lose `xxd`, which it previously pulled in.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Cloud provider images and utilities
+
+### Azure offer and socket receive buffer defaults
+Version boundary: Changed in Ubuntu 24.10
+
+Use the `ubuntu-24_10` Azure offer for all 24.10 images, with variants such as minimized Server exposed as plans. Newly published Azure images set both `net.core.rmem_max` and `net.core.rmem_default` to `1048576`, a change also backported to 20.04, 22.04, and 24.04 images.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Intel TDX support on Google Compute Engine
+Version boundary: Added in Ubuntu 24.10
+
+Ubuntu images supporting Intel TDX Confidential VMs advertise `TDX_CAPABLE` in their guest OS feature metadata. Support is also available on Ubuntu 22.04 and 24.04 Google Compute Engine images.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Azure VM utilities
+Version boundary: Added in Ubuntu 25.10
+
+Azure images include `azure-vm-utils`, which supplies consistent disk names across SCSI and NVMe and handles MANA and Mellanox accelerated networking. These setups no longer require custom udev or Netplan configuration.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Nova Compute on the release archive
+Version boundary: unversioned, documented as of 2025-10-09
+
+At release, Nova Compute in Ubuntu 25.10 was non-functional due to a Python 3.13 incompatibility. The Ubuntu Cloud Archive was unaffected.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Google Compute Engine browser SSH
+Version boundary: Changed in Ubuntu 25.10
+
+The Google Cloud console’s browser SSH fails on 25.10 because it relies on `diffie-hellman-group-exchange-sha256` and `diffie-hellman-group14-sha1`, which the release deprecates.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+## LXD, Docker, and runc
 
 ### LXD host requirements for Oracular containers
 Version boundary: Changed in Ubuntu 24.10
@@ -124,6 +140,13 @@ Version boundary: Changed in Ubuntu 25.04 with Docker 27.5.1
 `ip6tables` is enabled by default for Linux bridge networks. It no longer requires experimental mode, so you may remove the `experimental` setting if no other feature uses it.
 
 Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### AppArmor confinement in LXD containers
+Version boundary: unversioned, documented as of 2026-12-21
+
+Inside Ubuntu 25.10 LXD containers, AppArmor confinement may unexpectedly appear to apply to another process, preventing operations such as redirecting a tool’s output to a file (LP #2121552).
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
 ## WSL images and Ubuntu Pro
 

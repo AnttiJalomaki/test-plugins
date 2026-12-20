@@ -1,6 +1,6 @@
 # Cryptography, Certificates, and Keys
 
-## Key exchange, rekeying, and algorithm lists
+## Key exchange and transport algorithms
 
 ### Finite-field Diffie–Hellman defaults and moduli
 Version boundary: Changed in 10.0
@@ -37,7 +37,14 @@ Version boundary: Added in 10.6
 
 Source: <https://www.openssh.com/releasenotes.html>
 
-## Hybrid signatures
+### SSH transport compression
+Version boundary: Changed in 10.6
+
+The `Compression` option in `ssh` and `sshd` is less effective following a change that mitigates compression side-channel leaks. The release recommends application-level compression over SSH where possible.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+## Hybrid post-quantum signatures
 
 ### Experimental ML-DSA 44 and Ed25519 signatures
 Version boundary: Added in 10.4
@@ -60,35 +67,12 @@ Version boundary: Changed in 10.6p2
 
 Source: <https://www.openssh.com/releasenotes.html>
 
-## Certificates and signing
-
-### Certificate principal matching
-Version boundary: Changed in 10.3
-
-For CAs trusted via `authorized_keys`, a certificate with an empty principals section never matches a `principals=` restriction, and matching uses individual certificate principal entries. Wildcards are supported in host certificate principals. User certificate principals are matched without wildcard interpretation.
-
-Source: <https://www.openssh.org/txt/release-10.3>
-
-### Certificate dates and daylight saving time
-Version boundary: Changed in 10.6
-
-`ssh-keygen` now accounts for daylight saving time correctly when converting certificate validity dates. Expiry times could previously be off by up to an hour, or up to two hours in `Antarctica/Troll`.
-
-Source: <https://www.openssh.com/releasenotes.html>
+## Keys and signing
 
 ### RSA message signing with SHA-256
 Version boundary: Changed in 10.0
 
 For RSA keys, `ssh-keygen -Y sign` uses the requested hash to select the RSA signature algorithm. For example, `ssh-keygen -Y sign -f rsa_key -n file -O hashalg=sha256 message.txt` selects `rsa-sha2-256` for a signing backend that supports SHA-256 only.
-
-Source: <https://www.openssh.org/txt/release-10.0>
-
-## FIDO and PKCS#11 keys
-
-### FIDO key enrollment without attestation
-Version boundary: Changed in 10.0
-
-`ssh-keygen` can enroll keys on FIDO authenticators that return no attestation data, such as recent Windows Hello implementations.
 
 Source: <https://www.openssh.org/txt/release-10.0>
 
@@ -105,6 +89,36 @@ Version boundary: Changed in 10.2
 `ssh-keygen` fixes failed downloads of keys from PKCS#11 tokens and failed CA signing when the CA key is held by `ssh-agent`.
 
 Source: <https://www.openssh.org/txt/release-10.2>
+
+### Ed25519 output in PKCS#8 format
+Version boundary: Added in 10.3
+
+`ssh-keygen` can write Ed25519 keys in PKCS#8 format using `-m PKCS8`.
+
+Source: <https://www.openssh.org/txt/release-10.3>
+
+### Hexadecimal public-key export
+Version boundary: Added in 10.6
+
+`ssh-keygen -em hexdump -f id_ed25519.pub` exports the SSH wire-format key blob as hexadecimal.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+### Private-key KDF rounds
+Version boundary: Changed in 10.6
+
+OpenSSH-format private keys have a cap of 1M KDF rounds when written or loaded. `ssh-keygen` raises the default from 24 to 32 rounds.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+## FIDO enrollment and resident keys
+
+### FIDO key enrollment without attestation
+Version boundary: Changed in 10.0
+
+`ssh-keygen` can enroll keys on FIDO authenticators that return no attestation data, such as recent Windows Hello implementations.
+
+Source: <https://www.openssh.org/txt/release-10.0>
 
 ### WebAuthn signature acceptance
 Version boundary: Changed in 10.3
@@ -134,25 +148,25 @@ Version boundary: Changed in 10.6
 
 Source: <https://www.openssh.com/releasenotes.html>
 
-## Key formats and private-key storage
+## Certificates and authentication algorithms
 
-### Ed25519 output in PKCS#8 format
-Version boundary: Added in 10.3
+### Certificate principal matching
+Version boundary: Changed in 10.3
 
-`ssh-keygen` can write Ed25519 keys in PKCS#8 format using `-m PKCS8`.
+For CAs trusted via `authorized_keys`, a certificate with an empty principals section never matches a `principals=` restriction, and matching uses individual certificate principal entries. Wildcards are supported in host certificate principals. User certificate principals are matched without wildcard interpretation.
 
 Source: <https://www.openssh.org/txt/release-10.3>
 
-### Hexadecimal public-key export
-Version boundary: Added in 10.6
+### ECDSA authentication allow-lists
+Version boundary: Changed in 10.3
 
-`ssh-keygen -em hexdump -f id_ed25519.pub` exports the SSH wire-format key blob as hexadecimal.
+`sshd` enforces each listed ECDSA algorithm in `PubkeyAcceptedAlgorithms` and `HostbasedAcceptedAlgorithms` separately. For example, an allow-list containing only `ecdsa-sha2-nistp384` matches that ECDSA variant alone.
 
-Source: <https://www.openssh.com/releasenotes.html>
+Source: <https://www.openssh.org/txt/release-10.3>
 
-### Private-key KDF rounds
+### Certificate dates and daylight saving time
 Version boundary: Changed in 10.6
 
-OpenSSH-format private keys have a cap of 1M KDF rounds when written or loaded. `ssh-keygen` raises the default from 24 to 32 rounds.
+`ssh-keygen` now accounts for daylight saving time correctly when converting certificate validity dates. Expiry times could previously be off by up to an hour, or up to two hours in `Antarctica/Troll`.
 
 Source: <https://www.openssh.com/releasenotes.html>

@@ -1,6 +1,6 @@
 # Package Management, RPM, and Base-System Packaging
 
-## Package managers and repositories
+## Package transactions and repositories
 
 ### DNF5 transaction history and DNF4 fallback
 Version boundary: Changed in Fedora 41
@@ -51,7 +51,7 @@ Fedora packages the Nix functional package manager.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Nix_package_tool>
 
-## RPM compatibility and queries
+## RPM formats and queries
 
 ### Fedora's RPM 6 defaults
 Version boundary: Changed in Fedora 43
@@ -89,7 +89,7 @@ rpm -qp --qf '%{RPMFORMAT}\n' example.rpm
 
 Source: <https://rpm.org/releases/6.0.0>
 
-## RPM signing and keystores
+## Signing RPMs and managing keys
 
 ### RPM keyring commands
 Version boundary: Changed in RPM 6.0.0 (Fedora 43)
@@ -133,14 +133,7 @@ Use `rpmtxnImportPubkey()`, `rpmtxnDeletePubkey()`, and `rpmtxnRebuildKeystore()
 
 Source: <https://rpm.org/releases/6.0.0>
 
-### GnuPG subpackages
-Version boundary: Changed in Fedora 43
-
-Fedora splits the core GnuPG tools and optional utilities into separate RPMs. Dependencies that assumed the monolithic `gnupg2` package provided an optional utility need to account for the split.
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Modular_GnuPG_packaging>
-
-## RPM builds and dependencies
+## RPM builds, dependencies, and system paths
 
 ### RPM packaging interfaces
 Version boundary: Added in Fedora 41
@@ -149,53 +142,12 @@ RPM 4.20 supports declarative build systems, spec-local dependency generators, f
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#rpm-4-20>
 
-### RPM dependencies on the Git executable
-Version boundary: Changed in Fedora 42
-
-Packages that need only the `git` executable should depend on `git-core`.
-
-Source: <https://fedoraproject.org/wiki/Releases/42/ChangeSet#Switch_to_git-core>, <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#switch-to-git-core>
-
-### GNOME Shell extension RPM dependencies
-Version boundary: Added in Fedora 42
-
-The `gnome-shell-extension-rpm-macros` dependency generator reads the shell versions declared in an extension's `metadata.json` and generates the binary RPM's GNOME Shell requirements.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#gnome-extension-dependency-generator>
-
-### Package-specific RPM compiler flags
-Version boundary: Added in Fedora 43
-
-The `_pkg_extra_*flags` macros let an RPM spec append package-specific flags to Fedora's defaults.
-
-```rpm-spec
-%global _pkg_extra_cflags -Wcast-align
-```
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Package-specific_RPM_Macros_For_Build_Flags>
-
-### Static library debuginfo
-Version boundary: Changed in Fedora 43
-
-Fedora no longer strips static libraries by default during RPM builds. The updated debugedit handles their debuginfo so it is available when debugging statically linked code.
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Let's_Preserve_Debuginfo_in_Static_Libraries>
-
-### Automatic hardlinking in RPM builds
-Version boundary: Changed in Fedora 44
-
-Fedora's RPM build macros now hardlink identical files under `/usr` by default in a post-build step.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Hardlink_identical_files_in_packages_by_default>
-
 ### acpica-tools drops s390x
 Version boundary: Removed in Fedora 41
 
 The `acpica-tools` package drops big-endian support and is no longer built for `s390x`.
 
 Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#acpica-tools:_Remove_Big_Endian_Support>
-
-## RPM transactions and system integration
 
 ### /usr/bin and /usr/sbin unification
 Version boundary: Changed in Fedora 42
@@ -213,6 +165,20 @@ Fedora uses RPM's built-in account creation from the `sysusers.d` snippets shipp
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#sysusers.d-rpm-support>, <https://fedoraproject.org/wiki/Releases/42/ChangeSet#RPM_Support_For_Systemd_Sysusers.d>
 
+### RPM dependencies on the Git executable
+Version boundary: Changed in Fedora 42
+
+Packages that need only the `git` executable should depend on `git-core`.
+
+Source: <https://fedoraproject.org/wiki/Releases/42/ChangeSet#Switch_to_git-core>, <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#switch-to-git-core>
+
+### GNOME Shell extension RPM dependencies
+Version boundary: Added in Fedora 42
+
+The `gnome-shell-extension-rpm-macros` dependency generator reads the shell versions declared in an extension's `metadata.json` and generates the binary RPM's GNOME Shell requirements.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#gnome-extension-dependency-generator>
+
 ### RPM scriptlet and trigger failures
 Version boundary: Changed in RPM 6.0.0 (Fedora 43)
 
@@ -226,3 +192,21 @@ Version boundary: Changed in RPM 6.0.0 (Fedora 43)
 `%_passwd_path` and `%_group_path` accept colon-separated file paths, so RPM can take NSS information from multiple files.
 
 Source: <https://rpm.org/releases/6.0.0#compatibility-notes>
+
+### Automatic hardlinking in RPM builds
+Version boundary: Changed in Fedora 44
+
+Fedora's RPM build macros now hardlink identical files under `/usr` by default in a post-build step.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Hardlink_identical_files_in_packages_by_default>
+
+## Build reproducibility
+
+> **Prerelease (`44-update-3`):** This guidance may change before stable release.
+
+### Reproducible package builds
+Version boundary: Changed in Fedora 44
+
+All package builds are expected to be reproducible for the final Fedora 44 release. Fedora will file bugs against packages when it detects irreproducible builds.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44-beta/>

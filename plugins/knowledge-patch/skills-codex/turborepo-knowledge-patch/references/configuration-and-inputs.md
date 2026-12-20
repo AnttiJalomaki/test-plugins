@@ -1,6 +1,6 @@
 # Configuration and Task Inputs
 
-## Configuration files and inheritance
+## Configuration files and schemas
 
 ### Schema from the installed package
 Version boundary: Added in 2.4.0
@@ -37,25 +37,12 @@ Version boundary: Added in 2.6.0
 
 Source: <https://turborepo.dev/blog/turbo-2-6>
 
-### Extending configurations from workspace packages
-Version boundary: Added in 2.7.0
+### Versioned schema upgrades
+Version boundary: Changed in 2.6.0
 
-Reference another workspace package's `turbo.json` in `extends` by its package name. This `apps/docs/turbo.json` inherits tasks defined in the `web` package's configuration.
+The upgrade codemod updates `$schema` when the schema reference specifies a version.
 
-```json
-{
-  "extends": ["//", "web"]
-}
-```
-
-Source: <https://turborepo.dev/blog/turbo-2-7>
-
-### Extending inherited arrays
-Version boundary: Added in 2.7.0
-
-Use `$TURBO_EXTENDS$` to append entries to an inherited array. For example, set the package's `tasks.build.outputs` to `["$TURBO_EXTENDS$", ".next/**"]` to keep the inherited outputs and add `.next/**`. An array without the keyword replaces the inherited array.
-
-Source: <https://turborepo.dev/blog/turbo-2-7>
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
 ### Relative configuration directory
 Version boundary: Changed in 2.7.0
@@ -68,21 +55,6 @@ Source: <https://turborepo.dev/blog/turbo-2-7>
 Version boundary: Changed in 2.8.0
 
 The docs recommend using a versioned subdomain for `$schema`. The codemod includes the `update-versioned-schema-json` transformer.
-
-Source: <https://turborepo.dev/blog/2-8>
-
-### Task descriptions
-Version boundary: Added in 2.8.0
-
-A task in `turbo.json` can have an optional `description` string. Descriptions are informational and have no effect on task execution.
-
-```json
-{
-  "tasks": {
-    "build": { "description": "Compiles TypeScript and bundles the application" }
-  }
-}
-```
 
 Source: <https://turborepo.dev/blog/2-8>
 
@@ -106,6 +78,64 @@ Version boundary: Changed in 2.11.5
 The Turborepo language server resolves task references using the JSONC syntax tree, so editor navigation can resolve references in JSONC configuration files.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
+
+## Task definitions and configuration inheritance
+
+### Extending configurations from workspace packages
+Version boundary: Added in 2.7.0
+
+Reference another workspace package's `turbo.json` in `extends` by its package name. This `apps/docs/turbo.json` inherits tasks defined in the `web` package's configuration.
+
+```json
+{
+  "extends": ["//", "web"]
+}
+```
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Extending inherited arrays
+Version boundary: Added in 2.7.0
+
+Use `$TURBO_EXTENDS$` to append entries to an inherited array. For example, set the package's `tasks.build.outputs` to `["$TURBO_EXTENDS$", ".next/**"]` to keep the inherited outputs and add `.next/**`. An array without the keyword replaces the inherited array.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Merge order for inherited package configurations
+Version boundary: Changed in 2.11.17-canary.1
+
+Turborepo merges package configurations in the order they appear in `extends`.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+### Task descriptions
+Version boundary: Added in 2.8.0
+
+A task in `turbo.json` can have an optional `description` string. Descriptions are informational and have no effect on task execution.
+
+```json
+{
+  "tasks": {
+    "build": { "description": "Compiles TypeScript and bundles the application" }
+  }
+}
+```
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Per-toolchain task commands
+Version boundary: Added in 2.11.0
+
+The task `command` field can override the command Turborepo runs for a toolchain. A Rust workspace can use a command override to run its tests through nextest.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Package-specific toolchain commands
+Version boundary: Changed in 2.11.15
+
+When a task defines a per-toolchain command map, Turborepo resolves the command against each package's own toolchain.
+
+Source: <https://github.com/vercel/turborepo/releases>
 
 ### Task tags
 Version boundary: Added in 2.11.6
@@ -210,13 +240,6 @@ Turborepo includes `experimentalCI` in task hashes, so changing the setting can 
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
-### OIDC token rotation in cache inputs
-Version boundary: Changed in 2.11.7
-
-Turborepo ignores Vercel OIDC token rotation when hashing `.env.local` as a cache input.
-
-Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.7>
-
 ### Native tool configuration inputs
 Version boundary: Changed in 2.11.8
 
@@ -268,6 +291,13 @@ Strict Mode passes `TURBO_*` environment variables through to child processes. `
 
 Source: <https://turborepo.dev/blog/2-9>
 
+### Windows task execution
+Version boundary: Changed in 2.10.0
+
+Windows tasks receive `ComSpec` and `PATHEXT` by default. Interactive tasks on Windows use a pseudoterminal (PTY).
+
+Source: <https://turborepo.dev/blog/2-10>
+
 ### Windows environment passthrough
 Version boundary: Changed in 2.10.13
 
@@ -309,6 +339,20 @@ Version boundary: Changed in 2.11.11
 Strict Mode preserves `TMPDIR` in the task environment.
 
 Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### Node certificate and npm identity passthrough
+Version boundary: Changed in 2.11.15
+
+Turborepo passes Node CA environment variables and `NPM_ID_TOKEN` through to tasks by default.
+
+Source: <https://github.com/vercel/turborepo/releases>
+
+### Azure workload identity passthrough
+Version boundary: Changed in 2.11.17
+
+Turborepo passes Azure workload identity environment variables through to tasks by default.
+
+Source: <https://github.com/vercel/turborepo/releases>
 
 ## Microfrontends
 

@@ -1,6 +1,6 @@
 # Routing and serving
 
-## Router and service bounds
+## Router and method registration
 
 ### Routed handlers and services require `Sync`
 Version boundary: Changed in 0.8.0
@@ -15,8 +15,6 @@ Version boundary: Changed in 0.8.7
 `RouterAsService` and `RouterIntoService` have less restrictive implicit `Send` and `Sync` bounds.
 
 Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.7>
-
-## HTTP methods and trailing slashes
 
 ### `MethodRouter` registers CONNECT endpoints correctly
 Version boundary: Changed in 0.8.9
@@ -43,6 +41,22 @@ fn app() -> Router {
 ```
 
 Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
+
+## Nested routers
+
+### `MatchedPath` for nested root routes
+Version boundary: unversioned, documented as of 2026-12-21
+
+For the root route of a router mounted with `nest_service`, `MatchedPath` omits the doubled or extra trailing slash.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>
+
+### Nested route prefixes can contain escaped braces
+Version boundary: unversioned, documented as of 2026-12-21
+
+`Router::nest` and `Router::nest_service` correctly strip the matching prefix from the request URI when the prefix pattern contains escaped braces.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>
 
 ## Typed routing
 
@@ -78,7 +92,14 @@ The `RouterExt` trait adds the `typed_query` method.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
 
-## TCP listener configuration
+### Empty typed queries omit the separator
+Version boundary: unversioned, documented as of 2026-12-21
+
+`TypedPath::with_query_params` omits the trailing `?` when the parameters serialize to an empty query, such as when every field serializes away because it is `None`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
+
+## Listeners and connections
 
 ### TCP stream configuration moves to the listener
 Version boundary: Changed in 0.8.0
@@ -86,3 +107,29 @@ Version boundary: Changed in 0.8.0
 `axum::serve` is generic over listener and I/O types. With `Serve::tcp_nodelay` and `WithGracefulShutdown::tcp_nodelay` removed, use `axum::serve::ListenerExt` to set properties on accepted TCP streams.
 
 Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
+
+### `serve` enables `TCP_NODELAY` for TCP listeners
+Version boundary: unversioned, documented as of 2026-12-21
+
+`axum::serve` enables `TCP_NODELAY` on connections accepted from a `TcpListener`. Use `ListenerExt::tap_io` to turn it off.
+
+```rust
+use axum::{serve::ListenerExt, Router};
+use tokio::net::TcpListener;
+
+async fn run(listener: TcpListener) -> std::io::Result<()> {
+    let listener = listener.tap_io(|stream| {
+        stream.set_nodelay(false).expect("disable TCP_NODELAY");
+    });
+    axum::serve(listener, Router::new()).await
+}
+```
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>
+
+### Connection lifetime limits
+Version boundary: unversioned, documented as of 2026-12-21
+
+Use `Serve::connection_lifetime_limits` with `serve::ConnectionLifetimeLimits` to bound the lifetime of individual connections and force clients to rotate them. `serve::MaxConnectionAge` supports jitter and a grace period.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>

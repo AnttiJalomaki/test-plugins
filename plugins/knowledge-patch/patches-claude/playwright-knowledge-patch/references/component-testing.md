@@ -1,6 +1,6 @@
 # Component Testing
 
-## Package support and migration
+## Package removals and migration
 
 ### Svelte component testing package
 Version boundary: Removed in 1.59.0

@@ -1,6 +1,6 @@
 # Installation, Boot, and Installation Images
 
-## Anaconda interface and installation configuration
+## Anaconda interface and remote installation
 
 ### Workstation installer storage controls
 Version boundary: Changed in Fedora 42
@@ -8,13 +8,6 @@ Version boundary: Changed in Fedora 42
 Anaconda's web UI is initially the default only on Fedora Workstation. The guided flow offers a Reinstall Fedora option, and custom partitioning is available from the ⋮ menu on the Installation Method step.
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_anaconda_webui_enabled_by_default_on_workstation>, <https://fedoramagazine.org/whats-new-fedora-workstation-42/>
-
-### Anaconda WebUI on KDE and Spins
-Version boundary: Changed in Fedora 43
-
-The Anaconda WebUI becomes the default installer interface for Fedora KDE Plasma Desktop and most Fedora Spins. Some Spins may transition later, depending on readiness and their installation requirements.
-
-Source: <https://fedoramagazine.org/announcing-fedora-linux-43/>, <https://linuxiac.com/fedora-43-officially-released/>, <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Anaconda_WebUI_for_Fedora_Spins_by_default>
 
 ### Remote Anaconda installation over RDP
 Version boundary: Changed in Fedora 42
@@ -27,21 +20,14 @@ inst.rdp inst.rdp.username=installer inst.rdp.password=example-password
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_anaconda_is_now_a_native_wayland_application>
 
-### Anaconda package installation
+### Anaconda WebUI on KDE and Spins
 Version boundary: Changed in Fedora 43
 
-Anaconda uses DNF5 for RPM installation and drops package modularity support. Installer configurations that select RPMs through DNF module streams can no longer do so.
+The Anaconda WebUI becomes the default installer interface for Fedora KDE Plasma Desktop and most Fedora Spins. Some Spins may transition later, depending on readiness and their installation requirements.
 
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Switch_Anaconda_installer_to_DNF5>, <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Remove_DNF_modularity_support_from_Anaconda>
+Source: <https://fedoramagazine.org/announcing-fedora-linux-43/>, <https://linuxiac.com/fedora-43-officially-released/>, <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Anaconda_WebUI_for_Fedora_Spins_by_default>
 
-### Network profiles on new Anaconda installations
-Version boundary: Changed in Fedora 44
-
-Anaconda writes NetworkManager profiles to the installed system only for devices configured during installation through boot options, Kickstart, or the installer UI. It no longer creates a default profile for every wired device.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Stop_Creating_Default_Network_Profiles_By_Anaconda>
-
-## Disk layout and encryption
+## Partitions and Anaconda package installation
 
 ### GPT defaults on additional installer architectures
 Version boundary: Changed in Fedora 42
@@ -50,13 +36,6 @@ Anaconda extends the GPT disk-label default to `ppc64le` and `s390x`, making GPT
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_gpt_is_now_used_by_default_on_all_architectures>, <https://fedoraproject.org/wiki/Releases/42/ChangeSet#Anaconda_Installer_Using_GPT_on_all_architectures_by_Default>
 
-### GPT required for x86 UEFI installation
-Version boundary: Changed in Fedora 43
-
-Anaconda requires GPT for x86 installations in UEFI mode and rejects MBR-partitioned disks in that mode.
-
-Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Disallow_UEFI_on_MBR_for_x86_in_Anaconda>
-
 ### Anaconda's default boot partition
 Version boundary: Changed in Fedora 43
 
@@ -64,21 +43,21 @@ Anaconda's default size for a new `/boot` partition increases from 1 GiB to 2 Gi
 
 Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#2G_/boot_partition>
 
-### Fedora Cloud boot layout
-Version boundary: Changed in Fedora 44
+### GPT required for x86 UEFI installation
+Version boundary: Changed in Fedora 43
 
-Fedora Cloud images place `/boot` in a Btrfs subvolume in place of a separate partition.
+Anaconda requires GPT for x86 installations in UEFI mode and rejects MBR-partitioned disks in that mode.
 
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Switch_Fedora_Cloud_to_/boot_as_a_Btrfs_subvolume>
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Disallow_UEFI_on_MBR_for_x86_in_Anaconda>
 
-### OPAL2 drive encryption in Anaconda
-Version boundary: Added in Fedora 41
+### Anaconda package installation
+Version boundary: Changed in Fedora 43
 
-Anaconda can use native hardware encryption on TCG OPAL2-compliant drives as an option when configuring disk encryption.
+Anaconda uses DNF5 for RPM installation and drops package modularity support. Installer configurations that select RPMs through DNF module streams can no longer do so.
 
-Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Self_Encrypting_Drives_Support_in_the_Installer>
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Switch_Anaconda_installer_to_DNF5>, <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Remove_DNF_modularity_support_from_Anaconda>
 
-## Installation media and images
+## Live media and installation images
 
 ### UEFI boot entries on release live media
 Version boundary: Changed in Fedora 42
@@ -86,20 +65,6 @@ Version boundary: Changed in Fedora 42
 Booting the original Fedora 42 live media on a UEFI system adds a boot entry even when Fedora is never installed. This primarily affects dual-boot systems and machines used only to try the live image.
 
 Source: <https://fedoramagazine.org/announcing-fedora-linux-42/>
-
-### KDE Plasma Mobile installation options
-Version boundary: Added in Fedora 41
-
-Fedora offers KDE Plasma Mobile as an installable Spin and as a bootable container image called Fedora Kinoite Mobile.
-
-Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#KDE_Plasma_Mobile_Spin_and_Fedora_Kinoite_Mobile>
-
-### Fedora Miracle Spin
-Version boundary: Added in Fedora 41
-
-Fedora offers install media for the Miracle Spin, which uses a tiling window manager built on Mir and Wayland.
-
-Source: <https://fedoramagazine.org/announcing-fedora-linux-41/>
 
 ### Kickstart files in OCI registries
 Version boundary: Added in Fedora 42
@@ -133,7 +98,16 @@ Fedora's AArch64 EFI live ISOs select the device-tree blob at boot for Windows o
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Automatic_DTB_selection_for_aarch64_EFI_systems>
 
-## Boot loaders and initramfs
+> **Prerelease (`44-update-3`):** This guidance may change before stable release.
+
+### Persistent overlays on live USB media
+Version boundary: Added in Fedora 45 (planned)
+
+The planned live media update uses `livesys-scripts` and dracut to support automatically enabling persistent overlays when a live image is flashed to a USB stick. An editor’s follow-up says the change appears to have been deferred to Fedora 45.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44-beta/>, <https://fedoramagazine.org/announcing-fedora-linux-44-beta/#comment-564367>
+
+## Boot loaders and the Cloud boot layout
 
 ### Automatic boot-loader updates on Atomic Desktops
 Version boundary: Added in Fedora 41
@@ -155,6 +129,15 @@ Version boundary: Changed in Fedora 44
 The first phase of boot-loader update unification separates RPM installation from applying boot-loader updates, including GRUB and shim, to `/boot` and `/boot/efi`. The change excludes `zipl` and `systemd-boot`.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Unification_of_boot_loader_updates,_phase_1>
+
+### Fedora Cloud boot layout
+Version boundary: Changed in Fedora 44
+
+Fedora Cloud images place `/boot` in a Btrfs subvolume in place of a separate partition.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Switch_Fedora_Cloud_to_/boot_as_a_Btrfs_subvolume>
+
+## Boot splash and initramfs
 
 ### Plymouth framebuffer and scaling
 Version boundary: Changed in Fedora 42
@@ -180,3 +163,19 @@ Version boundary: Added in Fedora 44
 The approved change calls for packaging `mkosi-initrd` as an alternative for building initrds locally and providing a `kernel-install` plugin that builds the initrd when a kernel package is installed.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
+
+## Disk encryption at installation and boot
+
+### OPAL2 drive encryption in Anaconda
+Version boundary: Added in Fedora 41
+
+Anaconda can use native hardware encryption on TCG OPAL2-compliant drives as an option when configuring disk encryption.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Self_Encrypting_Drives_Support_in_the_Installer>
+
+### TPM-backed LUKS unlock on Atomic Desktops
+Version boundary: Added in Fedora 41
+
+The Atomic Desktop initramfs now includes support for unlocking a LUKS partition with the TPM.
+
+Source: <https://fedoramagazine.org/whats-new-for-fedora-atomic-desktops-in-fedora-41/>

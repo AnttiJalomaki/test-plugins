@@ -9,76 +9,23 @@ description: "NGINX"
 
 - [Security and upgrade boundaries](references/security-and-upgrades.md)
 - [Core HTTP and runtime behavior](references/core-http-and-runtime.md)
-- [Upstreams and proxying](references/upstreams-and-proxying.md)
-- [TLS, certificates, and QUIC](references/tls-certificates-and-quic.md)
 - [Stream, mail, and protocol modules](references/stream-mail-and-protocols.md)
+- [TLS, certificates, and QUIC](references/tls-certificates-and-quic.md)
+- [Upstreams and proxying](references/upstreams-and-proxying.md)
 - [NGINX Plus operations and modules](references/nginx-plus-operations.md)
 
 ## Breaking changes and deprecations
 
-### Upstream keepalive and HTTP proxy defaults
-Version boundary: Changed in 1.29.7
-
-Upstream keepalive is enabled by default, and the upstream `keepalive` directive accepts the `local` parameter. The HTTP proxy now defaults to `proxy_http_version 1.1` and no longer sends the `Connection` proxy header by default.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### HTTP/2 and HTTP/3 request header validation
-Version boundary: Changed in 1.31.0
-
-NGINX rejects HTTP/2 and HTTP/3 requests containing `Connection`, `Proxy-Connection`, `Keep-Alive`, `Transfer-Encoding`, or `Upgrade`. If a request includes `TE`, its value must be `trailers`.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Sticky upstream module build flag
-Version boundary: Changed in 1.31.0
-
-Use `--without-http_upstream_sticky_module` to disable the sticky upstream module at build time. The previous flag, `--without-http_upstream_sticky`, is deprecated.
-
-Source: <https://nginx.org/en/CHANGES>
-
-### Windows IOCP event module
-Version boundary: Removed in 1.31.8
-
-The Windows build no longer includes the `iocp` event module.
-
-Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.8>
-
-## NGINX Plus upgrade changes
-
-### R36 platform changes
-Version boundary: Changed in R36
-
-R36 adds Debian 13, Rocky Linux 10, and SLES 16. It removes Alpine Linux 3.19 and deprecates Alpine Linux 3.20.
-
-Source: <https://docs.nginx.com/nginx/releases/#r36>
-
-### OpenTracing module removal
-Version boundary: Removed in R34
-
-OpenTracing was deprecated in R31 and is no longer available in R34. The recommended replacement is the OpenTelemetry dynamic module, available as `nginx-plus-module-otel` from R29.
-
-Source: <https://docs.nginx.com/nginx/releases/#r29> <https://docs.nginx.com/nginx/releases/#r31> <https://docs.nginx.com/nginx/releases/#r34>
-
-### Replacement for the upstream and status APIs
-Version boundary: Removed in R16
-
-R13 introduces the NGINX Plus API as the replacement for `upstream_conf` and Extended Status. R15 is the last release to support the legacy APIs, and R16 no longer distributes their modules.
-
-Source: <https://docs.nginx.com/nginx/releases/#r13> <https://docs.nginx.com/nginx/releases/#r15> <https://docs.nginx.com/nginx/releases/#r16>
-
-### Replacement for the extras package
-Version boundary: Removed in R11
-
-R10 is the last release to include `nginx-plus-extras`. To upgrade, migrate to `nginx-plus` and install the dynamic modules you need.
-
-Source: <https://docs.nginx.com/nginx/releases/#r10> <https://docs.nginx.com/nginx/releases/#r11>
+- Check [security fix boundaries](references/security-and-upgrades.md) and [third-party module compatibility](references/security-and-upgrades.md#third-party-module-compatibility) before upgrading.
+- Review [upstream keepalive and HTTP proxy defaults](references/upstreams-and-proxying.md#upstream-keepalive-and-http-proxy-defaults) and the [sticky upstream module build flag](references/upstreams-and-proxying.md#sticky-upstream-module-build-flag).
+- Review [HTTP/2 and HTTP/3 request header validation](references/stream-mail-and-protocols.md#http2-and-http3-request-header-validation), [host and port validation](references/stream-mail-and-protocols.md#host-and-port-validation), and [header lines without a colon](references/core-http-and-runtime.md#header-lines-without-a-colon).
+- For Windows builds, see the [Windows IOCP event module](references/core-http-and-runtime.md#windows-iocp-event-module).
+- For NGINX Plus upgrades, see [platform changes](references/nginx-plus-operations.md#r36-platform-changes), [repository migration](references/nginx-plus-operations.md#repository-migration-before-upgrading), and replacements for [OpenTracing](references/nginx-plus-operations.md#opentracing-module-removal), [legacy APIs](references/nginx-plus-operations.md#replacement-for-the-upstream-and-status-apis), and the [extras package](references/nginx-plus-operations.md#replacement-for-the-extras-package).
 
 ## Common workflows
 
-- Look up [security fixes by release](references/security-and-upgrades.md#advisories-and-mainline-fix-boundaries).
-- Configure [HTTP routing and subrequests](references/core-http-and-runtime.md#request-routing-access-checks-and-subrequests), [Early Hints and client connections](references/core-http-and-runtime.md#early-hints-and-client-connections), or [Control API reloads](references/core-http-and-runtime.md#control-api-and-reloads).
-- Set up [upstream discovery and affinity](references/upstreams-and-proxying.md#upstream-selection-affinity-and-discovery), [connection reuse and retries](references/upstreams-and-proxying.md#connection-reuse-retries-and-upstream-limits), or [backend requests and headers](references/upstreams-and-proxying.md#backend-requests-and-headers).
-- Configure [certificate and key loading](references/tls-certificates-and-quic.md#certificate-and-key-loading), [OCSP validation](references/tls-certificates-and-quic.md#certificate-verification-and-ocsp), or [upstream TLS credentials](references/tls-certificates-and-quic.md#upstream-tls-credentials).
-- Configure [stream listeners](references/stream-mail-and-protocols.md#stream-and-listener-sockets), [PROXY protocol](references/stream-mail-and-protocols.md#proxy-protocol), or [mail authentication](references/stream-mail-and-protocols.md#mail-authentication-and-smtp-handoff).
-- Review [NGINX Plus installation and licensing](references/nginx-plus-operations.md#release-support-installation-and-licensing) or configure [upstream health checks](references/nginx-plus-operations.md#upstream-access-health-checks-and-affinity).
+- Set up [DNS SRV discovery](references/upstreams-and-proxying.md#dns-srv-discovery-for-upstreams), [keepalive cache sharing](references/upstreams-and-proxying.md#upstream-keepalive-cache-sharing), or [session affinity](references/upstreams-and-proxying.md#upstream-affinity-from-application-sessions).
+- Configure [HTTP/2 to proxied upstreams](references/upstreams-and-proxying.md#http2-to-proxied-upstreams), [streaming chunked uploads](references/upstreams-and-proxying.md#streaming-chunked-uploads-to-http2-backends), or [response trailer forwarding](references/upstreams-and-proxying.md#forwarding-upstream-response-trailers).
+- Configure [certificate caching](references/tls-certificates-and-quic.md#opt-in-caching-for-variable-selected-server-credentials), [client OCSP validation](references/tls-certificates-and-quic.md#client-ocsp-validation-options), or [stream ALPN](references/tls-certificates-and-quic.md#client-facing-alpn-in-stream).
+- Review [Early Hints conditions](references/core-http-and-runtime.md#variable-conditions-for-early-hints), [header and trailer inheritance](references/core-http-and-runtime.md#header-and-trailer-inheritance), and [Control API operations](references/core-http-and-runtime.md#control-api-operations).
+- Set up NGINX Plus [licensing](references/nginx-plus-operations.md#per-instance-jwt-licensing), [usage reporting](references/nginx-plus-operations.md#initial-and-hourly-usage-reporting), or [upstream health checks](references/nginx-plus-operations.md#reusing-http-health-check-connections).

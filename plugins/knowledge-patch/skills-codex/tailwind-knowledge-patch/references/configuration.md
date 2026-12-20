@@ -1,6 +1,6 @@
 # Configuration and Theming
 
-## Source paths and exclusions
+## Register sources
 
 ### Binary filtering in explicit sources
 Version boundary: Added in 4.0
@@ -14,6 +14,18 @@ An explicit `@source` can register a directory excluded from automatic class det
 
 Source: <https://tailwindcss.com/blog/tailwindcss-v4>
 
+### Stepped ranges in inline sources
+Version boundary: Added in 4.1.0
+
+Tailwind brace-expands `@source inline()` patterns, including nested alternatives and stepped numeric ranges. In this example, `{hover:,}` generates both the hover variant and the base utility for each shade.
+
+```css
+@import "tailwindcss";
+@source inline("{hover:,}bg-red-{50,{100..900..100},950}");
+```
+
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-1#safelist-specific-utilities-with-source-inline>
+
 ### Relative paths in `source()`
 Version boundary: Changed in 4.1.18
 
@@ -24,6 +36,13 @@ Tailwind validates a relative path in `source()` from the directory of the style
 ```
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
+
+### Whitespace in inline sources
+Version boundary: Changed in 4.2.0
+
+`@source inline()` accepts whitespace around its argument, as in `@source inline( "underline" );`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
 
 ### Jujutsu metadata
 Version boundary: Changed in 4.2.0
@@ -74,13 +93,6 @@ When an earlier `@source` rule points to a nested file and a later rule points t
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
 
-### Git ignore negations in automatic source detection
-Version boundary: Changed in 4.3.4
-
-Automatic source detection respects `.gitignore` negations that re-include paths after a broad exclusion, such as `/*` followed by `!/src/`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
 ### Watching symlinked sources
 Version boundary: Changed in 4.3.4
 
@@ -88,35 +100,14 @@ Watch mode detects edits to symlinked files registered through `@source` even if
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 
-## Inline sources
+### Git ignore negations in automatic source detection
+Version boundary: Changed in 4.3.4
 
-### Stepped ranges in inline sources
-Version boundary: Added in 4.1.0
+Automatic source detection respects `.gitignore` negations that re-include paths after a broad exclusion, such as `/*` followed by `!/src/`.
 
-Tailwind brace-expands `@source inline()` patterns, including nested alternatives and stepped numeric ranges. In this example, `{hover:,}` generates both the hover variant and the base utility for each shade.
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 
-```css
-@import "tailwindcss";
-@source inline("{hover:,}bg-red-{50,{100..900..100},950}");
-```
-
-Source: <https://tailwindcss.com/blog/tailwindcss-v4-1#safelist-specific-utilities-with-source-inline>
-
-### Whitespace in inline sources
-Version boundary: Changed in 4.2.0
-
-`@source inline()` accepts whitespace around its argument, as in `@source inline( "underline" );`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
-
-## Class detection in templates
-
-### Uppercase letters followed by digits in utility names
-Version boundary: Changed in 4.2.0
-
-The scanner recognizes utility names containing an uppercase letter immediately followed by a digit, such as `labelX2`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+## Diagnose class detection
 
 ### Class detection in Ruby comments
 Version boundary: Changed in 4.1.18
@@ -125,12 +116,12 @@ Tailwind skips comments in Ruby files during class detection. A class that appea
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
 
-### Ruby word-array delimiters
-Version boundary: Changed in 4.3.4
+### Uppercase letters followed by digits in utility names
+Version boundary: Changed in 4.2.0
 
-Tailwind extracts class candidates from Ruby `%w` and `%W` literals with angle brackets or custom delimiters, including in Slim and Haml templates. For example, both `%w<flex>` and `%w|flex|` expose the `flex` candidate.
+The scanner recognizes utility names containing an uppercase letter immediately followed by a digit, such as `labelX2`.
 
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
 
 ### Rails strict locals
 Version boundary: Changed in 4.2.0
@@ -171,7 +162,14 @@ Tailwind detects the `text-black` class in conditional Maud syntax such as `p.te
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
 
-## CSS directives and plugins
+### Ruby word-array delimiters
+Version boundary: Changed in 4.3.4
+
+Tailwind extracts class candidates from Ruby `%w` and `%W` literals with angle brackets or custom delimiters, including in Slim and Haml templates. For example, both `%w<flex>` and `%w|flex|` expose the `flex` candidate.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+
+## Resolve CSS directives
 
 ### Package subpath imports in CSS directives
 Version boundary: unversioned, documented as of 2025-01-22
@@ -196,83 +194,9 @@ With the CLI, Vite, or PostCSS, `@import`, `@reference`, `@plugin`, and `@config
 
 Source: <https://tailwindcss.com/docs/functions-and-directives#subpath-imports>
 
-### Plugin configuration type
-Version boundary: Added in 4.3.0
+## Configure themes and plugins
 
-`tailwindcss/plugin` exports the `PluginWithConfig` type for plugins that supply configuration.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases>
-
-## Custom utilities
-
-### Escaped custom utility names
-Version boundary: Changed in 4.2.0
-
-`@utility` name validation follows the scanner's rules and allows CSS escapes. For example, `@utility label\-detail { font-weight: 600; }` defines the `label-detail` class.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
-
-### Trailing dashes in functional utility names
-Version boundary: Changed in 4.2.1
-
-For backward compatibility, a functional `@utility` name can again end in a dash before the `-*` suffix. The definition below accepts `code-order--2`.
-
-```css
-@utility code-order--* {
-  order: --value(integer);
-}
-```
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.1>
-
-### Required value expression for functional utilities
-Version boundary: Changed in 4.3.0
-
-A functional `@utility` definition must contain a `--value(...)` expression.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases>
-
-### Defaults for functional utilities
-Version boundary: Added in 4.3.0
-
-Pass `--default(...)` as an argument to `--value(...)` or `--modifier(...)` to handle an omitted value or modifier. This definition sets `code-tab` to 4 and `code-tab-2` to 2.
-
-```css
-@utility code-tab-* {
-  tab-size: --value(integer, --default(4));
-}
-```
-
-Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
-
-### Multiple definitions for a functional utility
-Version boundary: Changed in 4.3.0
-
-You can register multiple functional `@utility` definitions with the same name when they accept different value types.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases>
-
-### Whitespace in functional utility defaults
-Version boundary: Changed in 4.3.4
-
-Functional `@utility` definitions preserve spaces inside `--default(…)`. The bare `label` class below sets `--label` to `box alphabetic`.
-
-```css
-@utility label-* {
-  --label: --value(--default(box alphabetic));
-}
-```
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
-## Theme values and lookups
-
-### Default color palettes
-Version boundary: Added in 4.2.0
-
-The default theme includes mauve, olive, mist, and taupe, available in color utilities such as `bg-mist-100` and `text-mauve-900`.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+See also [Placeholder color theme namespace](../SKILL.md#placeholder-color-theme-namespace).
 
 ### Case-sensitive JavaScript theme keys
 Version boundary: Changed in 4.1.18
@@ -298,29 +222,38 @@ export default {
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
 
-### Placeholder color theme namespace
-Version boundary: Changed in 4.2.3
+### Default color palettes
+Version boundary: Added in 4.2.0
 
-Tailwind now looks up placeholder-specific theme colors under `--placeholder-color-*` for `placeholder-*` utilities. It previously looked under `--background-color-*`.
+The default theme includes mauve, olive, mist, and taupe, available in color utilities such as `bg-mist-100` and `text-mauve-900`.
 
-```css
-@import "tailwindcss";
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
 
-@theme {
-  --placeholder-color-muted: #64748b;
-}
-```
+### Plugin configuration type
+Version boundary: Added in 4.3.0
 
-```html
-<input class="placeholder-muted" placeholder="Search">
-```
+`tailwindcss/plugin` exports the `PluginWithConfig` type for plugins that supply configuration.
 
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.3>
+Source: <https://github.com/tailwindlabs/tailwindcss/releases>
+
+### Suggestions for named opacity modifiers
+Version boundary: Changed in 4.3.2
+
+Tailwind uses `--opacity` theme values to suggest named opacity modifiers in class completions.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
 
 ### JavaScript plugin lookups for overlapping theme colors
 Version boundary: Changed in 4.3.3
 
 In a JavaScript plugin, `theme('colors.foo')` resolves the color from `--color-foo` even when `--color-foo-bar` also exists.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
+
+### Mixing achromatic theme colors
+Version boundary: Changed in 4.3.3
+
+Achromatic theme colors no longer cause hue shifts when mixed in polar color spaces such as `oklch`.
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
 
@@ -330,10 +263,3 @@ Version boundary: Changed in 4.3.4
 In JavaScript plugins and config files, a root lookup such as `theme('colors')` returns the full namespace object even when it has a `DEFAULT` key.
 
 Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
-
-### Suggestions for named opacity modifiers
-Version boundary: Changed in 4.3.2
-
-Tailwind uses `--opacity` theme values to suggest named opacity modifiers in class completions.
-
-Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>

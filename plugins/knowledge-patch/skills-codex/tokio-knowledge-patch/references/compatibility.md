@@ -1,15 +1,6 @@
 # Compatibility and upgrade floors
 
-## Release selection
-
-### Yanked release
-Version boundary: Changed in 1.39.0
-
-Tokio 1.39.0 was yanked. The upstream changelog directs users to 1.39.1 instead.
-
-Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-## Rust and dependency requirements
+## Rust and dependency versions
 
 ### Minimum Rust version and dependency upgrades
 Version boundary: Changed in 1.39.0
@@ -53,7 +44,18 @@ Tokio now requires Rust 1.85 or newer.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-## Cargo features and backend selection
+## Cargo features and build configuration
+
+### Selecting Mio's poll backend
+Version boundary: Added in 1.30.0
+
+Tokio honors Mio's `mio_unsupported_force_poll_poll` cfg for selecting the `poll` backend.
+
+```sh
+RUSTFLAGS='--cfg mio_unsupported_force_poll_poll' cargo build
+```
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Cargo features for unstable task dumps and io_uring
 Version boundary: Changed in 1.48.0
@@ -74,18 +76,14 @@ Tokio can build with `--all-features` without setting the `tokio_unstable` cfg.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-### Selecting Mio's poll backend
-Version boundary: Added in 1.30.0
+## WebAssembly targets
 
-Tokio honors Mio's `mio_unsupported_force_poll_poll` cfg for selecting the `poll` backend.
+### Multithreaded runtime on WASI Preview 1
+Version boundary: Added in 1.38.0
 
-```sh
-RUSTFLAGS='--cfg mio_unsupported_force_poll_poll' cargo build
-```
+Tokio supports the `rt-multi-thread` feature on the WASI Preview 1 target with threads.
 
 Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
-
-## Build targets
 
 ### Emscripten support
 Version boundary: Added in 1.54.0
@@ -93,3 +91,10 @@ Version boundary: Added in 1.54.0
 Tokio supports the `wasm32-unknown-emscripten` target, including JavaScript Promise Integration (JSPI) on that target.
 
 Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
+
+### WebAssembly target support
+Version boundary: Added in 1.55.0
+
+Tokio supports the `net` Cargo feature on Emscripten and adds support for the `wasm32-wasip3` target.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>

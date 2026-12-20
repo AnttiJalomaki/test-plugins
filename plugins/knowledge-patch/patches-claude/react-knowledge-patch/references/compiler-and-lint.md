@@ -1,6 +1,6 @@
 # Compiler and Hooks Lint
 
-## Hooks lint configuration
+## Hooks ESLint configuration
 
 ### React Hooks ESLint preset for legacy config
 Version boundary: Changed in eslint-plugin-react-hooks v6
@@ -22,14 +22,7 @@ If you use `eslint-plugin-react-compiler`, you can remove it and use `eslint-plu
 
 Source: <https://react.dev/blog/2025/10/07/react-compiler-1>
 
-## Compiler setup and upgrades
-
-### Compiler defaults in new projects
-Version boundary: Changed in React Compiler 1.0
-
-Expo SDK 54 and later enable the compiler by default in new apps. With `create-vite` and `create-next-app`, you can choose a compiler-enabled template.
-
-Source: <https://react.dev/blog/2025/10/07/react-compiler-1>
+## Compiler upgrades and configuration
 
 ### Exact version pins for compiler upgrades
 Version boundary: Changed in React Compiler 1.0
@@ -46,5 +39,12 @@ Source: <https://react.dev/blog/2025/10/07/react-compiler-1>
 Version boundary: Added in React Compiler 1.0
 
 The compiler can use optional chains such as `item?.details?.name` and array reads such as `items[0]` as dependencies for automatic memoization.
+
+Source: <https://react.dev/blog/2025/10/07/react-compiler-1>
+
+### Compiler defaults in new projects
+Version boundary: Changed in React Compiler 1.0
+
+Expo SDK 54 and later enable the compiler by default in new apps. With `create-vite` and `create-next-app`, you can choose a compiler-enabled template.
 
 Source: <https://react.dev/blog/2025/10/07/react-compiler-1>

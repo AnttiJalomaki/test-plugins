@@ -1,6 +1,6 @@
 # Streamable HTTP, Sessions, and Resumption
 
-## POST requests and responses
+## POST bodies and HTTP headers
 
 ### Streamable HTTP POST bodies
 Version boundary: Added in 2025-03-26
@@ -13,6 +13,13 @@ A POST body must be a single JSON-RPC request, notification, or response, a none
 
 Source: <https://modelcontextprotocol.io/specification/2025-03-26/basic/transports>
 
+### Removal of batched Streamable HTTP POSTs
+Version boundary: Removed in 2025-06-18
+
+Each JSON-RPC request, notification, or response must be sent in its own POST with a single message object as the body.
+
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
+
 ### HTTP status for notifications and responses
 Version boundary: Added in 2025-03-26
 
@@ -20,10 +27,21 @@ For a POST containing only JSON-RPC notifications or only responses, the server 
 
 Source: <https://modelcontextprotocol.io/specification/2025-03-26/basic/transports>
 
-### Removal of batched Streamable HTTP POSTs
-Version boundary: Removed in 2025-06-18
+### Negotiated version on subsequent HTTP requests
+Version boundary: Added in 2025-06-18
 
-Each JSON-RPC request, notification, or response must be sent in its own POST with a single message object as the body.
+Clients must send the negotiated protocol version in the `MCP-Protocol-Version` header on subsequent HTTP requests.
+
+```http
+MCP-Protocol-Version: 2025-06-18
+```
+
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/changelog>
+
+### Missing and unsupported HTTP protocol versions
+Version boundary: Added in 2025-06-18
+
+When `MCP-Protocol-Version` is absent and the server has no other way to determine the version, the server should assume `2025-03-26`. An invalid or unsupported header value must receive HTTP 400.
 
 Source: <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
 
@@ -46,27 +64,18 @@ Mcp-Name: lookup
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-## HTTP protocol version header
+## Session handling
 
-### Negotiated version on subsequent HTTP requests
-Version boundary: Added in 2025-06-18
+See [Streamable HTTP sessions](../SKILL.md#streamable-http-sessions) for 2026-07-28.
 
-Clients must send the negotiated protocol version in the `MCP-Protocol-Version` header on subsequent HTTP requests.
+### Streamable HTTP session handling
+Version boundary: Added in 2025-03-26
 
-```http
-MCP-Protocol-Version: 2025-06-18
-```
+An `Mcp-Session-Id` issued with `InitializeResult` must contain only visible ASCII (`0x21` through `0x7E`), and servers that require a session ID should return HTTP 400 when a request outside initialization lacks the header. Clients should send DELETE with that header when they are done with a session, and servers may return HTTP 405 if they disallow client-initiated termination.
 
-Source: <https://modelcontextprotocol.io/specification/2025-06-18/changelog>
+Source: <https://modelcontextprotocol.io/specification/2025-03-26/basic/transports>
 
-### Missing and unsupported HTTP protocol versions
-Version boundary: Added in 2025-06-18
-
-When `MCP-Protocol-Version` is absent and the server has no other way to determine the version, the server should assume `2025-03-26`. An invalid or unsupported header value must receive HTTP 400.
-
-Source: <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
-
-## SSE routing and recovery
+## SSE routing, resumption, and subscriptions
 
 ### SSE message routing
 Version boundary: Added in 2025-03-26
@@ -111,33 +120,17 @@ retry: 1000
 
 Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/transports>
 
-### Streamable HTTP response recovery
-Version boundary: Changed in 2026-07-28
-
-Streamable HTTP removes SSE resumption and redelivery, including `Last-Event-ID` and SSE event IDs. A broken response stream loses the in-flight request, which the client must issue again as a new request with a new request ID.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
-## Sessions and subscriptions
-
-### Streamable HTTP session handling
-Version boundary: Added in 2025-03-26
-
-An `Mcp-Session-Id` issued with `InitializeResult` must contain only visible ASCII (`0x21` through `0x7E`), and servers that require a session ID should return HTTP 400 when a request outside initialization lacks the header. Clients should send DELETE with that header when they are done with a session, and servers may return HTTP 405 if they disallow client-initiated termination.
-
-Source: <https://modelcontextprotocol.io/specification/2025-03-26/basic/transports>
-
-### Streamable HTTP sessions
-Version boundary: Removed in 2026-07-28
-
-Streamable HTTP removes protocol-level sessions and the `Mcp-Session-Id` header, and `tools/list`, `resources/list`, and `prompts/list` no longer vary by connection. Servers that need state across calls issue explicit handles that clients pass as ordinary tool arguments.
-
-Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
-
 ### Subscription stream
 Version boundary: Changed in 2026-07-28
 
 `subscriptions/listen` replaces the Streamable HTTP GET endpoint and `resources/subscribe` and `resources/unsubscribe` with one long-lived POST response stream. Clients opt in with `toolsListChanged`, `promptsListChanged`, `resourcesListChanged`, or `resourceSubscriptions`, and the server acknowledges the subscription and tags its notifications with `io.modelcontextprotocol/subscriptionId` while delivering request-scoped progress and log notifications on the originating request’s response stream.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### Streamable HTTP response recovery
+Version boundary: Changed in 2026-07-28
+
+Streamable HTTP removes SSE resumption and redelivery, including `Last-Event-ID` and SSE event IDs. A broken response stream loses the in-flight request, which the client must issue again as a new request with a new request ID.
 
 Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 

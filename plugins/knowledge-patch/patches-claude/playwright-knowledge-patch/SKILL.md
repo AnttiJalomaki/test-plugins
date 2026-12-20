@@ -1,9 +1,9 @@
 ---
 name: playwright-knowledge-patch
-description: Use when upgrading Playwright or checking version-specific behavior for browser automation, tests, component testing, MCP, or test agents.
+description: Use for version-specific Playwright changes in browser automation, test configuration and debugging, component testing, MCP, and built-in test agents.
 ---
 
-# Playwright knowledge patch
+# Playwright Knowledge Patch
 
 ## References
 
@@ -15,18 +15,83 @@ description: Use when upgrading Playwright or checking version-specific behavior
 
 ## Breaking changes and deprecations
 
-- [Browser installation and platform support](references/browser-automation.md#browser-installation-and-platform-support).
-- [Page accessibility API](references/browser-automation.md#page-accessibility-api), [DevTools launch option](references/browser-automation.md#devtools-launch-option), [Exposed binding handle option](references/browser-automation.md#exposed-binding-handle-option), [Background pages](references/browser-automation.md#background-pages), and [Console message location fields](references/browser-automation.md#console-message-location-fields).
-- [React and Vue selectors](references/browser-automation.md#react-and-vue-selectors), [`:light` selector suffix](references/browser-automation.md#light-selector-suffix), [Visibility inside hidden iframes](references/browser-automation.md#visibility-inside-hidden-iframes), and [Actionability of inert elements](references/browser-automation.md#actionability-of-inert-elements).
-- [Cookie matching and nameless cookies](references/browser-automation.md#cookie-matching-and-nameless-cookies), [Proxy and website credentials](references/browser-automation.md#proxy-and-website-credentials), and [Preserve existing API request query parameters](references/browser-automation.md#preserve-existing-api-request-query-parameters).
-- [Runtime and compilation](references/test-runner-and-debugging.md#runtime-and-compilation), [Sharding with zero matching tests](references/test-runner-and-debugging.md#sharding-with-zero-matching-tests), [Missing snapshot updates can pass](references/test-runner-and-debugging.md#missing-snapshot-updates-can-pass), and [Blob reporter output cleanup](references/test-runner-and-debugging.md#blob-reporter-output-cleanup).
-- [Component package support and migration](references/component-testing.md#package-support-and-migration).
+- [Browser installation and platform support](references/browser-automation.md#browser-installation-and-platform-support) and [Python installation and dependencies](references/browser-automation.md#python-installation-and-dependencies)
+- [Component package removals and migration](references/component-testing.md#package-removals-and-migration)
+- [CSS styling for video action annotations](references/test-runner-and-debugging.md#css-styling-for-video-action-annotations)
+
+### Test recorder startup
+Version boundary: Changed in 1.54.0
+
+`playwright open` no longer starts the test recorder. Use `playwright codegen` to record a test.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.54.0>
+
+### Background pages
+Version boundary: Deprecated in 1.56.0
+
+The browser context's `"backgroundpage"` event is deprecated and will no longer be emitted. In Python, `context.background_pages` returns an empty list.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.56.0>
+
+### Page accessibility API
+Version boundary: Removed in 1.57.0
+
+Playwright removed `page.accessibility`. Use a library such as Axe to test page accessibility.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.57.0>
+
+### React and Vue selectors
+Version boundary: Removed in 1.58.0
+
+Playwright removed the `_react` and `_vue` selectors. [See the locators guide for alternatives.](https://playwright.dev/python/docs/locators)
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+
+### `:light` selector suffix
+Version boundary: Removed in 1.58.0
+
+Playwright removed the `:light` selector-engine suffix. Use standard CSS selectors instead.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+
+### DevTools launch option
+Version boundary: Removed in 1.58.0
+
+Playwright removed the `devtools` option from `browser_type.launch()`. Pass `--auto-open-devtools-for-tabs` in `args` to open Chromium DevTools automatically.
+
+```python
+browser = playwright.chromium.launch(
+    headless=False, args=["--auto-open-devtools-for-tabs"]
+)
+```
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+
+### Exposed binding handle option
+Version boundary: Removed in 1.60.0
+
+`browser_context.expose_binding()` and `page.expose_binding()` no longer accept the deprecated `handle` option.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+
+### Removed legacy browser and locator options
+Version boundary: Removed in 1.60
+
+Use tracing in place of the `logger` option on `browserType.connect()` and `connectOverCDP()`, `recordVideo` in place of the context options `videosPath` and `videoSize`, and the `locator.ariaSnapshot()` pipeline in place of `locator.ariaRef()`.
+
+Source: <https://playwright.dev/docs/release-notes>
+
+### Console message location fields
+Version boundary: Changed in 1.60.0
+
+`ConsoleMessage.location` exposes `line` and `column`. The `line_number` and `column_number` fields are deprecated.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
 
 ## Common workflows
 
-- Install browsers and configure connections, emulation, and storage. [Browser installation and platform support](references/browser-automation.md#browser-installation-and-platform-support), [Browser sessions and CDP](references/browser-automation.md#browser-sessions-and-cdp), and [Authentication, cookies, and storage](references/browser-automation.md#authentication-cookies-and-storage).
-- Interact with pages and inspect requests. [Locators and actions](references/browser-automation.md#locators-and-actions), [Network and API requests](references/browser-automation.md#network-and-api-requests), and [Clock](references/browser-automation.md#clock).
-- Record, debug, and report test runs. [Codegen and the browser CLI](references/test-runner-and-debugging.md#codegen-and-the-browser-cli), [Debugging and traces](references/test-runner-and-debugging.md#debugging-and-traces), [Test video](references/test-runner-and-debugging.md#test-video), and [Test steps and reporters](references/test-runner-and-debugging.md#test-steps-and-reporters).
-- Inspect ARIA structure, assert snapshots, and capture screenshots. [ARIA snapshots and accessibility](references/browser-automation.md#aria-snapshots-and-accessibility), [Assertions and snapshot baselines](references/test-runner-and-debugging.md#assertions-and-snapshot-baselines), and [Screenshots and screencasts](references/browser-automation.md#screenshots-and-screencasts).
-- Configure test projects, retries, and locks. [Projects, scheduling, and retries](references/test-runner-and-debugging.md#projects-scheduling-and-retries).
-- Mount component stories, connect MCP, and generate test-agent definitions. [Stories and galleries](references/component-testing.md#stories-and-galleries), [Server setup and browser connections](references/mcp-server.md#server-setup-and-browser-connections), and [Agent setup and test workflows](references/test-agents.md#agent-setup-and-test-workflows).
+- [Locators, actions, and page scripts](references/browser-automation.md#locators-actions-and-page-scripts) and [ARIA snapshots and accessibility](references/browser-automation.md#aria-snapshots-and-accessibility)
+- [Browser profiles, storage, and credentials](references/browser-automation.md#browser-profiles-storage-and-credentials) and [clock installation order](references/browser-automation.md#clock-installation-order)
+- [Projects, scheduling, and retries](references/test-runner-and-debugging.md#projects-scheduling-and-retries) and [trace inspection from the CLI](references/test-runner-and-debugging.md#inspect-a-trace-from-the-cli)
+- [Codegen](references/test-runner-and-debugging.md#codegen) and [component testing with stories and galleries](references/component-testing.md#component-testing-with-stories-and-galleries)
+- [Start or connect to MCP](references/mcp-server.md#server-startup-and-connections) and [generate test-agent definitions](references/test-agents.md#generate-test-agent-definitions)

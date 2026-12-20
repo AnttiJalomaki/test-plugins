@@ -1,6 +1,6 @@
 # Atomic, Cloud, and Container Workflows
 
-## Atomic Desktop administration
+## Atomic Desktop images and updates
 
 ### Update authorization on Atomic Desktops
 Version boundary: Changed in Fedora 41
@@ -9,10 +9,10 @@ The rpm-ostree Polkit policy lets regular users update the system and refresh re
 
 Source: <https://fedoramagazine.org/whats-new-for-fedora-atomic-desktops-in-fedora-41/>
 
-### TPM-backed LUKS unlock on Atomic Desktops
-Version boundary: Added in Fedora 41
+### Unofficial Sway Atomic and Budgie Atomic image names
+Version boundary: Changed in Fedora 41
 
-The Atomic Desktop initramfs now includes support for unlocking a LUKS partition with the TPM.
+Users of the unofficial Sericea and Onyx container images should migrate to the `sway-atomic` and `budgie-atomic` repositories under `quay.io/fedora-ostree-desktops`, respectively, before the old names are removed.
 
 Source: <https://fedoramagazine.org/whats-new-for-fedora-atomic-desktops-in-fedora-41/>
 
@@ -22,6 +22,13 @@ Version boundary: Changed in Fedora 42
 Fedora Atomic Desktops now use composefs by default, mounting the root filesystem `/` read-only.
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#composefs-by-default>
+
+### Atomic Desktop ppc64le images
+Version boundary: Removed in Fedora 42
+
+Fedora stops building Atomic Desktop images for `ppc64le`. Users on that architecture must use a package-mode installation or build their own images using bootable containers.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#atomic-ppc64le>
 
 ### Automatic updates on Kinoite
 Version boundary: Changed in Fedora 43
@@ -44,7 +51,7 @@ Fedora Atomic Desktops drop compatibility with legacy Polkit `.pkla` rules.
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Atomic_Desktops:_Drop_compatibility_for_pkla_polkit_rules>
 
-## CoreOS and IoT deployments
+## CoreOS and IoT provisioning and updates
 
 ### Composefs root on CoreOS and IoT
 Version boundary: Changed in Fedora 41
@@ -85,7 +92,18 @@ The approved change calls for moving Fedora CoreOS update payload builds from Je
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
 
-## Bootable and OCI container images
+## Fedora CoreOS beta stream
+
+> **Prerelease (`44-update-3`):** This guidance may change before stable release.
+
+### Fedora CoreOS beta availability
+Version boundary: Changed in Fedora 44 Beta
+
+The Fedora CoreOS `next` stream rebases to Fedora 44 beta content on the day Fedora Linux 44 Beta is released. Use `next` to try the Fedora 44-based CoreOS build during the beta.
+
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44-beta/>
+
+## Bootable container builds and image metadata
 
 ### DNF and bootc on image-mode systems
 Version boundary: Added in Fedora 41
@@ -99,19 +117,12 @@ sudo bootc switch quay.io/fedora/fedora-iot:41
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#dnf-bootc-image-mode>, <https://fedoramagazine.org/whats-new-for-fedora-atomic-desktops-in-fedora-41/>, <https://fedoramagazine.org/announcing-fedora-linux-41/#comment-558330>
 
-### Unofficial Sway Atomic and Budgie Atomic image names
-Version boundary: Changed in Fedora 41
+### Konflux pipeline for bootc base images
+Version boundary: Changed in Fedora 44
 
-Users of the unofficial Sericea and Onyx container images should migrate to the `sway-atomic` and `budgie-atomic` repositories under `quay.io/fedora-ostree-desktops`, respectively, before the old names are removed.
+The approved change names Konflux as the draft pipeline tool for building base images with the `bootc` toolchain.
 
-Source: <https://fedoramagazine.org/whats-new-for-fedora-atomic-desktops-in-fedora-41/>
-
-### Atomic Desktop ppc64le images
-Version boundary: Removed in Fedora 42
-
-Fedora stops building Atomic Desktop images for `ppc64le`. Users on that architecture must use a package-mode installation or build their own images using bootable containers.
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#atomic-ppc64le>
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
 
 ### OCI labels in Fedora container images
 Version boundary: Changed in Fedora 44
@@ -120,14 +131,7 @@ Image consumers should read `org.opencontainers.image.title` and `org.opencontai
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Container_Images_Labels>
 
-### Konflux pipeline for bootc base images
-Version boundary: Changed in Fedora 44
-
-The approved change names Konflux as the draft pipeline tool for building base images with the `bootc` toolchain.
-
-Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
-
-## Cloud and WSL images
+## Cloud image provisioning
 
 ### Predictable interface names in Fedora Cloud
 Version boundary: Changed in Fedora 41
@@ -136,17 +140,6 @@ Fedora Cloud removes `net.ifnames=0` from the image kickstart. New images use pr
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#consistent-device-naming-in-fedora-cloud>
 
-### Fedora WSL images
-Version boundary: Added in Fedora 42
-
-Fedora provides dedicated WSL images through its Cloud downloads. The WSL online catalog listed Fedora Linux 42 by April 17.
-
-```powershell
-wsl --install FedoraLinux-42
-```
-
-Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#fedora-wsl>, <https://fedoramagazine.org/whats-new-fedora-workstation-42/#comment-560524>
-
 ### Fedora Cloud boot layout
 Version boundary: Changed in Fedora 44
 
@@ -154,7 +147,7 @@ Fedora Cloud images place `/boot` in a Btrfs subvolume in place of a separate pa
 
 Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Switch_Fedora_Cloud_to_/boot_as_a_Btrfs_subvolume>
 
-## Podman networking
+## Podman container networking
 
 ### Netavark firewall backend
 Version boundary: Changed in Fedora 41
@@ -163,7 +156,7 @@ Netavark now creates Podman's container firewall rules with nftables by default.
 
 Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#netavark-nftables-default>
 
-## Podman 6.0 prerelease
+## Podman 6.0 migration
 
 > **Prerelease (`future-podman-6`):** This guidance may change before stable release.
 

@@ -1,6 +1,6 @@
 # Clients, Authentication, and Command-Line Tools
 
-See [PostgreSQL 19 Beta 3 release availability](migration-and-compatibility.md#august-2026-release-availability) for prerelease information.
+See also [RADIUS authentication](../SKILL.md#radius-authentication) and [libpq fast-path calls](../SKILL.md#libpq-fast-path-calls).
 
 ## Authentication and session authorization
 
@@ -11,10 +11,10 @@ Version boundary: Changed in 17.0
 
 Source: postgres-17.0.md
 
-### RADIUS authentication
-Version boundary: Removed in 19.0
+### Password expiration warnings
+Version boundary: Added in 19.0
 
-The server no longer supports RADIUS authentication.
+`password_expiration_warning_threshold` controls how far in advance the server warns that a password will expire. The default warning period is seven days.
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
@@ -22,13 +22,6 @@ Source: <https://www.postgresql.org/docs/19/release-19.html>
 Version boundary: Added in 19.0
 
 The server warns after successful MD5 password authentication. You can disable the warning with `md5_password_warnings`.
-
-Source: <https://www.postgresql.org/docs/19/release-19.html>
-
-### Password expiration warnings
-Version boundary: Added in 19.0
-
-`password_expiration_warning_threshold` controls how far in advance the server warns that a password will expire. The default warning period is seven days.
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
@@ -50,14 +43,7 @@ Use the server setting `ssl_tls13_ciphers` to control which cipher suites are al
 
 Source: <https://www.postgresql.org/about/featurematrix/>
 
-## libpq and notifications
-
-### libpq fast-path calls
-Version boundary: Deprecated in 18.4
-
-`PQfn()` is deprecated because its interface cannot check the output buffer size for non-integer results.
-
-Source: <https://www.postgresql.org/docs/release/18.4/>
+## libpq
 
 ### Buffered pipeline synchronization in libpq
 Version boundary: Added in 17.0
@@ -65,13 +51,6 @@ Version boundary: Added in 17.0
 `PQsendPipelineSync()` queues a synchronization point and flushes to the server only when the output buffer reaches its size threshold. `PQpipelineSync()` sends a synchronization point and flushes the buffer.
 
 Source: postgres-17.0.md
-
-### Notification processing errors
-Version boundary: Changed in 17.8
-
-An error while a backend processes a `NOTIFY` message is now fatal and closes the listening connection. The disconnect signals that the listener may have missed notifications.
-
-Source: <https://www.postgresql.org/docs/17/release-17-8.html>
 
 ## psql and pgbench
 

@@ -30,37 +30,7 @@ The release upgrader installs newly seeded snaps and switches existing seeded sn
 
 Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-### Livepatch on Arm
-Version boundary: Added in 26.04
-
-Livepatch extends to Arm systems, where it can reduce downtime for security updates.
-
-Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
-
-## Kernel packages
-
-### Kernel package changes
-Version boundary: Changed in Ubuntu 25.04
-
-The `linux-lowlatency` binary package is retired. Its replacement combines `linux-generic` with `lowlatency-kernel`, which sets the GRUB kernel command line for low-latency operation. The BPF tooling and `linux-perf` also ship in separate packages that are independent of the kernel version.
-
-Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
-
-### Kernel module packaging
-Version boundary: Deprecated in Ubuntu 25.10
-
-The `linux-modules-extra-*` packages are deprecated. All kernel modules now ship in `linux-modules-<version>-<flavor>`.
-
-Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
-
-### Kernel software bills of materials
-Version boundary: Added in Ubuntu 26.10
-
-For amd64 and arm64 kernels, each `linux-buildinfo-*` package installs `sbom-source.spdx.json.zst`, `sbom-build.spdx.json.zst`, and `sbom-output.spdx.json.zst` under `/usr/lib/linux/<version>-<flavour>/`.
-
-Source: <https://documentation.ubuntu.com/release-notes/26.10/>
-
-## APT and package defaults
+## APT dependency resolution and repositories
 
 ### APT solver and key management
 Version boundary: Changed in Ubuntu 25.04 with APT 3.0
@@ -87,6 +57,8 @@ Include: example-package
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
+## Server and minimal image packages
+
 ### `unminimize` package split
 Version boundary: Changed in Ubuntu 24.10
 
@@ -112,14 +84,37 @@ wcurl "$URL"
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### Default Rust core utilities
-Version boundary: Changed in Ubuntu 26.10
+## Kernel packaging and updates
 
-`cp`, `mv`, and `rm` join the other default utilities in the Rust-based `uutils` implementation.
+### Kernel package changes
+Version boundary: Changed in Ubuntu 25.04
+
+The `linux-lowlatency` binary package is retired. Its replacement combines `linux-generic` with `lowlatency-kernel`, which sets the GRUB kernel command line for low-latency operation. The BPF tooling and `linux-perf` also ship in separate packages that are independent of the kernel version.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Kernel module packaging
+Version boundary: Deprecated in Ubuntu 25.10
+
+The `linux-modules-extra-*` packages are deprecated. All kernel modules now ship in `linux-modules-<version>-<flavor>`.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Livepatch on Arm
+Version boundary: Added in 26.04
+
+Livepatch extends to Arm systems, where it can reduce downtime for security updates.
+
+Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
+
+### Kernel software bills of materials
+Version boundary: Added in Ubuntu 26.10
+
+For amd64 and arm64 kernels, each `linux-buildinfo-*` package installs `sbom-source.spdx.json.zst`, `sbom-build.spdx.json.zst`, and `sbom-output.spdx.json.zst` under `/usr/lib/linux/<version>-<flavour>/`.
 
 Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Languages and toolchains
+## Language runtimes, toolchains, and core utilities
 
 ### Ruby 3.3 compatibility
 Version boundary: Changed in Ubuntu 24.10
@@ -141,3 +136,10 @@ Version boundary: Added in Ubuntu 25.10
 The release includes the .NET 10 RC1 SDK and runtimes, with the final release planned as a package update. At release, the .NET snap provides .NET 10 on `latest/beta`, with promotion to `latest/stable` planned upon general availability.
 
 Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Default Rust core utilities
+Version boundary: Changed in Ubuntu 26.10
+
+`cp`, `mv`, and `rm` join the other default utilities in the Rust-based `uutils` implementation.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>

@@ -1,33 +1,6 @@
 # CLI Workflows and Migrations
 
-## Component installs and documentation
-
-### Preview registry installs and updates
-Version boundary: Added in 4
-
-Use `add --dry-run`, `add --diff`, or `add --view` to inspect a registry install before it writes files. Use `--diff` to check for registry updates against your local files.
-
-```sh
-pnpm dlx shadcn@latest add button --dry-run
-pnpm dlx shadcn@latest add button --diff
-pnpm dlx shadcn@latest add button --view
-```
-
-Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
-
-### File-level registry previews
-Version boundary: unversioned, documented as of 2026-12-20
-
-Pass a file path to `add --diff` to narrow the diff to that file, as in `pnpm dlx shadcn@latest add button --diff components/ui/button.tsx`. Pass the same path to `--view` to see the file contents.
-
-Source: <https://ui.shadcn.com/docs/cli>
-
-### Style filtering in bulk adds and the component picker
-Version boundary: Changed in 4.22.1
-
-`shadcn add --all` and the component picker include only components available for the project's style.
-
-Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.22.1>
+## Inspect projects and find documentation
 
 ### Inspect the current project with `info`
 Version boundary: Changed in 4
@@ -57,7 +30,7 @@ Version boundary: Changed in 4.21.1
 
 Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.1>
 
-## Registry discovery
+## Find and preview registry items
 
 ### Registry discovery commands
 Version boundary: Added in 3.0
@@ -79,7 +52,34 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: <https://ui.shadcn.com/docs/cli>
 
-## Component and utility migrations
+### Preview registry installs and updates
+Version boundary: Added in 4
+
+Use `add --dry-run`, `add --diff`, or `add --view` to inspect a registry install before it writes files. Use `--diff` to check for registry updates against your local files.
+
+```sh
+pnpm dlx shadcn@latest add button --dry-run
+pnpm dlx shadcn@latest add button --diff
+pnpm dlx shadcn@latest add button --view
+```
+
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
+
+### File-level registry previews
+Version boundary: unversioned, documented as of 2026-12-20
+
+Pass a file path to `add --diff` to narrow the diff to that file, as in `pnpm dlx shadcn@latest add button --diff components/ui/button.tsx`. Pass the same path to `--view` to see the file contents.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+### Style filtering in bulk adds and the component picker
+Version boundary: Changed in 4.22.1
+
+`shadcn add --all` and the component picker include only components available for the project's style.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.22.1>
+
+## Migrate existing projects
 
 ### `cn` migration for Tailwind CSS v4 projects
 Version boundary: Added in 4.20.0
@@ -143,7 +143,7 @@ Version boundary: unversioned, documented as of 2026-12-20
 
 Source: <https://ui.shadcn.com/docs/cli>
 
-## Agent skill and MCP
+## Set up the CLI skill and MCP
 
 ### CLI skill for coding agents
 Version boundary: Added in 4.0
@@ -163,25 +163,15 @@ pnpm dlx shadcn@latest mcp init
 
 Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
 
-## Project discovery and package management
+### MCP protocol and server API
+Version boundary: Changed in 4.23.0
 
-### Unreadable directories during project discovery
-Version boundary: Changed in 4.18.0
+With MCP TypeScript SDK v2 (`@modelcontextprotocol/server`), `shadcn mcp` serves protocol `2026-07-28` alongside earlier versions, and the `shadcn/mcp` server export is now an `McpServer`. Use `createServer()` for a fresh instance per connection and replace calls to `server.setRequestHandler(...)` with `server.registerTool(...)` or `server.server.setRequestHandler(...)`.
 
-The CLI skips unreadable directories during file scans and monorepo target resolution, so a file scan can continue past a directory that would have caused `EACCES`.
+```ts
+import { createServer } from "shadcn/mcp"
 
-Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.18.0>
+const server = createServer()
+```
 
-### UTF-8 byte order marks in project configuration
-Version boundary: Changed in 4.21.2
-
-The CLI accepts a leading UTF-8 byte order mark in `components.json` and `package.json`.
-
-Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.2>
-
-### npm audit and funding checks
-Version boundary: Changed in 4.21.2
-
-When the CLI uses npm to install or remove dependencies or to create a project, it skips `npm audit` and the funding check.
-
-Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.2>
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.23.0>

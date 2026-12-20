@@ -1,10 +1,6 @@
 # Go SDK and Docker CLI Integration
 
-## Go client types, callbacks, and validation
-
-Related rules in the skill
-
-- [Go module migration](../SKILL.md#go-module-migration)
+## Go modules, type migrations, and SDK requirements
 
 ### Deprecated Go API type aliases
 Version boundary: Removed in 26.0.0
@@ -18,20 +14,6 @@ The aliases removed from `api/types` after their deprecation in 25.0.0 are
 `ContainerStartOptions`, `ContainerListOptions`, and `ContainerLogsOptions`.
 
 Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
-
-### Concurrent use of the Go client
-Version boundary: Changed in 27.0.1
-
-Multiple goroutines can safely share a `*client.Client`, including one created with `WithAPIVersionNegotiation()`, which could previously trigger a data race.
-
-Source: <https://docs.docker.com/engine/release-notes/27/#2701>
-
-### Context arguments for Go SDK callbacks
-Version boundary: Changed in 27.0.1
-
-`client.RequestPrivilegeFunc`, the image search `AcceptPermissionsFunc`, and `image.ImportOptions.PrivilegeFunc` now require a `context.Context` parameter.
-
-Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
 ### Deprecated Go image option aliases
 Version boundary: Removed in 27.0.1
@@ -49,6 +31,43 @@ Update imports for the moved types. These lists use their names before the move.
 - `api/types/image` receives `ImagesPruneReport`, `ImageImportSource`, and `ImageLoadResponse`.
 - `ExecStartOptions` moves to `api/types/backend`, `VolumesPruneReport` to `api/types/volume`, `EventsOptions` to `api/types/events`, and `ImageSearchOptions` to `api/types/registry`.
 - `api/types/network` receives `EndpointResource` and `NetworkResource`. The `Network` prefix is dropped from `NetworkCreateResponse`, `NetworkConnect`, `NetworkDisconnect`, `NetworkInspectOptions`, `NetworkListOptions`, `NetworkCreateOptions`, `NetworkCreateRequest`, and `NetworksPruneReport`.
+
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
+
+### Go module migration
+Version boundary: Deprecated in 29.0.0
+
+Replace `github.com/docker/docker` with the supported public modules `github.com/moby/moby/client` and `github.com/moby/moby/api`. Engine release tags now use the `docker-` prefix, as in `docker-v29.0.0`.
+
+Source: <https://docs.docker.com/engine/release-notes/#2900>
+
+### Go network address types
+Version boundary: Changed in 29.0.0
+
+Go API types represent IP addresses as `netip.Addr` and subnets as `netip.Prefix`. MAC address fields use byte slices compatible with `net.HardwareAddr`.
+
+Source: <https://docs.docker.com/engine/release-notes/#2900>
+
+### Minimum Go version for the SDK
+Version boundary: Changed in 29.8.0
+
+The Go SDK now requires Go 1.26 or later.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+## Go client methods and request handling
+
+### Concurrent use of the Go client
+Version boundary: Changed in 27.0.1
+
+Multiple goroutines can safely share a `*client.Client`, including one created with `WithAPIVersionNegotiation()`, which could previously trigger a data race.
+
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
+
+### Context arguments for Go SDK callbacks
+Version boundary: Changed in 27.0.1
+
+`client.RequestPrivilegeFunc`, the image search `AcceptPermissionsFunc`, and `image.ImportOptions.PrivilegeFunc` now require a `context.Context` parameter.
 
 Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
@@ -80,28 +99,7 @@ Use `client.Filters` for request filtering when migrating from `github.com/docke
 
 Source: <https://docs.docker.com/engine/release-notes/#2900>
 
-### Go network address types
-Version boundary: Changed in 29.0.0
-
-Go API types represent IP addresses as `netip.Addr` and subnets as `netip.Prefix`. MAC address fields use byte slices compatible with `net.HardwareAddr`.
-
-Source: <https://docs.docker.com/engine/release-notes/#2900>
-
-### Minimum Go version for the SDK
-Version boundary: Changed in 29.8.0
-
-The Go SDK now requires Go 1.26 or later.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
-
 ## CLI plugins and shell completion
-
-### Shell completion for Swarm filters
-Version boundary: Added in 29.7.0
-
-Shell completion suggests `--filter` names and known values for `docker service ls`, `docker service ps`, and `docker node ps`.
-
-Source: <https://docs.docker.com/engine/release-notes/29/>
 
 ### Windows CLI plugin directory
 Version boundary: Removed in 29.2.0
@@ -116,3 +114,10 @@ Version boundary: Changed in 29.3.0
 CLI plugin hooks also fire when a command fails. Plugins can use `error-hooks` to limit their hints to command failures.
 
 Source: <https://docs.docker.com/engine/release-notes/#2930>
+
+### Shell completion for Swarm filters
+Version boundary: Added in 29.7.0
+
+Shell completion suggests `--filter` names and known values for `docker service ls`, `docker service ps`, and `docker node ps`.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>

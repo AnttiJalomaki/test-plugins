@@ -1,27 +1,11 @@
 # Replication and Recovery
 
-See [PostgreSQL 19 Beta 3 release availability](migration-and-compatibility.md#august-2026-release-availability) for prerelease information.
-
-## Logical replication
-
-### Replica identity for `MERGE` and upserts
-Version boundary: Changed in 17.7
-
-`MERGE` requires a replica identity if it can update or delete and the target publishes updates or deletes. `INSERT ... ON CONFLICT DO UPDATE` requires one if the target publishes inserts or updates.
-
-Source: postgres-17.7.md
+## Publications and subscriptions
 
 ### Logical replication without a server restart
 Version boundary: Changed in 19.0
 
 You can enable logical replication without restarting the server when `wal_level` is set to `replica`.
-
-Source: <https://www.postgresql.org/docs/19/release-19.html>
-
-### Logical replication of sequence values
-Version boundary: Added in 19.0
-
-Logical replication can replicate sequence values.
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
@@ -39,6 +23,20 @@ CREATE SUBSCRIPTION inventory_sub
 
 Source: <https://www.postgresql.org/about/featurematrix/>
 
+### Excluding tables from a publication
+Version boundary: unversioned, documented as of 2026-12-21
+
+Use `FOR ALL TABLES EXCEPT` in `CREATE PUBLICATION` to publish all tables except the ones you specify.
+
+Source: <https://www.postgresql.org/about/featurematrix/>
+
+### Named servers for subscriptions
+Version boundary: unversioned, documented as of 2026-12-21
+
+`CREATE SUBSCRIPTION` can use a named server through its `SERVER` clause, for example `CREATE SUBSCRIPTION sales_sub SERVER primary_server PUBLICATION sales_pub;`.
+
+Source: <https://www.postgresql.org/about/featurematrix/>
+
 ### Subscription synchronization statistics
 Version boundary: Changed in 19.0
 
@@ -46,7 +44,23 @@ In `pg_stat_subscription_stats`, `sync_error_count` is now `sync_table_error_cou
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
 
-## WAL and standbys
+## Replicated writes and sequence values
+
+### Replica identity for `MERGE` and upserts
+Version boundary: Changed in 17.7
+
+`MERGE` requires a replica identity if it can update or delete and the target publishes updates or deletes. `INSERT ... ON CONFLICT DO UPDATE` requires one if the target publishes inserts or updates.
+
+Source: postgres-17.7.md
+
+### Logical replication of sequence values
+Version boundary: Added in 19.0
+
+Logical replication can replicate sequence values.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+## WAL and standby recovery
 
 ### WAL names at segment boundaries
 Version boundary: Changed in 17.0
@@ -68,3 +82,10 @@ Version boundary: Added in 19.0
 The `WAIT` command supports read-your-writes consistency on standbys.
 
 Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Recovery statistics
+Version boundary: unversioned, documented as of 2026-12-21
+
+Query the `pg_stat_recovery` system view for recovery statistics.
+
+Source: <https://www.postgresql.org/about/featurematrix/>

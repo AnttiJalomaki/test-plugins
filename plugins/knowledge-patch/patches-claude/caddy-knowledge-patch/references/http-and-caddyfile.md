@@ -1,6 +1,6 @@
 # HTTP and Caddyfile
 
-## Snippets and named routes
+## Snippet imports and route ordering
 
 ### Blocks passed to Caddyfile snippets
 Version boundary: Added in 2.9.0
@@ -51,24 +51,6 @@ Quoted braces are literal arguments. For example, `respond "}"` passes the closi
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
-## Configuration validation
-
-### Stricter configuration validation
-Version boundary: Changed in 2.11.6
-
-Caddy rejects duplicate named routes or `forward_auth` `uri` subdirectives, invalid `weighted_round_robin` weights, and non-integer `browse` `file_limit` values. It also rejects duplicate or ambiguous `map` inputs, malformed `map` destination placeholders, and module paths with ambiguous `@` version separators.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
-
-### Stricter configuration validation
-Version boundary: Changed in 2.11.8
-
-Caddy rejects unknown TLS `curves`, `protocol_min` and `protocol_max` names, out-of-range `ip_mask` sizes, `basic_auth` usernames that collide after placeholder expansion, and ports longer than 11 characters. A matcher set accepts one `expression` line. Combine multiple conditions with `&&`.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
-
-## Routing and error handlers
-
 ### Wildcard paths in route ordering
 Version boundary: Changed in 2.10.1
 
@@ -99,6 +81,13 @@ IP matchers reject TLS 0-RTT early data. When Caddy proxies a request received a
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
 
+### TLS state in CEL request matchers
+Version boundary: Added in 2.11.8
+
+CEL request matchers can call `tls()`, `tls('complete')`, or `tls('early_data')`. For example, `@early expression tls('early_data')` defines a named matcher for TLS early data.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
 ### Placeholder expansion in `vars_regexp`
 Version boundary: Changed in 2.11.2
 
@@ -120,27 +109,6 @@ Caddy uppercases configured method names, so `method get` matches `GET` requests
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
-### Absent cookie and TLS placeholders
-Version boundary: Changed in 2.11.7
-
-A missing `{http.request.cookie.*}` value and `{http.request.tls.*}` on plain HTTP resolve to empty strings again, including in response headers that preserve unknown placeholders.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.7>
-
-### RFC 3339 time placeholder
-Version boundary: Added in 2.11.8
-
-`{time.now.rfc3339}` expands to the current time in RFC 3339 format.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
-
-### TLS state in CEL request matchers
-Version boundary: Added in 2.11.8
-
-CEL request matchers can call `tls()`, `tls('complete')`, or `tls('early_data')`. For example, `@early expression tls('early_data')` defines a named matcher for TLS early data.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
-
 ### Placeholders in path matchers
 Version boundary: Changed in 2.11.9
 
@@ -148,7 +116,21 @@ Version boundary: Changed in 2.11.9
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.9>
 
-## URI rewrites and redirects
+### Absent cookie and TLS placeholders
+Version boundary: Changed in 2.11.7
+
+A missing `{http.request.cookie.*}` value and `{http.request.tls.*}` on plain HTTP resolve to empty strings again, including in response headers that preserve unknown placeholders.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.7>
+
+### Protocol name placeholder
+Version boundary: Added in 2.11.6
+
+Use `{http.request.proto_name}` for a spec-compliant HTTP protocol name. For example, `respond "{http.request.proto_name}"` returns that name in the response body.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+## Path and query rewrites
 
 ### Conditional query placeholder
 Version boundary: Added in 2.9.0
@@ -164,13 +146,6 @@ The `rewrite` handler now applies the rewrite when the current URI path is an es
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
 
-### Placeholder expansion in query rewrites
-Version boundary: Changed in 2.11.4
-
-When `rewrite` injects a query value, any placeholder text in that value stays literal after the initial expansion.
-
-Source: <https://github.com/caddyserver/caddy/releases>
-
 ### Paths after prefix and suffix stripping
 Version boundary: Changed in 2.11.6
 
@@ -178,44 +153,19 @@ Version boundary: Changed in 2.11.6
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
-## Header handling
+### Placeholder expansion in query rewrites
+Version boundary: Changed in 2.11.4
 
-### Response matching in header rules
-Version boundary: Added in 2.9.1
-
-The `header` directive can use a `match` block to apply changes conditionally based on the response.
-
-```caddyfile
-header {
-    match {
-        status 404
-    }
-    Cache-Control "no-store"
-}
-```
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.1>
-
-### Placeholders in header replacement patterns
-Version boundary: Changed in 2.10.1
-
-Header replacements now expand placeholders in the search pattern.
+When `rewrite` injects a query value, any placeholder text in that value stays literal after the initial expansion.
 
 Source: <https://github.com/caddyserver/caddy/releases>
 
-### Multiple Set-Cookie response fields
-Version boundary: Changed in 2.11.7
+### Keyed query replacements
+Version boundary: Changed in 2.11.6
 
-In the JSON headers handler, multiple `Set-Cookie` values in `set` are sent as separate response header fields.
+A query string replacement scoped to a named parameter now applies only to that parameter's values.
 
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.7>
-
-### Independent response header defaults
-Version boundary: Changed in 2.11.8
-
-Each `?Field` default in a `header` block checks whether its own field is absent and observes the block's `match` condition.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
 ## Request bodies
 
@@ -269,95 +219,44 @@ Authentication exposes rejected identities through dedicated candidate placehold
 
 Source: <https://github.com/caddyserver/caddy/releases>
 
-## File matching and directory indexes
+## Response headers and encoding
 
-### File fallback without checking the last candidate
-Version boundary: Added in 2.9.0
+### Response matching in header rules
+Version boundary: Added in 2.9.1
 
-The `first_exist_fallback` policy in `try_files` selects the first existing candidate and uses the last candidate without checking for its existence if the previous candidates are absent.
-
-```caddyfile
-try_files {path} /index.php {
-    policy first_exist_fallback
-}
-```
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
-
-### Trailing slashes in file candidates
-Version boundary: Changed in 2.11.8
-
-A `try_files` or `file` candidate ending in `/` can match only a directory.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
-
-### Directory matches and PHP indexes
-Version boundary: Changed in 2.11.9
-
-A `try_files` pattern must end in `/` to match a directory. This restores PHP directory index handling for trailing-slash requests that matched the directory itself in 2.11.8.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.9>
-
-## File serving and browse listings
-
-### Directory listing limit
-Version boundary: Added in 2.9.0
-
-The experimental `file_limit` option limits the entries read for a directory listing. Set it inside the `browse` block, for example `file_limit 1000`.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
-
-### Invalid file paths return HTTP 400
-Version boundary: Changed in 2.10.1
-
-The file server returns HTTP 400 for invalid path errors, which it maps to `fs.ErrInvalid`.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
-
-### Content length for precompressed files
-Version boundary: Changed in 2.10.1
-
-The file server sends a `Content-Length` header when serving a precompressed static file.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
-
-### Case sensitivity of file hiding
-Version boundary: unversioned, documented as of 2026-02-23
-
-Filesystem case sensitivity may affect which paths the `file_server` handler's `hide` option hides.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
-
-### File server visibility
-Version boundary: Changed in 2.11.8
-
-`file_server` hides Caddy's data directory even when it falls back to relative `./caddy`. The `hide` rules also apply to `browse` entries and precompressed sidecar files.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
-
-### File server pass-through below a regular file
-Version boundary: Changed in 2.11.8
-
-A path below a regular file now counts as not found, so `file_server` returns HTTP 404 or passes the request to the next handler when `pass_thru` is set.
-
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
-
-### Plain-text directory listing timestamps
-Version boundary: Added in 2.11.9
-
-`plain_time_format` sets the timestamp layout for `file_server` browse listings requested with `Accept: text/plain`.
+The `header` directive can use a `match` block to apply changes conditionally based on the response.
 
 ```caddyfile
-file_server {
-    browse {
-        plain_time_format "2006-01-02 15:04:05"
+header {
+    match {
+        status 404
     }
+    Cache-Control "no-store"
 }
 ```
 
-Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.9>
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.1>
 
-## Response encoding and caching
+### Placeholders in header replacement patterns
+Version boundary: Changed in 2.10.1
+
+Header replacements now expand placeholders in the search pattern.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### Multiple Set-Cookie response fields
+Version boundary: Changed in 2.11.7
+
+In the JSON headers handler, multiple `Set-Cookie` values in `set` are sent as separate response header fields.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.7>
+
+### Independent response header defaults
+Version boundary: Changed in 2.11.8
+
+Each `?Field` default in a `header` block checks whether its own field is absent and observes the block's `match` condition.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
 ### Zstandard response checksums
 Version boundary: Added in 2.11.3
@@ -391,5 +290,114 @@ To keep honoring the request directive, use this matcher with `encode`.
 @transformable not header Cache-Control *no-transform*
 encode @transformable
 ```
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+## File serving and directory listings
+
+### File fallback without checking the last candidate
+Version boundary: Added in 2.9.0
+
+The `first_exist_fallback` policy in `try_files` selects the first existing candidate and uses the last candidate without checking for its existence if the previous candidates are absent.
+
+```caddyfile
+try_files {path} /index.php {
+    policy first_exist_fallback
+}
+```
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
+
+### Trailing slashes in file candidates
+Version boundary: Changed in 2.11.8
+
+A `try_files` or `file` candidate ending in `/` can match only a directory.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+### Directory matches and PHP indexes
+Version boundary: Changed in 2.11.9
+
+A `try_files` pattern must end in `/` to match a directory. This restores PHP directory index handling for trailing-slash requests that matched the directory itself in 2.11.8.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.9>
+
+### Directory listing limit
+Version boundary: Added in 2.9.0
+
+The experimental `file_limit` option limits the entries read for a directory listing. Set it inside the `browse` block, for example `file_limit 1000`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
+
+### Plain-text directory listing timestamps
+Version boundary: Added in 2.11.9
+
+`plain_time_format` sets the timestamp layout for `file_server` browse listings requested with `Accept: text/plain`.
+
+```caddyfile
+file_server {
+    browse {
+        plain_time_format "2006-01-02 15:04:05"
+    }
+}
+```
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.9>
+
+### Invalid file paths return HTTP 400
+Version boundary: Changed in 2.10.1
+
+The file server returns HTTP 400 for invalid path errors, which it maps to `fs.ErrInvalid`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
+
+### Content length for precompressed files
+Version boundary: Changed in 2.10.1
+
+The file server sends a `Content-Length` header when serving a precompressed static file.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
+
+### Case sensitivity of file hiding
+Version boundary: unversioned, documented as of 2026-02-23
+
+Filesystem case sensitivity may affect which paths the `file_server` handler's `hide` option hides.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
+
+### Repeated file hiding rules
+Version boundary: Changed in 2.11.6
+
+In a `file_server` block, repeated `hide` subdirectives now accumulate. Entries from every line stay in the hide list.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
+
+### File server visibility
+Version boundary: Changed in 2.11.8
+
+`file_server` hides Caddy's data directory even when it falls back to relative `./caddy`. The `hide` rules also apply to `browse` entries and precompressed sidecar files.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+### File server pass-through below a regular file
+Version boundary: Changed in 2.11.8
+
+A path below a regular file now counts as not found, so `file_server` returns HTTP 404 or passes the request to the next handler when `pass_thru` is set.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+## Caddyfile validation
+
+### Stricter configuration validation
+Version boundary: Changed in 2.11.6
+
+Caddy rejects duplicate named routes or `forward_auth` `uri` subdirectives, invalid `weighted_round_robin` weights, and non-integer `browse` `file_limit` values. It also rejects duplicate or ambiguous `map` inputs, malformed `map` destination placeholders, and module paths with ambiguous `@` version separators.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
+
+### Stricter configuration validation
+Version boundary: Changed in 2.11.8
+
+Caddy rejects unknown TLS `curves`, `protocol_min` and `protocol_max` names, out-of-range `ip_mask` sizes, `basic_auth` usernames that collide after placeholder expansion, and ports longer than 11 characters. A matcher set accepts one `expression` line. Combine multiple conditions with `&&`.
 
 Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>

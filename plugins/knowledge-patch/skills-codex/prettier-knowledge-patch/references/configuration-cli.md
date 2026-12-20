@@ -2,20 +2,6 @@
 
 ## Configuration files and EditorConfig
 
-### EditorConfig unlimited print width
-Version boundary: Changed in 2.8.5
-
-Prettier interprets `max_line_length = off` in `.editorconfig` as `printWidth: Infinity`. Prettier-specific configuration can still override the width.
-
-Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
-
-### ESM-only shared configuration packages
-Version boundary: Changed in 3.0.3
-
-Prettier can load a shared config package whose export is available to ESM imports and whose `exports` omit both the `require` and `default` conditions. Prettier 3.0.2 could fail with `ERR_PACKAGE_PATH_NOT_EXPORTED` for such a package.
-
-Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
-
 ### TypeScript configuration files
 Version boundary: Added in 3.5.0
 
@@ -43,12 +29,26 @@ Prettier can read the `prettier` field from a JSONC `package.json` only when run
 
 Source: <https://prettier.io/blog/2025/02/09/3.5.0>
 
+### ESM-only shared configuration packages
+Version boundary: Changed in 3.0.3
+
+Prettier can load a shared config package whose export is available to ESM imports and whose `exports` omit both the `require` and `default` conditions. Prettier 3.0.2 could fail with `ERR_PACKAGE_PATH_NOT_EXPORTED` for such a package.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
 ### EditorConfig lookup in Git worktrees and submodules
 Version boundary: Changed in 3.9.0
 
 A `.git` file now marks the project root for EditorConfig lookup, just as a `.git` directory does. Prettier stops looking for `.editorconfig` above a Git worktree or submodule root.
 
 Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
+### EditorConfig unlimited print width
+Version boundary: Changed in 2.8.5
+
+Prettier interprets `max_line_length = off` in `.editorconfig` as `printWidth: Infinity`. Prettier-specific configuration can still override the width.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
 ## Installation and entrypoints
 
@@ -66,7 +66,50 @@ Prettier 3.5.0 added the `module-sync` export condition so `require("prettier")`
 
 Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-## Formatting files and ranges
+## Parser inference and editor integration
+
+### Parser inference for `tsconfig.json`
+Version boundary: Changed in 3.2.5
+
+Prettier infers `json` for `tsconfig.json`, reverting the `jsonc` inference introduced in 3.2.3. To keep using `jsonc`, which adds trailing commas by default, add this override to `.prettierrc`.
+
+```json
+{
+  "overrides": [{ "files": ["tsconfig.json", "jsconfig.json"], "options": { "parser": "jsonc" } }]
+}
+```
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+### JavaScript inference for `.frag` files
+Version boundary: Changed in 3.6.0
+
+Prettier no longer infers JavaScript for `.frag` files except `*.start.frag`, `*.end.frag`, `start.frag`, and `end.frag`. Use an `overrides` entry with `parser: "babel"` for other `.frag` files that contain JavaScript.
+
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
+
+### Parser inference for `.eslintrc`
+Version boundary: Changed in 3.10.2
+
+Prettier stops inferring YAML for the bare `.eslintrc` filename. `prettier --file-info .eslintrc` now reports `"inferredParser": null`.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+### Visual Studio Code language IDs
+Version boundary: Added in 3.5.1
+
+Prettier supports the `dockercompose` and `github-actions-workflow` language IDs in Visual Studio Code.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+## CLI checking and skipping files
+
+### CLI exit status for parser inference errors
+Version boundary: Changed in 3.6.0
+
+`prettier --check` exits with status `2` when it cannot infer a parser for an explicitly passed file, a case that previously returned `0`.
+
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
 ### Explicit symlinks on the CLI
 Version boundary: Changed in 3.1.1
@@ -75,24 +118,10 @@ Use `--no-error-on-unmatched-pattern` to skip explicitly passed symlinks without
 
 Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-### Cursor offsets with range formatting
-Version boundary: Changed in 3.1.1
-
-The documentation and CLI help now reflect that `cursorOffset` can be used together with `rangeStart` and `rangeEnd`. This combination already worked before 3.1.1.
-
-Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
-
 ### Per-file opt-out pragmas
 Version boundary: Added in 3.6.0
 
 With `checkIgnorePragma: true` in configuration or the API, or `--check-ignore-pragma` on the CLI, a top-of-file comment such as `/** @noformat */` or `/** @noprettier */` skips formatting when the parser supports the feature. Most built-in parsers support it, and language plugins can implement support.
-
-Source: <https://prettier.io/blog/2025/06/23/3.6.0>
-
-### CLI exit status for parser inference errors
-Version boundary: Changed in 3.6.0
-
-`prettier --check` exits with status `2` when it cannot infer a parser for an explicitly passed file, a case that previously returned `0`.
 
 Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
@@ -118,12 +147,3 @@ Version boundary: Changed in 3.9.0
 With `--cache --cache-strategy content`, Prettier compares file contents again, so a change can invalidate the cache even when the file size stays the same.
 
 Source: <https://prettier.io/blog/2026/06/27/3.9.0>
-
-## Editor integration
-
-### Visual Studio Code language IDs
-Version boundary: Added in 3.5.1
-
-Prettier supports the `dockercompose` and `github-actions-workflow` language IDs in Visual Studio Code.
-
-Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
