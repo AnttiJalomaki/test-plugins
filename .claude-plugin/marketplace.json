@@ -8,8 +8,7 @@
     {
       "name": "knowledge-patch",
       "source": "./plugins/knowledge-patch",
-      "description": "Offline knowledge-patch monoplugin with three routing skills, bundled patch bodies, catalogs, and priority activation state.",
-      "category": "development"
+      "description": "Offline compatibility guidance for current technology releases."
     }
   ]
 }

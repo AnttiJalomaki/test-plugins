@@ -1,7 +1,7 @@
 {
   "name": "knowledge-patch",
-  "version": "4.20261201.0",
-  "description": "Offline monoplugin that routes three native skills to bundled technology patches through compact generated catalogs.",
+  "version": "4.20261220.0",
+  "description": "Offline compatibility guidance for current technology releases.",
   "author": {
     "name": "Nevaberry",
     "url": "https://github.com/Nevaberry"
@@ -9,28 +9,5 @@
   "homepage": "https://github.com/AnttiJalomaki/test-plugins",
   "repository": "https://github.com/AnttiJalomaki/test-plugins",
   "license": "MIT",
-  "keywords": [
-    "knowledge-patch",
-    "codex",
-    "claude",
-    "skills",
-    "offline"
-  ],
-  "skills": "./skills-codex/",
-  "hooks": "./hooks/hooks.json",
-  "interface": {
-    "displayName": "Knowledge Patch",
-    "shortDescription": "Current tech patches via a compact catalog",
-    "longDescription": "A single offline plugin that bundles current technology knowledge patches outside native discovery, with three routing skills, generated catalogs, and lightweight activation state for priority routing.",
-    "developerName": "Nevaberry",
-    "category": "Coding",
-    "capabilities": [
-      "Interactive"
-    ],
-    "websiteURL": "https://github.com/AnttiJalomaki/test-plugins",
-    "defaultPrompt": [
-      "Use Knowledge Patch to load current guidance for this stack."
-    ],
-    "brandColor": "#0F766E"
-  }
+  "skills": "./skills-codex/"
 }

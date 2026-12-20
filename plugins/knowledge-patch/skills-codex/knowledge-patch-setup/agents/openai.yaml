@@ -1,3 +1,0 @@
-interface:
-  display_name: "Knowledge Patch Setup"
-  short_description: "Detect, activate, or deactivate bundled knowledge patches."
