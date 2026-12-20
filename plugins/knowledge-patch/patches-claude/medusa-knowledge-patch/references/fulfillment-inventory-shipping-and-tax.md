@@ -1,161 +1,266 @@
 # Fulfillment, inventory, shipping, and tax
 
-## Inventory API and stock locations
-
-### Inventory location-level batch requests (2.3.0)
-
-For `POST /admin/inventory-items/:id/location-levels/batch`, rename the request keys `creates` and `deletes` to `create` and `delete`. Use `update` to change existing levels in the same request.
-
-```json
-{"create": [], "delete": [], "update": []}
-```
-
-### Stock location address migration (2.2.0)
-
-A stock location now has a one-to-one relationship with its address, and updating the location updates its existing address. Apply the migration when upgrading.
-
-```sh
-npx medusa db:migrate
-```
-
-### Stock location creation hook (2.6.0)
-
-Use the hook on `createStockLocationsWorkflow` to extend stock location creation.
-
-### Stock location metadata in Admin (2.14.0)
-
-Edit `metadata` from the stock-location form in Admin. [Stock location metadata](https://github.com/medusajs/medusa/pull/15025)
-
-### Product creation inventory input (2.3.0)
-
-The `createProductsWorkflow` input type now accepts `inventory_items` on product variants.
-
-### Variant inventory when enabling management
-
-(2026-09-medusajs-medusa-release-notes)
-
-From 2.21.1, enabling `manage_inventory` on a product variant creates its inventory item. [Inventory item creation](https://github.com/medusajs/medusa/pull/16269)
-
-### Nullable Store variant inventory (2.11.0)
-
-In `GET /store/products`, `inventory_quantity` is now `null` when the variant has no inventory levels at the locations associated with the selected sales channel. Handle that case separately from a quantity of zero. [Variant inventory response](https://github.com/medusajs/medusa/pull/13703)
-
-## Reservations, kits, and backorders
-
-### Fulfillment reservations for inventory kits (2.7.0)
-
-Fulfillment workflows now support reservations for products fulfilled using inventory kits. [Inventory kit support](https://github.com/medusajs/medusa/pull/11790)
-
-### Shipping and delivering inventory kits (2.8.0)
-
-Mark-as-shipped and mark-as-delivered workflows now handle fulfillment items backed by inventory kits. [Kit handling](https://github.com/medusajs/medusa/pull/12269)
-
-### Reservations on fulfillment cancellation
-
-(2.8.0)
-
-Canceling a fulfillment recreates the order's inventory reservations for the canceled items. [Reservation recreation](https://github.com/medusajs/medusa/pull/12447)
-
-(2.10.0)
-
-Canceling a fulfillment now respects the backorder flag when recreating inventory reservations. [Reservation backorder handling](https://github.com/medusajs/medusa/pull/13076)
-
-### Backorders without stock locations (2.7.0)
-
-A variant that allows backorders can be added to a cart even when it has no inventory locations. [Backorder behavior](https://github.com/medusajs/medusa/pull/12083)
-
-### Reservations on draft order conversion (2.12.0)
-
-Converting a draft order to a regular order now creates inventory reservations. [Draft order conversion](https://github.com/medusajs/medusa/pull/14010)
-
-### Fulfillment after disabling managed inventory (2.12.0)
-
-Existing order items remain fulfillable after inventory management is disabled on their variants. [Fulfillment behavior](https://github.com/medusajs/medusa/pull/14056)
-
-### Moving inventory reservations
-
-(2026-11-medusajs-medusa-release-notes)
-
-Moving a reservation to another stock location releases the reserved quantity at the original location. [Reservation moves](https://github.com/medusajs/medusa/pull/17962)
-
 ## Shipping profiles and options
 
-### Required product shipping profiles (2.5.0)
+### Required product shipping profiles
+Version boundary: Changed in 2.5.0
 
-Assign a shipping profile when creating a product. During upgrades, the data migration assigns all products to the default shipping profile if it finds a profile with `default` in its name, ignoring case.
+Product creation requires a linked shipping profile. On upgrade, `medusa db:migrate` runs a data script that assigns all products to the default profile if one exists, looking for `default` in the profile name without regard to case.
+
+To run the schema migrations and data script separately, run these commands in order.
 
 ```sh
+medusa db:migrate --skip-scripts
 medusa db:migrate
 ```
 
-To defer data scripts, run `medusa db:migrate --skip-scripts` first and rerun `medusa db:migrate` when ready.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
 
-### Shipping option type relation (2.12.0)
+### Order shipping-option workflow export
+Version boundary: Added in 2.7.0
 
-Multiple shipping options can now share one shipping option type. The many-to-one relation renames a property, so update custom queries and code that use the old relation name. [Relation change](https://github.com/medusajs/medusa/pull/14061)
+The core flows package exports `fetchShippingOptionForOrderWorkflow` for use in custom workflows.
 
-### Shipping option types (2.10.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-In Admin, open **Settings → Locations & Shipping → Shipping Option Types** to manage types by label, description, and code, then select a type when creating or editing a shipping option. The upgrade migration deletes the old `type-code` placeholder and reassigns its shipping options to a new **Default** type with code `default`. [Admin API](https://github.com/medusajs/medusa/pull/13191) · [JS SDK](https://github.com/medusajs/medusa/pull/13208)
+### Shipping option type management and migration
+Version boundary: Changed in 2.10.0
 
-### Shipping option API fields (2.11.0)
+In Admin, use **Settings → Locations & Shipping → Shipping Option Types** to create and edit types by label, description, and code, then select a type when creating or editing a shipping option. The upgrade migration deletes all placeholder types with code `type-code`, creates a `Default` type with code `default`, and reassigns only the options that referenced the deleted types.
 
-Shipping option endpoints support `metadata`, and `GET /store/shipping-options` forwards the requested `fields` to the underlying workflow. [Metadata support](https://github.com/medusajs/medusa/pull/13554) · [Store field selection](https://github.com/medusajs/medusa/pull/13527)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
 
-### Shipping options for an order (2.10.0)
+### Listing shipping options for an order
+Version boundary: Added in 2.10.0
 
-Use the Admin API or JS SDK to list the shipping options available for an existing order. [Order shipping options](https://github.com/medusajs/medusa/pull/13242)
+The Admin API, JavaScript SDK, and core workflows support listing shipping options for a specific order.
 
-### Soft-deleted shipping options
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
 
-(2026-11-medusajs-medusa-release-notes)
+### Shipping option API fields
+Version boundary: Changed in 2.11.0
 
-Use `GET /admin/shipping-options?with_deleted=true` to include soft-deleted shipping options in the list. [Shipping option query](https://github.com/medusajs/medusa/pull/17616)
+Shipping option API endpoints expose `metadata`. The Store `/store/shipping-options` route now forwards the requested `fields` to its workflow.
 
-### Shipping for returns, claims, and exchanges (2.7.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
-Return, claim, and exchange flows support calculated shipping prices. Admin also lets operators leave shipping unset in these flows. [Calculated shipping](https://github.com/medusajs/medusa/pull/11533) · [Optional shipping](https://github.com/medusajs/medusa/pull/12021)
+### Shipping option type relation
+Version boundary: Changed in 2.12.0
 
-## Fulfillment requests
+The relation from shipping options to shipping option types changes from one-to-one to many-to-one, so several options can share a type. The relation property was renamed, making this a breaking change for code that uses the previous property name.
 
-### Delivery marking request body (2.4.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
 
-Omit the request body when marking a fulfillment as delivered. Remove the body argument from JS SDK `markAsDelivered` calls.
+### Soft-deleted shipping options in Admin listings
+Version boundary: Changed in 2.22.3
 
-### Fulfillment creation requires items (2.6.0)
+Use `GET /admin/shipping-options?with_deleted=true` to include soft-deleted shipping options in the Admin list.
 
-Include at least one item when creating a fulfillment through the Admin API or a workflow.
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.3>
 
-### Shipping option override on fulfillment creation (2.5.0)
+## Stock locations and inventory reservations
 
-Pass the optional `shipping_option_id` in `POST /admin/orders/:id/fulfillments` to use a different shipping option for the fulfillment. The Admin fulfillment form also supports this override.
+### Stock location address migration
+Version boundary: Changed in 2.2.0
 
-```ts
+A stock location and its address now have a one-to-one relationship, and updating the location updates its existing address. Run `npx medusa db:migrate` after upgrading.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.2.0>
+
+### Inventory location-level batch payload
+Version boundary: Changed in 2.3.0
+
+For `POST /admin/inventory-items/:id/location-levels/batch`, replace the `creates` and `deletes` request keys with `create` and `delete`. The endpoint also accepts an `update` array.
+
+```js
+const body = {
+  create: levelsToCreate,
+  delete: levelsToDelete,
+  update: levelsToUpdate,
+}
+```
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.3.0>
+
+### Product creation workflow inventory input
+Version boundary: Changed in 2.3.0
+
+The TypeScript input for `createProductsWorkflow` now includes `inventory_items`.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.3.0>
+
+### Inventory reservation location
+Version boundary: Changed in 2.6.0
+
+The inventory reservation workflow reserves inventory from a location with available stock.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.6.0>
+
+### Stock location creation hook
+Version boundary: Added in 2.6.0
+
+`createStockLocationsWorkflow` exposes a hook for running custom logic when stock locations are created.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.6.0>
+
+### Backorder variants without locations
+Version boundary: Changed in 2.7.0
+
+Backorder variants can be added to a cart even when they have no inventory locations.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
+
+### Nullable Store variant inventory
+Version boundary: Changed in 2.11.0
+
+In `GET /store/products`, `inventory_quantity` is now `null` when the locations associated with the selected sales channel have no inventory levels for the variant. Storefront code that reads the field must handle `null` in the case that previously returned `0`.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
+
+### Inventory reservations on draft-order conversion
+Version boundary: Changed in 2.12.0
+
+Converting a draft order to a regular order creates inventory reservations as part of the conversion.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
+
+### Stock location metadata in Admin
+Version boundary: Added in 2.14.0
+
+Merchants can edit stock location metadata in the Admin dashboard.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
+
+### Inventory item creation when enabling managed inventory
+Version boundary: Changed in 2.21.1
+
+Enabling `manage_inventory` on a product variant creates an inventory item.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.21.1>
+
+### Inventory reservations restored on compensation
+Version boundary: Changed in 2.23.1
+
+On compensation, `deleteReservationsByLineItemsStep` restores only the reservations it deleted.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.23.1>
+
+### Moving inventory reservations between locations
+Version boundary: Changed in 2.23.1
+
+Moving an inventory reservation to another stock location releases the reserved quantity at the original location.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.23.1>
+
+## Fulfillments, shipments, and returns
+
+### Delivery marking request body
+Version boundary: Removed in 2.4.0
+
+Omit the request body when calling `markAsDelivered` in the JavaScript SDK.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.4.0>
+
+### Fulfillment shipping option override
+Version boundary: Added in 2.5.0
+
+Pass the optional `shipping_option_id` to `POST /admin/orders/:id/fulfillments` to override the option selected when the order was placed. The Admin fulfillment form also supports the override.
+
+```js
 const body = { ...fulfillmentInput, shipping_option_id: "so_1234" }
 ```
 
-### Fulfillment creator propagation (2.13.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
 
-Core fulfillment creation forwards `created_by` in the fulfillment input when supplied. [Fulfillment input](https://github.com/medusajs/medusa/pull/14561)
+### Empty fulfillment creation
+Version boundary: Changed in 2.6.0
 
-## Tax providers and calculations
+Fulfillment creation requires at least one item in Admin, the API, and core workflows.
 
-### Custom tax providers and region migration (2.8.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.6.0>
 
-The Tax Module can load custom providers, and Admin lets you select a provider when creating or updating a tax region. On first startup after upgrading, the migration assigns the default system provider wherever a tax region has no custom provider. [Tax provider support](https://github.com/medusajs/medusa/pull/12297)
+### RMA shipping
+Version boundary: Added in 2.7.0
 
-### Shipping option tax rates (2.10.0)
+RMA workflows support calculated shipping. Admin also allows shipping to be left unset on an RMA.
 
-In Admin, configure tax rate overrides for individual shipping options within a tax region. [Shipping option tax overrides](https://github.com/medusajs/medusa/pull/13260)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-### Product type tax rules (2.10.0)
+### Fulfillment reservations for inventory kits
+Version boundary: Added in 2.7.0
 
-Updating tax lines now applies tax rules based on product type. [Product type tax rules](https://github.com/medusajs/medusa/pull/13202)
+Fulfillment flows support inventory kits when handling reservations.
 
-### Tax lines on product items (2.7.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-Cart and order workflows assign product tax lines only to regular product items. [Tax-line assignment](https://github.com/medusajs/medusa/pull/11994)
+### Shipping and delivering inventory kits
+Version boundary: Changed in 2.8.0
 
-### Original-price taxes (2.6.0)
+The workflows for marking fulfillments shipped or delivered handle inventory kit items.
 
-Product pricing now includes tax calculations for the original price.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
+
+### Reservations on fulfillment cancellation
+Version boundary: Changed in 2.8.0
+
+Canceling a fulfillment recreates inventory reservations.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
+
+### Backorder flag on fulfillment cancellation
+Version boundary: Changed in 2.10.0
+
+Canceling a fulfillment now passes the backorder flag when recreating inventory reservations.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
+
+### Fulfillment after disabling managed inventory
+Version boundary: Changed in 2.12.0
+
+Variants switched from managed to unmanaged inventory can be fulfilled after the switch.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
+
+### Fulfillment creator propagation
+Version boundary: Changed in 2.13.0
+
+Core workflows pass `created_by` into the fulfillment creation input.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
+
+## Tax regions and rates
+
+### Tax region update step export
+Version boundary: Added in 2.2.0
+
+The core flows package exports `updateTaxRegionsStep` for use in custom workflows.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.2.0>
+
+### Product tax lines
+Version boundary: Changed in 2.7.0
+
+Cart and order workflows assign tax lines only to regular products.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
+
+### Custom tax providers and region migration
+Version boundary: Added in 2.8.0
+
+The Tax Module loads custom providers, and Admin can set or change the provider per tax region, with provider validation for top-level regions. On the first server start after upgrading, the migration assigns the default system provider to each tax region without a custom provider when the Tax Module is installed.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
+
+### Tax rates for shipping options
+Version boundary: Added in 2.10.0
+
+Admin can create tax rates for specific shipping options within a tax region.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
+
+### Tax-line translations
+Version boundary: Added in 2.13.0
+
+The experimental translation feature supports tax lines.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>

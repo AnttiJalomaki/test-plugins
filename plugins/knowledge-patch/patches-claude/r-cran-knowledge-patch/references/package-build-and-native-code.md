@@ -1,73 +1,95 @@
 # Package Builds and Native Code
 
-## Compilers and native interfaces
+## Compilers and native APIs
 
-### C++ standard for package builds (r-4.6.0)
+### Default C++ standard and retired C++11/14 settings
+Version boundary: Changed in R 4.6.0
 
-R selects C++20 by default when available, falls back to C++17, and requires one of the two for C++ support. Packages that need C++17 can set `CXX_STD = CXX17` in `src/Makevars`. Requests for C++11 or C++14 now use the default, and the `CXX11` and `CXX14` families of `R CMD config` variables are defunct.
+Package builds default to C++20 where available and fall back to C++17 where available. Packages can request C++17 if essential, but C++11 or C++14 requests in `src/Makevars` now select the default, and the `CXX11` and `CXX14` families of `R CMD config` variables are defunct.
 
-### Removed or changed C interfaces (r-4.6.0)
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-Use `Rf_isDataFrame` in place of the removed `Rf_isFrame` and include `R_ext/ObjectTable.h` for `R_ObjectTable`. `R_ext/PrtUtil.h` is no longer installed, `VECTOR_PTR` is removed, and installed headers drop the declarations of `DATAPTR`, `LOGICAL0`, `INTEGER0`, `REAL0`, `COMPLEX0`, and `RAW0`. The deprecated `CHARACTER_DATA` and `CHARACTER_POINTER` macros now return const pointers. Additional entry points, including `FRAME`, `ENCLOS`, `OBJECT`, and `SET_BODY`, are hidden and their declarations have been removed.
+### C API removals and header changes
+Version boundary: Removed in R 4.6.0
 
-### Non-API C checks (r-4.6.0)
+`VECTOR_PTR` and `Rf_isFrame` were removed, with `Rf_isDataFrame` replacing `Rf_isFrame`, and installed headers drop `DATAPTR` and the non-API `LOGICAL0`, `INTEGER0`, `REAL0`, `COMPLEX0`, and `RAW0` declarations. `R_ext/PrtUtil.h` is no longer installed, and packages using `R_ObjectTable` should include `R_ext/ObjectTable.h` in place of `R_ext/Callbacks.h`.
 
-`R CMD check` now warns on additional non-API calls, including `BODY`, `FORMALS`, `CLOENV`, `STRING_PTR`, `SET_TYPEOF`, `ATTRIB`, `SET_ATTRIB`, `Rf_findVarInFrame3`, the `PRCODE`/`PRENV`/`PRVALUE` accessors and setters, and `Rf_allocSExp`. Uses of non-API variables now receive a note.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### ALTREP C access (r-4.6.0)
+### Warnings for non-API C entry points
+Version boundary: Changed in R 4.6.0
 
-Use `R_altrep_class_name` and `R_altrep_class_package` to obtain ALTREP class and package symbols. Use `DATAPTR_RW()` only in ALTREP `Dataptr` implementations.
+`R CMD check` upgrades use of `R_nchar`, `R_tryWrap`, `Rf_GetOption`, `R_lsInternal`, `BODY`, `FORMALS`, `CLOENV`, `SET_TYPEOF`, `STRING_PTR`, `R_duplicate_attr`, `getConnection`, `R_data_class`, `SET_OBJECT`, `ATTRIB`, `SET_ATTRIB`, and `Rf_findVarInFrame3` to warnings. The upgrade also applies to the promise entry points `PRCODE`, `SET_PRCODE`, `PRENV`, `SET_PRENV`, `PRVALUE`, `SET_PRVALUE`, and `R_PromiseExpr`, and to `Rf_allocSExp`.
 
-### C attribute access (r-4.6.0)
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-Use `R_getAttributes` for the C equivalent of `attributes()` or `R_mapAttrib` to iterate over attributes. The API also provides `R_getAttribCount`, `R_getAttribNames`, and `R_hasAttrib`.
+### Native access to character data and ALTREP
+Version boundary: Changed in R 4.6.0
 
-### C environment lookup (r-4.6.0)
+The deprecated `CHARACTER_DATA` and `CHARACTER_POINTER` macros now return `const` pointers. Use `R_altrep_class_name` and `R_altrep_class_package` in place of `ALTREP_CLASS`, and use the new `DATAPTR_RW()` only when implementing ALTREP `Dataptr` methods.
 
-`R_getVar` and `R_getVarEx` cover most uses of `Rf_findVar` and `Rf_findVarInFrame`. `R_envSymbols` lists the symbols bound in an environment, and `R_getRegisteredNamespace` returns the registered namespace environment for a name or `R_NilValue`.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Experimental C binding API (r-4.6.0)
+### Experimental C API for environment bindings
+Version boundary: Added in R 4.6.0
 
-Inspect a binding without forcing it using `R_GetBindingType`, and create delayed, forced, or missing bindings with `R_MakeDelayedBinding`, `R_MakeForcedBinding`, or `R_MakeMissingBinding`. Retrieve expressions with `R_ForcedBindingExpression` and `R_DelayedBindingExpression`, and the environment of a delayed binding with `R_DelayedBindingEnvironment`.
+Use `R_GetBindingType` to inspect a binding without forcing delayed or active bindings, and `R_MakeDelayedBinding`, `R_MakeForcedBinding`, or `R_MakeMissingBinding` to create bindings, with `R_GetDotType` and related functions for inspecting `...`. For most lookups, `R_getVar` and `R_getVarEx` can replace the non-API `Rf_findVar` and `Rf_findVarInFrame`, with the experimental binding API covering other cases.
 
-For `...` bindings in call environments, use `R_findDotsEnv`, `R_DotsExist`, `R_DotsLength`, `R_DotsNames`, and `R_DotsElt`. Inspect an argument's binding type with `R_GetDotType` and its saved expression or environment with `R_DotDelayedExpression`, `R_DotDelayedEnvironment`, or `R_DotForcedExpression`.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Graphics device compatibility (r-4.6.0)
+## Binary repositories and package verification
 
-Reinstall packages that provide graphics devices for graphics engine version 17. External devices can allocate and free `DevDesc` with `GEcreateDD()` and `GEfreeDD()`. On-screen devices can call `R_eval_with_gd()` to keep a device open while evaluating R code during drawing.
+### Custom binary package types
+Version boundary: Added in R 4.6.0
 
-## Binary repositories and package integrity
+Use `type = "<system>.binary.<build>"` with `contrib.url()` for repositories laid out as `bin/<system>/<build>/contrib/<x.y>`, where `<system>` uses lowercase letters, `<build>` uses alphanumerics and dashes, and `<x.y>` omits the patch version. Distribution authors can set `R_PLATFORM_PKGTYPE` to override `.Platform$pkgType`, and when `.Platform$pkgType` is custom, `R CMD INSTALL --build` creates `<package>_<ver>_R_<system>-<build>.tar.xz` and tooling should also handle the supported `.tar.bz2`, `.tar.zst`, and `.tar.zstd` extensions.
 
-### Custom binary package types (r-4.6.0)
+```r
+contrib.url("https://example.org", type = "linux.binary.example")
+```
 
-R accepts `<system>.binary.<build>` as a package type, with lowercase letters in `system` and alphanumerics or dashes in `build`. For example, `type = "linux.binary.release"` uses the repository path `bin/linux/release/contrib/4.6`.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-R distributors can set `R_PLATFORM_PKGTYPE` to select the native `.Platform$pkgType`. With a custom native type, `R CMD INSTALL --build` emits `<package>_<ver>_R_<system>-<build>.tar.xz`. Repository tooling should accept `.tar.bz2`, `.tar.xz`, `.tar.zst`, and `.tar.zstd` binaries.
+### Binary package build timestamps
+Version boundary: Changed in R 4.6.0
 
-### Binary rebuild timestamps (r-4.6.0)
+R considers the `Built` timestamp when installing binaries, so repositories can supply a rebuilt binary without changing the package version. `installed.packages()` and `old.packages()` now expose the full `Built` field, and `R CMD INSTALL --built-timestamp` converts RFC 2822 timestamps with an offset to ISO UTC.
 
-Binary package updates consider the `Built` timestamp even when the version is identical. The `Built` column of `installed.packages()` and `old.packages()` now contains the full DESCRIPTION entry, and `R CMD INSTALL --built-timestamp` converts RFC 2822 timestamps with offsets to ISO UTC.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Package integrity and signing (r-4.6.0)
+### Package integrity manifests
+Version boundary: Added in R 4.6.0
 
-`R CMD build --sha256` adds a `SHA256` manifest of file hashes, lengths, and paths. `R CMD INSTALL --build` generates it by default for binaries.
+`R CMD build --sha256` adds a `SHA256` manifest containing file hashes, lengths, and paths. `R CMD INSTALL --build` generates it by default.
 
-For tar-based source or binary packages, put a detached signature of the entire manifest in `SHA256.sig`, or build and sign a binary with `R CMD INSTALL --build --sign pkg.tar.gz`. Installation verifies signatures with `gpg` or the command selected by `GPG`, consulting `.gpg` keyrings in `R_HOME/etc/keyrings` before the user's keyring.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## R builds and development tools
+### Signatures for tar-based packages
+Version boundary: Added in R 4.6.0
 
-### Unix builds of R (r-4.6.0)
+Tar-based source and binary packages can carry a detached GnuPG signature of the entire `SHA256` manifest as `SHA256.sig`, which R verifies during installation. Signing and verification require `gpg` or the command named in `GPG`, with `R CMD INSTALL --build --sign` available for signing binary packages and verification checking `.gpg` keyrings in `R_HOME/etc/keyrings` before the user's GnuPG keyring, if present.
 
-Building the manuals requires Texinfo 6.8 or later, and `make docs` now fails on base package documentation errors. Set `LIBR_LDFLAGS` to override the linker flags for `libR` independently of `LDFLAGS`.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Development checks without recommended packages (2026-12-r-and-cran-documentation)
+## Checks and tags
 
-`make check-devel` now works on R builds that omit the recommended packages.
+### Tarball filenames in `R CMD check`
+Version boundary: Changed in R 4.6.0
 
-### SPDX license analysis (r-4.6.0)
+`R CMD check` reads a tarball's contents to identify the package, so the tarball may have an arbitrary filename.
 
-`tools::analyze_license()` now computes SPDX license identifiers.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Tags generation under Bash or BusyBox (2026-12-r-and-cran-documentation)
+### Development checks without recommended packages
+Version boundary: Changed in R 4.6.2
 
-On Unix-alikes, `R CMD rtags` now works when Bash or BusyBox provides `sh`.
+When building R, you can run `make check-devel` in a build without the recommended packages.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+### Tag generation with Bash or BusyBox
+Version boundary: Changed in R 4.6.2
+
+On Unix-like systems, `R CMD rtags` now handles shell escaping correctly when `sh` is Bash or BusyBox.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>

@@ -1,250 +1,377 @@
 # Kubernetes, network, and storage
 
-Attributions identify the source batch; explicit patch-release and design qualifiers in the guidance apply.
+## Kubernetes YAML
 
-## Replay and generate Kubernetes workloads
+### Kubernetes Jobs
+Version boundary: Added in 5.3.0
 
-### Kubernetes workload replay (5.3.0)
+`podman kube generate` can produce Kubernetes Job YAML, and `podman kube play job.yaml` can run a Job from that YAML.
 
-`podman kube generate` records user namespace settings for pods and containers, and `podman kube play` uses them to recreate that configuration. `podman kube play` also accepts `kind: Job` manifests and volumes of type `image`.
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
 
-### Multi-file Kubernetes manifests (5.7.0)
+### User namespaces in Kubernetes YAML
+Version boundary: Changed in 5.3.0
 
-Use `podman kube play db.yaml app.yaml` and `podman kube down app.yaml db.yaml` to create or remove workloads from several files in one invocation. A Quadlet `.kube` unit can also reference multiple YAML files.
+`podman kube generate` records pod and container user namespace settings in the YAML. `podman kube play` uses that information to reproduce the settings when it creates pods.
 
-### Kubernetes container names (5.7.0)
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
 
-Use `podman kube play --no-pod-prefix app.yaml` to keep container names from the manifest without adding the pod name. Choose distinct pod and container names to avoid creation failures.
+### Kubernetes image volumes
+Version boundary: Added in 5.3.0
 
-### Kubernetes YAML validation [^november-notes]
+`podman kube play` accepts Kubernetes volumes of type `image`, so a workload can mount content from an image as a volume.
 
-Use `podman kube play --validate` to control how Podman handles unrecognized fields in the manifest.
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
 
-### Labels on resources created by Kubernetes replay [^november-notes]
+### Kubernetes Play API archive contexts
+Version boundary: Added in 5.3.0
 
-Run `podman kube play --label app=demo deployment.yaml` to label the containers, pods, volumes, and secrets created by replay.
+The Kubernetes Play API accepts compressed context directories with the media type `application/x-tar`.
 
-### Kubernetes Deployment replicas [^november-notes]
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
 
-Run `podman kube play --multiple-pods deployment.yaml` to create multiple pods for a Deployment that requests more than one replica.
+### CDI devices in Kubernetes replay
+Version boundary: Added in 5.4.0
 
-### Kubernetes replay build contexts [^november-notes]
+`podman kube play` supports Container Device Interface (CDI) devices when replaying a workload.
 
-`podman kube play --build` can build images from subdirectories of the main build context.
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
 
-### Kubernetes host port validation (5.8.6-6.1.0)
+### Per-container PID limits in Kubernetes YAML
+Version boundary: Added in 5.5.0
 
-`podman kube play` rejects conflicting `hostPort` bindings during workload creation.
+`podman kube generate` and `podman kube play` preserve each container's PID limit through the `io.podman.annotation.pids-limit/$containername` annotation. For a container named `web`, the annotation key is `io.podman.annotation.pids-limit/web`.
 
-## Kubernetes resources, devices, and security
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
 
-### PID limits in Kubernetes YAML (5.5.0)
+### CPU and memory placement in Kubernetes YAML
+Version boundary: Added in 5.6.0
 
-`podman kube generate` and `podman kube play` preserve per-container PID limits with pod metadata annotations such as `io.podman.annotation.pids-limit/app: "512"` for a container named `app`.
+`podman kube play` accepts per-container placement constraints in `metadata.annotations`. For a container named `web`, set `io.podman.annotations.cpuset/web: "2-3"` to restrict it to CPU cores 2 and 3 and `io.podman.annotations.memory-nodes/web: "0"` to restrict it to memory node 0.
 
-### CPU and memory placement in Kubernetes YAML (5.6.0)
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
-`podman kube play` reads `io.podman.annotations.cpuset/<container>` and `io.podman.annotations.memory-nodes/<container>` from pod metadata. The annotations limit the container to specific CPU cores and NUMA memory nodes. Set `lifecycle.stopSignal` on the container to choose its shutdown signal.
+### Container stop signals in Kubernetes YAML
+Version boundary: Added in 5.6.0
 
-```yaml
-apiVersion: v1
-kind: Pod
-metadata:
-  name: demo
-  annotations:
-    io.podman.annotations.cpuset/app: "0-2"
-    io.podman.annotations.memory-nodes/app: "0"
-spec:
-  containers:
-    - name: app
-      image: docker.io/library/alpine:latest
-      command: ["sleep", "3600"]
-      lifecycle:
-        stopSignal: SIGINT
+`podman kube play` uses a container's `lifecycle.stopSignal` field to select the stop signal. For example, put `lifecycle: {stopSignal: SIGINT}` in the container entry.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
+
+### Kubernetes volume security fix
+Version boundary: Changed in 5.6.1
+
+Podman fixes CVE-2025-9566 in the handling of `ConfigMap` and `Secret` volumes by `podman kube play`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.1>
+
+### Multiple Kubernetes YAML files
+Version boundary: Added in 5.7.0
+
+Pass several files to `podman kube play app.yaml worker.yaml` or `podman kube down app.yaml worker.yaml` to create or remove multiple pods or deployments in one command. A Quadlet `.kube` unit can also reference multiple YAML files.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### Container names in Kubernetes replay
+Version boundary: Added in 5.7.0
+
+Use `podman kube play --no-pod-prefix app.yaml` to keep Podman from prefixing container names with the pod name. Pod creation can fail if a container shares the pod's name.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### Health checks in generated Kubernetes YAML
+Version boundary: Added in 6.1.0
+
+`podman generate kube` can represent a container health check as a Kubernetes `livenessProbe`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
+### Duplicate host ports in Kubernetes workloads
+Version boundary: Changed in 6.1.0
+
+`podman kube play` rejects duplicate requested `hostPort` bindings when creating containers.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
+### Unrecognized Kubernetes YAML fields
+Version boundary: Added in 6.2.0
+
+Set `--validate` on `podman kube play` to control how it handles unrecognized YAML fields.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Labels on resources created by kube play
+Version boundary: Added in 6.2.0
+
+Use `podman kube play --label app=demo app.yaml` to apply a label to the containers, pods, volumes, and secrets created by the command.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Kubernetes deployment replicas
+Version boundary: Added in 6.2.0
+
+Run `podman kube play --multiple-pods app.yaml` to create multiple pods when a Deployment in the YAML requests more than one replica.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Kubernetes build context subdirectories
+Version boundary: Added in 6.2.0
+
+`podman kube play --build` can build images from subdirectories of the main context directory.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Seccomp profiles in Kubernetes YAML
+Version boundary: Changed in 6.2.0
+
+`podman kube play` reads seccomp configuration from `securityContext.seccompProfile` in the Kubernetes YAML. Annotation-based seccomp configuration is deprecated and will be removed in Podman 7.0.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Memory-backed Kubernetes emptyDir volumes
+Version boundary: Changed in 6.2.0
+
+`podman kube play` shares an `emptyDir` volume with `medium: Memory` among containers in the pod and honors its `sizeLimit`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Executable Kubernetes ConfigMap and Secret mounts
+Version boundary: Changed in 6.2.1
+
+With `podman kube play`, ConfigMap and Secret files mounted as executable can be executed immediately at pod launch.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.1>
+
+## Network configuration and DNS
+
+### Host aliases for one address
+Version boundary: Changed in 5.3.0
+
+`--add-host` accepts multiple semicolon-separated hostnames for one address in `podman run`, `podman create`, and `podman pod create`. For example, use `podman run --add-host 'web;web-alt:192.168.1.1' IMAGE`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
+### Base hosts file
+Version boundary: Added in 5.4.0
+
+Use `--hosts-file ./hosts` with `podman run`, `podman create`, or `podman pod create` to set the base file Podman uses to generate the container's `/etc/hosts`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Container hostname file creation
+Version boundary: Added in 5.4.0
+
+`podman run`, `podman create`, and `podman pod create` accept `--no-hostname` to suppress creation of `/etc/hostname` in the container.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Unmanaged bridges
+Version boundary: Added in 5.4.0
+
+Use `--opt mode=unmanaged` with `podman network create` for a bridge network to attach to an existing host bridge without modifying it.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Host-side interface names on bridge networks
+Version boundary: Added in 5.4.0
+
+For bridge networks, `podman run`, `podman create`, and `podman pod create` accept the `host_interface_name` network option. For example, `--network appnet:host_interface_name=veth-web` names the interface outside the container.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Hostnames in DHCP requests
+Version boundary: Changed in 5.4.0
+
+Podman passes the container hostname to Netavark for use in DHCP requests for that container.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Search domains on non-default networks
+Version boundary: Changed in 5.5.0
+
+With Netavark 1.15 or later, Podman omits `dns.podman` from the default DNS search domains for containers on non-default networks. Queries for names in that domain still resolve.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
+
+### Host DNS search domains
+Version boundary: Changed in 5.5.1
+
+Containers joined to a network with DNS enabled include the host's DNS search domains in their `resolv.conf`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.1>
+
+### Replacing DNS resolver options
+Version boundary: Changed in 5.5.1
+
+On `podman create`, `podman run`, and `podman pod create`, `--dns-opt` replaces the options in the container's `resolv.conf`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.1>
+
+### Network isolation
+Version boundary: Changed in 6.0.0
+
+Network isolation is enabled by default. The Docker-compatible API workaround for disabled isolation has been removed.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Multiple network addresses and attachment order
+Version boundary: Changed in 6.0.0
+
+Repeat `ip=` within one network option to assign several static addresses, as in `--net appnet:ip=10.0.0.2,ip=10.0.0.3`. Podman configures multiple network attachments in the order they appear on the command line.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Blocking routes on container networks
+Version boundary: Added in 6.0.0
+
+With Netavark 2.0 or newer, `podman network create --route` accepts `blackhole`, `unreachable`, and `prohibit` route types. For example, `podman network create --route 10.20.30.0/24,blackhole appnet` adds a blackhole route on `appnet`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Removing an absent network
+Version boundary: Added in 6.1.0
+
+Run `podman network rm --ignore mynet` to suppress the error if `mynet` does not exist.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
+## Port forwarding and host access
+
+### Host access through Pasta
+Version boundary: Changed in 5.3.0
+
+Podman uses Pasta's `--map-guest-addr` by default so containers can reach the host through the `host.containers.internal` entry in `/etc/hosts`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
+### Published port and host address defaults
+Version boundary: Changed in 6.0.0
+
+Set `default_host_ips` in `containers.conf`, for example `default_host_ips = ["127.0.0.1"]`, to control the host addresses for published ports when the port mapping omits an IP. Containers created with `--net=host` now use `127.0.0.1` as the `host.containers.internal` address.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Experimental Pasta bridge forwarding
+Version boundary: Added in 6.0.0
+
+Set `rootless_port_forwarder = "pasta"` in `containers.conf` to opt in to Pasta forwarding via Pesto for rootless bridge networks, which preserves the original client source IP. The default remains `rootlessport`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Pesto forwarding after restarts
+Version boundary: Changed in 6.0.1
+
+Pesto now cleans up forwarding rules on container restart and network reload, fixing traffic forwarding failures when the experimental `rootless_port_forwarder="pasta"` setting is enabled.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.1>
+
+### IPv6 forwarding with Pesto
+Version boundary: Changed in 6.1.0
+
+Pesto can forward IPv6 ports for rootless Podman while preserving the original client source IP.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
+### IPv4 and IPv6 port bindings with rootlessport
+Version boundary: Changed in 6.1.1
+
+When port mappings specify both `0.0.0.0` and `[::]`, `rootlessport` now binds separate IPv4 and IPv6 sockets. This should restore port forwarding for Podman Machine on WSL.
+
+```sh
+podman run --rm -p 0.0.0.0:8080:80 -p '[::]:8080:80' docker.io/library/nginx:alpine
 ```
 
-### CDI device support (5.4.0)
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.1>
 
-`podman kube play` accepts Container Device Interface (CDI) devices. The Docker-compatible container Create API also honors CDI devices, including GPU requests from Docker Compose.
+## Volumes and storage
 
-### Health checks in generated Kubernetes YAML (5.8.6-6.1.0)
+### Rootless volumes with a symlinked home directory
+Version boundary: Changed in 5.2.2
 
-`podman kube generate` can export a container's health check as a Kubernetes `livenessProbe`.
+Rootless Podman can validate the runtime's volume path on systems where `/home` is a symlink.
 
-### Seccomp in Kubernetes manifests [^november-notes]
+Source: <https://github.com/containers/podman/releases/tag/v5.2.2>
 
-Set `securityContext.seccompProfile` in the YAML passed to `podman kube play`. Annotation-based seccomp configuration is deprecated and scheduled for removal in Podman 7.0.
+### Named volume subpaths
+Version boundary: Added in 5.4.0
 
-### Kubernetes YAML security update in 5.6.1 (5.6.0)
+Use `subpath=` on a volume mount to expose only a directory within the volume. For example, `podman run --mount type=volume,source=data,target=/logs,subpath=logs IMAGE` mounts the volume's `logs` directory at `/logs`.
 
-Podman 5.6.1 fixes CVE-2025-9566, which allowed `ConfigMap` and `Secret` volumes in Kubernetes YAML to overwrite host files.
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
 
-## Kubernetes volumes and mounted files
+### Copying into volumes on stopped containers
+Version boundary: Changed in 5.4.0
 
-### Volume subpaths in generated Kubernetes YAML (5.5.0)
+`podman cp` can copy into volumes that require a mount, such as image volumes or plugin-backed volumes, even when the target container is stopped. It also preserves correct volume permissions when copying into a fresh volume on a container that has never been started.
 
-`podman kube generate` now emits the subpath of a volume mount correctly, preserving which directory the container sees when the YAML is replayed.
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
 
-### Shared memory-backed Kubernetes volumes [^november-notes]
+### Remote volume transfers
+Version boundary: Added in 5.6.0
 
-With `podman kube play`, an `emptyDir` volume declared with `medium: Memory` is shared by the pod's containers and honors `sizeLimit`.
+`podman volume import` and `podman volume export` are available through the remote client.
 
-### Executable ConfigMaps and Secrets at pod launch [^november-notes]
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
-In 6.2.1, files mounted as executable from ConfigMaps and Secrets are executable immediately when `podman kube play` launches the pod.
+### Quick storage checks
+Version boundary: Changed in 5.6.0
 
-## Host names, resolver settings, and aliases
+`podman system check --quick` skips checking layer digests.
 
-### Multiple names for one host entry (5.3.0)
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
-`podman run`, `podman create`, and `podman pod create` accept multiple names in a single `--add-host` mapping. Quote the argument in the shell, for example `--add-host 'api;api.internal:192.0.2.10'`.
+### Volume pruning
+Version boundary: Changed in 6.0.0
 
-### Base hosts file (5.4.0)
+`podman volume prune` defaults to removing unused anonymous volumes only. Use `--all` to include unused named volumes and `--dry-run` to see which volumes would be removed, for example `podman volume prune --all --dry-run`.
 
-Set `--hosts-file=./hosts` on `podman run`, `podman create`, or `podman pod create` to supply the base file for the generated `/etc/hosts`.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-### Suppressing hostname file creation (5.4.0)
+### Filter conjunction
+Version boundary: Changed in 6.0.0
 
-Pass `--no-hostname` to `podman run`, `podman create`, or `podman pod create` to skip creating `/etc/hostname` in the container.
+All filters passed to `podman volume list` must match for a volume to appear. Commands that accept repeated `label!=` filters also require all of those filters to match.
 
-### Hostnames in DHCP requests (5.4.0)
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-Netavark uses the container hostname in DHCP requests for the container.
+### Mounts that require existing volumes
+Version boundary: Added in 6.0.0
 
-### DNS search domains (5.5.0)
+Use `nocreate` on a volume mount in `podman run`, `podman create`, or `podman pod create` to fail when the named volume is missing. For example, `podman run --mount type=volume,src=myvol,dst=/mnt,nocreate docker.io/library/alpine` requires `myvol` to exist.
 
-With Netavark 1.15 or later, containers on non-default networks no longer receive `dns.podman` as a search domain. Names in that domain still resolve when queried directly. Podman 5.5.1 restores the host's search domains in the resolver configuration of containers on DNS-enabled networks.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-### Resolver option replacement (5.5.0)
+### Volume renaming
+Version boundary: Added in 6.1.0
 
-In 5.5.1, `--dns-opt=ndots:2` on `podman run`, `podman create`, or `podman pod create` replaces the options in the container's `/etc/resolv.conf`.
+Use `podman volume rename old-data new-data` to rename a volume. Volumes created using volume drivers and volumes currently used by a container cannot be renamed.
 
-### Host reachability with Pasta (5.3.0)
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
 
-Podman now uses Pasta's `--map-guest-addr` by default, so containers using Pasta can reach the host through the `host.containers.internal` entry in `/etc/hosts`.
+### Label filters when pruning named volumes
+Version boundary: Changed in 6.1.0
 
-### Network isolation and host aliases (6.0.0)
+`podman volume prune --all` now honors label filters. With `podman volume prune --all --filter label=foo`, only volumes with the `foo` label are eligible for pruning.
 
-Network isolation is now enabled by default, including for the Docker-compatible API. Containers using `--net=host` now resolve `host.containers.internal` to `127.0.0.1`.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
 
-## Network bridges, attachments, and routes
+### Tar extraction outside the destination
+Version boundary: Changed in 6.1.1
 
-### Unmanaged bridges (5.4.0)
+Podman fixes CVE-2026-17106, which could let a crafted tar archive write outside the extraction directory.
 
-Set `--opt mode=unmanaged` when creating a Podman bridge network to use an existing host bridge without modifying it.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.1>
 
-### Host-side network interface names (5.4.0)
+### Host file protection during image and volume imports
+Version boundary: Changed in 5.8.7 and 6.1.2
 
-On `podman run`, `podman create`, or `podman pod create`, use `--network=app-net:host_interface_name=veth-app` to set the host-side interface name for an attachment to the bridge network `app-net`.
+Podman fixes CVE-2025-11395 in `podman load` and `podman volume import`. Importing a crafted image or volume archive could overwrite files on the host.
 
-### Network attachment addresses and order (6.0.0)
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.7>, <https://github.com/podman-container-tools/podman/releases/tag/v6.1.2>
 
-Repeat `ip=` to assign multiple static addresses on one network, for example `--net mynet:ip=10.0.0.2,ip=10.0.0.3`. Podman configures multiple network attachments in command-line order.
+### Default handling of image volumes
+Version boundary: Changed in 6.2.0
 
-### Route types for container networks (6.0.0)
+On `podman create` and `podman run`, `--image-volume` defaults to `anonymous`. Passing `--image-volume=bind` now emits a deprecation warning.
 
-With Netavark 2.0, use `podman network create --route 10.20.30.0/24,blackhole app-net` to drop traffic for that destination. The same syntax accepts `unreachable` and `prohibit` route types.
-
-### Idempotent network removal (5.8.6-6.1.0)
-
-Use `podman network rm --ignore app-net` in cleanup scripts so an absent network is treated as success.
-
-## Published ports and source addresses
-
-### Default host IPs for published ports (6.0.0)
-
-Set `default_host_ips` in `containers.conf` to choose which host addresses a published port binds to when the port mapping omits a host IP.
-
-### Experimental Pasta bridge forwarding (6.0.0)
-
-Set `rootless_port_forwarder = "pasta"` in `containers.conf` to preserve client source IPs on published ports of rootless bridge networks through Pesto. The default is `rootlessport`. Podman 6.0.1 fixes forwarding failures after container restarts and network reloads with this setting.
-
-### IPv6 forwarding with Pesto (5.8.6-6.1.0)
-
-Pesto now preserves client source IPs when forwarding published IPv6 ports for rootless containers.
-
-### Dual-stack port publishing with rootlessport [^september-notes]
-
-In Podman 6.1.1, `-p 0.0.0.0:8080:80 -p '[::]:8080:80'` binds separate IPv4 and IPv6 sockets with rootlessport. This restores port forwarding for Podman Machine on WSL.
-
-## Volume mounts and copy behavior
-
-### Image-declared volume default [^november-notes]
-
-`podman create` and `podman run` default to `--image-volume=anonymous` for volumes declared in the image. Explicit `--image-volume=bind` now emits a deprecation warning.
-
-### Named volume subpaths (5.4.0)
-
-Use `subpath=` with `--mount type=volume` to expose only a directory within a volume. For example, `podman run --mount type=volume,source=app-data,target=/data,subpath=reports IMAGE` mounts the volume's `reports` directory at `/data`.
-
-### Overlay mounts at image volume paths (5.4.0)
-
-A container can use an overlay mount at a path declared as a volume in its image.
-
-### Mount options (5.6.0)
-
-On `podman create` and `podman run`, `--mount source=app-data,target=/data` defaults to `type=volume`. Use `--tmpfs /run:noatime` to disable access-time updates on a tmpfs mount.
-
-### Mounts that require existing volumes (6.0.0)
-
-Add `nocreate` to a volume mount to fail when the source volume is absent. For example, `podman run --mount type=volume,source=app-data,target=/data,nocreate IMAGE`. This also works with `podman create` and `podman pod create`. Artifact mounts now validate the artifact at container creation.
-
-### Copying into volumes on stopped containers (5.4.0)
-
-`podman cp` can copy into a named volume that must be mounted, such as a plugin-backed volume, while the container is stopped. Podman 5.4.2 fixes a deadlock when the destination volume on a stopped container already contains data.
-
-## Volume lifecycle and filters
-
-### Volume export from a terminal (5.6.0)
-
-`podman volume export` refuses to write the archive to a TTY. Redirect it with `podman volume export app-data > app-data.tar`.
-
-### Volume renaming (5.8.6-6.1.0)
-
-Run `podman volume rename old-data new-data` to rename an unused local volume. A container reference or an external volume driver prevents the rename.
-
-### Volume pruning (6.0.0)
-
-`podman volume prune` removes only unused anonymous volumes by default. Add `--all` to include unused named volumes and `--dry-run` to list the volumes that would be removed.
-
-### Label filtering during all-volume pruning (5.8.6-6.1.0)
-
-`podman volume prune --all --filter label=app=demo` now applies the label filter and limits removal to matching unused volumes.
-
-### Filter conjunction (6.0.0)
-
-`podman volume list` now requires all supplied filters to match. Multiple `label!=` filters likewise combine with logical AND wherever supported.
-
-## Local storage checks, permissions, and reset
-
-### Storage integrity checks
-
-(5.2.0)
-
-Run `podman system check` to detect corruption in local container storage. The command also supports repairing corruption when possible.
-
-(5.6.0)
-
-`podman system check --quick` skips layer digest verification.
-
-### Storage directory permissions (5.2.0)
-
-Parent directories of Podman's storage root and runroot can lack world-execute permission.
-
-### Symlinked home directories in rootless mode (5.2.0)
-
-Podman 5.2.2 fixes runtime volume path validation in rootless mode on hosts where `/home` is a symlink.
-
-### System reset effects
-
-(5.2.0)
-
-`podman system reset` now clears the `containers/image` blob cache as part of the reset.
-
-(5.5.0)
-
-`podman system reset` now preserves the user's `podman.sock` API socket.
-
-[^september-notes]: Source batch: 2026-09-podman-container-tools-podman-release-notes.
-
-[^november-notes]: Source batch: 2026-11-podman-container-tools-podman-release-notes.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>

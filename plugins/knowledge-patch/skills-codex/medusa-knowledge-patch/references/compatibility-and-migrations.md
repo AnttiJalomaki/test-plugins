@@ -1,12 +1,18 @@
 # Compatibility and migrations
 
-## Dependency and runtime upgrades
+## Dependency and runtime compatibility
 
-### MikroORM dependencies and framework exports
+### React 19 peer dependency support
+Version boundary: Changed in 2.2.0
 
-*(2.4.0)*
+The UI and icon packages include React 19 and its release candidate in their React peer dependency ranges.
 
-When upgrading to 2.4.0, update the MikroORM entries in `package.json` alongside the application packages. Run your package manager's install command to refresh the lockfile.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.2.0>
+
+### Required MikroORM 6 upgrade
+Version boundary: Changed in 2.4.0
+
+Update the MikroORM entries in `package.json` alongside the Medusa packages. Run your package manager's install command to update the lockfile.
 
 ```json
 {
@@ -22,218 +28,161 @@ When upgrading to 2.4.0, update the MikroORM entries in `package.json` alongside
 }
 ```
 
-*(2.11.0)*
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.4.0>
 
-When upgrading, remove `@mikro-orm/core`, `@mikro-orm/knex`, `@mikro-orm/migrations`, `@mikro-orm/postgresql`, `@mikro-orm/cli`, `awilix`, and `pg` from your project's dependencies and reinstall. The runtime supplies these through `@medusajs/deps`. [Dependency bundling](https://github.com/medusajs/medusa/pull/13439)
+### Vite peer dependency
+Version boundary: Changed in 2.6.0
 
-Update imports and `require` calls to use `@medusajs/framework/mikro-orm/<subpath>`, `@medusajs/framework/awilix`, and `@medusajs/framework/pg`. For OpenTelemetry's `instrumentation-pg`, `resources`, `sdk-node`, and `sdk-trace-node`, use the corresponding `@medusajs/framework/opentelemetry/<subpath>` exports.
+Either Vite 5 or Vite 6 can satisfy the Vite peer dependency.
 
-```ts
-import { Migration } from "@medusajs/framework/mikro-orm/migrations"
-import { asValue } from "@medusajs/framework/awilix"
-```
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.6.0>
 
-### Framework Zod imports and validator migration
+### Bundled core dependencies
+Version boundary: Changed in 2.11.0
 
-*(2.13.0)*
+Medusa now installs its core dependencies internally via `@medusajs/deps`. To upgrade, remove `@mikro-orm/core`, `@mikro-orm/knex`, `@mikro-orm/migrations`, `@mikro-orm/postgresql`, `awilix`, and `pg` from your dependencies and `@mikro-orm/cli` from your dev dependencies. Reinstall dependencies, save the release's codemod as `replace-imports.js` at the application root, run `node replace-imports.js`, and start the application.
 
-Use `@medusajs/framework/zod` in custom code to share the framework's Zod version and resolve it under pnpm's dependency isolation. The CLI can rewrite existing imports after you upgrade. [Framework export](https://github.com/medusajs/medusa/pull/14441) · [Codemod](https://github.com/medusajs/medusa/pull/14520)
+Explicit imports and `require` calls move from `@mikro-orm/<subpath>` to `@medusajs/framework/mikro-orm/<subpath>`, from `awilix` to `@medusajs/framework/awilix`, and from `pg` to `@medusajs/framework/pg`. The codemod also maps the OpenTelemetry packages `instrumentation-pg`, `resources`, `sdk-node`, and `sdk-trace-node` to the corresponding `@medusajs/framework/opentelemetry/<subpath>` imports.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
+
+### Framework-owned Zod imports
+Version boundary: Changed in 2.13.0
+
+The framework now supplies Zod through `@medusajs/framework/zod`, including for pnpm projects with strict dependency isolation. Most existing `zod` imports can still resolve through a direct or transitive dependency.
 
 ```ts
 import { z } from "@medusajs/framework/zod"
 ```
 
-```sh
+After upgrading, you can migrate imports with the codemod.
+
+```bash
 npx medusa codemod replace-zod-imports
 ```
 
-*(2.14.0)*
-
-Medusa upgrades its validators to Zod v4, and backends declaring `zod` directly should install `4.2.0`. Migrate custom schemas to the unified `error` option, pass an explicit key schema to `z.record`, and use `z.treeifyError(err)` for nested validation errors. [Zod v4 migration guide](https://zod.dev/v4/changelog)
-
-```ts
-import { z } from "@medusajs/framework/zod"
-
-const schema = z.object({
-  email: z.email({ error: "Enter a valid email address" }),
-  labels: z.record(z.string(), z.string()),
-})
-```
-
-### React and Icons compatibility
-
-*(2.2.0)*
-
-The UI and Icons packages now accept React 19 and React 19 release candidates as peer dependencies.
-
-*(2.14.0)*
-
-If your application installs `@medusajs/icons` directly and uses an earlier React version, upgrade to React 19 or pin the Icons package to an earlier release. [Icons upgrade](https://github.com/medusajs/medusa/pull/14791)
-
-### Vite peer compatibility
-
-*(2.6.0)*
-
-The Vite peer dependency now accepts either Vite 5 or Vite 6.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
 
 ### React Router dependency upgrade
+Version boundary: Changed in 2.13.0
 
-*(2.13.0)*
+Medusa upgrades `react-router-dom` to `6.30.3` for a security fix. If your project installs `react-router-dom` directly, upgrade it to `6.30.3`.
 
-If your project declares `react-router-dom` directly, update it to `6.30.3` when upgrading. [Security advisory](https://github.com/advisories/GHSA-2w69-qvjg-hvjx)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
 
 ### Next.js storefront runtime
+Version boundary: unversioned, documented as of 2026-01-22
 
-*(2.13.0)*
+The Next.js storefront is incompatible with Node.js 25.
 
-Use a supported Node.js version for Next.js storefronts. Node.js 25 is incompatible. [Storefront compatibility](https://github.com/medusajs/medusa/pull/14538)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
+
+### Zod 4 for custom validators
+Version boundary: Changed in 2.14.0
+
+Medusa upgrades from Zod 3 to Zod 4. Custom schemas and code that uses Zod types may need migration, including an explicit update to `zod@4.2.0` if the backend installs Zod directly.
+
+- Use the unified `error` option in place of `required_error`, `invalid_type_error`, and `errorMap`. For dynamic refinement messages, pass `{ error: (issue) => … }` as the second argument to `.refine()`. Refinement predicates no longer narrow types, and `ctx.path` is unavailable.
+- The migration guide in the release uses `z.treeifyError(err)` in place of `.format()` and `.flatten()`. `ZodType` now has two type parameters, `Output` and `Input`.
+- Use `z.record(z.string(), valueSchema)` for a string-keyed record. An array with `.nonempty()` still rejects empty input, but its inferred type is an array.
+- Use `z.uuid()` for strict RFC 9562 validation or `z.guid()` for lenient matching. Replace `z.string().ip()` with `z.ipv4()` or `z.ipv6()`, and `z.string().cidr()` with `z.cidrv4()` or `z.cidrv6()`. Base64url validation rejects padding.
+- Replace `.deepPartial()` with an explicit schema where needed, and use `.extend(other.shape)` or spread shapes in place of `.merge(other)`.
+
+Run `medusa build` after migrating custom code to check TypeScript compatibility.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
+
+### React 19 for direct Icons consumers
+Version boundary: Changed in 2.14.0
+
+If you install the Icons package directly and still use an earlier React version, you may need to upgrade React to 19 or pin Icons to an earlier release.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
+
+### JavaScript SDK support for native ESM
+Version boundary: Changed in 2.14.0
+
+The JavaScript SDK now uses explicit `.js` extensions for relative imports, making its output compatible with Node.js ESM resolution.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
 ### Tailwind CSS 4 support
+Version boundary: Added in 2.22.3
 
-*(2026-11-medusajs-medusa-release-notes)*
+Medusa UI and its UI preset support Tailwind CSS 4.
 
-`@medusajs/ui` and `@medusajs/ui-preset` support Tailwind CSS 4. [Tailwind compatibility](https://github.com/medusajs/medusa/pull/17631)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.3>
 
-### DOMPurify security update
+## HTTP TypeScript declarations
 
-*(2026-10-medusajs-medusa-release-notes)*
+### HTTP TypeScript declarations aligned with validators
+Version boundary: Changed in 2.14.0
 
-2.22.1 updates DOMPurify to 3.4.17 with fixes for GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr, and GHSA-c6gr-qvv4-5v3f. [Dependency security update](https://github.com/medusajs/medusa/pull/17467)
-
-### Corrected 2.22.6 packages
-
-*(2026-11-medusajs-medusa-release-notes)*
-
-Upgrade from 2.22.5 to 2.22.6 to get the security hardening with complete package files. The corrected release includes the missing build output for the Yarn-packed Draft Order and Loyalty plugins. [2.22.6 release](https://github.com/medusajs/medusa/releases/tag/v2.22.6) · [Plugin packaging fix](https://github.com/medusajs/medusa/pull/17734)
-
-### Core package licensing
-
-*(2026-11-medusajs-medusa-release-notes)*
-
-As of 2.23.1, the core packages are distributed under the MIT license. [Core package license](https://github.com/medusajs/medusa/pull/17990)
-
-## Database and data migrations
-
-### Cross-module data migration scripts
-
-*(2.3.0)*
-
-Place a default-exported function in a file under `src/migration-scripts` to migrate data across modules through the dependency container. `medusa db:migrate` discovers these scripts in the project, plugins, and core and records successful runs so each script runs only once successfully.
-
-### Migration skipping
-
-*(2026-09-medusajs-medusa-release-notes)*
-
-From 2.21.1, passing `--skip-migrations` skips migration execution. [CLI flag fix](https://github.com/medusajs/medusa/pull/16467)
-
-### Modules without migration folders
-
-*(2026-10-medusajs-medusa-release-notes)*
-
-Migration runs skip modules that have no migrations directory. [Migration discovery](https://github.com/medusajs/medusa/pull/17441)
-
-### Stock location address migration
-
-*(2.2.0)*
-
-A stock location now has a one-to-one relationship with its address, and updating the location updates its existing address. Apply the migration when upgrading.
-
-```sh
-npx medusa db:migrate
-```
-
-### Required product shipping profiles
-
-*(2.5.0)*
-
-Assign a shipping profile when creating a product. During upgrades, the data migration assigns all products to the default shipping profile if it finds a profile with `default` in its name, ignoring case.
-
-```sh
-medusa db:migrate
-```
-
-To defer data scripts, run `medusa db:migrate --skip-scripts` first and rerun `medusa db:migrate` when ready.
-
-### Order line-item adjustment migration
-
-*(2.12.0)*
-
-Run migrations with data scripts enabled after upgrading. The data migration sets each existing order line-item adjustment's new `version` column to the latest version of its order, and order previews now compute virtual adjustments. [Order adjustment changes](https://github.com/medusajs/medusa/pull/13306)
-
-```sh
-npx medusa db:migrate
-```
-
-### Currency code normalization
-
-*(2.14.0)*
-
-Currency codes are normalized consistently across commerce modules and APIs, including carts, orders, payments, and pricing. Run the upgrade migrations to normalize stored codes. [Currency normalization](https://github.com/medusajs/medusa/pull/13975)
-
-### Cloud database restores and imports
-
-*(2026-10-medusajs-medusa-release-notes)*
-
-Redeploy the Cloud environment after restoring or importing its database. [Database restore and import guidance](https://github.com/medusajs/medusa/pull/17396)
-
-## API and SDK compatibility
-
-### Link and query configuration deprecations
-
-*(2.2.0)*
-
-Replace `remoteLink` with `link` and `remoteQueryConfig` with `queryConfig`. Update references to the generated declaration file from `remote-query-entry-points.d.ts` to `query-entry-points.d.ts`.
-
-### HTTP TypeScript declarations
-
-*(2.14.0)*
-
-The HTTP declarations in `@medusajs/framework/types` now match the existing route validators. Update custom code that uses the affected types. [HTTP type changes](https://github.com/medusajs/medusa/pull/15017)
+The HTTP types exported by `@medusajs/framework/types` now match the existing API route validators. Update custom code that relies on these declarations.
 
 - Rename `InventoryLevel` to `AdminInventoryLevel` and `AdminPricePreferenceParams` to `AdminGetPricePreferenceParams`.
-- Supply string `attribute` and `value` in `AdminCreatePricePreference` and `required_quantity` in `AdminCreateProductVariantInventoryKit`.
-- Remove `name` from `AdminProductCategoryListParams`, `q` from `BaseClaimListParams` and `AdminClaimListParams`, and `company` and `province` from `StoreCustomerAddressFilters`.
-- Use a `Record` for `AdminCreateProductVariantPrice.rules` and `AdminUpdateProductVariantPrice[]` for `AdminUpdateProductVariant.prices`. `AdminInventoryItemsParams.location_levels` is `{ location_id?: string | string[] }`.
-- Handle `Record | null` metadata in `AdminCreateCollection`, `AdminUpdateCollection`, `AdminCreateOrderFulfillment`, `AdminCreateOrderShipment`, `AdminCreateProductCategory`, and `AdminUpdateProductCategory`.
-- Handle `string | null` for `AdminCreateFulfillmentItem.line_item_id` and `.inventory_item_id`. Address strings such as `first_name`, `phone`, and `postal_code` also use `string | null` in `StoreAddAddress`, `OrderAddress`, `AdminFulfillmentDeliveryAddress`, `BaseCreateCustomerAddress`, and `BaseUpdateCustomerAddress`.
+- `AdminCreatePricePreference.attribute` and `.value` are required strings. `AdminCreateProductVariantInventoryKit.required_quantity` is required.
+- The declarations remove `AdminProductCategoryListParams.name`, `BaseClaimListParams.q` (also affecting `AdminClaimListParams`), and `StoreCustomerAddressFilters.company` and `.province`.
+- `AdminCreateProductVariantPrice.rules` is a record and rejects `null`. `AdminUpdateProductVariant.prices` uses `AdminUpdateProductVariantPrice[]`.
+- `AdminInventoryItemsParams.location_levels` has the type `{ location_id?: string | string[] }`.
+- `metadata` accepts `null` in `AdminCreateCollection`, `AdminUpdateCollection`, `AdminCreateOrderFulfillment`, `AdminCreateOrderShipment`, `AdminCreateProductCategory`, and `AdminUpdateProductCategory`.
+- `AdminCreateFulfillmentItem.line_item_id` and `.inventory_item_id` change from `string | undefined` to `string | null`. The same change applies to the address fields `first_name`, `last_name`, `phone`, `company`, `address_1`, `address_2`, `city`, `country_code`, `province`, `postal_code`, and `address_name` in `StoreAddAddress`, `OrderAddress`, `AdminFulfillmentDeliveryAddress`, `BaseCreateCustomerAddress`, and `BaseUpdateCustomerAddress`.
 
-### JS SDK user creation removed
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
-*(2.5.0)*
+## Database migrations and restores
 
-The JS SDK removed its user-creation method.
+### Cross-module data migration scripts
+Version boundary: Added in 2.3.0
 
-### Removed `order_id` request properties
+`medusa db:migrate` automatically runs files in `src/migration-scripts` from the project, plugins, and Medusa core. Each file should export a default function with access to the dependency container, and a script runs only once if it succeeds.
 
-*(2.9.0)*
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.3.0>
 
-Some API request types drop the unused `order_id` property. Remove it where the updated request types reject it. [API request types](https://github.com/medusajs/medusa/pull/13185)
+### Order line-item adjustment migration
+Version boundary: Changed in 2.12.0
 
-### Object arguments for entity refetching
+Run migrations after upgrading. Along with the schema changes, a data migration sets each existing order line-item adjustment's new `version` column to the latest version of its order.
 
-*(2.11.0)*
-
-Replace positional calls to `refetchEntity` and `refetchEntities` with an object containing `entity`, `idOrFilter`, `scope`, and `fields`. Both accept `options`. The plural helper also accepts `pagination` and `withDeleted`.
-
-```ts
-const product = await refetchEntity({
-  entity: "product",
-  idOrFilter: req.params.id,
-  scope: req.scope,
-  fields: req.queryConfig.fields,
-})
+```sh
+npx medusa db:migrate
 ```
 
-### JavaScript SDK in native ESM
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
 
-*(2.14.0)*
+### Skipping migrations
+Version boundary: Changed in 2.21.1
 
-The SDK's relative imports now include `.js` extensions, so it can resolve in native Node.js ESM environments. [SDK ESM support](https://github.com/medusajs/medusa/pull/15037)
+The `--skip-migrations` flag now skips migrations as requested.
 
-## Product update regression
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.21.1>
 
-### Product-update ordering regression
+### Modules without a migrations folder
+Version boundary: Changed in 2.22.1
 
-*(2.8.0)*
+The migration runner skips modules that have no migrations folder.
 
-Upgrade to 2.8.1 if you update products on 2.8.0. The Product Module can return products out of order, breaking positional assumptions in workflows such as `updateProductsWorkflow` when they apply subsequent price updates.
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>
+
+### Cloud redeploy after database restore or import
+Version boundary: unversioned, documented as of 2026-10-23
+
+The Cloud documentation calls for a redeploy after restoring or importing a database.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>
+
+## Package releases and licensing
+
+### Corrected 2.22.5 package release
+Version boundary: Changed in 2.22.6
+
+2.22.6 supersedes 2.22.5, which shipped with missing package files. The corrected release includes build output when the Draft Order and Loyalty plugins are packed with Yarn.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.6>
+
+### Core package licensing
+Version boundary: Changed in 2.23.1
+
+Medusa’s core packages are licensed solely under MIT.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.23.1>

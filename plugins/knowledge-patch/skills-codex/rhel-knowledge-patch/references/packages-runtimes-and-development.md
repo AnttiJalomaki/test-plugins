@@ -1,66 +1,78 @@
 # Packages, Runtimes, and Development
 
-## Application Streams and DNF transactions
+## Registration and entitlements
 
-### Non-modular Application Streams (10.0)
+### Feature selection during registration
+Version boundary: Added in 10.0
 
-RHEL 10 distributes no modular AppStream content. Use `dnf install` with the RPM package name, and replace module references in Kickstart `%packages` sections as part of migrating away from the deprecated `module` command.
+Use `rhc connect --enable-feature` and `--disable-feature` to select registration features. Content, analytics, and remote management are enabled by default, their dependencies are enforced, and `--format json` reports feature enablement.
 
-### DNF file lists are loaded on demand (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-DNF skips filelists metadata by default and loads it automatically for file-related arguments. For a transaction that fails to resolve a package's file-path dependency, retry with `--setopt=optional_metadata_types=filelists` or add `filelists` to `optional_metadata_types` in `/etc/dnf/dnf.conf`.
+### Entitlement clock skew in DNF output
+Version boundary: Changed in 10.1
 
-### Weak dependency handling during upgrades (10.0)
+When `subscription-manager` detects a time difference greater than two seconds from the entitlement server, a DNF transaction prints a clock-skew message to stdout. `/var/log/rhsm/rhsm.log` records it at `DEBUG`, rising to `WARNING` above 15 minutes.
 
-`exclude_from_weak_autodetect` now defaults to `true`. DNF, PackageKit, and microdnf install newly recommended packages during an upgrade and leave previously unmet weak dependencies alone. Set `exclude_from_weak_autodetect=False` in `/etc/dnf/dnf.conf` to restore the prior behavior.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### DNF removal by RPM name (10.0-update-2)
+## DNF transactions and repository metadata
 
-`dnf remove-n <name>` now matches only RPM names, so a repeat run cannot select a package solely through its `Provides` metadata.
+### DNF filelists metadata
+Version boundary: Changed in 10.0
 
-### DNF cleanup exit status (10.0-update-2)
+DNF skips filelists by default and loads them when a command needs them or includes a file-related argument. A dependency on a file can still fail to resolve. Add `--setopt=optional_metadata_types=filelists` to that transaction or `optional_metadata_types=filelists` to `/etc/dnf/dnf.conf` to restore automatic downloads.
 
-`dnf remove --duplicates` and `dnf remove --oldinstallonly` each return exit status 0 and leave stderr empty when there are no eligible packages.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### DNF entitlement clock skew (10.1)
+### Weak dependencies on package upgrades
+Version boundary: Changed in 10.0
 
-`subscription-manager` reports a clock difference greater than two seconds on DNF stdout and logs it to `/var/log/rhsm/rhsm.log` at `DEBUG`. Differences greater than 15 minutes are logged at `WARNING`.
+`exclude_from_weak_autodetect` now defaults to `true` in `/etc/dnf/dnf.conf`. DNF, PackageKit, and microdnf install newly recommended packages on upgrade while leaving previously unmet weak dependencies uninstalled.
 
-## Repository generation and package state
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Repository metadata defaults (10.0)
+### Repository metadata produced by createrepo_c
+Version boundary: Changed in 10.0
 
-`createrepo_c` now defaults to zstd compression and skips SQLite metadata unless requested with `--database` or generated separately with `sqliterepo_c`. It writes one compressed `group` metadata entry. Repositories serving RHEL 7 YUM clients can use `modifyrepo_c` to recreate the old group metadata layout.
+`createrepo_c` now defaults to zstd compression, emits group metadata only once in compressed form, and makes SQLite metadata opt-in through `--database` or `sqliterepo_c`. For RHEL 7 YUM clients that need group metadata, use `modifyrepo_c` to produce the old layout.
 
-### RPM database location (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-The RPM database now resides at `/usr/lib/sysimage/rpm`. Include that path when snapshotting package state.
+### DNF removal by exact RPM name
+Version boundary: Changed in 10.0
 
-### Original RPM package digests (10.1)
+`dnf remove-n NAME` matches only RPM package names. A package that declares `NAME` only in `Provides` is left installed, including on repeated runs.
 
-RPM records SHA-256 and SHA-512 digests of the whole package when it is installed, so automation can compare the installed record with an RPM file. Use `%_pkgverify_digests` to select the recorded digest algorithms.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-```sh
-rpm -q --qf '[%{packagedigestalgos:hashalgo} %{packagedigests}\n]' bash
-```
+### DNF removal commands with no matches
+Version boundary: Changed in 10.0
 
-### RPM owner and group resolution (10.2)
+`dnf remove --duplicates` and `dnf remove --oldinstallonly` now exit with status `0` and leave stderr empty when there are no duplicate packages or older install-only packages, respectively.
 
-RPM now uses NSS to resolve non-local owners and groups on the host. An alternate installation root uses only the target's local account files, and `%_passwd_path` or `%_group_path` can select local files explicitly.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### RPM verification with multiple signatures (10.2)
+### DNF Automatic release selection with EPEL
+Version boundary: Changed in 10.1
 
-RPM and DNF accept a package with at least one valid, trusted signature and zero invalid signatures even when another signature is reported as `NOTTRUSTED`. A signature can be marked `NOTTRUSTED` when its algorithm is disabled by system crypto policy.
+With EPEL enabled, DNF Automatic now resolves the EPEL metalink using the system’s RHEL major and minor release. It previously could select packages for an unreleased minor version.
 
-## RPM specs and build tooling
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Explicit patch numbers in RPM specs (10.0)
+## RPM builds, digests, and signatures
 
-Replace a bare `%patch` with `%patch 0` or `%patch -P 0` to apply patch zero.
+### Multilib RPM build configuration
+Version boundary: Deprecated in 10.0
 
-### RPM spec-local dependency generators (10.1)
+`multilib-rpm-config` will be removed in RHEL 11. Use native RPM build tools to create RPM packages.
 
-Use `%_local_file_attrs` to register a colon-separated list of file attributes within an RPM spec. Define the matching generator and path macros in the same spec to use the attributes during the build.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### RPM dependency generators defined in a spec file
+Version boundary: Added in 10.1
+
+Set `%_local_file_attrs` to a colon-separated list of local attribute names and define their generator macros in the spec. The attributes apply while that spec is built.
 
 ```spec
 Source1: foobar.sh
@@ -69,68 +81,108 @@ Source1: foobar.sh
 %define __foobar_provides %{SOURCE1}
 ```
 
-### Multilib RPM build package removal schedule (10.0-update-2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-`multilib-rpm-config` is deprecated in RHEL 10 and scheduled for removal in RHEL 11. Use native RPM build tools for new packaging workflows.
+### Original package digests in the RPM database
+Version boundary: Added in 10.1
 
-## Compiler, library, and debugger compatibility
+RPM records SHA-256 and SHA-512 digests of the complete RPM file at installation. Query the recorded values to compare an installed package with a candidate RPM file. The `%_pkgverify_digests` macro controls which digest types RPM records.
 
-### Compiler and library upgrade compatibility (10.0)
+```sh
+rpm -q --qf '[%{packagedigestalgos:hashalgo} %{packagedigests}\n]' bash
+```
 
-GCC targets x86-64-v3 by default on x86 and uses IEEE 128-bit `long double` on `ppc64le`, where that ABI is incompatible with RHEL 8 and older builds. RHEL 10 removes i686 multilib linking, and applications built with an older TBB must be rebuilt for the shipped TBB library.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### GCC Toolset 15 activation (10.1)
+### RPM signing with Sequoia PGP
+Version boundary: Added in 10.1
 
-Run `gcc-toolset-15-env gcc --version` to execute a command in the toolset, or invoke `gcc-toolset-15-env` alone to open a shell. Toolset 15 uses this script in place of `scl enable` and drops its bundled Annobin and `dwz`.
+Signing RPMs with Sequoia PGP is a Technology Preview. Install the two packages and copy the supplied macro file to switch RPM signing from GnuPG to Sequoia.
 
-### Compiler targets and glibc ABI (10.1)
+```sh
+dnf install rpm-sign sequoia-sq
+cp /usr/share/doc/rpm/macros.rpmsign-sequoia /etc/rpm/
+```
 
-LLVM 20 drops the 32-bit ARM and MIPS backends in RHEL. On `x86_64`, glibc now provides `GLIBC_ABI_GNU2_TLS` and `GLIBC_ABI_DT_X86_64_PLT`, and its `<sched.h>` now exposes `sched_setattr` and `sched_getattr` for advanced scheduling policies such as `SCHED_DEADLINE`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### LLVM IR migration (10.2)
+### Ansible rpm_key and the OpenPGP v6 release key
+Version boundary: Changed in 10.1
 
-LLVM Toolset 21 uses `captures(none)` in place of `nocapture` and removes constant-expression forms such as `mul`. Use `callbr` for inline assembly with indirect labels, since ordinary inline assembly calls no longer accept label operands.
+The release key at `/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release` uses OpenPGP v6 with a post-quantum public key. Ansible's `rpm_key` module fails on this key because its GnuPG tools cannot handle that format and key type.
 
-### Debugging tool interfaces (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-`debuginfod` accepts `--listen-address` for a specific IPv4 or IPv6 bind address and `--cors` for web clients. Valgrind's `--modify-fds=high` with `--track-fds=yes` allocates high-numbered file descriptors first, and Helgrind's `--check-cond-signal-mutex=yes` restores the now-disabled-by-default warning for condition signals issued without a locked mutex.
+### Verification of RPMs with multiple signatures
+Version boundary: Changed in 10.2
 
-### Go Toolset upgrade and ARM64 linker (10.0-update-2)
+A signature whose algorithm is disallowed by system policy is classified as `NOTTRUSTED`. RPM and DNF can accept a package with such signatures when it also has at least one valid trusted signature and none are invalid.
 
-Advisory `RHSA-2025:10677` updates the RHEL 10 Go Toolset to 1.24.4. The toolset is a rolling Application Stream that supports only the latest version, and Go uses `ld.bfd` as its default linker on `aarch64`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### GCC Toolset 13 build image (10.1-update-2)
+## Compilers, libraries, and language runtimes
 
-The `gcc-toolset-13-toolchain` base image is deprecated and may be removed in a future release.
+### IBM Power long double ABI
+Version boundary: Changed in 10.0
 
-## Language runtimes and Java distributions
+GCC defaults to IEEE 128-bit `long double` on IBM Power Systems. This ABI is incompatible with the IBM double-double ABI used by RHEL 8 and earlier.
 
-### Node.js 24 versioned executables (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-Install the Technology Preview `nodejs24` RPM and use `/usr/bin/node-24`, `/usr/bin/npm-24`, and `/usr/bin/npx-24` in scripts. The `rhel10/nodejs-24` and `rhel10/nodejs-24-minimal` container images are also available.
+### GCC Toolset 15 activation
+Version boundary: Changed in 10.1
 
-### Node.js FIPS options (10.2)
+Run `gcc-toolset-15-env gcc --version` to run a command in the toolset environment, or invoke `gcc-toolset-15-env` without arguments to open a shell. `scl enable` cannot activate Toolset 15.
 
-The `nodejs22` and `nodejs24` builds use system OpenSSL and inherit host FIPS mode and crypto policy. Remove `--enable-fips` and `--force-fips` from launchers because either flag causes the process to exit with an error.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Versioned language stacks (10.2)
+### LLVM target removals
+Version boundary: Removed in 10.1
 
-RHEL 10.2 offers the `python3.14`, `ruby4.0`, and `php8.4` RPM stacks. The corresponding container images include `rhel10/python-314-minimal`, `rhel10/ruby-40`, and `rhel10/php-84`.
+The RHEL `llvm` package drops its 32-bit ARM and MIPS backends. Builds that need them should use an earlier package version or an alternative target.
 
-### Database and runtime availability (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-RHEL 10.1 adds PostGIS for PostgreSQL and supplies .NET 10 LTS and OpenJDK 25 LTS.
+### Scheduler attribute functions in glibc
+Version boundary: Added in 10.1
 
-### Semeru 21 JDK package (10.0-update-2)
+`<sched.h>` exposes `sched_setattr` and `sched_getattr` through glibc. Applications can configure policies such as `SCHED_DEADLINE` through the C library.
 
-Install `java-21-ibm-semeru-certified-jdk-devel` from the RHEL Supplementary repository to use Semeru 21.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Database upgrades
+### Node.js 24 package and binary names
+Version boundary: Added in 10.1
 
-### PostgreSQL 18 upgrade checksums (10.2)
+The `nodejs24` RPM is a Technology Preview. It installs `/usr/bin/node-24`, `/usr/bin/npm-24`, and `/usr/bin/npx-24`. Use the versioned paths in scripts and shebangs. The separate container images are `registry.redhat.io/rhel10/nodejs-24` and `registry.redhat.io/rhel10/nodejs-24-minimal`.
 
-PostgreSQL 18 is available as `postgresql18` and the `rhel10/postgresql-18` container image. New clusters enable data-page checksums by default, so match the source and target settings before running `pg_upgrade` on an older cluster.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### MariaDB 11.8 package and migration (10.2)
+### FIPS flags in RHEL's Node.js packages
+Version boundary: unversioned, documented as of 2026-05-20
 
-Install `mariadb11.8-server` for MariaDB 11.8, which defaults to `utf8mb4`. Remove `innodb_defragment` from existing configurations and account for the SELinux enforcement issue that blocks Galera replication after a 10.11 to 11.8 upgrade.
+The RHEL `nodejs22` and `nodejs24` packages follow system FIPS mode and system-wide crypto policies. Both `--enable-fips` and `--force-fips` cause the process to exit with an error regardless of the system's FIPS state.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### IBM Semeru Java 21 package
+Version boundary: Added in 10.0
+
+Install `java-21-ibm-semeru-certified-jdk-devel` from the Supplementary repository for IBM Semeru Java 21. OpenJDK is available in AppStream.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+## Database installation and upgrades
+
+### MariaDB 11.8 installation and upgrade
+Version boundary: Added in 10.2
+
+Install `mariadb11.8-server` for the new stream. MariaDB 11.8 defaults to `utf8mb4`, removes `innodb_defragment`, and warns on the old `mysql`, `mysqldump`, and `mysqladmin` command names. In a Galera cluster upgraded from 10.11, SELinux enforcing mode currently prevents replication, and the release notes give no workaround that keeps enforcing mode enabled.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### PostgreSQL 18 page checksums
+Version boundary: Added in 10.2
+
+PostgreSQL 18 is available and enables data-page checksums by default. When upgrading an instance whose checksums are disabled, you must enable checksums before upgrading or disable them during the upgrade.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>

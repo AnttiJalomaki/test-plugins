@@ -1,72 +1,78 @@
 # Types and Configuration
 
-## TypeScript and browser compatibility
+## Type checking
 
-### Browser and TypeScript minimums
+### Route export validation in Turbopack builds
+Version boundary: Added in 15.5.0
 
-**16.0.0:** The minimum TypeScript version is 5.1.0. Supported browser versions start at Chrome 111, Edge 111, Firefox 111, and Safari 16.4.
+During `next build`, Turbopack uses TypeScript to validate exports from pages, layouts, and route handlers, catching errors such as invalid values for `dynamic`.
 
-### TypeScript 7 build checking
+Source: <https://nextjs.org/blog/next-15-5>
 
-**16.3:** Upgrade the project's local `typescript` dependency to use TypeScript 7 for type checking during `next build`.
+### TypeScript 7 build type checking
+Version boundary: Added in 16.3
 
-```sh
-pnpm add -D typescript@^7
-```
+To use TypeScript 7 for type checking during `next build`, update the project's local dependency with `pnpm add -D typescript@^7`.
 
-### TypeScript 6 package alias
+Source: <https://nextjs.org/blog/next-16-3>
 
-**16.3.4:** Upgrade to 16.3.4 to fix the build error when the project's `typescript` dependency is aliased to `@typescript/typescript6`. [#97997](https://github.com/vercel/next.js/pull/97997)
+### TypeScript 6 package alias in builds
+Version boundary: Changed in 16.3.4
 
-### Native TypeScript configuration loading
+Aliasing `typescript` to `@typescript/typescript6` no longer causes a Next.js build error.
 
-**16.0.0:** Pass `--experimental-next-config-strip-types` to `next dev`, `next build`, or `next start` to load `next.config.ts` with Node.js native type stripping.
+Source: <https://github.com/vercel/next.js/releases/tag/v16.3.4>
 
-```sh
-next build --experimental-next-config-strip-types
-```
-
-## Linting and project creation
-
-### ESLint configuration and compatibility
-
-**16.0.0:** `@next/eslint-plugin-next` defaults to ESLint Flat Config.
-
-**2026-10-next-release-notes:** `eslint-config-next` supports ESLint 10.
-
-### Biome in create-next-app
-
-**15.5.0:** Select Biome when creating a project to generate Next.js and React lint rules. The scaffold runs `biome check` for linting and `biome format --write` for formatting.
-
-## Canary configuration previews
+## Next.js configuration
 
 ### Canary preview flags
+Version boundary: unversioned, documented as of 2025-07-14
 
-**15.4.0:** On the canary channel, use these experimental settings in `next.config.ts` to try the client segment cache, development diagnostics, and persistent Turbopack caching.
+On the `canary` channel, use these experimental settings in `next.config.ts` to try browser log forwarding, client-side router improvements, route inspection, and Turbopack persistent caching.
 
 ```ts
 export default {
   experimental: {
-    browserDebugInfoInTerminal: true, // Forward browser logs to the terminal
-    clientSegmentCache: true, // Preview App Router navigation and prefetching changes
-    devtoolSegmentExplorer: true, // Inspect route segments and try segment overrides
-    turbopackPersistentCaching: true, // Persist the Turbopack dev and build cache
+    browserDebugInfoInTerminal: true, // Forward browser logs to the terminal.
+    clientSegmentCache: true, // Enable client-side router improvements.
+    devtoolSegmentExplorer: true, // Inspect route composition and segment overrides in DevTools.
+    turbopackPersistentCaching: true, // Persist the cache for Turbopack development and builds.
   },
 }
 ```
 
-## Script integrity and policy
+Source: <https://nextjs.org/blog/next-15-4>
 
-### Subresource Integrity in Turbopack
+### Native TypeScript loading for Next.js configuration
+Version boundary: Added in 16.0.0
 
-**16.2-guide:** Turbopack builds now support `experimental.sri` to generate script hashes the browser can verify.
+Enable Node.js native TypeScript loading for `next.config.ts` with `--experimental-next-config-strip-types` on `next dev`, `next build`, or `next start`.
 
-```ts
-export default { experimental: { sri: { algorithm: 'sha256' } } }
+```sh
+next dev --experimental-next-config-strip-types
 ```
 
-### CSP nonces for generated scripts
+Source: <https://nextjs.org/blog/next-16>
 
-**2026-09-next-release-notes:** Next.js 16.3.5 applies the Content Security Policy nonce to script tags emitted for `loading` and `template` files so those scripts can run under a nonce-based policy. [16.3.5 release notes](https://github.com/vercel/next.js/releases/tag/v16.3.5)
+### Automatic tainting of environment variables
+Version boundary: unversioned, documented as of 2026-10-23
 
-**2026-11-next-release-notes:** In 16.4.4, the Turbopack shared-runtime bootstrap script receives the Content Security Policy nonce when a partially prerendered page resumes rendering. [16.4.4 release notes](https://github.com/vercel/next.js/releases/tag/v16.4.4)
+Enabling `experimental.taint` also taints `process.env`.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+## Scaffolding and linting
+
+### Biome in `create-next-app`
+Version boundary: Added in 15.5.0
+
+Select Biome when scaffolding a project to get Next.js and React lint rules and a formatter. The generated `lint` and `format` scripts run `biome check` and `biome format --write`, respectively.
+
+Source: <https://nextjs.org/blog/next-15-5>
+
+### ESLint 10 support
+Version boundary: Added in 16.4.0
+
+`eslint-config-next` supports ESLint 10.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>

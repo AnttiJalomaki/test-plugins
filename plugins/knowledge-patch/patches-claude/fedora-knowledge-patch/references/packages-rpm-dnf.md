@@ -1,115 +1,203 @@
 # Package Management, RPM, and Base-System Packaging
 
-## DNF transaction state, plugins, and software centers
+## Package managers and repositories
 
-### DNF5 transaction state (Fedora 41)
+### DNF5 transaction history and DNF4 fallback
+Version boundary: Changed in Fedora 41
 
-DNF5 shares the RPM database with DNF4 but keeps its own history and package install reasons. Its first transaction attempts to import install reasons from DNF4, so use one version for routine package changes to keep autoremove accurate and invoke `dnf4` explicitly when you need an old plugin.
+With `dnf` now invoking DNF5, use `dnf4` from `python3-dnf` for legacy commands or plugins. DNF5 attempts to import install reasons on its first transaction and then maintains its own history and install reasons, so mixing the two tools can cause dependencies to escape autoremove.
 
-### DNF5 automatic updates and transaction hooks (Fedora 41)
+Source: <https://fedoraproject.org/wiki/Changes/SwitchToDnf5>
 
-`dnf5-plugin-automatic` replaces `dnf-automatic` on upgrade. Use the DNF5 Actions plugin to run external commands before or after a transaction, including hooks previously handled by the DNF4 Snapper plugin. [Actions plugin examples](https://dnf5.readthedocs.io/en/latest/libdnf5_plugins/actions.8.html)
+### DNF5 automatic updates and transaction hooks
+Version boundary: Changed in Fedora 41
 
-### DNF5 repository key expiry (Fedora 42)
+`dnf5-plugin-automatic` replaces `dnf-automatic` on upgrade. To reproduce DNF4 Snapper hooks in DNF5, use the Actions plugin, which can run external commands before and after a transaction.
 
-A libdnf5 plugin enabled by default checks for expired repository signing keys before transactions. Interactive DNF5 runs prompt before removing each outdated key.
+Source: <https://fedoraproject.org/wiki/Changes/SwitchToDnf5>
 
-### PackageKit uses DNF5 (Fedora 44)
+### Expired DNF5 repository keys
+Version boundary: Changed in Fedora 42
 
-PackageKit now uses the libdnf5 backend, extending the DNF5 transition to PackageKit-based software centers. [PackageKit change](https://fedoraproject.org/wiki/Changes/PackageKit-DNF5)
+A libdnf5 plugin enabled by default checks for expired repository keys before transactions. Interactive sessions prompt for confirmation before removing each expired key, while noninteractive workflows require no change.
 
-## Repository queries and package manager availability
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#dnf-expired-pgp-keys-management>
 
-### Cross-distribution repository queries (Fedora 41)
+### PackageKit uses DNF5
+Version boundary: Changed in Fedora 44
 
-Install `fedora-repoquery` to query Fedora, EPEL, ELN, and CentOS Stream repositories from one tool. Run `fedora-repoquery --help` for the supported targets.
+PackageKit clients now perform package operations through the DNF5 backend, which uses libdnf5.
 
-### Nix is available from Fedora (Fedora 44)
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#PackageKit-DNF5>
 
-Fedora now packages the Nix package manager as `nix`. [Nix package](https://fedoraproject.org/wiki/Changes/Nix_package_tool)
+### Cross-release repository queries
+Version boundary: Added in Fedora 41
 
-## RPM package formats, verification, and queries
+Install `fedora-repoquery` to query Fedora, EPEL, ELN, and CentOS Stream package repositories from one system. Run `fedora-repoquery --help` for the repository selection options.
 
-### RPM 6 defaults and package format (Fedora 43)
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#repoquery-tool>
 
-Fedora 43 ships RPM 6 with v4 package generation and the legacy signature verification policy. Opt in to v6 for builds that need 64-bit file sizes, and test older consumers since verification and installation require RPM 4.14 or newer and have limitations. [Fedora defaults](https://fedoraproject.org/wiki/Changes/RPM-6.0) · [Format compatibility](https://rpm.org/releases/6.0.0#compatibility-notes)
+### Repository metadata for Fedora composes
+Version boundary: Changed in Fedora 41
+
+Fedora moves the systems that produce release composes to `createrepo_c` newer than 1.0 and changes repository metadata settings. The change targets Rawhide, Fedora 41, and subsequent releases, with most settings for Fedora 40 and earlier preserved.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Upgrade_systems_to_createrepo_c_1.0_and_change_repositories_metadata_settings>
+
+### Nix package manager
+Version boundary: Added in Fedora 44
+
+Fedora packages the Nix functional package manager.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Nix_package_tool>
+
+## RPM formats and queries
+
+### Fedora's RPM 6 defaults
+Version boundary: Changed in Fedora 43
+
+Fedora 43 defaults to v4 package generation and legacy signature-checking mode. Upstream RPM 6.0 defaults to building v6 packages and enforcing signature checks.
 
 ```sh
-rpmbuild --define '_rpmformat 6' -ba package.spec
+rpmbuild --define '_rpmformat 6' -ba example.spec
 ```
 
-### RPM verification of old packages (Fedora 43)
+Source: <https://fedoraproject.org/wiki/Changes/RPM-6.0>, <https://rpm.org/releases/6.0.0#compatibility-notes>
 
-RPM 6 can query and extract v3 packages, with installation support removed. V4 packages built before RPM 4.14 can fail verification because they use obsolete digests. For packages with a strong signature, set `%_pkgverify_level` to `signature` to verify the signature alone. [RPM compatibility](https://rpm.org/releases/6.0.0#compatibility-notes)
+### RPM v6 package compatibility
+Version boundary: Added in RPM 6.0.0 (Fedora 43)
 
-### RPM query changes (Fedora 43)
+RPM v6 packages support 64-bit file sizes and per-file MIME information, and exclude external dependency generator mode. RPM 4.6 or later can query them, 4.12 or later can unpack them, and 4.14 or later can verify and install them with limitations.
 
-Use `rpm -qp --qf '%{RPMFORMAT}\n' package.rpm` to distinguish formats 3, 4, and 6. RPM 6 adds the `OPENPGP` query tag and `--filemime` for per-file MIME information, and drops the `--pkgid` and `--hdrid` query switches. [Query changes](https://rpm.org/releases/6.0.0#general-use) · [Removed options](https://rpm.org/releases/6.0.0#other)
+Source: <https://rpm.org/releases/6.0.0#compatibility-notes>
 
-## RPM keyrings and signatures
+### Older RPM package compatibility
+Version boundary: Changed in RPM 6.0.0 (Fedora 43)
 
-### RPM keyring management (Fedora 43)
+RPM 6 removes v3 installation support and retains the ability to query v3 packages with `rpm` and unpack them with `rpm2cpio`. Under upstream RPM 6 defaults, verification of v4 packages built with RPM older than 4.14 fails because they rely on obsolete MD5 and SHA-1 digests.
 
-Use `rpmkeys --list`, `--export`, and `--delete` with full fingerprints where a key selector is required, and update parsers that expect short IDs in verification output. `rpmkeys --import KEYFILE` also refreshes an existing key and its stored handle, accepts piped input, and is the supported interface in place of manipulating `gpg-pubkey` pseudo-packages. [Fedora key handling](https://fedoraproject.org/wiki/Changes/RPM-6.0) · [RPM 6 changes](https://rpm.org/releases/6.0.0#general-use)
+Source: <https://rpm.org/releases/6.0.0#compatibility-notes>
 
-### RPM multiple signatures (Fedora 43)
+### RPM query interfaces
+Version boundary: Changed in RPM 6.0.0 (Fedora 43)
 
-`rpmsign --addsign` retains existing signatures, with multiple signatures supported by default on v6 packages and via `--rpmv6` on v4 packages. Use `rpmsign --resign` to replace all signatures with one. [Signing changes](https://rpm.org/releases/6.0.0#general-use)
+RPM adds the `RPMFORMAT` and `OPENPGP` query tags, the `:hashalgo` formatter, and `--filemime` for per-file MIME information. It removes the `--pkgid` and `--hdrid` query switches.
 
 ```sh
-rpmsign --addsign --rpmv6 package.rpm
+rpm -qp --qf '%{RPMFORMAT}\n' example.rpm
 ```
 
-### RPM signing configuration (Fedora 43)
+Source: <https://rpm.org/releases/6.0.0>
 
-Set `%_openpgp_sign_id` for the signing key and `%_openpgp_sign` to `gpg` or `sq` for the signing backend. Update custom `%__gpg_sign_cmd` overrides for the new parametric signing macros, and use `rpm-setup-autosign` or set `%_openpgp_autosign_id` to sign packages during local builds. [RPM 6 signing](https://rpm.org/releases/6.0.0#other) · [Automatic signing](https://rpm.org/releases/6.0.0#packaging)
+## RPM keyrings and signing
 
-## RPM accounts, scriptlets, and APIs
+### RPM keyring commands
+Version boundary: Changed in RPM 6.0.0 (Fedora 43)
 
-### RPM creates accounts from `sysusers.d` (Fedora 42)
+Use `rpmkeys` or the librpm keyring API in place of manipulating `gpg-pubkey` pseudo-packages, which is deprecated. Update scripts to use full fingerprints with `rpmkeys`. The `--import` command updates existing keys and accepts piped input, `--export` exports keys, and `--rebuild` can migrate between keystore backends.
 
-Ship `sysusers.d` snippets in the RPM payload to declare system users and groups. Fedora 42 uses RPM’s built-in account creation in place of package-specific account creation scriptlets. [RPM account configuration](https://web.archive.org/web/20251209014623/https://github.com/rpm-software-management/rpm/blob/master/docs/manual/users_and_groups.md#users-and-groups)
-
-### RPM scriptlet behavior (Fedora 43)
-
-Scriptlet errors now affect the transaction result, and failures in `%triggerprein` or `%triggerun` fail the associated install or erase operation. Replace calls in the Lua `posix.fork()` family before rebuilding scriptlets with RPM 6, which disables those calls in newly built packages. [Transaction changes](https://rpm.org/releases/6.0.0#general-use) · [Lua compatibility](https://rpm.org/releases/6.0.0#compatibility-notes)
-
-### librpm keyring and verification APIs (Fedora 43)
-
-Use `rpmKeyringInitIterator()`, `rpmKeyringLookupKey()`, and `rpmKeyringModify()` for keyring access and `rpmtxnImportPubkey()` or `rpmtxnDeletePubkey()` for the persistent transaction key store. Set per-package verification with `rpmteSetVfyLevel()` in C or `te.SetVfyLevel()` in the Python bindings. [RPM API changes](https://rpm.org/releases/6.0.0#api-changes)
-
-## Build interfaces, dependencies, and output files
-
-### RPM 4.20 packaging interfaces (Fedora 41)
-
-RPM 4.20 supports declarative build systems, spec-local dependency generators, arguments for file-trigger scriptlets, and the `m` directive in sysusers configuration.
-
-### Separate dtrace build dependency (Fedora 41)
-
-`/usr/bin/dtrace` moved out of `systemtap-sdt-devel`. If an RPM build invokes the tool, add `BuildRequires: /usr/bin/dtrace` to its spec.
-
-### Package-specific compiler flags (Fedora 43)
-
-Set a spec-local `%_pkg_extra_*flags` macro to append flags to Fedora’s defaults for that package. [Build flags change](https://fedoraproject.org/wiki/Changes/Package-specific_RPM_Macros_For_Build_Flags)
-
-```spec
-%global _pkg_extra_cflags -Wextra
+```sh
+rpmkeys --import RPM-GPG-KEY-example
 ```
 
-### Static library debuginfo (Fedora 43)
+Source: <https://fedoraproject.org/wiki/Changes/RPM-6.0>, <https://rpm.org/releases/6.0.0>
 
-Fedora RPM builds now preserve usable debuginfo in static archives by default. Remove any explicit stripping of `.a` files if the linked code needs to remain debuggable. [Static library change](https://fedoraproject.org/wiki/Changes/StaticLibraryPreserveDebuginfo)
+### librpm keyring interfaces
+Version boundary: Added in RPM 6.0.0 (Fedora 43)
 
-### RPM builds hardlink identical files by default (Fedora 44)
+Use `rpmtxnImportPubkey()`, `rpmtxnDeletePubkey()`, and `rpmtxnRebuildKeystore()` to operate on a transaction's persistent key store. Use `rpmKeyringLookupKey()` for lookup and `rpmKeyringInitIterator()`, `rpmKeyringIteratorNext()`, and `rpmKeyringIteratorFree()` to iterate over its keys.
 
-Fedora's post-build macros hardlink identical files under `/usr` in the package build tree. Account for shared inodes in tools that inspect or modify the packaged files. [RPM hardlinking change](https://fedoraproject.org/wiki/Changes/Hardlink_identical_files_in_packages_by_default)
+Source: <https://rpm.org/releases/6.0.0>
 
-## Executable paths and package splits
+### RPM signing and multiple signatures
+Version boundary: Changed in RPM 6.0.0 (Fedora 43)
 
-### `/usr/bin` and `/usr/sbin` merge (Fedora 42)
+`rpmsign --addsign` preserves existing signatures and supports multiple signatures by default for v6 packages, or with `--rpmv6` for v4 packages. Use `rpmsign --resign` to replace all existing signatures with a new one.
 
-Fresh installs link `/usr/sbin` to `/usr/bin` and `/usr/local/sbin` to `/usr/local/bin`, and the default `PATH` drops `/usr/sbin` after the merge. RPM maps `%{_sbindir}` to `%{_bindir}`, so fix specs that install to a hard-coded `/usr/sbin` but use `%{_sbindir}` in `%files`, and check for unconverted files if an upgrade reports that the merge is pending. [Change page](https://fedoraproject.org/wiki/Changes/Unify_bin_and_sbin#How_To_Test)
+```sh
+rpmsign --addsign --rpmv6 example.rpm
+```
 
-### GnuPG package split (Fedora 43)
+Source: <https://rpm.org/releases/6.0.0>
 
-Fedora splits the former `gnupg2` contents into core tools and separate RPMs for optional utilities. For builds and deployments that use an optional executable, depend on the RPM that now supplies it. [GnuPG packaging change](https://fedoraproject.org/wiki/Changes/Modular_GnuPG_Packaging)
+### RPM signer and build-time signing configuration
+Version boundary: Changed in RPM 6.0.0 (Fedora 43)
+
+Select the signing key with `%_openpgp_sign_id`, which falls back to `%{?_gpg_name}`, and set `%_openpgp_sign` to `gpg` or `sq`, with the latter requiring `sequoia-sq` 1.0 or later. Defining `%_openpgp_autosign_id` enables signing at build time, and existing custom `%__gpg_sign_cmd` overrides no longer work as written.
+
+```rpm-spec
+# ~/.rpmmacros
+%_openpgp_sign gpg
+%_openpgp_sign_id Example Build Key
+```
+
+Source: <https://rpm.org/releases/6.0.0>, <https://fedoraproject.org/wiki/Changes/RPM-6.0>
+
+## RPM builds and transactions
+
+### RPM packaging interfaces
+Version boundary: Added in Fedora 41
+
+RPM 4.20 supports declarative build systems, spec-local dependency generators, file-trigger scriptlet arguments, and the sysusers `m` directive. Builds get a guaranteed per-build directory, and RPM exposes a public plugin API.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#rpm-4-20>
+
+### RPM scriptlet and trigger failures
+Version boundary: Changed in RPM 6.0.0 (Fedora 43)
+
+Scriptlet errors now contribute to the transaction result code, and failing `%triggerprein` or `%triggerun` scripts fail the associated install or erase operation. Lua `posix.fork()` and related calls are disabled in packages built with RPM 6.0 or later and still work in packages built with RPM 4.20 or earlier.
+
+Source: <https://rpm.org/releases/6.0.0>
+
+### Automatic hardlinking in RPM builds
+Version boundary: Changed in Fedora 44
+
+Fedora's RPM build macros now hardlink identical files under `/usr` by default in a post-build step.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Hardlink_identical_files_in_packages_by_default>
+
+## Base-system paths, accounts, and dependencies
+
+### /usr/bin and /usr/sbin unification
+Version boundary: Changed in Fedora 42
+
+New installs link `/usr/sbin` to `/usr/bin` and `/usr/local/sbin` to `/usr/local/bin`, removing `/usr/sbin` from the default `PATH`. Upgrades can defer the merge if files under `/usr/sbin` are still provided by packages that have yet to move them.
+
+RPM's `%{_sbindir}` now expands to `%{_bindir}`. Specs may keep the macro, but packages that hardcode installation into `/usr/sbin` and use `%{_sbindir}` in `%files` must align the paths.
+
+Source: <https://fedoraproject.org/wiki/Changes/Unify_bin_and_sbin>
+
+### RPM creates system accounts from sysusers.d
+Version boundary: Changed in Fedora 42
+
+Fedora uses RPM's built-in account creation from the `sysusers.d` snippets shipped in package payloads, replacing per-package user-creation scriptlets. The snippets can declare system users and groups.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#sysusers.d-rpm-support>, <https://fedoraproject.org/wiki/Releases/42/ChangeSet#RPM_Support_For_Systemd_Sysusers.d>
+
+### RPM passwd and group lookup paths
+Version boundary: Changed in RPM 6.0.0 (Fedora 43)
+
+`%_passwd_path` and `%_group_path` accept colon-separated file paths, so RPM can take NSS information from multiple files.
+
+Source: <https://rpm.org/releases/6.0.0#compatibility-notes>
+
+### RPM dependencies on the Git executable
+Version boundary: Changed in Fedora 42
+
+Packages that need only the `git` executable should depend on `git-core`.
+
+Source: <https://fedoraproject.org/wiki/Releases/42/ChangeSet#Switch_to_git-core>, <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#switch-to-git-core>
+
+### acpica-tools drops s390x
+Version boundary: Removed in Fedora 41
+
+The `acpica-tools` package drops big-endian support and is no longer built for `s390x`.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#acpica-tools:_Remove_Big_Endian_Support>
+
+### GnuPG subpackages
+Version boundary: Changed in Fedora 43
+
+Fedora splits the core GnuPG tools and optional utilities into separate RPMs. Dependencies that assumed the monolithic `gnupg2` package provided an optional utility need to account for the split.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Modular_GnuPG_packaging>

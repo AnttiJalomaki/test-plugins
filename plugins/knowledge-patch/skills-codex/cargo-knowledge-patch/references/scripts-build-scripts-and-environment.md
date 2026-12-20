@@ -1,45 +1,134 @@
 # Scripts, Build Scripts, and Environment
 
-## Build script inputs, reruns, linking, and metadata
+- [Cargo script manifests and commands](#cargo-script-manifests-and-commands)
+- [Cargo script configuration and build paths](#cargo-script-configuration-and-build-paths)
+- [Build script inputs and metadata](#build-script-inputs-and-metadata)
+- [Multiple build scripts](#multiple-build-scripts)
+- [Build script linkage](#build-script-linkage)
+- [Cargo and compiler environment](#cargo-and-compiler-environment)
+
+## Cargo script manifests and commands
+
+### Cargo script manifest editing
+Version boundary: Added in 1.85.0
+
+With nightly’s `-Zscript`, Cargo can add and remove dependencies in script manifests and migrate those manifests across editions.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Release profile for Cargo scripts
+Version boundary: Changed in 1.85.0
+
+With nightly’s `-Zscript`, Cargo no longer overrides the release profile for scripts.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Package IDs for Cargo scripts
+Version boundary: Added in 1.86.0
+
+With the unstable `-Zscript` flag, `cargo pkgid` can print the package ID of a Cargo script.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script frontmatter validation
+Version boundary: Changed in 1.92.0
+
+With unstable `-Zscript`, only horizontal whitespace may follow a frontmatter fence. Cargo also rejects manifest fields that are unsupported in scripts.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script binary name
+Version boundary: Changed in 1.92.0
+
+With unstable `-Zscript`, `bin.name` defaults to `package.name`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Edition insertion when fixing Cargo scripts
+Version boundary: Changed in 1.96.0
+
+With unstable `-Zscript`, `cargo fix` inserts an edition into scripts that lack one.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Unused feature lint in Cargo scripts
+Version boundary: Changed in 1.96.0
+
+With unstable `-Zscript`, Cargo suppresses the `unused_features` lint for embedded manifests.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script edition warnings in quiet mode
+Version boundary: Changed in 1.96.0
+
+With unstable `-Zscript`, Cargo emits script edition warnings even in quiet mode.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Cargo script configuration and build paths
+
+### Workspace lookup for Cargo scripts
+Version boundary: Changed in 1.89.0
+
+With unstable `-Zscript`, Cargo scripts now ignore workspaces.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script lockfiles and target directories
+Version boundary: Changed in 1.92.0
+
+With unstable `-Zscript`, Cargo stores the script's lockfile in its build directory. Cargo uses build-directory templating to determine the script's target directory.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo scripts with paths that cannot be canonicalized
+Version boundary: Changed in 1.93.0
+
+With unstable `-Zscript`, Cargo can use the original path for `workspace-path-hash` if canonicalization fails. This lets scripts with paths such as `memfd` work.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script configuration lookup
+Version boundary: Changed in 1.95.0
+
+With unstable `-Zscript`, Cargo loads configuration relative to the script's directory.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo script lockfiles and build directories
+Version boundary: Changed in 1.95.0
+
+With unstable `-Zscript`, each script's lockfile is specific to the script and independent of the configured build directory.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Build script inputs and metadata
 
 ### Activated features in build scripts
+Version boundary: Added in 1.85.0
 
-(1.85.0) Cargo sets `CARGO_CFG_FEATURE` for `build.rs` with the activated features of the package being built.
+Cargo sets `CARGO_CFG_FEATURE` for build scripts. It contains each activated feature of the package being built.
 
-### Profile debug assertions in build scripts
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.93.0) Cargo sets `CARGO_CFG_DEBUG_ASSERTIONS` for a build script when its package's profile enables debug assertions. Check for it with `std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some()`.
+### Build script rebuilds for Cargo-configured environment variables
+Version boundary: Changed in 1.86.0
 
-### Build script reruns for configured environment changes
+`rerun-if-env-changed` now detects changes to the watched variable from Cargo's `[env]` configuration table.
 
-(1.86.0) A `cargo::rerun-if-env-changed=VAR` directive now triggers a build script rerun when `VAR` changes through Cargo's `[env]` configuration table.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Cdylib linker arguments and tests
+### Debug assertions in build scripts
+Version boundary: Added in 1.93.0
 
-(1.87.0) Cargo now skips arguments from `cargo::rustc-link-arg-cdylib` when linking test targets.
+Cargo sets `CARGO_CFG_DEBUG_ASSERTIONS` for build scripts when the build profile enables debug assertions.
 
-### Cdylib linker arguments in build script overrides
-
-Use `rustc-cdylib-link-arg` in a `[target.<triple>.<links>]` table to supply cdylib linker arguments when overriding a build script.
-
-```toml
-[target.x86_64-unknown-linux-gnu.foo]
-rustc-cdylib-link-arg = ["-Wl,-z,now"]
-```
-
-### Multiple build scripts and output directories
-
-(1.90.0) The nightly `multiple-build-scripts` feature lets a single package run more than one build script.
-
-(1.92.0) With `multiple-build-scripts`, Cargo exposes each build script's output directory through `<script-name>_OUT_DIR`. For a script named `prepare` that generates `generated.rs`, the package can include it at compile time.
-
-```rust
-include!(concat!(env!("prepare_OUT_DIR"), "/generated.rs"));
-```
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
 ### Metadata from any build script
+Version boundary: Added in 1.94.0
 
-(1.94.0) With nightly `-Zany-build-script-metadata`, build scripts can emit metadata even when the package has no `links` key. Cargo exposes the output to dependents as `CARGO_DEP_<name>_<key>` environment variables.
+With unstable `-Zany-build-script-metadata`, any build script can emit `cargo::metadata=KEY=VALUE`. Cargo exposes the value to dependents through `CARGO_DEP_<name>_<key>` environment variables.
 
 ```rust
 fn main() {
@@ -47,110 +136,116 @@ fn main() {
 }
 ```
 
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Multiple build scripts
+
+### Multiple build scripts in one package
+Version boundary: Added in 1.90.0
+
+The unstable `multiple-build-scripts` feature allows a package to use more than one build script.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Output directories for multiple build scripts
+Version boundary: Changed in 1.91.0
+
+With the unstable `multiple-build-scripts` feature, Cargo makes each build script’s `OUT_DIR` accessible in build-script order.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Per-script `OUT_DIR` variables
+Version boundary: Added in 1.92.0
+
+With the unstable `multiple-build-scripts` feature, each build script's `OUT_DIR` is available via `<script-name>_OUT_DIR`, such as `prepare_OUT_DIR` for a script named `prepare`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Build script linkage
+
+### Build script overrides for native libraries
+Version boundary: unversioned, documented as of 2026-12-20
+
+A `[target.<triple>.<links>]` table supplies settings for the package with that `links` value and skips its build script. The table can set `rustc-cdylib-link-arg` and provide custom metadata keys alongside normal library linkage settings.
+
+```toml
+[target.x86_64-unknown-linux-gnu.foo]
+rustc-link-lib = ["foo"]
+rustc-link-search = ["/opt/foo/lib"]
+rustc-cdylib-link-arg = ["-Wl,-rpath,/opt/foo/lib"]
+include_dir = "/opt/foo/include"
+```
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+
+### `cdylib` linker arguments in tests
+Version boundary: Changed in 1.87.0
+
+Cargo now omits linker arguments from the `cargo::rustc-link-arg-cdylib` build script directive when linking tests.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Library search precedence for `OUT_DIR`
+Version boundary: Changed in 1.88.0
+
+Cargo orders library search paths under `OUT_DIR` ahead of external library search paths.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
 ## Cargo and compiler environment
 
-### Cargo environment for compiler queries
+### Cargo home in configured environment variables
+Version boundary: Changed in 1.69.0
 
-(1.86.0) `cargo rustc --print` now sets up the Cargo environment before running the compiler query.
+Cargo rejects `CARGO_HOME` in the configuration file’s `[env]` table. Previously, a value there affected recursive Cargo calls while the original invocation ignored it.
 
-### Cargo executable path
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.87.0) External subcommands now receive the calling Cargo binary's path in the `CARGO` environment variable.
+### Rustup variables in Cargo configuration
+Version boundary: Changed in 1.71.0
 
-(1.88.0) Cargo sets `CARGO` without canonicalizing the executable path, so the value can retain symlink components.
+Cargo rejects `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` in the configuration file’s `[env]` table.
 
-(1.96.0) Cargo sets `CARGO` for its `rustc -vV` target-discovery probe, so compiler wrappers can read the Cargo executable path during the probe.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Compiler wrappers during rustc discovery
+### Compiler wrappers during version probing
+Version boundary: Changed in 1.79.0
 
-Since Cargo 1.79, `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, and Cargo's `[env]` configuration apply to the initial `rustc -vV` probe as well as builds. [#13659](https://github.com/rust-lang/cargo/pull/13659)
+The initial `rustc -vV` probe now honors `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, and variables set in Cargo’s `[env]` configuration.
 
-### Environment variables restricted in Cargo configuration
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Set `CARGO_HOME`, `RUSTUP_HOME`, and `RUSTUP_TOOLCHAIN` in the invoking environment. Cargo rejects `CARGO_HOME` in its `[env]` table since 1.69 and rejects the two rustup variables there since 1.71. [#11644](https://github.com/rust-lang/cargo/pull/11644) [#12101](https://github.com/rust-lang/cargo/pull/12101) [#12107](https://github.com/rust-lang/cargo/pull/12107)
+### Cargo environment for `cargo rustc --print`
+Version boundary: Changed in 1.86.0
 
-## Integration-test and benchmark paths
+`cargo rustc --print` now sets up the Cargo environment before invoking `rustc`.
 
-### Scratch paths for integration tests and benchmarks
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Cargo 1.54 provides `CARGO_TARGET_TMPDIR` to integration tests and benchmarks. Use `env!("CARGO_TARGET_TMPDIR")` to obtain the scratch directory under the build target directory. [#9375](https://github.com/rust-lang/cargo/pull/9375)
+### Cargo executable path for external subcommands
+Version boundary: Changed in 1.87.0
 
-### Runtime paths to package binaries
+The `CARGO` environment variable now points external subcommands to the correct Cargo binary. The variable is intended to identify the Cargo executable. General-purpose wrapping falls outside that purpose.
 
-(1.94.0) Integration tests can now read `CARGO_BIN_EXE_<name>` at runtime with `std::env::var_os`. For a package binary named `my-tool`, this test runs the binary built by Cargo.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```rust
-#[test]
-fn runs_packaged_binary() {
-    let binary = std::env::var_os("CARGO_BIN_EXE_my-tool").unwrap();
-    let status = std::process::Command::new(binary).status().unwrap();
-    assert!(status.success());
-}
-```
+### Executable path in `CARGO`
+Version boundary: Changed in 1.88.0
 
-## Editing and building single-file scripts
+Cargo sets `CARGO` without canonicalizing the executable path, so the path can retain symlinks.
 
-### Editing dependencies in Cargo scripts
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.85.0) With `-Zscript`, `cargo add` and `cargo remove` can edit a script's embedded manifest. Pass the script as the manifest path.
+### Binary paths at test runtime
+Version boundary: Changed in 1.94.0
 
-```console
-cargo +nightly add -Zscript --manifest-path tool.rs anyhow
-cargo +nightly remove -Zscript --manifest-path tool.rs anyhow
-```
+Cargo now provides `CARGO_BIN_EXE_<name>` at runtime as well as at compile time. An integration test for a binary named `my-tool` can read its path with `std::env::var_os("CARGO_BIN_EXE_my-tool")`.
 
-### Script editions and manifest edits
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.85.0) `cargo fix --edition` can migrate a Cargo script's embedded manifest when `-Zscript` is enabled.
+### Cargo executable during target discovery
+Version boundary: Changed in 1.96.0
 
-(1.96.0) With nightly `-Zscript`, `cargo fix` can add an explicit edition to the script's embedded manifest.
+Cargo sets the `CARGO` environment variable when it invokes `rustc -vV` to discover the target, making the Cargo executable path available during that probe.
 
-Unreleased nightly `-Zscript` writes an explicit edition whenever Cargo mutates the embedded manifest, including dependency edits through `cargo add` and `cargo remove`. [#17038](https://github.com/rust-lang/cargo/pull/17038)
-
-### Release profiles for Cargo scripts
-
-(1.85.0) With `-Zscript`, Cargo now honors the release profile when building scripts.
-
-### Package IDs for Cargo scripts
-
-(1.86.0) With `-Zscript`, `cargo pkgid` accepts a Cargo script as the manifest path and prints its package ID.
-
-```console
-cargo +nightly pkgid -Zscript --manifest-path tool.rs
-```
-
-### Workspace isolation and configuration discovery
-
-(1.89.0) With nightly `-Zscript`, a Cargo script ignores any surrounding Cargo workspace.
-
-(1.95.0) With nightly `-Zscript`, Cargo starts configuration discovery from the script's directory even when you invoke it from elsewhere.
-
-### Embedded manifest restrictions and fences
-
-(1.92.0) With `-Zscript`, trailing whitespace on a frontmatter fence must be horizontal. Spaces and tabs are accepted.
-
-(1.92.0) With `-Zscript`, Cargo rejects embedded manifest fields that are unsupported in single-file scripts.
-
-### Cargo script argument zero
-
-(1.92.0) Cargo overrides the default `argv[0]` when it launches a `-Zscript` script. Use `std::env::current_exe()` if the script needs the compiled executable's path.
-
-### Cargo script binary names
-
-(1.92.0) With `-Zscript`, the binary name defaults to `package.name` in the embedded manifest. Cargo also applies less sanitization to inferred script names.
-
-### Script lockfiles and directory paths
-
-(1.92.0) With `-Zscript`, Cargo stores the script's lockfile in its build directory and uses build-directory templating to determine the script's target directory.
-
-(1.95.0) With nightly `-Zscript`, each script has a lockfile whose location is independent of `build.build-dir`. Changing the build directory keeps the script on the same lockfile.
-
-(1.93.0) With `-Zscript`, Cargo falls back to the supplied path for `workspace-path-hash` if canonicalization fails. This lets scripts backed by Linux `memfd` files run.
-
-### Unused feature lint in Cargo scripts
-
-(1.96.0) With nightly `-Zscript`, Cargo suppresses the `unused_features` lint for embedded manifests.
-
-### Script edition warnings in quiet mode
-
-(1.96.0) With nightly `-Zscript`, Cargo emits script edition warnings even in quiet mode.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

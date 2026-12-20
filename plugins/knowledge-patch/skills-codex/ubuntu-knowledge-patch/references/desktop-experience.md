@@ -1,69 +1,97 @@
 # Desktop Experience and Graphics
 
-## GNOME sessions, terminal selection, and remote access
+## GNOME, sign-in, and initial setup
 
-### GNOME 50 desktop baseline (Ubuntu 26.04)
+### Ubuntu Insights in initial setup
+Version boundary: Changed in Ubuntu 25.10
 
-Ubuntu 26.04 LTS Desktop ships GNOME 50 on Wayland.
+GNOME Initial Setup integrates Ubuntu Insights in place of Ubuntu Report, and Insights can collect metrics periodically on an opt-in basis. Consent given to Ubuntu Report does not carry over.
 
-### Desktop terminal selection (Ubuntu 25.04)
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-`xdg-terminal-exec` is installed by default and lets users select the terminal used by Ctrl+Alt+T and by desktop entries for terminal applications.
+### GNOME 50 on Ubuntu Desktop
+Version boundary: Changed in 26.04
 
-### GNOME remote access
+Ubuntu Desktop ships GNOME 50.
 
-GNOME 51 Remote Desktop supports remote smartcards and Kerberos authentication. Remote Login supports SSH servers using socket activation.
+Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
 
-### GNOME 51 sign-in and Wi-Fi compatibility
+### Myna speech-to-text preview
+Version boundary: Added in Ubuntu 26.10
 
-Use a password for initial GNOME sign-in. Fingerprint authentication is limited to unlocking an existing session, and GNOME Settings drops support for joining WEP networks.
+Myna is an early Ubuntu Desktop preview that runs transcription locally. It is not preinstalled. Hold a configurable key to dictate into the focused app.
 
-### Default D-Bus implementation
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-Ubuntu 26.10 uses `dbus-broker` for both the system bus and per-user session buses.
+### GNOME Remote Desktop authentication
+Version boundary: Added in Ubuntu 26.10 with GNOME 51
 
-## Ubuntu Insights consent and system opt-out
+Remote Desktop supports remote smartcards and Kerberos authentication. Remote Login can also use SSH servers that use socket activation.
 
-### Ubuntu Insights consent (Ubuntu 25.10)
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-Ubuntu Insights replaces Ubuntu Report in GNOME Initial Setup and collects metrics periodically after opt-in. Users who consented to Ubuntu Report must opt in again to share metrics through Ubuntu Insights.
+### Fingerprint sign-in
+Version boundary: Removed in Ubuntu 26.10 with GNOME 51
+
+You must enter a password at the desktop login screen. After signing in, you can still unlock the screen with a fingerprint.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
 ### System-wide Ubuntu Insights opt-out
+Version boundary: Added in Ubuntu 26.10
 
-Set the system-level opt-out in Settings or through the Ubuntu Insights CLI with sufficient privileges. It overrides individual opt-ins to system report collection.
+A system-wide opt-out causes Ubuntu Insights to treat individual opt-ins as opt-outs for system report collection. Users with sufficient permissions can set it in Settings or through the Ubuntu Insights CLI.
 
-## Local speech-to-text preview
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### Local dictation with Myna
+## Graphics drivers and ROCm
 
-Myna is an optional technology preview for local speech-to-text on Ubuntu Desktop. Hold its configurable push-to-talk key to dictate into the focused app. [Myna preview](https://ubuntu.com/blog/myna-speech-to-text-technology-preview-available)
+### NVIDIA drivers on offline Desktop installs
+Version boundary: unversioned, documented as of 2025-10-09
 
-## Video acceleration and NVIDIA drivers
+When you select the NVIDIA driver option during an offline install, the installer installs Nouveau. Install online or update the drivers after installation.
 
-### Desktop video acceleration (Ubuntu 25.04)
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-`libva` moved to Main, and selecting third-party drivers during installation enables VA-API support. On an existing installation, install the driver metapackage with `sudo apt install va-driver-all`.
+### NVIDIA 615 upgrade and GPU support
+Version boundary: Changed in Ubuntu 26.10
 
-### NVIDIA driver branch migration
+Transitional packages move NVIDIA 595 and 610 users to 615, including server variants and both DKMS and prebuilt modules. The 615 series ships only open kernel modules and supports Turing and newer GPUs. `nvidia-driver-615` and `nvidia-driver-615-server` pull in their `-open` counterparts. The 580 series still offers both open and proprietary kernel modules.
 
-The 595 and 610 driver series, including server variants, upgrade to 615 through transitional DKMS and prebuilt module packages. The 615 series requires Turing or newer GPUs and ships the open kernel modules via `nvidia-driver-615-open` and `nvidia-driver-615-server-open`, while the 580 series offers both module variants.
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## ROCm installation and application compatibility
+### ROCm compiler, targets, and ABI
+Version boundary: Changed in Ubuntu 26.10 with ROCm 10.0
 
-### ROCm install and ABI changes
+Ubuntu Universe builds ROCm with the AMD LLVM fork from `llvm-toolchain-rocm`, which ships `clang-rocm`, `lld-rocm`, and `hipcc-rocm`. The `gfx10-3-generic` and `gfx11-generic` builds extend support to additional RDNA 2 and RDNA 3/3.5 GPUs and APUs, and `gfx950` adds Instinct MI350 support. Rebuild software that uses AMD SMI for the new `libamd_smi.so.27` SONAME. rocSPARSE removes `rocsparse_indextype_u16`.
 
-Install the full ROCm 10 stack with `sudo apt install rocm` or the development libraries and headers with `sudo apt install rocm-dev`. Use the packaged `clang-rocm`, `lld-rocm`, and `hipcc-rocm` toolchain, rebuild applications using AMD SMI for `libamd_smi.so.27`, and replace any uses of the removed `rocsparse_indextype_u16` type.
+Use `sudo apt install rocm` for the whole stack or `sudo apt install rocm-dev` for development libraries and headers only.
 
-## Raspberry Pi desktop setup and package selection
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### Raspberry Pi desktop provisioning (Ubuntu 25.04)
+## Raspberry Pi Desktop setup
 
-Raspberry Pi desktop images switch to `gnome-initial-setup` and support cloud-init for initial users, package installation, and customization. Use `raspi-utils` in place of the legacy `libraspberry-bin` utilities.
+### Raspberry Pi Desktop provisioning
+Version boundary: Changed in Ubuntu 25.04
 
-### Raspberry Pi Desktop seed (Ubuntu 25.10)
+Raspberry Pi Desktop images use `gnome-initial-setup` for first-boot setup. These images now support cloud-init for initial user creation, package installation, and other customization.
 
-New Raspberry Pi Desktop images use `desktop-minimal`, so applications such as LibreOffice and Thunderbird are absent by default. Upgrades retain the full `ubuntu-desktop` metapackage and its applications.
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### Raspberry Pi Desktop swap provisioning (Ubuntu 25.10)
+### Raspberry Pi Desktop package seed
+Version boundary: Changed in Ubuntu 25.10
 
-cloud-init creates the desktop swapfile. Set the desired size in `user-data` on the boot partition before first boot.
+New Raspberry Pi Desktop images use the `desktop-minimal` seed, while existing installations retain their applications on upgrade because `ubuntu-desktop` remains manually installed. Before running the removal command below, mark any applications you want to keep as manually installed with APT.
+
+```sh
+sudo apt purge ubuntu-desktop --autoremove
+```
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Raspberry Pi Desktop swap provisioning
+Version boundary: Changed in Ubuntu 25.10
+
+Cloud-init creates the Desktop swap file. To customize its size, edit `user-data` on the boot partition before the first boot.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>

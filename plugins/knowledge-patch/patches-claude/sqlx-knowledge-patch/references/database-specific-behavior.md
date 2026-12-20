@@ -1,135 +1,135 @@
 # Database-Specific Behavior
 
-## PostgreSQL
-
-### Advisory lock guards
-
-In 0.9, remove the lifetime argument from explicit `PgAdvisoryLockGuard`
-types. Advisory lock acquisition is now cancellation-safe.
-
-### Options and passfile escaping
-
-SQLx 0.9 automatically escapes values passed to `PgConnectOptions::options()`,
-so pass values without pre-escaping them. It also interprets backslash escapes
-in the password field of `.pgpass`.
-
-### Connection address and TLS server name
-
-In 0.9.1, `hostaddr` (`PGHOSTADDR`) supplies the IP address to connect to and
-bypasses DNS resolution. Set `host` (`PGHOST`) alongside it to supply the
-server name for TLS SNI when applicable.
-
-```sh
-export PGHOST=db.example.com PGHOSTADDR=192.0.2.10
-```
-
-### Interval infinity checks
-
-`PgInterval` now provides infinity checks. Use them before treating a
-PostgreSQL interval as a finite duration.
-
 ## MySQL
 
-### RSA authentication without TLS
+### MySQL RSA authentication without TLS
+Version boundary: Changed in 0.9.0
 
-For MySQL connections without TLS, enable `mysql-rsa` alongside `mysql`
-when `caching_sha2_password` or `sha256_password` requires RSA password
-encryption.
+RSA password encryption for `caching_sha2_password` and `sha256_password` requires the separate `mysql-rsa` Cargo feature when TLS is off. Prefer TLS and only enable `mysql-rsa` if you must connect without TLS to a server that requires RSA authentication.
 
 ```toml
 [dependencies]
 sqlx = { version = "0.9.0", features = ["runtime-tokio", "mysql", "mysql-rsa"] }
 ```
 
-### Text and connection collations
+Source: <https://docs.rs/crate/sqlx/0.9.0>
 
-In 0.9, text with a nonbinary collation can now infer as `String` where query
-macros previously inferred `Vec<u8>`. The MySQL-backed `Any` driver also
-distinguishes text from blobs in `AnyTypeInfo`. SQLx sends `SET NAMES utf8mb4`
-by default and lets the server select the collation. Setting `charset()`
-or `collation()` on `MySqlConnectOptions` implies `set_names(true)`.
+### MySQL TLS server name
+Version boundary: Added in 0.9.1
 
-### TLS server name
-
-Use `MySqlConnectOptions::tls_sni_servername()` or the `tls-sni-servername`
-URL parameter to supply a TLS SNI name separately from the connection host.
+Use `MySqlConnectOptions::tls_sni_servername` or the `tls-sni-servername` URL parameter to set the TLS SNI name separately from the connection host.
 
 ```text
 mysql://user@192.0.2.10/app?tls-sni-servername=db.example.com
 ```
 
-### Affected-row counts
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-SQLx can now enable or disable the MySQL `CLIENT_FOUND_ROWS` connection flag.
-For an `UPDATE`, `rows_affected()` counts matched rows with the flag enabled
-and changed rows with it disabled.
+### MySQL text and connection collations
+Version boundary: Changed in 0.9.0
+
+Nonbinary collations are treated as compatible with `str`, so some text columns that previously inferred `Vec<u8>` now infer `String`. SQLx sends `SET NAMES utf8mb4` by default and lets the server pick the collation, while either `MySqlConnectOptions::charset()` or `MySqlConnectOptions::collation()` implies `set_names(true)`.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### MySQL affected-row counts
+Version boundary: Added in 0.9.1
+
+SQLx can enable or disable the MySQL `CLIENT_FOUND_ROWS` connection flag. It controls whether an `UPDATE` reports matched rows or changed rows.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
 ### MySQL 9 vector columns
+Version boundary: Added in 0.9.1
 
-SQLx 0.9.1 can decode MySQL 9 `VECTOR` columns in query results.
+The MySQL driver can decode MySQL 9 `VECTOR` columns in query results.
 
-## Connection URLs
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-SQLx 0.9.1 supports bracketed IPv6 literals in connection URLs and passes
-the IP address to TLS where applicable, for example
-`postgres://user:password@[::1]:5432/database`.
+## PostgreSQL
+
+### PostgreSQL `hostaddr` and TLS
+Version boundary: Changed in 0.9.1
+
+Set `hostaddr` or `PGHOSTADDR` to the connection IP address to bypass DNS resolution. SQLx still uses `host` for TLS Server Name Indication (SNI), if applicable.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### PostgreSQL connection escaping
+Version boundary: Changed in 0.9.0
+
+`PgConnectOptions::options()` automatically escapes option values, so manual escaping may produce incorrect results. SQLx now also interprets backslash escapes in the password field of `.pgpass`.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### PostgreSQL advisory lock guard
+Version boundary: Changed in 0.9.0
+
+`PgAdvisoryLockGuard` loses its lifetime parameter, and PostgreSQL advisory lock acquisition is now cancellation-safe.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### PostgreSQL type names with leading underscores
+Version boundary: Changed in 0.8.0
+
+`PgTypeInfo::with_name()` interprets a leading underscore as the array of the corresponding unprefixed type. Quote a literal type name to bypass that inference, for example `PgTypeInfo::with_name("\"_custom\"")`.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### PostgreSQL newtype arrays
+Version boundary: Changed in 0.9.0
+
+`#[derive(sqlx::Type)]` generates `PgHasArrayType` by default for newtype structs. Remove a conflicting manual implementation or add `#[sqlx(no_pg_array)]` to keep it.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### PostgreSQL interval infinity checks
+Version boundary: Added in 0.9.1
+
+`PgInterval` provides checks for infinity, so code can distinguish infinite intervals from finite ones.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
 ## SQLite
 
-### System linking
+### SQLite dependency version range
+Version boundary: Changed in 0.9.0
 
-In 0.8.3, `sqlite-unbundled` links a system SQLite library, which must be
-installed or supplied at build time. SQLx recommends SQLite 3.20.0 or newer
-to avoid link errors.
+SQLx specifies a range of `libsqlite3-sys` versions, with an exclusive upper bound of `0.38.0` in 0.9.0. Backwards-compatible SQLx releases may raise the upper bound, and only major releases may raise the minimum.
 
-```toml
-[dependencies]
-sqlx = { version = "0.8.3", features = ["runtime-tokio", "sqlite-unbundled"] }
-```
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-### Preupdate hooks
+### SQLite dependency compatibility
+Version boundary: Changed in 0.9.1
 
-In 0.8.4, enable `sqlite-preupdate-hook` to use SQLite's preupdate API. When
-combining it with `sqlite-unbundled`, use a SQLite library built with preupdate
-support to avoid link errors.
+`sqlx-sqlite` now allows `libsqlite3-sys` versions through `0.40.x`.
 
-```toml
-[dependencies]
-sqlx = { version = "0.8.4", features = ["runtime-tokio", "sqlite", "sqlite-preupdate-hook"] }
-```
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-### Dependency version compatibility
+### SQLite API feature gates and extension loading
+Version boundary: Changed in 0.9.0
 
-In 0.9, SQLx depends on a range of `libsqlite3-sys` versions so Cargo can
-select a version compatible with other SQLite dependencies. The upper bound
-in 0.9.0 is `<0.38.0` and may increase in compatible releases.
-SQLx 0.9.1 allows `libsqlite3-sys` versions through the `0.40.x` series.
+Enable the non-default `sqlite-deserialize` feature for both `SqliteConnection::serialize()` and `deserialize()`, `sqlite-load-extension` for `SqliteConnectOptions::extension()` and `extension_with_entrypoint()`, or `sqlite-unlock-notify` for internal unlock notification support. SQLite extension loading, including via `sqlx.toml` for query macros and the CLI, is now unsafe.
 
-### Optional APIs and extension loading
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-In 0.9, enable `sqlite-deserialize` for `SqliteConnection::serialize()` and
-`deserialize()`, or `sqlite-unlock-notify` for SQLite unlock notifications.
-Enable `sqlite-load-extension` for `SqliteConnectOptions::extension()` or
-`extension_with_entrypoint()`. Extension loading requires unsafe opt-in,
-including when configuring extension paths and entry points for the macros
-or CLI in `sqlx.toml`.
+### SQLite value sharing and decoding
+Version boundary: Changed in 0.9.0
 
-### Value ownership and decoding
+`SqliteValue` is now `!Sync` (clone it or wrap it in a `Mutex`), and `SqliteValueRef` is now `!Send` (convert it to an owned value). Once a SQLite value or a reference derived from it has been decoded as a borrowed `&[u8]` or `&str`, decoding the same value as another type returns an error.
 
-In 0.9, `SqliteValue` is `!Sync` and `SqliteValueRef` is `!Send`. Clone an
-owned value or protect shared access with a `Mutex`, and convert a value
-reference to owned before sending it across threads. Once a value has been
-decoded as a borrowed `&str` or `&[u8]`, decoding that value as a different
-type returns an error.
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-### Integer decoding
+### SQLite integer decoding
+Version boundary: Changed in 0.8.0
 
-In 0.8, SQLite integer decoding reports overflow instead of truncating values.
-The query macros can also infer `i64` for columns previously inferred as `i32`.
+SQLite integer decoding returns an overflow error when a value does not fit the target Rust type. Some `query!()` results may infer `i64` where they previously inferred `i32`.
 
-### Read-only statement counts
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-A read-only SQLite statement now reports zero from `rows_affected()`,
-including after a write on the same connection.
+### SQLite read-only statement counts
+Version boundary: Changed in 0.9.1
 
-Batch attribution: `0.8.0`, `0.9.0`, `changelog`, `2026-11-sqlx-release-notes`.
+Read-only SQLite statements report zero from `rows_affected()`.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>

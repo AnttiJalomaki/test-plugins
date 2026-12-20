@@ -1,54 +1,61 @@
 # Dependency and release compatibility
 
-## Cargo features
+## Minimum Rust versions and yanked releases
 
-### Explicit axum-extra utility features (0.12.0)
+### Minimum Rust version increases within 0.8
+Version boundary: Changed in 0.8.0, 0.8.5, and 0.8.9
 
-Enable `cached` for `Cached`, `optional-path` for `OptionalPath`, and `with-rejection` for `WithRejection`. The handler, middleware, and routing utilities require `handler`, `middleware`, and `routing`, respectively.
+The minimum Rust version is 1.75 in 0.8.0, rises to 1.78 in 0.8.5, and rises to 1.80 in 0.8.9.
 
-```toml
-[dependencies]
-axum-extra = { version = "0.12", features = ["cached", "with-rejection"] }
-```
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>
 
-### Removed axum-extra `async-stream` feature (0.12.0)
+### 0.8.2 was yanked
+Version boundary: Changed in 0.8.2
 
-Remove `async-stream` from your `axum-extra` dependency's feature list when upgrading to 0.12.
+Axum 0.8.2 was yanked from crates.io after an unforeseen breaking change.
 
-### Typed routing enables routing in axum-extra
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum/CHANGELOG.md>
 
-Starting in 0.12.3, selecting the `typed-routing` feature also enables `routing`, so typed-routing users can omit a separate `routing` entry from the feature list.
+### axum-core raises its minimum Rust version
+Version boundary: Changed in 0.5.3
 
-### Multipart requires an explicit axum-extra feature
+`axum-core` 0.5.3 requires Rust 1.78 or newer.
 
-From 0.10.0, enable axum-extra's `multipart` Cargo feature to use `axum_extra::extract::Multipart`.
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
 
-## Protobuf compatibility
+### axum-core 0.5.1 was yanked
+Version boundary: Changed in 0.5.1
 
-### axum-extra Protobuf uses prost 0.14 (0.12.0)
+`axum-core` 0.5.1 was yanked from crates.io because of an unforeseen breaking change.
 
-Use `prost = "0.14"` for message types passed to axum-extra's Protobuf integration so they implement the matching `prost::Message` trait.
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
 
-## Rust toolchain requirements
+## Cargo features and dependencies in `axum-extra`
 
-### Axum minimum Rust versions
+### Utilities require explicit Cargo features
+Version boundary: Changed in 0.12.0
 
-Axum 0.8.0 requires Rust 1.75, 0.8.5 raises the minimum to 1.78, and 0.8.9 raises it to 1.80.
+Enable the corresponding `axum-extra` feature for each utility you use. `Cached` requires `cached`, handler utilities require `handler`, middleware utilities require `middleware`, `OptionalPath` requires `optional-path`, routing utilities require `routing`, and `WithRejection` requires `with-rejection`.
 
-### axum-core minimum Rust versions
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.0>
 
-Axum-core 0.5.0 requires Rust 1.75, and 0.5.3 raises the minimum to 1.78.
+### The `async-stream` feature was removed
+Version boundary: Removed in 0.12.0
 
-## Yanked dependencies
+`axum-extra` removed the accidentally exposed `async-stream` Cargo feature. Drop it from the feature list of any `axum-extra` dependency that enables it.
 
-### Axum 0.8.2
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.0>
 
-Axum 0.8.2 was yanked for an unintended breaking change. Update lockfiles pinned to it to 0.8.3 or a later 0.8 release.
+### The `prost` dependency moves to 0.14
+Version boundary: Changed in 0.12.0
 
-### axum-core 0.5.1
+`axum-extra` now uses `prost` 0.14 for protobuf support.
 
-Axum-core 0.5.1 was yanked after an unintended breaking change. Select another 0.5 release if a dependency pins 0.5.1.
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.0>
 
-### axum-extra 0.11.0
+### `typed-routing` enables `routing`
+Version boundary: Changed in 0.12.3
 
-The 0.11.0 release was yanked after an unintended breaking change. Use another release if your dependency pins 0.11.0.
+Enabling the `typed-routing` Cargo feature also enables `routing`, making the routing utilities available through that dependency.
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.3>

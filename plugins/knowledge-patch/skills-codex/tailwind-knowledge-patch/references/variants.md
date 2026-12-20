@@ -1,58 +1,64 @@
 # Variants and States
 
-## Capability and container conditions
+## Negation and feature queries
 
-### Negated capability queries (4.0)
+### Hover negation on non-hover devices
+Version boundary: Added in 4.0
 
-`not-hover:` applies outside `:hover` and also applies when `@media not (hover: hover)` matches. For a property-support fallback, `not-supports-hanging-punctuation:` generates `@supports not (hanging-punctuation: var(--tw))`.
+`not-hover:` applies when the element is unhovered or when `(hover: hover)` is false. Tailwind generates a separate `@media not (hover: hover)` rule for the second case.
 
 ```html
-<div class="not-hover:opacity-75 not-supports-hanging-punctuation:px-4">Text</div>
+<button class="not-hover:opacity-75">Save</button>
 ```
 
-### Selector expressions in supports variants (2026-11-tailwindcss-release-notes)
+Source: <https://tailwindcss.com/blog/tailwindcss-v4>
 
-Use `supports-[selector(a:not(.foo))]:flex` to apply `flex` when the browser supports the selector. Tailwind preserves `and`, `or`, and `not` inside the selector expression.
+### Negating a CSS property support query
+Version boundary: Added in 4.0.0
 
-### Negated container queries (4.3.1)
+Use `not-supports-<property>:` to apply a utility when the browser fails the CSS support query for that property. `not-supports-hanging-punctuation:px-4` adds inline padding under `@supports not (hanging-punctuation: var(--tw))`.
 
-`not-*` can negate container queries, including `style()` queries. With this variant, `not-compact:p-4` applies when the container query for `--density: compact` is false.
-
-```css
-@custom-variant compact (@container style(--density: compact));
+```html
+<p class="not-supports-hanging-punctuation:px-4">“Hello.”</p>
 ```
 
-## Composing and scoping variants
+Source: <https://tailwindcss.com/blog/tailwindcss-v4#not-variant>
 
-### Variants inside custom variants (4.2.0)
+### Selector expressions in supports variants
+Version boundary: Changed in 4.3.4
 
-Use `@variant` inside a block-form `@custom-variant` to reuse an existing variant. This definition makes `hocus:underline` apply on hover or focus.
+A `supports-[…]` variant preserves `and`, `or`, and `not` inside a selector. Use `supports-[selector(a:not(.foo))]:flex` to condition `flex` on support for that selector.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+
+## Variants in CSS
+
+### Variants inside custom variants
+Version boundary: Changed in 4.2.0
+
+A `@custom-variant` body can apply another variant with `@variant`.
 
 ```css
-@custom-variant hocus {
+@custom-variant pointer-over {
   @variant hover {
     @slot;
   }
-  @variant focus {
-    @slot;
-  }
 }
 ```
 
-### Stacked and comma-separated `@variant` rules (4.3.0)
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
 
-In CSS, `@variant hover:focus` requires both variants to match. `@variant hover, focus` applies the declarations for each variant independently.
+### Stacked and comma-separated variants in CSS
+Version boundary: Added in 4.3.0
 
-```css
-.menu-link {
-  @variant hover:focus { color: rebeccapurple; }
-  @variant hover, focus { text-decoration: underline; }
-}
-```
+Use a colon-separated stack to require all variants to match, as in `.button { @variant hover:focus { opacity: 0.8; } }`. Use a comma-separated list to apply the same declarations for each variant independently, as in `.link { @variant hover, focus { text-decoration: underline; } }`.
 
-### Scoped variants (2026-11-tailwindcss-release-notes)
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
 
-A custom variant with `@scope` wraps its generated utility rules in the scope. Tailwind preserves nested scope boundaries and wraps declarations directly inside a scope in `:where(:scope)`.
+### Scoped variants
+Version boundary: Changed in 4.3.4
+
+A variant’s `@scope` wraps its generated utility rules, as with `in-card:flex` below. Tailwind preserves scope semantics when flattening nested scopes and wraps declarations directly inside a scope in `:where(:scope)`.
 
 ```css
 @custom-variant in-card {
@@ -62,44 +68,40 @@ A custom variant with `@scope` wraps its generated utility rules in the scope. T
 }
 ```
 
-Use `in-card:flex` to apply `flex` within the card scope.
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
 
-## Variants in plugin base styles
+### Variants in plugin base styles
+Version boundary: Changed in 4.3.1
 
-### Variants in plugin base styles (4.3.1)
+A plugin can use `@variant` inside `addBase` to apply base styles conditionally, as in `addBase({ a: { "@variant hover": { textDecoration: "underline" } } })`.
 
-Use `@variant` in a plugin's `addBase()` styles to apply a Tailwind variant to a base selector.
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
 
-```js
-import plugin from "tailwindcss/plugin"
+### Later custom variants in plugin base styles
+Version boundary: Changed in 4.3.2
 
-export default plugin(({ addBase }) => {
-  addBase({
-    h1: {
-      "@variant print": { fontSize: "16pt" },
-    },
-  })
-})
+An `@variant` rule inside `addBase(…)` can reference a custom variant defined later.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
+
+## Container queries
+
+### Size containers
+Version boundary: Added in 4.3.0
+
+Use `@container-size` to expose both axes to container queries and give units such as `cqb` and `cqh` a size container to resolve against. Use `@container-size/{name}` to name it.
+
+```html
+<div class="@container-size/preview h-40">
+  <div class="h-[50cqb]">Half the container's block size</div>
+</div>
 ```
 
-### Custom variants declared after plugin base styles (4.3.2)
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
 
-An `@variant` in a plugin's `addBase()` styles can use a custom variant declared later in the stylesheet.
+### Negating container queries
+Version boundary: Changed in 4.3.1
 
-```css
-@import "tailwindcss";
-@plugin "./headings.js";
-@custom-variant compact (&:where(.compact *));
-```
+The `not-*` variant can negate `@container` queries, including container style queries written with `style(…)`.
 
-```js
-import plugin from "tailwindcss/plugin"
-
-export default plugin(({ addBase }) => {
-  addBase({
-    h2: {
-      "@variant compact": { fontWeight: "600" },
-    },
-  })
-})
-```
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>

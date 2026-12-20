@@ -1,153 +1,215 @@
 # Containers and Virtual Machines
 
-## Guest lifecycle and registration
+## Starting and connecting to guests
 
-### Guest PID 1 reports lifecycle events (256)
+### Capsules run a service manager under a transient identity
+Version boundary: Added in v256
 
-A supervising VM or container manager can watch for `X_SYSTEMD_UNIT_ACTIVE=ssh-access.target` to know when to attempt SSH and `X_SYSTEMD_SIGNALS_LEVEL=2` to know when PID 1 has installed its signal handlers. Boot notifications also carry `X_SYSTEMD_HOSTNAME=` and `X_SYSTEMD_MACHINE_ID=`. Shutdown notifications include `X_SYSTEMD_SHUTDOWN=` and, when supplied, `X_SYSTEMD_REBOOT_PARAMETER=`.
+Start a capsule with `systemctl start capsule@demo.service` and inspect its units with `systemctl --capsule=demo list-units`. The capsule has a user service manager with home `/var/lib/capsules/demo` and a dynamic user identity that exists while the manager runs. `systemd-run` also accepts `--capsule=` or `-C`.
 
-### Machinectl can start an image as a VM (256)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-`machinectl --runner=vmspawn start demo` selects the VM runner for the named image. A VM launched directly with `systemd-vmspawn` can register with machined via `--register=`.
+### Socket-activated SSH for local guests
+Version boundary: Added in v256
 
-### Machine management and image imports can use per-user daemons (259)
+If `sshd` is installed, `systemd-ssh-generator` can activate it on vsock port 22 in a VM with `AF_VSOCK` support, or on `/run/host/unix-export/ssh` in a full-OS container whose manager pre-mounts `/run/host/unix-export/`. With the client-side `systemd-ssh-proxy` configured via `ProxyCommand` and `ProxyUseFdpass`, `ssh vsock/4711` connects to VM CID 4711 without guest networking. The generated `sshd@.service` fallback requires the distribution's SSH privilege separation directory to exist.
 
-Use `machinectl --user` or `importctl --user` for the calling user's daemon and `--system` for the system daemon. Vmspawn and nspawn register with both machined instances when permissions allow, and SSH vsock name lookup checks both instances.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-### Machined registration can identify leaders by pidfd (259)
+### Machinectl can start images as VMs
+Version boundary: Added in v256
 
-D-Bus callers can use `RegisterMachineEx()` and `CreateMachineEx()` to identify a leader process by pidfd.
+Run `machinectl start --runner=vmspawn demo` or `machinectl start -V demo` to start the image with `systemd-vmspawn`. The default runner is still `nspawn`.
 
-### Machine registration has its own Polkit action (258-release-notes)
+Source: systemd-v256-news.md
 
-Use `org.freedesktop.machine1.register-machine` in Polkit rules authorizing registration. Rules scoped to `org.freedesktop.machine1.create-machine` need a separate registration grant if they previously covered both operations.
+### SSH to a local VM by machine name
+Version boundary: Added in v257
 
-### Machined registration input (258.10-261.2)
+Use `ssh machine/foobar` with `systemd-ssh-proxy` to connect over AF_VSOCK to the local VM `foobar` registered with `systemd-machined`.
 
-Omit `supervisor` from calls to machined's Varlink `Register()` method. The method dropped that input field.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-### Numeric UIDs for machine shells (258.10-261.2)
+### Unprivileged machine runners search a per-user image directory
+Version boundary: Added in v258
 
-Machined's D-Bus shell-opening API accepts a numeric UID in the user argument.
+`systemd-nspawn` and `systemd-vmspawn` now look in `~/.local/state/machines/` when run unprivileged. Use `systemd-dissect --discover --user` to discover user images, or `--system` to choose the system scope.
 
-### Vmspawn can select a machined instance (260-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Pass `--user` to `systemd-vmspawn` to register the VM with the calling user's machined instance. Pass `--system` to select the system instance.
+### Vsock addresses work with scp and rsync
+Version boundary: Added in v258
 
-## SSH listeners and local guest access
+With `systemd-ssh-proxy` configured, use `scp foo.txt vsock%4711:` to copy a file to a VM with CID 4711. The percent separator also works for rsync.
 
-### SSH can be socket-activated without guest networking (256)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-With `sshd` installed, `systemd-ssh-generator` listens on vsock port 22 in supporting VMs and on `/run/host/unix-export/ssh` in containers that provide that directory. With the systemd SSH proxy configured, `ssh vsock/4711` connects to VM CID 4711. Additional listeners come from `systemd.ssh_listen=` or the `ssh.listen` credential, and generated `sshd@.service` units require the distribution's SSH privilege separation directory to exist.
+### Hidden machine images default to read-only
+Version boundary: Changed in v259
 
-### Local SSH over a UNIX socket (256-release-notes)
+`systemd-machined` now exposes disk images whose names start with a dot as read-only by default. These images can serve as pristine download copies while a separate writable copy is in use.
 
-With the systemd SSH proxy configured, `ssh unix/run/ssh-unix-local/socket` connects to the local SSH listener at `/run/ssh-unix-local/socket`. The shipped sshd configuration drop-in can also authorize keys obtained through `userdbctl`, including keys in homed records.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-### SSH can find a registered VM by name (257)
+### Vmspawn boots qcow2 images
+Version boundary: Added in v260
 
-With the systemd SSH proxy configured, `ssh machine/demo` connects over vsock to the local VM registered as `demo` with systemd-machined.
+Pass `--image-format=qcow2` to select qcow2 for the boot disk. The `--extra-drive=` option also accepts a colon-separated image-format parameter.
 
-### SSH over vsock works with UNIX-socket multiplexers (257-release-notes)
+Source: systemd-v260-news.md
 
-`systemd-ssh-proxy` can reach Cloud Hypervisor and Firecracker guests through the host-side AF_UNIX socket implementing VSOCK MUX. The guest can keep using its vsock SSH listener.
+### Ephemeral VMs
+Version boundary: Added in v260
 
-### Vsock addresses work with scp and rsync (258)
+Run `systemd-vmspawn --image=guest.raw --ephemeral` to boot a VM without persisting changes to its boot image. The option works analogously to `systemd-nspawn --ephemeral`.
 
-Use the percent form with the systemd SSH proxy to avoid the slash in the older SSH address syntax.
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-```sh
-scp report.txt vsock%4711:
+### Vmspawn supports TDX and pre-enrolled Secure Boot keys
+Version boundary: Added in v262
+
+`systemd-vmspawn --coco=` supports TDX as well as SEV-SNP and selects confidential VM firmware through QEMU firmware descriptors. `--secure-boot=yes` can select firmware with pre-enrolled keys. Confidential VM firmware has no writable NVRAM for runtime key enrollment.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+## Machine management and guest integration
+
+### Guest lifecycle notifications
+Version boundary: Added in v256
+
+PID 1 sends its supervising VM or container manager `X_SYSTEMD_HOSTNAME=` and `X_SYSTEMD_MACHINE_ID=` at boot, `X_SYSTEMD_UNIT_ACTIVE=` as it reaches each target, and `X_SYSTEMD_SIGNALS_LEVEL=2` after it installs its signal handlers. Before shutdown it sends `X_SYSTEMD_SHUTDOWN=` with `poweroff`, `halt`, or `reboot`, plus `X_SYSTEMD_REBOOT_PARAMETER=` if a reboot argument was supplied.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
+
+### Machine registration has a per-user scope
+Version boundary: Added in v259
+
+Use `machinectl --user` or `machinectl --system` to select the corresponding `systemd-machined` instance. Nspawn and vmspawn register with both the caller's user instance and the system instance as permissions allow, and `systemd-ssh-proxy` checks both for the vsock CID.
+
+Source: systemd-v259-news.md
+
+### Vmspawn uses backing filenames as disk serials
+Version boundary: Changed in v259
+
+`systemd-vmspawn` sets the serial of an attached block device to its backing filename on the host. This lets the guest identify file-backed devices through its `/dev/disk/by-id/` symlinks.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
+
+### Host users can be bound into VMs with supplementary groups
+Version boundary: Added in v259
+
+`systemd-vmspawn` supports `--bind-user=` and `--bind-user-shell=` for sharing a host account with the guest. Both vmspawn and nspawn accept `--bind-user-group=wheel` to add the account bound via `--bind-user=` to the guest's `wheel` group.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
+
+### Vmspawn enables the guest agent in GUI mode
+Version boundary: Changed in v259
+
+`systemd-vmspawn --console=gui` now enables the QEMU guest agent channel `org.qemu.guest_agent.0`.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
+
+### Machined accepts pidfds in its extended registration calls
+Version boundary: Added in v259
+
+The D-Bus methods `RegisterMachineEx()` and `CreateMachineEx()` in `systemd-machined` accept pidfds for the machine's leader process.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
+
+### Vmspawn can select the machined instance
+Version boundary: Added in v260
+
+Pass `--user` or `--system` to `systemd-vmspawn` to select which `systemd-machined` instance registers the VM.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
+
+### Machined drops a Varlink registration argument
+Version boundary: Removed in v261.2, v260.4, v259.8, v258.10
+
+The machined Varlink registration method no longer accepts the `supervisor` input parameter.
+
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
+
+### Machined accepts numeric UIDs for D-Bus shell requests
+Version boundary: Changed in v261.2, v260.4, v259.8, v258.10
+
+The machined D-Bus shell-opening call accepts a numeric user ID in the user argument.
+
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
+
+### Administrators can register machines for other users
+Version boundary: Changed in v262
+
+Privileged machined callers authenticated through polkit as administrators may register machines for other users. The Varlink `Register` method derives the supervisor from the caller and ignores the deprecated `supervisorProcessId` input.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+## Guest cgroups, networking, and ownership
+
+### Nspawn bind mounts map directory owners
+Version boundary: Added in v256
+
+Use `systemd-nspawn --bind=/srv/data:/data:owneridmap` to map the owner of the target directory inside the container to the owner of the source directory on the host.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
+
+### Unified cgroups in nspawn guests without systemd
+Version boundary: Changed in v257
+
+When a container root filesystem has no systemd installation, nspawn now mounts the unified cgroup hierarchy into the container. Set `SYSTEMD_NSPAWN_UNIFIED_HIERARCHY=0` in nspawn’s environment to override this behavior.
+
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
+
+### Directory trees can back unprivileged containers
+Version boundary: Added in v258
+
+An unprivileged nspawn caller can use a directory tree owned by the reserved foreign UID/GID range when its parent directory is owned by the caller. The broker can create a suitable directory with `MakeDirectory()` and supply an ID-mapped mount with `MountDirectory()`.
+
+Source: systemd-v258-news.md
+
+### Nspawn always uses cgroup v2
+Version boundary: Removed in v258
+
+The legacy and hybrid cgroup v1 hierarchies have been removed. System boot and nspawn container initialization now always mount the unified cgroup v2 hierarchy.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
+
+### Nspawn files can select an existing network namespace
+Version boundary: Added in v259
+
+Set `NamespacePath=` in the `[Network]` section of a `.nspawn` file to boot the container in the network namespace at that path.
+
+```ini
+[Network]
+NamespacePath=/run/netns/example
 ```
 
-### Transient SSH keys for virtual machines (256-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-Use `systemd-vmspawn --pass-ssh-key=yes` to provision a transient SSH key for guest access. Select the key algorithm with `--ssh-key-type=`.
+### Nested containers can request more delegated IDs
+Version boundary: Added in v260
 
-## Nspawn user mappings and ownership
+`systemd-nsresourced` can delegate extra UID/GID ranges in multiples of 64K, combine them with a mapping of only the client’s UID, and optionally identity-map the foreign UID/GID range. Nspawn’s `--private-users-delegate=` can automatically make the namespace and mount delegation Varlink sockets available inside the container for nested use.
 
-### Nspawn bind mounts can map directory owners (256-release-notes)
+Source: systemd-v260-news.md
 
-Use `systemd-nspawn -D ./rootfs --bind=/srv/data:/data:owneridmap` to map the owner of the host source directory to the owner of the target directory inside the container.
+### IMDS network mode defaults to unlocked
+Version boundary: unversioned, documented as of 2026-07-23
 
-### Unprivileged nspawn can boot directory trees (258)
+The documented default IMDS network mode is `unlocked`.
 
-The tree must be owned by the foreign UID/GID range and its parent directory by the invoking user so that mountfsd can provide an ID-mapped mount. Use `systemd-nspawn --private-users=managed` to request a namespace from nsresourced even when running as root.
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>
 
-### Nspawn ownership defaults to auto for mapped users (2026-09-systemd-systemd-release-notes)
+### Nspawn files default to automatic ownership handling
+Version boundary: Changed in v262
 
-In `.nspawn` files, `PrivateUsers=pick` and `PrivateUsers=managed` now default to `PrivateUsersOwnership=auto`. Set `PrivateUsersOwnership=chown` or `PrivateUsersOwnership=off` explicitly to retain the previous respective behavior.
+In `.nspawn` files, `PrivateUsersOwnership=` defaults to `auto` for `PrivateUsers=pick` and `PrivateUsers=managed`. Their old defaults were `chown` and `off`, respectively.
 
-### Nspawn initializes ping permissions in new namespaces (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-When nspawn creates both the user and network namespaces, it sets `net.ipv4.ping_group_range` from the mapped GID range so mapped users can create ICMP echo sockets. An externally supplied network namespace keeps its existing settings.
+### Nspawn enables unprivileged ping for mapped group IDs
+Version boundary: Changed in v262
 
-## Nspawn cgroup and OCI memory settings
+When nspawn creates both the user and network namespaces, it sets `net.ipv4.ping_group_range` to the mapped GID range so container users with mapped GIDs can make ICMP echo sockets. Externally supplied network namespaces keep their own setting.
 
-### Nspawn defaults to unified cgroups for guests without systemd (257)
-
-When nspawn finds no systemd installation in the guest root, it mounts the unified cgroup hierarchy by default. Set `SYSTEMD_NSPAWN_UNIFIED_HIERARCHY=0` in nspawn's environment to override that choice.
-
-### OCI memory swappiness in nspawn (258.10-261.2)
-
-Use the OCI field `linux.resources.memory.swappiness` when specifying a memory swappiness value for a `systemd-nspawn` container.
-
-## Existing network namespaces and nested brokers
-
-### Nspawn settings can select a network namespace (259)
-
-Put `NamespacePath=/run/netns/demo` under `[Network]` in the container's `.nspawn` file to start it inside that existing network namespace.
-
-### Nested containers can use namespace and mount brokers (260)
-
-Use nspawn's `--private-users-delegate=` option to make the nsresourced and mountfsd Varlink sockets available inside a container. Nsresourced can delegate additional UID/GID blocks in multiples of 65,536 for nested namespaces.
-
-## Per-user guest images
-
-### Unprivileged guests have a per-user image store (258)
-
-Nspawn and vmspawn look in `~/.local/state/machines/` when run unprivileged. Use `systemd-dissect --discover --user` to list user images, adding `--all` to include directory trees.
-
-## VM users, disks, GUI channels, and disposable images
-
-### VMs can bind host user accounts (259)
-
-Vmspawn accepts `--bind-user=` and `--bind-user-shell=` to make a host account available in the guest. Both vmspawn and nspawn accept `--bind-user-group=wheel` to add a bound account to the guest's `wheel` group.
-
-### VM disks expose their backing filenames as serials (259)
-
-Vmspawn sets each file-backed block device's serial from its backing filename. Use the resulting `/dev/disk/by-id/` links inside the guest to identify disks independently of device enumeration order.
-
-### Vmspawn boots QCOW2 images (260)
-
-Run `systemd-vmspawn --image=guest.qcow2 --image-format=qcow2` to boot a QCOW2 image. An `--extra-drive=` argument can also include the format as a colon-separated field.
-
-### Vmspawn can discard guest changes (260-release-notes)
-
-Run `systemd-vmspawn --image=guest.raw --ephemeral` to boot a disposable instance whose disk changes are discarded on exit.
-
-### Vmspawn GUI guests get a QEMU guest-agent channel (259-release-notes)
-
-Start vmspawn with `--console=gui` to expose the `org.qemu.guest_agent.0` channel to the guest's QEMU guest agent.
-
-## Confidential guests and virtual TPMs
-
-### Vmspawn supports TDX confidential guests (2026-09-systemd-systemd-release-notes)
-
-Vmspawn's `--coco=` also supports TDX. To use Secure Boot in a confidential VM, pass `--secure-boot=yes` with firmware that has pre-enrolled keys, since the guest firmware lacks writable NVRAM for enrollment.
-
-### Vmspawn enables RSA-4096 in supported virtual TPMs (259-release-notes)
-
-Vmspawn enables RSA-4096 in the guest's virtual TPM when the host's `swtpm` supports it.
-
-## Unprivileged VM networking
-
-### Unprivileged VMs can acquire a TAP interface (258-release-notes)
-
-`systemd-vmspawn` can obtain a TAP device from `systemd-nsresourced` when launched without root. The matching `.link` and `.network` files let networkd configure routing and masquerading for the device.
-
-## Guest journal forwarding
-
-### Guest journal forwarding over vsock (256-release-notes)
-
-Use `systemd-vmspawn --forward-journal=` to deliver the guest's journal entries to the host over vsock, including when the guest has no IP networking.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>

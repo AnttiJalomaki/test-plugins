@@ -1,177 +1,244 @@
 # Identity and Directory Services
 
-## Authentication profiles and configuration ownership
+## IdM migration and Active Directory integration
 
-### authselect configuration ownership (10.0)
+### IdM-to-IdM migration
+Version boundary: Changed in 10.1
 
-`authselect-libs` owns `/etc/nsswitch.conf` and the shared PAM profiles, and PAM requires `authselect`. On a managed system, the next `authselect` call can overwrite manual edits without a force flag, so move site changes into a custom profile or run `authselect opt-out`.
+The `ipa-migrate` command is fully supported for moving IdM data between IdM servers, including sudo and HBAC rules, DNA ranges, hosts, and services.
 
-### Local authselect profile and SSSD files provider removal (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-New installations default to `local`, and upgrades migrate `minimal` to `local`. The SSSD `files` provider and the `with-files-domain` and `with-files-access-provider` profile features were removed. Use the SSSD proxy provider for local accounts that require SSSD-managed authentication or session recording.
+### SSH public keys in IdM migrations
+Version boundary: unversioned, documented as of 2026-05-20
 
-### GDM credential selection (Technology Preview) (10.2)
+`ipa-migrate` omits SSH public keys attached to users and ID overrides. For user accounts, retrieve their keys on the source with `ipa user-find --all` or `ldapsearch` and re-add them with `ipa user-mod --sshpubkey` on the destination.
 
-Run `authselect enable-feature with-switchable-auth` on a supported profile and configure SSSD so users can choose external identity providers, FIDO2 passkeys, or smart cards at the GDM login screen.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## SSSD identity lookups and configuration migration
+### IdM POSIX IDs above the default range
+Version boundary: Added in 10.1
 
-### SSSD LDAP and service configuration defaults (10.0)
+IdM can allocate user and group IDs above 2,147,483,647 for legacy environments, provided no subordinate IDs have been allocated. To use the higher range, disable subordinate IDs with `ipa config-mod --addattr ipaconfigstring=SubID:Disable`, remove existing subordinate ID ranges with `ipa idrange-del`, run `ipa-server-upgrade` on the IdM server, and add a local ID range with RID bases for SID generation.
 
-`ldap_id_use_start_tls` now defaults to `true` for identity lookups using `ldap://`. Match `sssd.conf` ownership to the configured service user. For the default `root` service user, use `root:sssd` ownership and mode `0640` on manually provisioned configuration.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### SSSD password changes after grace logins (10.0)
+### IdM Active Directory trust versions
+Version boundary: Changed in 10.2
 
-Set `ldap_pwmodify_mode = exop_force` in the `[domain/…]` section of `sssd.conf` to let SSSD attempt a password change after all LDAP grace logins are exhausted.
+IdM can establish cross-forest trusts with Active Directory forests whose domain controllers run Windows Server 2025. Support for trusts with Windows Server 2012 R2 was removed.
 
-### SSSD SSH host-key and AD configuration migration (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Use `sss_ssh_knownhosts` with OpenSSH `KnownHostsCommand` in place of `sss_ssh_knownhostsproxy`. Remove `reconnection_retries` and `ad_allow_remote_domain_local_groups` from migrated SSSD configuration. AD and IdM domain enumeration and the `libsss_simpleifp` package were removed.
+### IdM NIS server emulation
+Version boundary: Removed in 10.2
 
-### SSSD RootDSE and smart cards (10.1)
+IdM 4.13 removes NIS server emulation. The Schema Compatibility Tree plugin is deprecated and might be removed in a future major release.
 
-Set `ldap_read_rootdse = authenticated` to defer RootDSE reads until LDAP authentication, or set `never` to suppress them. SSSD now searches all inserted PKCS #11 tokens for a matching smart-card authentication certificate.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### SSSD direct identity provider integration (Technology Preview) (10.2)
+### AD integration role domain section names
+Version boundary: Added in 10.1
 
-SSSD can retrieve users and groups directly from Keycloak or Entra ID and authenticate via the OAuth 2.0 Device Authorization Grant. See `sssd-idp(5)` for the provider settings.
+The `ad_integration` role defaults to the lowercase spelling of `ad_integration_realm` when naming the SSSD section. Set `ad_integration_sssd_realm_preserve_case: true` to retain the supplied case, and use `ad_integration_sssd_remove_duplicate_sections` to consolidate settings from duplicate sections into the selected section.
 
-## Active Directory renewal and trust compatibility
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Active Directory machine-password renewal (10.0)
+### Package installation in the AD integration role
+Version boundary: Added in 10.1
 
-SSSD's automatic renewal via `adcli` can fail in 10.0. Renew the machine password separately on affected hosts so that expiry does not break domain access. The age threshold is `ad_maximum_machine_account_password_age`, which defaults to 30 days.
+Set `ad_integration_manage_packages: false` when the required packages are already provisioned and the `ad_integration` role only needs to join the domain. The default `true` lets the role install those packages.
 
-### Host keytab renewal by unprivileged processes (10.1-update-2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-The `realmd` update in `RHBA-2025:21019` enables unprivileged callers to renew the host keytab when authorized by polkit.
+## IdM certificate and password management
 
-### Active Directory trust versions (10.2)
+### IdM certificate retention on new replicas
+Version boundary: Changed in 10.0
 
-IdM supports cross-forest trusts with domain controllers running Windows Server 2025 and drops support for establishing trusts with Windows Server 2012 R2.
+New IdM replicas default to RSNv3 random serial numbers and automatically remove expired certificates. The default retention period is 30 days after expiration.
 
-## IdM migration and ID ranges
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### IdM ID range repair (10.0)
+### Hardware-backed IdM certification authorities
+Version boundary: Changed in 10.0
 
-Run `ipa-idrange-fix` to find users and groups outside local ID ranges and review proposed `ipa-local` ranges before applying them. The default excludes IDs below 1000.
+Hardware security modules are fully supported for IdM certificate authorities and key recovery authorities. Use a supported HSM, its PKCS #11 library, and an available slot, token, and password. The installer takes `--token-name` and `--token-library-path`. An existing CA or KRA must be reinstalled to use HSM-backed keys.
 
-### IdM ranges above the signed 32-bit limit (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-IDs above 2,147,483,647 require giving up subordinate IDs, which is possible only before any have been allocated. Run `ipa config-mod --addattr ipaconfigstring=SubID:Disable`, remove existing subordinate ranges with `ipa idrange-del`, run `ipa-server-upgrade`, and add a local ID range with RID bases.
+### IdM CA certificates with the same subject
+Version boundary: Changed in 10.1
 
-### IdM migration and certificate management (10.1)
+`ipa-cacert-manage install` accepts CA certificates that have the same subject and different keys. The CAs must use the same nickname and trust flags, and each CA must have an Authority Key Identifier extension.
 
-`ipa-migrate` is fully supported for moving IdM deployment data, including hosts, HBAC, SUDO rules, and DNA ranges. `ipa-healthcheck` warns 28 days before user-provided HTTP, Directory Server, and PKINIT certificates expire, and IdM ACME now accepts ES256 for JSON Web Key validation.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### SSH public keys in IdM migrations (10.2)
+### IdM external password reset agents
+Version boundary: Added in 10.2
 
-Export and reapply SSH public keys for users and ID overrides separately from `ipa-migrate`. Use `ipa user-mod --sshpubkey` to restore keys on user entries.
+A dedicated LDAP-authenticated IdM system account can reset user passwords without setting the password-change-required flag. In Ansible, manage the account with `ipasysaccount` and assign it to a role with the necessary password-management privileges using `iparole`.
 
-## IdM certificates, hardware keys, and CA rotation
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### IdM certificate retention and ACME (10.0)
+### IdM password character credits
+Version boundary: Added in 10.2
 
-New replicas default to RSNv3 random certificate serials and remove expired certificates after a 30-day retention period. IdM ACME is fully supported and installed on each CA, but requires deployment-wide enablement to serve requests and issues certificates valid for 90 days.
+Use `--dcredit`, `--ucredit`, `--lcredit`, and `--ocredit` for digits, uppercase letters, lowercase letters, and other characters in IdM password policies. Negative values require that many characters of the class. Positive values credit the class toward minimum length. These options are mutually exclusive with `--minclasses`.
 
-### IdM hardware-backed certificate authorities (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-HSMs are fully supported for storing CA and KRA keys and certificates. Existing CA or KRA keys cannot be migrated into this configuration in place. Reinstall the component with the HSM token and PKCS #11 library specified through `--token-name` and `--token-library-path`.
+## IdM DNS over TLS
 
-### IdM CA certificate rotation (10.1)
+### Encrypted DNS in Ansible-managed IdM deployments
+Version boundary: Added in 10.1
 
-`ipa-cacert-manage install` now accepts CA certificates with the same subject and different keys. Use the same nickname and trust flags for those CAs and include the Authority Key Identifier extension in each certificate.
+DNS over TLS is a Technology Preview in the `freeipa.ansible_freeipa` collection. Enable it with `ipaserver_dns_over_tls` or `ipareplica_dns_over_tls` in the corresponding role. Set `dot_forwarder` for an upstream resolver and `dns_over_tls_key` and `dns_over_tls_cert` for certificates. Use `dns_policy: enforced` for encrypted-only DNS, since the default allows unencrypted fallback.
 
-### IdM CA trust refresh from a replica (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Run `ipa-certupdate --force-server ipa2.example.com` to refresh local CA trust using a specific IdM server when the default is unreachable.
+### IdM DNS over TLS from the command line
+Version boundary: Added in 10.1
 
-## IdM password policies and delegated resets
+For this Technology Preview, install `ipa-server-encrypted-dns` on servers and replicas and `ipa-client-encrypted-dns` on clients. Use `--dns-over-tls` during installation, or pass the new DoT options to `ipa-dns-install` to reconfigure integrated DNS on an existing deployment.
 
-### IdM external password reset accounts (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Manage LDAP system accounts with the `ipasysaccount` module and add them to a role with `iparole` to delegate password reset privileges. An authorized external reset does not flag the password for a change at the next login.
+## Directory Server migration and configuration
 
-### IdM password character credits (10.2)
+### Directory Server LMDB migration
+Version boundary: Changed in 10.0
 
-IdM password policies accept `--dcredit`, `--ucredit`, `--lcredit`, and `--ocredit` in place of `--minclasses`, with negative values requiring a minimum count and positive values crediting the minimum length. For example, `ipa pwpolicy-mod --dcredit=-1` requires one digit in the global policy.
+New `389-ds-base` instances use LMDB, and Berkeley DB is unsupported. Create a new LMDB instance and move existing BDB data using LDIF import or replication. Set the size limit in bytes with `nsslapd-mdb-max-size` under `cn=mdb,cn=config,cn=ldbm database,cn=plugins,cn=config`.
 
-## Encrypted DNS in IdM and SSSD
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### IdM integrated DNS and encrypted DNS (10.0)
+### Directory Server LMDB maximum size units
+Version boundary: Changed in 10.2
 
-Integrated IdM DNS has installation problems involving `ipa-server-dns` and `bind-dyndb-ldap`, and DNSSEC does not work correctly in 10.0. Where available, the DoT Technology Preview uses `ipa-server-encrypted-dns` and `ipa-client-encrypted-dns` with `--dns-over-tls`. Use `--dns-policy=enforced` to require encrypted DNS, since `relaxed` is the default and permits plaintext fallback.
+`dscreate` and `dsconf backend config set --mdb-max-size` accept `k`, `m`, `g`, and `t` suffixes for `nsslapd-mdb-max-size` and round to the nearest page boundary.
 
-### IdM encrypted DNS automation (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-The `ansible-freeipa` Technology Preview adds `ipaserver_dns_over_tls` and `ipareplica_dns_over_tls`, along with `dot_forwarder`, `dns_over_tls_key`, `dns_over_tls_cert`, and `dns_policy`. In an existing deployment, `ipa-dns-install` can reconfigure integrated DNS for DoT, and integrated DNSSEC zone signing is again available as a Technology Preview.
+### Directory Server JSON logs
+Version boundary: Added in 10.1
 
-### SSSD dynamic DNS over TLS (10.0)
+Directory Server can write its access and error logs as JSON. Changing the format rotates the current log.
 
-Install `nsupdate` from `bind9.18-utils` and enable `dyndns_dns_over_tls` in the SSSD domain configuration. Use `dyndns_tls_ca_cert`, `dyndns_tls_cert`, and `dyndns_tls_key` to supply custom trust and client credentials.
+```sh
+dsconf localhost logging access set log-format json
+dsconf localhost logging error set log-format json
+```
 
-## IdM automation and Kerberos PKINIT
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### ansible-freeipa defaults and bulk sudo rules (10.0)
+### Directory Server referral-only startup
+Version boundary: Removed in 10.1
 
-Set shared module defaults under `module_defaults` → `group/freeipa.ansible_freeipa.modules`. In an `ipasudorule` task, use `sudorules` with a list of entries keyed by each rule's `name` to manage multiple rules in one task.
+Directory Server can no longer start in referral mode. The `nsslapd-referralmode` and `nsslapd-referral` attributes can still be used to return referrals for DNs outside the server's suffixes.
 
-### Ansible collection names for IdM (10.1-update-2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-With `ansible-freeipa` 1.15.1, the RPM’s `freeipa.ansible_freeipa` collection can run playbooks that reference the `redhat.rhel_idm` namespace and collection name.
+### Directory Server subtree rename restrictions
+Version boundary: Removed in 10.1
 
-### Kerberos PKINIT migration (10.0)
+The `nsslapd-subtree-rename-switch` setting was removed. Use an access control instruction (ACI) to restrict moving entries between subtrees.
 
-The RSA PKINIT mechanism was removed, so `kinit -X flag_RSA_PROTOCOL` has no effect. To select ECDH for PKINIT in `krb5.conf`, set `pkinit_dh_min_bits = P-256`, `P-384`, or `P-521`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Directory Server storage and password hashing
+### Directory Server uniqueness matching and subtree exclusions
+Version boundary: Added in 10.1
 
-### Directory Server LMDB migration (10.0)
+Use `--exclude-subtree` with `dsconf plugin attr-uniq set` or set **Excluded Subtrees** in the web console to skip Attribute Uniqueness checks under a specified DN. The plugin also accepts a custom matching rule, as in this setting for case-insensitive comparison of `cn` values.
 
-New `389-ds-base` instances require LMDB. Migrate existing BDB instances by exporting and importing LDIF into a new LMDB instance or by replication. Configure the map size in bytes with `nsslapd-mdb-max-size` under `cn=mdb,cn=config,cn=ldbm database,cn=plugins,cn=config`.
+```ldif
+uniqueness-attribute-name: cn:caseIgnoreMatch:
+```
 
-### Directory Server password hashing settings (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-PBKDF2 storage schemes now default to 100,000 iterations. Use `dsconf <instance> plugin pwstorage-scheme pbkdf2-sha512 set-num-iterations 150000` to change the value for a scheme. Existing password hashes keep their prior work factor until the passwords are updated.
+### Deleting one Directory Server configuration value
+Version boundary: unversioned, documented as of 2026-12-20
 
-## Directory Server logging and configuration
+Deleting a single value with `ldapmodify` under `cn=config` can leave the value in place until restart. Use `dsconf INSTANCE config delete ATTRIBUTE=VALUE` to remove it without restarting.
 
-### Directory Server log buffering (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-`nsslapd-errorlog-logbuffering` controls error log buffering and is disabled by default. `nsslapd-auditlog-logbuffering` controls both the audit and audit failure logs and is enabled by default.
+### Refreshing Directory Server TLS certificates online
+Version boundary: Added in 10.2
 
-### Directory Server log and DN output (10.1)
+After deploying certificates, run `dsconf localhost config refresh-certs` to activate them for new TLS connections without restarting `dirsrv`. If the CA changed, some existing LDAPS clients might terminate their connections with `SERVER_DOWN`.
 
-Use `dsconf INSTANCE logging access set log-format json` or `dsconf INSTANCE logging error set log-format json` to switch logs to JSON, which rotates the current file. Use `dsidm INSTANCE -b dc=example,dc=com role list --full-dn` to get complete DNs when listing roles.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Directory Server removed settings (10.1)
+### Directory Server dynamic groups
+Version boundary: Added in 10.2
 
-The server-wide referral startup mode and `nsslapd-subtree-rename-switch` were removed. Referrals for DNs outside local suffixes continue to work, and an access control instruction can restrict moves between subtrees.
+Set `nsslapd-dynamic-lists-enabled: on` under `cn=config,cn=ldbm database,cn=plugins,cn=config`. By default entries with object class `groupOfURLs` use the LDAP search URLs in `memberUrl` to populate `member` with matching DNs. Override these defaults with `nsslapd-dynamic-lists-oc`, `nsslapd-dynamic-lists-url-attr`, and `nsslapd-dynamic-lists-attr`.
 
-## Directory Server uniqueness, groups, and certificates
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Directory Server uniqueness rules (10.1)
+### Directory Server MemberOf group scope
+Version boundary: Added in 10.2
 
-Set an excluded subtree DN with `dsconf INSTANCE plugin attr-uniq set NAME --exclude-subtree DN`. To override attribute matching for uniqueness checks, set `uniqueness-attribute-name: cn:caseIgnoreMatch:` in the plugin configuration.
+In `cn=MemberOf Plugin,cn=plugins,cn=config`, use the multivalued `memberOfSpecificGroupFilter` and `memberOfExcludeSpecificGroupFilter` attributes to include or exclude groups by LDAP filter. Use `memberOfSpecificGroupOC` to select groups by object class.
 
-### Directory Server dynamic groups (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Set `nsslapd-dynamic-lists-enabled: on` under `cn=config,cn=ldbm database,cn=plugins,cn=config` to enable dynamic membership. By default, `groupOfURLs` entries use LDAP searches in `memberUrl` to populate `member`.
+## Local authentication and SSSD
 
-### Directory Server MemberOf group scope (10.2)
+### authselect configuration ownership
+Version boundary: Changed in 10.0
 
-Set the multi-valued attributes `memberOfSpecificGroupFilter`, `memberOfExcludeSpecificGroupFilter`, and `memberOfSpecificGroupOC` under `cn=MemberOf Plugin,cn=plugins,cn=config` to select the groups to process by filter and object class. On LMDB backends, Directory Server now ignores `memberOfDeferredUpdate`.
+PAM requires `authselect`, and `authselect-libs` owns `/etc/nsswitch.conf` and the shared PAM profiles. On an authselect-managed system, the next authselect call overwrites manual edits without prompting. Use a custom profile for local changes and maintain it manually, or opt out with `authselect opt-out`.
 
-### Directory Server live TLS certificate refresh (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-After deploying renewed certificates, run `dsconf <instance> config refresh-certs` to activate them for new TLS connections. Existing connections are generally kept open, but clients may close them if the CA changed.
+### Local identities and the SSSD files provider
+Version boundary: Changed in 10.0
 
-## Samba configuration and transports
+`authselect` defaults to the `local` profile on new installations and migrates `minimal` to `local` on upgrade. The SSSD files provider and the `with-files-domain` and `with-files-access-provider` profile options were removed. If you relied on those options, configure SSSD with the proxy provider.
 
-### Samba 4.22 configuration migration (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-Use `client netlogon ping protocol` to select TCP LDAP or LDAPS for DC discovery where UDP CLDAP is blocked. Remove `cldap port`, `nmbd_proxy_logon`, and `fruit:posix_rename` from migrated configurations and validate them with `testparm`.
+### SSSD service user and configuration ownership
+Version boundary: Changed in 10.0
 
-### Samba SMB3 defaults and transports (10.2)
+The SSSD systemd service defaults to running as `root` and drops root capabilities except in privileged helpers. `sssd.conf` must be owned by the configured service user. For the default service, the release notes recommend `root:sssd` ownership and `0640` permissions when creating the file manually or with Ansible.
 
-Samba 4.23 enables SMB3 UNIX Extensions by default. Its experimental QUIC transport is configured through `client smb transports` and `server smb transports`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### SSSD SSH known hosts
+Version boundary: Changed in 10.0
+
+`sss_ssh_knownhosts` replaces the removed `sss_ssh_knownhostsproxy` helper. Configure SSH’s `KnownHostsCommand` to call `sss_ssh_knownhosts` for host public keys stored in IdM or LDAP.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### StartTLS for SSSD identity lookups
+Version boundary: Changed in 10.0
+
+`ldap_id_use_start_tls` now defaults to `true`. SSSD requests StartTLS for identity lookups using an `ldap://` URI.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### SSSD RootDSE read policy
+Version boundary: Added in 10.1
+
+SSSD attempts an anonymous LDAP RootDSE read before authentication by default. Set `ldap_read_rootdse = authenticated` to defer the read until after successful user authentication, or `ldap_read_rootdse = never` to skip it entirely.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Generic identity providers in SSSD
+Version boundary: Added in 10.2
+
+As a Technology Preview, SSSD can read users and groups directly from Keycloak or Entra ID and authenticate users using the OAuth 2.0 Device Authorization Grant. See `sssd-idp(5)` for the provider configuration.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### Authentication selection in GDM
+Version boundary: Added in 10.2
+
+As a Technology Preview, enable the `with-switchable-auth` feature in `authselect` and configure SSSD so users can choose external identity providers, FIDO2-compatible passkeys, or smart cards at the GDM login screen.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>

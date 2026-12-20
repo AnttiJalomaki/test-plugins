@@ -1,171 +1,164 @@
 # Core Scalar Functions
 
-## Conditionals and comparisons
+## Formatting and Unicode
 
-### Additional forms of `iif()`
+### Missing arguments and special conversions in SQL `format()`
+Version boundary: unversioned, documented as of 2026-12-20
 
-SQLite 3.48.0 adds two-argument `iif(test, value)` and the `if()` alias. From 3.49.0, either spelling takes multiple test/value pairs and an optional final fallback, with short-circuit evaluation and a `NULL` result if no test succeeds and no fallback is supplied. [Function reference](https://www.sqlite.org/lang_corefunc.html#iif)
+In SQL `format()`, `%n` is ignored and consumes no argument, `%p` is an alias for `%X`, and `%z` is equivalent to `%s`. A missing or NULL format string yields NULL, and missing value arguments render as `0` or `0.0` in numeric conversions and as an empty string in `%s`. For example, `SELECT format('%n%d/%s', 7);` returns `'7/'`.
 
-```sql
-SELECT iif(0, 'yes');                           -- NULL
-SELECT if(0, 'first', 1, 'second', 'fallback'); -- second
-```
+Source: sqlite-core-functions.md
 
-### Collation in scalar comparisons
+### Control-character escaping in SQLite format strings
+Version boundary: Changed in 3.50.0
 
-Multi-argument `min()` and `max()`, and `nullif()`, use the first argument with a collating sequence for all text comparisons. They default to `BINARY` when no argument supplies a collation. [Function reference](https://www.sqlite.org/lang_corefunc.html#nullif)
+Use `%#Q` or `%#q` with SQLite's SQL `format()` function or C `sqlite3_mprintf()` API to convert control characters to backslash escapes suitable for `unistr()`. For example, `SELECT format('%#Q', char(27));` quotes and escapes the ESC character.
 
-```sql
-SELECT nullif('A' COLLATE BINARY, 'a' COLLATE NOCASE); -- A
-SELECT nullif('A', 'a' COLLATE NOCASE);                -- NULL
-```
+Source: <https://www.sqlite.org/changes.html>
 
-### Text arguments to `min()` and `max()` in SQLite 2
+### Minus signs on floating-point values displayed as zero
+Version boundary: Changed in 3.51.0
 
-From SQLite 2.8.13, `min()` and `max()` distinguish `TEXT` and `NUMERIC` inputs. Earlier SQLite 2 builds treated all inputs to those functions as numeric.
+SQLite's built-in `printf()` and SQL `format()` omit the minus sign when the `#` flag is present, the `+` flag is absent, and every displayed digit of the negative floating-point value is zero. For example, `SELECT format('%#.2f', -0.001);` returns `0.00`.
 
-## Text length, binary conversion, and numeric inputs
+Source: <https://www.sqlite.org/changes.html>
 
-### Text length and database encoding
+### Unicode escapes with `unistr()`
+Version boundary: Added in 3.50.0
 
-`octet_length(text)` counts bytes in the database encoding, so the same text can have different lengths in UTF-8 and UTF-16 databases. `length(text)` counts code points up to the first U+0000, while both functions count bytes for BLOBs. [Function reference](https://www.sqlite.org/lang_corefunc.html#octet_length)
+`unistr(X)` decodes `\XXXX`, `\uXXXX`, `\+XXXXXX`, and `\UXXXXXXXX`, with one hex digit per `X`. Write `\\` for a literal backslash. For example, `SELECT unistr('\+01F600');` returns `😀`.
 
-### Separators in `unhex()`
+Source: sqlite-core-functions.md
 
-Pass allowed separator characters as the second argument to `unhex()`. Only listed non-hex characters are ignored, and splitting the two digits of any byte returns `NULL`. [Function reference](https://www.sqlite.org/lang_corefunc.html#unhex)
+### Quoting control characters with `unistr_quote()`
+Version boundary: unversioned, documented as of 2026-12-20
 
-```sql
-SELECT unhex('CA:FE', ':'); -- X'CAFE'
-SELECT unhex('C:AFE', ':'); -- NULL
-```
+`unistr_quote(X)` usually produces the same SQL literal as `quote(X)`. If the text contains a character from U+0001 through U+001F, it uses JSON-style escapes for those control characters and any backslashes and wraps the result in `unistr(...)`. For example, `SELECT unistr_quote(char(27));` produces an SQL expression for the escape character.
+
+Source: sqlite-core-functions.md
+
+## Numeric conversion and rounding
+
+### Text-to-floating-point conversion on x64 and i386
+Version boundary: Changed in 3.47.2
+
+On x64 and i386, 3.47.0 introduced a conversion error for some numeric text values whose first 16 significant digits are `1844674407370955`. SQLite corrected the conversion in 3.47.2.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Default floating-point text precision
+Version boundary: Changed in 3.53.0
+
+The default when converting floating-point values to text rises from 15 to 17 significant digits. Use `SQLITE_DBCONFIG_FP_DIGITS` with `sqlite3_db_config()` to change the precision.
+
+Source: <https://www.sqlite.org/changes.html>
 
 ### Negative precision in `round()`
+Version boundary: unversioned, documented as of 2026-12-20
 
-`round(x, n)` treats a negative precision as zero and returns a floating-point value. [Function reference](https://www.sqlite.org/lang_corefunc.html#round)
+`round(X,Y)` treats negative precision as zero and returns a floating-point result. For example, `SELECT round(125.4, -1);` returns `125.0`.
 
-```sql
-SELECT round(125.4, -1); -- 125.0
-```
+Source: sqlite-core-functions.md
 
 ### Input conversion in `sign()`
+Version boundary: unversioned, documented as of 2026-12-20
 
-`sign()` returns `NULL` for BLOBs and for text that cannot be converted losslessly to a number. [Function reference](https://www.sqlite.org/lang_corefunc.html#sign)
+`sign()` returns NULL for BLOBs, NULL, and text that cannot be losslessly converted to a number. For example, `SELECT sign('-12'), sign('12x');` returns `-1` and NULL.
 
-### Optional `soundex()` support
-
-Build SQLite with `SQLITE_SOUNDEX` to enable `soundex()`. It returns `'?000'` for `NULL` and for input containing no ASCII letters. [Function reference](https://www.sqlite.org/lang_corefunc.html#soundex)
-
-### Physical record offsets
-
-Build SQLite with `SQLITE_ENABLE_OFFSET_SQL_FUNC` to use `sqlite_offset(column)`, which returns the byte offset of the record supplying an ordinary table column. The offset can point to an index record if the query reads the column from an index. [Function reference](https://www.sqlite.org/lang_corefunc.html#sqlite_offset)
-
-### Text-to-float conversion on x64 and i386 (batch `3.47.0`)
-
-SQLite 3.47.2 fixes a 3.47.0 regression on x64 and i386 that could misconvert numeric text between `1.8446744073709550592eNNN` and `1.8446744073709551609eNNN` for any exponent `NNN`.
-
-## Formatting and Unicode escapes
-
-### Missing arguments and special conversions in `format()`
-
-Missing arguments are treated as `NULL`, which formats as zero in numeric conversions and as an empty string with `%s`. In SQL, `%n` consumes no argument, `%p` behaves like `%X`, and `%z` behaves like `%s`. [Function reference](https://www.sqlite.org/lang_corefunc.html#format)
-
-```sql
-SELECT format('%n%p|%d|%s', 255); -- FF|0|
-```
-
-### Control character escapes in SQLite format strings (batch `3.50.0`)
-
-Use `%#q` or `%#Q` with SQLite's `format()` or `sqlite3_mprintf()` to escape control characters in a form that `unistr()` can decode. [Format string reference](https://www.sqlite.org/printf.html#percentq)
-
-```sql
-SELECT format('%#Q', 'a' || char(1) || 'b');
-```
-
-### SQL literals with `unistr_quote()` (batch `3.50.0-update-2`)
-
-Use `unistr_quote()` to serialize a value for inclusion in generated SQL. For text with control characters such as U+0001, it emits a `unistr()` expression that reconstructs the original text from escapes. [SQL function reference](https://www.sqlite.org/lang_corefunc.html#unistr_quote)
-
-```sql
-SELECT unistr_quote('a' || char(1)); -- unistr('a\u0001')
-```
-
-### Unicode escapes in `unistr()`
-
-`unistr()` decodes `\XXXX` and `\uXXXX` with four hex digits, `\+XXXXXX` with six, and `\UXXXXXXXX` with eight. Use `\\` for a literal backslash. [Function reference](https://www.sqlite.org/lang_corefunc.html#unistr)
-
-```sql
-SELECT unistr('\0041\u00E9\+01F600'); -- Aé😀
-```
-
-### JSON string formatting (batch `2026-10-sqlite-release-notes`)
-
-SQLite's built-in printf and SQL `format()` support `%J` and `%j` for JSON string escaping. [Format conversions](https://www.sqlite.org/printf.html#pj)
-
-```sql
-SELECT format('%J', 'He said "hello"'), format('%j', 'He said "hello"');
-```
-
-### Negative values that format as zero (batch `3.51.0`)
-
-SQLite's `printf()` and SQL `format()` omit the minus sign on a floating-point value when all displayed digits are zero, the `#` flag is present, and the `+` flag is absent. [Formatting reference](https://www.sqlite.org/printf.html)
-
-```sql
-SELECT format('%#.2f', -0.001); -- 0.00
-```
-
-### Floating-point text precision (batch `3.53.0`)
-
-Floating-point to text conversion now rounds to 17 significant digits by default. Use `SQLITE_DBCONFIG_FP_DIGITS` with `sqlite3_db_config()` to select a different precision, such as the previous 15 digits. [Connection configuration reference](https://www.sqlite.org/c3ref/c_dbconfig_defensive.html#sqlitedbconfigfpdigits)
-
-## Replacing functions and collations
-
-### Overriding `LIKE` and `GLOB`
-
-Registering replacements for `like()` or `glob()` with `sqlite3_create_function()` also changes the corresponding infix operator. Register both the two- and three-argument forms of `like()` for consistent behavior, since `LIKE ... ESCAPE ...` calls the three-argument form. [LIKE reference](https://www.sqlite.org/lang_corefunc.html#like) · [GLOB reference](https://www.sqlite.org/lang_corefunc.html#glob)
-
-### Loading extensions that replace functions or collations
-
-An extension loaded through SQL `load_extension()` can add functions and collations. Use the C API `sqlite3_load_extension()` for extensions that modify or delete existing functions or collations. [Function reference](https://www.sqlite.org/lang_corefunc.html#load_extension)
+Source: sqlite-core-functions.md
 
 ## Date and time modifiers
 
-### Repeated time zone conversion (batch `3.46.0`)
+### Repeated time zone conversion
+Version boundary: Changed in 3.46.0
 
-The `utc` and `localtime` date modifiers leave the value unchanged when SQLite already knows the value is in the requested time zone.
+The `utc` and `localtime` date and time modifiers leave the value unchanged if SQLite knows it is already in UTC or local time, respectively.
 
-### Backward weekday shifts and period ends (batch `2026-10-sqlite-release-notes`)
+Source: <https://www.sqlite.org/changes.html>
 
-Use `weekday -N` to shift backward to weekday `N` and `end of month` to select the month's last day. [Weekday modifier](https://www.sqlite.org/lang_datefunc.html#wdmod) and [end-of modifier](https://www.sqlite.org/lang_datefunc.html#eomod)
+### Backward weekday shifts and period ends
+Version boundary: Added in 3.54.0
 
-```sql
-SELECT date('2026-10-16', 'weekday -1');
-SELECT date('2026-10-16', 'end of month');
-```
+Use `weekday -N` to shift backward to a weekday and `end of` to move to a period end. For example, `SELECT date('2026-10-16', 'weekday -1'), date('2026-10-16', 'end of month');` selects a Monday and a month end.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
 
 ## Concatenation and empty strings
 
-### Empty strings in windowed `group_concat()` (batch `3.46.0`)
+### Empty strings in windowed `group_concat()`
+Version boundary: Changed in 3.46.1
 
-In 3.46.1, a window frame containing a single empty string produces an empty string.
-```sql
-SELECT group_concat(value) OVER () = '' FROM (SELECT '' AS value); -- 1
-```
+A window frame whose only input is `''` now yields an empty string from `group_concat()`.
 
-### Empty input strings in aggregate `group_concat()` (batch `3.47.0`)
+Source: <https://www.sqlite.org/changes.html>
 
-An aggregate call to `group_concat()` returns an empty string when its sole input value is an empty string.
-```sql
-SELECT group_concat('') = ''; -- 1
-```
+### A single empty string in aggregate `group_concat()`
+Version boundary: Changed in 3.47.0
 
-### Large separators in `concat_ws()` (batch `3.49.0`)
-
-SQLite 3.49.1 fixes a memory error that could occur when the separator passed to `concat_ws()` exceeds two megabytes.
-
-### Empty arguments in `concat_ws()` (batch `3.50.0`)
-
-SQLite 3.50.2 retains empty strings in `concat_ws()` output, including the separators around them. [SQL function reference](https://www.sqlite.org/lang_corefunc.html#concat_ws)
+An ordinary `group_concat()` aggregate with a single input of `''` returns `''`.
 
 ```sql
-SELECT concat_ws('|', 'a', '', 'b'); -- a||b
+SELECT group_concat('');
 ```
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Large separators in `concat_ws()`
+Version boundary: Changed in 3.49.1
+
+SQLite fixes a memory error in `concat_ws()` that could occur when the separator string exceeds two megabytes.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Empty strings in `concat_ws()`
+Version boundary: Changed in 3.50.2
+
+`concat_ws()` includes empty strings in the concatenation. For example, `SELECT concat_ws(',', 'a', '', 'b');` returns `a,,b`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Binary data
+
+### Minimum size of `randomblob()`
+Version boundary: unversioned, documented as of 2026-12-20
+
+`randomblob(N)` returns a one-byte BLOB when `N` is less than 1. For example, `SELECT length(randomblob(0));` returns `1`.
+
+Source: sqlite-core-functions.md
+
+### Separator handling in `unhex()`
+Version boundary: unversioned, documented as of 2026-12-20
+
+The optional second argument to `unhex()` lists non-hex characters the function can ignore, and the two digits of each byte must be adjacent. An unlisted non-hex character, an incomplete or split pair, or a NULL argument yields NULL. For example, `SELECT hex(unhex('aB:cD', ':')), unhex('a:B', ':');` returns `'ABCD'` and NULL.
+
+Source: sqlite-core-functions.md
+
+## Collations and optional functions
+
+### Collation selection in `nullif()`
+Version boundary: unversioned, documented as of 2026-12-20
+
+`nullif(X,Y)` uses the collation of the first argument that defines one, scanning from left to right and defaulting to BINARY. For example, `SELECT nullif('A', 'a' COLLATE NOCASE);` returns NULL.
+
+Source: sqlite-core-functions.md
+
+### Changing functions and collations from an extension
+Version boundary: unversioned, documented as of 2026-12-20
+
+SQL `load_extension()` fails if the extension attempts to modify or delete an existing SQL function or collating sequence. Use the C API `sqlite3_load_extension()` to load an extension that makes those changes.
+
+Source: sqlite-core-functions.md
+
+### `soundex()` availability and fallback code
+Version boundary: unversioned, documented as of 2026-12-20
+
+`soundex()` is available only in SQLite builds compiled with `SQLITE_SOUNDEX`. It returns `'?000'` for NULL input or input with no ASCII letters.
+
+Source: sqlite-core-functions.md
+
+### Table and index offsets from `sqlite_offset()`
+Version boundary: unversioned, documented as of 2026-12-20
+
+With the `SQLITE_ENABLE_OFFSET_SQL_FUNC` compile-time option, `sqlite_offset(X)` returns the byte offset of the record used to read an ordinary table column, which may be a table or index record depending on the query. Other arguments return NULL.
+
+Source: sqlite-core-functions.md

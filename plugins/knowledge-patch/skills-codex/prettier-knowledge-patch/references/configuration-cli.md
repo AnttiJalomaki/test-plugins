@@ -1,114 +1,129 @@
 # Configuration, installation, and CLI
 
-## Configuration files and discovery
+## Configuration files and EditorConfig
 
-### TypeScript configuration files (3.5.0)
+### EditorConfig unlimited print width
+Version boundary: Changed in 2.8.5
 
-Prettier discovers `.prettierrc` and `prettier.config` files with `.ts`, `.mts`, or `.cts` extensions. At release, native loading required Node.js 22.6.0 or later, with `--experimental-strip-types` on Node.js 22.
+Prettier interprets `max_line_length = off` in `.editorconfig` as `printWidth: Infinity`. Prettier-specific configuration can still override the width.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+### ESM-only shared configuration packages
+Version boundary: Changed in 3.0.3
+
+Prettier can load a shared config package whose export is available to ESM imports and whose `exports` omit both the `require` and `default` conditions. Prettier 3.0.2 could fail with `ERR_PACKAGE_PATH_NOT_EXPORTED` for such a package.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+### TypeScript configuration files
+Version boundary: Added in 3.5.0
+
+Prettier recognizes `.prettierrc.{ts,mts,cts}` and `prettier.config.{ts,mts,cts}`. At release, native TypeScript support was experimental and required Node.js 22.6.0 or later, with `--experimental-strip-types` on Node.js 22.
 
 ```ts
 // prettier.config.mts
-const tabWidth: number = 4;
-export default { tabWidth };
+import type { Config } from "prettier";
+
+export default { singleQuote: true } satisfies Config;
 ```
 
-```sh
-NODE_OPTIONS="--experimental-strip-types" prettier . --write
-```
+Source: <https://prettier.io/blog/2025/02/09/3.5.0>
 
-### JSONC package configuration under Bun (3.5.0)
+### JSONC package configuration under Bun
+Version boundary: Added in 3.5.0
 
-When run with Bun 1.2 or later, Prettier can read the `prettier` field from a `package.json` that uses JSONC. Formatting that file still requires a `jsonc` parser override because `package.json` defaults to `json-stringify`.
+Prettier can read the `prettier` field from a JSONC `package.json` only when running with Bun 1.2 or later. To format that file, override the default `json-stringify` parser with `jsonc`.
 
-```jsonc
+```json
 {
-  // package.json
-  "prettier": {
-    "overrides": [
-      { "files": "package.json", "options": { "parser": "jsonc" } }
-    ]
-  }
+  "overrides": [{ "files": "package.json", "options": { "parser": "jsonc" } }]
 }
 ```
 
-### Import-only shared configurations
+Source: <https://prettier.io/blog/2025/02/09/3.5.0>
 
-Prettier 3.0.3 can load a shared configuration referenced by package name even when the package's `exports` offers only an `import` condition. Prettier 3.0.2 could fail with `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+### EditorConfig lookup in Git worktrees and submodules
+Version boundary: Changed in 3.9.0
 
-### Config lookup starts in the file path's parent
+A `.git` file now marks the project root for EditorConfig lookup, just as a `.git` directory does. Prettier stops looking for `.editorconfig` above a Git worktree or submodule root.
 
-Since 3.1.1, `prettier.resolveConfigFile("test.js")` searches from the parent of `test.js` even if `test.js` happens to be a directory containing its own config.
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
-### Dotfiles in configuration overrides
-
-Since 1.18.1, configuration override globs can match dotfiles. For example, an override using `"files": "*.json"` can match `.eslintrc.json`.
-
-## EditorConfig
-
-### EditorConfig lookup in Git worktrees and submodules (3.9.0)
-
-A `.git` file now marks the project boundary for EditorConfig lookup. Prettier stops there before reaching the parent directories of a worktree or submodule.
-
-### EditorConfig `max_line_length = off`
-
-With EditorConfig enabled, Prettier 2.8.5 and later interpret `max_line_length = off` as `printWidth: Infinity`, disabling width-based wrapping unless Prettier configuration overrides it.
-
-## Runtime and editor compatibility
-
-### CommonJS entrypoint in 3.5.0–3.5.2
-
-In 3.5.0 and 3.5.1, the `module-sync` export condition lets `require("prettier")` select the ESM entrypoint on compatible Node.js versions. Version 3.5.2 restores the CommonJS entrypoint after compatibility problems when CommonJS and ESM plugins both imported built-in plugins.
+## Installation and entrypoints
 
 ### Yarn Plug'n'Play installation
+Version boundary: Changed in 3.0.3
 
-Yarn Plug'n'Play automatically unplugs Prettier starting in 3.0.3 because the package declares `preferUnplugged: true`. On 3.0.0–3.0.2, use `yarn unplug prettier` so Prettier's dynamic imports work under Plug'n'Play.
+Yarn Plug'n'Play needs Prettier 3 to be unplugged because Prettier uses dynamic imports. Prettier declares `preferUnplugged: true` so Yarn installs it unplugged by default.
 
-### Visual Studio Code language IDs in 3.5.1
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-Prettier 3.5.1 recognizes the `dockercompose` and `github-actions-workflow` language IDs in Visual Studio Code.
+### CommonJS entrypoint
+Version boundary: Changed in 3.5.0 and 3.5.2
 
-### VS Code plugin loading in 3.7.3
+Prettier 3.5.0 added the `module-sync` export condition so `require("prettier")` could load the ESM entrypoint on compatible Node.js versions. Prettier 3.5.2 removed the condition and restored the CommonJS entrypoint because the change caused problems when both CommonJS and ESM plugins imported built-in plugins.
 
-Prettier 3.7.3 restores plugin loading for the VS Code extension after a regression in `prettier.getFileInfo()`.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-## CLI controls and file selection
+## Formatting files and ranges
 
-### Experimental CLI (3.6.0)
+### Explicit symlinks on the CLI
+Version boundary: Changed in 3.1.1
 
-Enable the experimental CLI with `--experimental-cli` or `PRETTIER_EXPERIMENTAL_CLI=1`.
+Use `--no-error-on-unmatched-pattern` to skip explicitly passed symlinks without an error, as in `prettier --no-error-on-unmatched-pattern link.js`. Prettier 3 stopped following symlinks.
 
-```sh
-prettier . --check --experimental-cli
-PRETTIER_EXPERIMENTAL_CLI=1 prettier . --check
-```
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-### Per-file opt-out pragmas (3.6.0)
+### Cursor offsets with range formatting
+Version boundary: Changed in 3.1.1
 
-Enable `--check-ignore-pragma` on the CLI or set `checkIgnorePragma: true` in config or API options. With a parser that supports it, a top-of-file `@noformat` or `@noprettier` comment skips formatting for the whole file.
+The documentation and CLI help now reflect that `cursorOffset` can be used together with `rangeStart` and `rangeEnd`. This combination already worked before 3.1.1.
 
-```js
-/** @noformat */
-export const identity = [1,0,0, 0,1,0, 0,0,1];
-```
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-### Parser inference errors in CLI checks (3.6.0)
+### Per-file opt-out pragmas
+Version boundary: Added in 3.6.0
 
-`prettier --check` exits with status `2` when it cannot infer a parser for an explicitly passed file. Prettier 3.5 could report the error and still exit with status `0`.
+With `checkIgnorePragma: true` in configuration or the API, or `--check-ignore-pragma` on the CLI, a top-of-file comment such as `/** @noformat */` or `/** @noprettier */` skips formatting when the parser supports the feature. Most built-in parsers support it, and language plugins can implement support.
 
-### Skipping explicitly passed symbolic links
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-Prettier 3 does not follow symbolic links. Since 3.1.1, `prettier --no-error-on-unmatched-pattern --check path/to/link.js` skips an explicitly passed symlink without failing.
+### CLI exit status for parser inference errors
+Version boundary: Changed in 3.6.0
 
-### Sapling metadata ignored by default
+`prettier --check` exits with status `2` when it cannot infer a parser for an explicitly passed file, a case that previously returned `0`.
 
-Starting in 2.8.4, Prettier skips Sapling's `.sl/` directory by default.
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-## Caching
+## CLI caching
 
-### Content-based CLI caching (3.9.0)
+### CLI cache compatibility
+Version boundary: Changed in 3.5.1
 
-`--cache --cache-strategy content` detects content edits that leave a file's size unchanged. The earlier bug could reuse a cached result after such an edit.
+Prettier 3.5.0 changed the CLI cache format and crashes if it reads a cache file written by an older version. Prettier 3.5.1 fixes the crash.
 
-### CLI cache directory creation (3.7.0)
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-Running `prettier .` without `--cache` leaves `node_modules/.cache/` uncreated.
+### CLI cache directory creation
+Version boundary: Changed in 3.7.0
+
+Running `prettier .` without `--cache` no longer creates an empty `node_modules/.cache/` directory.
+
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
+
+### Content-based CLI caching
+Version boundary: Changed in 3.9.0
+
+With `--cache --cache-strategy content`, Prettier compares file contents again, so a change can invalidate the cache even when the file size stays the same.
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
+## Editor integration
+
+### Visual Studio Code language IDs
+Version boundary: Added in 3.5.1
+
+Prettier supports the `dockercompose` and `github-actions-workflow` language IDs in Visual Studio Code.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>

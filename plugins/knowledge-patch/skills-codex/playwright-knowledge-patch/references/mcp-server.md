@@ -1,99 +1,154 @@
 # Playwright MCP Server
 
-## Starting, connecting, and configuring the server
+## Start and connect the server
 
-### Bundled MCP server and browser CLI (1.62.0)
+### Bundled MCP server and browser CLI
+Version boundary: Added in 1.62.0
 
-Playwright now bundles the MCP server and `playwright-cli`. Run them with `npx playwright mcp` and `npx playwright cli`, respectively.
+Run the MCP server with `npx playwright mcp` and the browser CLI with `npx playwright cli`. Both ship with Playwright.
 
-### MCP profiles and the browser bridge (mcp-and-test-agents)
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.0>
 
-The default persistent MCP profile is keyed by browser channel and the client's workspace root. To use the tabs and state of a running Chrome or Edge instance, install the Playwright MCP Bridge and pass `--extension`, which takes precedence over the `browser` configuration.
+### Attach the Playwright MCP server to a bound browser
+Version boundary: Added in 1.59.0
 
-### MCP connection options (mcp-and-test-agents)
+Pass the bound browser’s session name to the MCP server with `--endpoint` to connect to the running browser.
 
-For a Chromium CDP connection, supply `--cdp-endpoint` and repeat `--cdp-header` to pass multiple headers, or configure `browser.cdpEndpoint` and `browser.cdpHeaders` in JSON. Set `browser.cdpTimeout` to `0` to disable the default 30-second connection timeout, or use `browser.remoteEndpoint` to connect to a Playwright server.
+```sh
+npx @playwright/mcp --endpoint=my-session
+```
 
-### Shared and embedded MCP servers (mcp-and-test-agents)
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.59.0>
 
-Pass `--shared-browser-context` when connected HTTP clients should use the same context. To embed the server in a Node HTTP handler, import `createConnection` from `@playwright/mcp` and connect it to an SDK transport, for example `await connection.connect(new SSEServerTransport('/messages', response))` with an SSE message handler at `/messages`.
+### MCP over HTTP
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Resolved MCP configuration (mcp-and-test-agents)
+`npx @playwright/mcp@latest --port 8931` starts the standalone server, for example when the MCP client runs in an IDE worker process. Set the client's server entry to `{"url":"http://localhost:8931/mcp"}`.
 
-Enable `--caps=config` to call `browser_get_config` and see the effective settings after the server merges CLI flags, environment variables, and its JSON configuration file.
+Source: <https://playwright.dev/docs/getting-started-mcp>
 
-## Page initialization, code execution, and output
+### MCP HTTP context sharing and host checks
+Version boundary: unversioned, documented as of 2026-12-20
 
-### MCP page initialization hooks (mcp-and-test-agents)
+Pass `--shared-browser-context` to reuse one browser context across connected HTTP clients. The server binds to localhost by default (`server.host`), and the HTTP host allowlist (`server.allowedHosts`) defaults to the bind host.
 
-Pass `--init-page` for a TypeScript module whose default export receives `{ page }`, so it can configure the Playwright page or context. Use `--init-script` for JavaScript that runs inside each page before the site's scripts, and repeat the flag to load multiple scripts.
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+
+### Embed MCP with SSE
+Version boundary: unversioned, documented as of 2026-12-20
+
+Import `createConnection` from `@playwright/mcp` to create a connection with the server configuration. In an HTTP handler, connect it to `SSEServerTransport` from `@modelcontextprotocol/sdk/server/sse.js`.
+
+```js
+const connection = await createConnection({ browser: { launchOptions: { headless: true } } });
+await connection.connect(new SSEServerTransport('/messages', res));
+```
+
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+
+## Profiles, configuration, and access
+
+### MCP profile lifetime and initial state
+Version boundary: unversioned, documented as of 2026-12-20
+
+The default profile preserves login state across sessions, and `--user-data-dir` sets its location. `--isolated` keeps state in memory until the browser closes and can start with `--storage-state=state.json` or `browser.contextOptions.storageState`. To reuse existing tabs and login state with `--extension`, install the Playwright MCP Bridge in Chrome or Edge. Setting `extension: true` in the configuration file takes precedence over the entire `browser` configuration.
+
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+
+### MCP page initialization hooks
+Version boundary: unversioned, documented as of 2026-12-20
+
+Pass `--init-page=init-page.ts` to run a TypeScript setup function with the Playwright `page` object. Use `--init-script=init-script.js` for JavaScript that runs in every page before its own scripts. The JSON configuration equivalents are `browser.initPage` and `browser.initScript`, both arrays of paths.
 
 ```ts
-// init-page.ts, loaded with --init-page=./init-page.ts
+// init-page.ts
 export default async ({ page }) => {
-  await page.context().grantPermissions(['geolocation']);
-  await page.context().setGeolocation({ latitude: 60.17, longitude: 24.94 });
+  await page.setViewportSize({ width: 1280, height: 720 });
 };
 ```
 
-### MCP code from a file (mcp-and-test-agents)
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
-`browser_run_code` accepts an inline `code` function as a string, invoked with the active Playwright `page`. To load the function from disk, pass `{"filename":"./browser-check.js"}`, which takes precedence over inline `code`.
+### Inspect MCP's resolved configuration
+Version boundary: unversioned, documented as of 2026-12-20
 
-### MCP snapshots and diagnostic output (mcp-and-test-agents)
+The file passed with `--config` is server JSON with Playwright options under `browser.launchOptions` and `browser.contextOptions`. Enable `--caps=config` to call `browser_get_config` and see the result of merging command-line options, environment variables, and the file.
 
-Use `browser_snapshot` with `{"selector":"main","depth":2}` for a shallow snapshot scoped to one element. Set `--snapshot-mode=none` to suppress automatic snapshots in responses, or combine `--output-mode=file` with `--output-dir=./mcp-output` to write snapshots, console messages, and network logs to files.
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
-## Origin, host, and file access controls
+### MCP origin filtering
+Version boundary: unversioned, documented as of 2026-12-20
 
-### MCP origin filters and HTTP hosts (mcp-and-test-agents)
+Pass origins as semicolon-separated lists to `--allowed-origins` and `--blocked-origins`, or use the `network.allowedOrigins` and `network.blockedOrigins` arrays in JSON. A blocklist match takes precedence, and unmatched origins are allowed when only a blocklist is set. Use `http://localhost:*` to match any HTTP port on localhost. These filters leave redirects unaffected and provide convenience filtering only.
 
-Pass semicolon-separated lists to `--allowed-origins` and `--blocked-origins`, or set `network.allowedOrigins` and `network.blockedOrigins` in JSON. A block entry takes precedence, a wildcard port such as `http://localhost:*` matches any port on that origin's scheme and host, and origin filters apply to direct requests only.
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
-For HTTP transport, `--allowed-hosts` takes a comma-separated list and defaults to the bind host. This check provides DNS rebinding protection.
+### MCP workspace access and response redaction
+Version boundary: unversioned, documented as of 2026-12-20
 
-### MCP file access and response redaction (mcp-and-test-agents)
+By default, file access is limited to workspace roots, falling back to the working directory when roots are absent, and `file://` navigation is blocked. `--allow-unrestricted-file-access` lifts both restrictions. The `--secrets` dotenv file or JSON `secrets` map replaces matching plain text in tool responses. Use client permissions to enforce file access and review information sent to and from the tools.
 
-File tools default to the workspace roots, or the working directory when roots are absent, and the server blocks `file://` navigation by default. `--secrets=./mcp.env` loads dotenv values and redacts literal matches in tool output, while client permissions enforce access boundaries.
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
-## Network, storage, and debugging tools
+### MCP storage tools
+Version boundary: unversioned, documented as of 2026-12-20
 
-### MCP network simulation (mcp-and-test-agents)
+Enable `--caps=storage` for cookie, local storage, and session storage tools. `browser_storage_state` saves cookies and local storage to `storage-state-{timestamp}.json` by default. `browser_set_storage_state` with `{"filename":"state.json"}` clears existing cookies and local storage before restoring the file.
 
-Enable `--caps=network` for `browser_route`, `browser_unroute`, and `browser_network_state_set` (`state: "offline"` or `"online"`). Request inspection is available as a core tool through `browser_network_requests`, which accepts a URL regex in `filter` and can optionally include headers and bodies from requests.
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
 
-For example, call `browser_route` with these arguments to mock the status API.
+## Page tools and diagnostics
 
-```json
-{"pattern":"**/api/status","contentType":"application/json","body":"{\"ready\":true}"}
-```
+### Test page-defined WebMCP tools
+Version boundary: Added in 1.64.0
 
-### MCP state tools (mcp-and-test-agents)
-
-Enable `--caps=storage` to manage cookies, local storage, and session storage through MCP. Call `browser_storage_state` with `{"filename":"session.json"}` to save cookies and local storage, then pass the same argument to `browser_set_storage_state` to clear and replace those stores in the running context.
-
-### MCP debugging and assertion tools (mcp-and-test-agents)
-
-Enable `--caps=devtools` for trace and video recording, chapter cards, and `browser_resume`, which accepts `{"step":true}` to pause before the next action or a `location` such as `example.spec.ts:42`. Enable `--caps=testing` for assertions and `browser_generate_locator`, `--caps=vision` for coordinate-based input, or `--caps=pdf` for PDF output, and use comma-separated names to enable multiple groups.
-
-## Page-defined WebMCP tools
-
-### Test page-defined WebMCP tools (2026-10-playwright-test-release-notes)
-
-Launch Chromium with `--enable-features=WebMCP` to list and call tools registered by the app through `page.webmcp` or `frame.webmcp`. Playwright MCP exposes these tools as `webmcp_<tool>` by default and accepts `--no-webmcp` to disable them.
+Launch Chromium with `--enable-features=WebMCP` to list and call tools registered through the experimental browser API using `page.webmcp` or `frame.webmcp`. Playwright MCP exposes registered tools by default as `webmcp_<tool>` and accepts `--no-webmcp` to opt out.
 
 ```js
-import { chromium } from '@playwright/test';
-
 const browser = await chromium.launch({ args: ['--enable-features=WebMCP'] });
 const page = await browser.newPage();
-await page.goto('http://localhost:3000'); // App registers an add tool.
+await page.goto('http://localhost:3000'); // The test app registers an add tool.
 console.log(await page.webmcp.tools());
-console.log((await page.webmcp.callTool('add', { a: 2, b: 40 })).content);
-await browser.close();
+const result = await page.webmcp.callTool('add', { a: 2, b: 40 });
 ```
 
-```sh
+```bash
 playwright-cli webmcp-list
 playwright-cli webmcp-call add --params '{"a":2,"b":40}'
 ```
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
+
+### MCP snapshot and diagnostic output
+Version boundary: unversioned, documented as of 2026-12-20
+
+`--snapshot-mode=none` suppresses automatic response snapshots. Call `browser_snapshot` with `selector` to capture a subtree, `depth` to limit the tree, and `filename` to write Markdown. `--output-mode=file` sends snapshots, console messages, and network logs to files. `browser_console_messages` accepts `all: true` to include entries before the last navigation.
+
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+
+### Run Playwright code from a file
+Version boundary: unversioned, documented as of 2026-12-20
+
+`browser_run_code` invokes a JavaScript function with the current `page` as its sole argument. Pass `{"filename":"inspect.js"}` to load the function from a file. If both `filename` and inline `code` are supplied, the tool uses the file.
+
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+
+### MCP network inspection and routing
+Version boundary: unversioned, documented as of 2026-12-20
+
+The core `browser_network_requests` tool excludes successful static resources, request headers, and request bodies by default. Enable them with `static`, `requestHeaders`, or `requestBody`, and use `filter` to match request URLs with a regular expression. Enable `--caps=network` for `browser_route`, `browser_route_list`, `browser_unroute`, and `browser_network_state_set`. Omitting `pattern` from `browser_unroute` removes all routes, and `browser_network_state_set` accepts `offline` or `online`.
+
+Example arguments for `browser_route`
+
+```json
+{"pattern":"**/api/users","status":200,"contentType":"application/json","body":"[]"}
+```
+
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>
+
+### MCP debugger stepping and video chapters
+Version boundary: unversioned, documented as of 2026-12-20
+
+With `--caps=devtools`, call `browser_resume` with `{"step":true}` to pause again before the next action, or pass `location` such as `example.spec.ts:42` to pause at a specific line. While recording with `browser_start_video`, call `browser_video_chapter` with a title and optional description and `duration` in milliseconds to insert a chapter card.
+
+Source: <https://github.com/microsoft/playwright-mcp/blob/main/README.md>

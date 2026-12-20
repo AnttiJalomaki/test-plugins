@@ -1,12 +1,11 @@
 # C APIs and Configuration
 
-## Preparing SQL and managing statements
+## Statement preparation and text APIs
 
-### Validating SQL without logging prepare errors
+### Preparing SQL for validation without log warnings
+Version boundary: Added in 3.48.0
 
-*Source batch: 3.48.0.*
-
-Pass `SQLITE_PREPARE_DONT_LOG` to `sqlite3_prepare_v3()` to keep malformed SQL out of the error log. The return code still reports whether preparation succeeded.
+Pass `SQLITE_PREPARE_DONT_LOG` to `sqlite3_prepare_v3()` to suppress error-log warnings for ill-formed SQL while checking whether a statement prepares successfully.
 
 ```c
 sqlite3_stmt *stmt = NULL;
@@ -14,191 +13,194 @@ int rc = sqlite3_prepare_v3(db, sql, -1, SQLITE_PREPARE_DONT_LOG, &stmt, NULL);
 sqlite3_finalize(stmt);
 ```
 
+Source: <https://www.sqlite.org/changes.html>
+
 ### Preparing SQL derived from the schema
+Version boundary: Added in 3.53.0
 
-*Source batch: 3.53.0.*
+Virtual table implementations can pass `SQLITE_PREPARE_FROM_DDL` to `sqlite3_prepare_v3()` to prepare SQL derived from the database schema safely.
 
-Virtual table implementations can pass `SQLITE_PREPARE_FROM_DDL` to `sqlite3_prepare_v3()` so SQLite treats SQL derived from the database schema as schema-originated. [Prepare flags](https://www.sqlite.org/c3ref/c_prepare_dont_log.html#sqlitepreparefromddl)
+Source: <https://www.sqlite.org/changes.html>
 
-### Progress callbacks during statement preparation
+### Encoding flag for zero-terminated UTF-8
+Version boundary: Added in 3.53.0
 
-From 3.41.0, long-running `sqlite3_prepare()` calls and its variants can invoke the registered progress handler and respond to `sqlite3_interrupt()`. Account for callbacks during preparation when installing or updating callback state. [Progress handler](https://www.sqlite.org/c3ref/progress_handler.html) · [Interrupt API](https://www.sqlite.org/c3ref/interrupt.html)
+Pass `SQLITE_UTF8_ZT` as the encoding argument to `sqlite3_bind_text64()` or `sqlite3_result_text64()` when the value is zero-terminated UTF-8.
 
-### Detecting incomplete SQL input
-
-*Source batch: 2026-10-sqlite-release-notes.*
-
-Use `sqlite3_incomplete()` to detect unfinished SQL input when deciding whether to show a continuation prompt. [Statement completeness API](https://www.sqlite.org/c3ref/complete.html)
-
-### Statement expiration after `ATTACH` and `DETACH`
-
-Starting with SQLite 3.1.1 beta, `ATTACH` and `DETACH` expire previously prepared statements. Code caching statements with the original prepare API should be ready to recompile them after changing the attachment set.
-
-## Connection controls and limits
-
-### Connection controls for ATTACH and SQL comments
-
-*Source batch: 3.49.0.*
-
-Three new `sqlite3_db_config()` options default to enabled. The calls below respectively prevent `ATTACH` from creating database files, make `ATTACH` open database files read-only, and disable SQL comments.
-
-```c
-sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE, 0, (int *)0);
-sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE, 0, (int *)0);
-sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_COMMENTS, 0, (int *)0);
-```
-
-### Comments in stored schemas
-
-*Source batch: 3.50.0.*
-
-SQLite accepts comments when loading an existing `sqlite_schema` even if `SQLITE_DBCONFIG_ENABLE_COMMENTS` is off. The setting still controls comments in newly submitted SQL. SQLite 3.50.3 fixes comment parsing throughout `CREATE TRIGGER` statements. [Connection configuration reference](https://www.sqlite.org/c3ref/c_dbconfig_defensive.html#sqlitedbconfigenablecomments)
-
-### Connection controls for TEMP triggers and views
-
-From 3.35.0, `SQLITE_DBCONFIG_ENABLE_TRIGGER` and `SQLITE_DBCONFIG_ENABLE_VIEW` apply to objects in `main` and attached schemas. The `TEMP` schema always permits triggers and views under these settings. [Connection configuration](https://www.sqlite.org/c3ref/c_dbconfig_defensive.html#sqlitedbconfigenabletrigger)
-
-### SQL parser depth limit
-
-*Source batch: 3.53.0.*
-
-Use `SQLITE_LIMIT_PARSER_DEPTH` with `sqlite3_limit()` to control parser depth per connection. [Run-time limits](https://www.sqlite.org/c3ref/c_limit_attached.html#sqlitelimitparserdepth)
-
-### Schema and trigger limits
-
-*Source batch: 2026-10-sqlite-release-notes.*
-
-Use `SQLITE_LIMIT_SCHEMA` and `SQLITE_LIMIT_TRIGGER_STEPS` with `sqlite3_limit()` to control schema size and trigger steps per connection. [Run-time limits](https://www.sqlite.org/c3ref/c_limit_attached.html#sqlitelimitschema)
-
-### Minimum `SQLITE_LIMIT_LENGTH`
-
-*Source batch: 3.48.0.*
-
-The lowest value you can set for `SQLITE_LIMIT_LENGTH` is 30 bytes, up from 1.
-
-### Higher default SQL function argument limit
-
-*Source batch: 3.48.0.*
-
-The default maximum number of arguments to a SQL function increases from 127 to 1000.
-
-### Configuration calls after initialization
-
-From 3.42.0, `sqlite3_config()` accepts `SQLITE_CONFIG_LOG` and `SQLITE_CONFIG_PCACHE_HDRSZ` after `sqlite3_initialize()`. Code can set the error logger or query the page-cache header size after another component initializes SQLite. [Configuration options](https://www.sqlite.org/c3ref/c_config_covering_index_scan.html#sqliteconfiglog)
-
-## Functions, text results, and string builders
-
-### Declaring result subtypes on SQL functions
-
-From 3.45.0, register functions that call `sqlite3_result_subtype()` with `SQLITE_RESULT_SUBTYPE` in the function flags. Without the flag, setting a subtype can silently do nothing. Building with `-DSQLITE_STRICT_SUBTYPE=1` turns an undeclared call into an SQL error. [Function flags](https://www.sqlite.org/c3ref/c_deterministic.html#sqliteresultsubtype) · [Build option](https://www.sqlite.org/compile.html#strict_subtype)
-
-```c
-sqlite3_create_function(db, "tagged_value", 1, SQLITE_UTF8 | SQLITE_RESULT_SUBTYPE,
-                        context, tagged_value, NULL, NULL);
-```
-
-### NUL-terminated UTF-8 in the C API
-
-*Source batch: 3.53.0.*
-
-Pass `SQLITE_UTF8_ZT` as the encoding to `sqlite3_bind_text64()` or `sqlite3_result_text64()` when the UTF-8 text has a NUL terminator. [Encoding constants](https://www.sqlite.org/c3ref/c_any.html#sqliteutf8zt)
-
-### Truncating a SQLite string builder
-
-*Source batch: 3.53.0-update-2.*
-
-Use `sqlite3_str_truncate()` to shorten the contents of an existing `sqlite3_str` builder in place. [String builder reference](https://sqlite.org/c3ref/str_append.html)
+Source: <https://www.sqlite.org/changes.html>
 
 ### Returning string-builder results
+Version boundary: Added in 3.54.0
 
-*Source batch: 2026-10-sqlite-release-notes.*
+C extensions can use `sqlite3_result_str()` to return a string built with `sqlite3_str` as a SQL function result.
 
-Use `sqlite3_result_str()` to return a string built with `sqlite3_str` from a C-defined SQL function. [Result API](https://www.sqlite.org/c3ref/result_str.html)
+Source: <https://www.sqlite.org/releaselog/current.html>
 
-### Connection error messages from extensions
+### Detecting incomplete SQL input
+Version boundary: Added in 3.54.0
 
-*Source batch: 3.51.0.*
+SQLite exposes `sqlite3_incomplete()` for checking incomplete SQL input. The CLI uses it to manage its prompts.
 
-Extensions can use `sqlite3_set_errmsg()` to set the database connection's error message. [C API reference](https://www.sqlite.org/c3ref/set_errmsg.html)
+Source: <https://www.sqlite.org/releaselog/current.html>
 
-### Registering functions after preparing SQL
+## Connection settings and limits
 
-From SQLite 3.0.8, an application can register a new SQL function while previously prepared statements still exist on the connection.
+### Connection settings for ATTACH and SQL comments
+Version boundary: Added in 3.49.0
 
-### Overriding `LIKE` and `GLOB`
+The `sqlite3_db_config()` options `SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE`, `SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE`, and `SQLITE_DBCONFIG_ENABLE_COMMENTS` all default to on. The call below disallows creating a database file through `ATTACH` on the connection.
 
-Registering replacements for `like()` or `glob()` with `sqlite3_create_function()` also changes the corresponding infix operator. Register both the two- and three-argument forms of `like()` for consistent behavior, since `LIKE ... ESCAPE ...` calls the three-argument form. [LIKE reference](https://www.sqlite.org/lang_corefunc.html#like) · [GLOB reference](https://www.sqlite.org/lang_corefunc.html#glob)
-
-### Loading extensions that replace functions or collations
-
-An extension loaded through SQL `load_extension()` can add functions and collations. Use the C API `sqlite3_load_extension()` for extensions that modify or delete existing functions or collations. [Function reference](https://www.sqlite.org/lang_corefunc.html#load_extension)
-
-## Callbacks, tracing, and diagnostics
-
-### Added-column defaults in preupdate hooks
-
-*Source batch: 3.47.0.*
-
-Preupdate hooks see the non-NULL default of a column added with `ALTER TABLE ... ADD COLUMN` when reading an existing row that has no stored value for that column.
-
-### Authorizing functions in column defaults
-
-*Source batch: 2026-10-sqlite-release-notes.*
-
-The authorizer sees functions in `CREATE TABLE` default expressions both when the statement is issued and when SQLite uses the default value. Loading the schema at database open skips these callbacks. [Authorizer API](https://www.sqlite.org/c3ref/set_authorizer.html)
-
-### Authorizer callbacks during schema reparsing
-
-From 3.14, SQLite suppresses the `sqlite3_set_authorizer()` callback while it reparses a schema. Account for this if using the callback to record authorization events. [Authorizer API](https://www.sqlite.org/c3ref/set_authorizer.html)
-
-### Tracing nested SQL
-
-From 3.18.0, text reported by `sqlite3_trace_v2()` for a nested statement consistently begins with the SQL comment marker `--`. [Trace API](https://www.sqlite.org/c3ref/trace_v2.html)
-
-### Timing of legacy trace callbacks
-
-From SQLite 3.0.7, `sqlite3_trace()` invokes the callback just before a statement executes. Earlier builds invoked it when compiling the statement, which matters when comparing traces of code that reuses prepared statements.
-
-### Temporary buffer spill counters
-
-*Source batch: 3.51.0.*
-
-Use `SQLITE_DBSTATUS_TEMPBUF_SPILL` to monitor temporary buffers spilling to disk. The new `sqlite3_db_status64()` returns 64-bit counters, and the option also works with `sqlite3_db_status()`. [Status options](https://www.sqlite.org/c3ref/c_dbstatus_options.html) · [C API reference](https://www.sqlite.org/c3ref/db_status.html)
-
-### Checking that a table exists from C
-
-From 3.8.8, pass `NULL` for the column name in `sqlite3_table_column_metadata()` to check for a table by name. The API also supports `WITHOUT ROWID` tables and is available without the `SQLITE_ENABLE_COLUMN_METADATA` build flag. [Column metadata API](https://www.sqlite.org/c3ref/table_column_metadata.html)
-
-### Source check-in macros
-
-*Source batch: 3.51.0.*
-
-`sqlite3.h` exposes `SQLITE_SCM_BRANCH` for the source branch, `SQLITE_SCM_TAGS` for the space-separated check-in tags, and `SQLITE_SCM_DATETIME` for the check-in time in ISO 8601 format.
-
-### Source identifier hash length
-
-SQLite 3.18.0 changed the hash in `sqlite_source_id()`, `sqlite3_sourceid()`, and `SQLITE_SOURCE_ID` from 40 hexadecimal digits (SHA-1) to 64 (SHA3-256). Parsers that accept source identifiers from both eras need to handle both lengths. [Source ID](https://www.sqlite.org/c3ref/libversion.html)
-
-## Page-cache configuration
-
-### Replacing a custom page-cache configuration
-
-SQLite 3.7.10 deprecated `sqlite3_pcache_methods` and the `SQLITE_CONFIG_PCACHE` and `SQLITE_CONFIG_GETPCACHE` options. Use `sqlite3_pcache_methods2` with `SQLITE_CONFIG_PCACHE2` to install a page cache and `SQLITE_CONFIG_GETPCACHE2` to retrieve its configuration. [Page-cache API](https://www.sqlite.org/c3ref/pcache_methods2.html)
-
-## SQLite 2 C API compatibility
-
-### Replacing `sqlite_open_aux_file()`
-
-SQLite 2.8.1 removed the experimental `sqlite_open_aux_file()` API. Use `ATTACH DATABASE` on the existing connection to open the auxiliary database.
-
-```sql
-ATTACH DATABASE 'aux.db' AS aux;
+```c
+int enabled;
+int rc = sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE, 0, &enabled);
 ```
 
-### Binary encoding helpers in the SQLite 2 library
+Source: <https://www.sqlite.org/changes.html>
 
-SQLite 2.4.10 included `sqlite_encode_binary()` and `sqlite_decode_binary()` in its source tree. SQLite 2.8.14 bundled them into the library, so applications can link against that library for both functions.
+### Comments in stored schemas
+Version boundary: Changed in 3.50.0
 
-### Mixed result widths with `sqlite_get_table()`
+When `SQLITE_DBCONFIG_ENABLE_COMMENTS` is off, comments are blocked only in new SQL. SQLite still allows comments when reading SQL from a pre-existing `sqlite_schema` table.
 
-From SQLite 2.4.3, `sqlite_get_table()` returns an error when one call contains `SELECT` statements with different result-column counts. Put statements with different widths in separate calls.
+Source: <https://www.sqlite.org/changes.html>
+
+### TEMP triggers and views under connection-level controls
+Version boundary: Changed in 3.35.0
+
+`SQLITE_DBCONFIG_ENABLE_TRIGGER` and `SQLITE_DBCONFIG_ENABLE_VIEW` control their respective objects in `main` and attached database schemas. TEMP triggers and views are always allowed.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Minimum `SQLITE_LIMIT_LENGTH`
+Version boundary: Changed in 3.48.0
+
+The minimum allowed value of `SQLITE_LIMIT_LENGTH` rises from 1 to 30.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Default SQL function argument limit
+Version boundary: Changed in 3.48.0
+
+The default maximum number of arguments to an SQL function rises from 127 to 1000.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Configurable parser depth limit
+Version boundary: Added in 3.53.0
+
+Use `SQLITE_LIMIT_PARSER_DEPTH` with `sqlite3_limit()` to control the SQL parser depth limit for a connection.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Schema and trigger-step limits
+Version boundary: Added in 3.54.0
+
+`sqlite3_limit()` accepts `SQLITE_LIMIT_SCHEMA` and `SQLITE_LIMIT_TRIGGER_STEPS`. For example, `sqlite3_limit(db, SQLITE_LIMIT_TRIGGER_STEPS, 1000)` sets the trigger-step limit on `db`.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
+
+### Temporary-buffer spill status
+Version boundary: Added in 3.51.0
+
+Use `SQLITE_DBSTATUS_TEMPBUF_SPILL` to monitor temporary-buffer spills through `sqlite3_db_status()` or the new `sqlite3_db_status64()`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Hooks, authorization, and tracing
+
+### Added-column defaults in preupdate hooks
+Version boundary: Changed in 3.47.0
+
+Preupdate hooks recognize non-NULL defaults on columns added with `ALTER TABLE ADD COLUMN`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Authorizer callbacks during schema reparsing
+Version boundary: Changed in 3.14
+
+SQLite disables the authorizer callback while reparsing the schema.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Authorizing functions in column defaults
+Version boundary: Changed in 3.54.0
+
+SQLite invokes the authorizer callback for SQL functions in `CREATE TABLE` default clauses when the statement is issued and when the default value is used. Reading the schema at database open skips this callback for defaults.
+
+Source: <https://www.sqlite.org/releaselog/current.html>
+
+### Nested SQL in trace output
+Version boundary: Changed in 3.18.0
+
+In `sqlite3_trace_v2()` output, nested SQL statements should always begin with the `--` comment marker.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Function registration and extension loading
+
+### Changing functions and collations from an extension
+Version boundary: unversioned, documented as of 2026-12-20
+
+SQL `load_extension()` fails if the extension attempts to modify or delete an existing SQL function or collating sequence. Use the C API `sqlite3_load_extension()` to load an extension that makes those changes.
+
+Source: sqlite-core-functions.md
+
+### Registering functions with prepared statements present
+Version boundary: Changed in 3.0.8
+
+You can register a new user-defined SQL function with `sqlite3_create_function()` while one or more prepared statements already exist.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Connection error messages from extensions
+Version boundary: Added in 3.51.0
+
+Extensions can set a database connection's error message with `sqlite3_set_errmsg()`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Initialization and page cache
+
+### Log and page-cache configuration after initialization
+Version boundary: Changed in 3.42.0
+
+`sqlite3_config()` accepts `SQLITE_CONFIG_LOG` and `SQLITE_CONFIG_PCACHE_HDRSZ` after `sqlite3_initialize()` has run.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Custom page-cache configuration
+Version boundary: Deprecated in 3.7.10
+
+The `sqlite3_pcache_methods` structure and the `SQLITE_CONFIG_PCACHE` and `SQLITE_CONFIG_GETPCACHE` options are deprecated. Their replacements are `sqlite3_pcache_methods2`, `SQLITE_CONFIG_PCACHE2`, and `SQLITE_CONFIG_GETPCACHE2`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+## Library metadata and schema inspection
+
+### Source-control metadata in `sqlite3.h`
+Version boundary: Added in 3.51.0
+
+`SQLITE_SCM_BRANCH` identifies the source branch, `SQLITE_SCM_TAGS` lists the check-in's tags separated by spaces, and `SQLITE_SCM_DATETIME` gives the check-in time in ISO 8601 format.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Source identifier hash length
+Version boundary: Changed in 3.18.0
+
+The hash in `sqlite_source_id()`, `sqlite3_sourceid()`, and `SQLITE_SOURCE_ID` changed from 40 hexadecimal digits (SHA-1) to 64 (SHA3-256).
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Checking table existence with column metadata
+Version boundary: Changed in 3.8.8
+
+Pass a `NULL` column name to `sqlite3_table_column_metadata()` to check for a table’s existence. The API also gained `WITHOUT ROWID` support and became available in default builds without `SQLITE_ENABLE_COLUMN_METADATA`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Introspection PRAGMAs enabled by default
+Version boundary: Changed in 3.30.0
+
+`PRAGMA function_list`, `PRAGMA module_list`, and `PRAGMA pragma_list` are enabled by default in all builds. Compile with `-DSQLITE_OMIT_INTROSPECTION_PRAGMAS` to disable them.
+
+Source: <https://www.sqlite.org/changes.html>

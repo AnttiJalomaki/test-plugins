@@ -1,92 +1,132 @@
 # Images, CSS, and Assets
 
-## Image Optimization configuration
+## Image optimization
 
-### Image quality allowlists and coercion
+### Image quality warnings
+Version boundary: Changed in 15.5.0
 
-**15.5.0:** In 15.5, `next/image` warns when `quality` differs from `75` and `images.qualities` is unset. Set an explicit allowlist in `next.config.ts` to keep using other quality values in 16, where the default allowlist is `[75]`.
+If `images.qualities` is unset, `next/image` warns when `quality` is anything other than `75`. Include the quality values you use in `images.qualities` to prepare for the default allowlist of `[75]` in Next.js 16.
 
 ```ts
+// next.config.ts
 export default {
   images: { qualities: [75, 100] },
 }
 ```
 
-**16.0.0:** `next/image` maps the `quality` prop to the closest value in `images.qualities`.
+Source: <https://nextjs.org/blog/next-15-5>
 
-### Local image query patterns
+### Local image query warnings
+Version boundary: Changed in 15.5.0
 
-**15.5.0:** In 15.5, a local `next/image` source with a query string warns when `images.localPatterns` is unset. Set `search` to allow an exact query in 16, omit it to allow any query, or set it to `''` to allow only URLs without query strings.
+`next/image` warns when a local `src` contains a query string and `images.localPatterns` is unset. Next.js 16 requires an explicit pattern for these URLs. Omit `search` to allow any query string, set it to `''` to disallow query strings, or specify an exact query such as `'?v=1'`.
 
 ```ts
+// next.config.ts
 export default {
   images: {
-    localPatterns: [
-      { pathname: '/photo.jpg', search: '?v=1' },
-      { pathname: '/assets/**', search: '' },
-    ],
+    localPatterns: [{ pathname: '/photo.jpg', search: '?v=1' }],
   },
 }
 ```
 
-### Image cache and size defaults
+Source: <https://nextjs.org/blog/next-15-5>
 
-**16.0.0:** The default `images.minimumCacheTTL` rises from 60 to 14,400 seconds. The default `images.imageSizes` list drops the 16-pixel width.
+### Image cache lifetime
+Version boundary: Changed in 16.0.0
 
-### Network options
+The default `images.minimumCacheTTL` for optimized images rises from 60 seconds to 14,400 seconds (four hours).
 
-**16.0.0:** The image optimizer blocks local IP addresses by default and follows up to three redirects. Set `images.maximumRedirects` to `0` to stop following redirects, or enable `images.dangerouslyAllowLocalIP` when you intentionally optimize images from a private network.
+Source: <https://nextjs.org/blog/next-16>
 
-### AVIF availability and restoration
+### Default image widths
+Version boundary: Changed in 16.0.0
 
-**15.5.25:** The Image Optimization API can produce AVIF images again when a newer version of `sharp` is installed. [Release notes](https://github.com/vercel/next.js/releases/tag/v15.5.25)
+The default `images.imageSizes` array drops the 16-pixel width.
 
-**16.3.4:** Next.js 16.3.4 restores AVIF output in the Image Optimization API after it was temporarily disabled in 16.3.3. [Release notes](https://github.com/vercel/next.js/releases/tag/v16.3.4)
+Source: <https://nextjs.org/blog/next-16>
 
-**15.5.24:** The patched releases disable AVIF optimization in the Image Optimization API pending an upstream fix. [GHSA-2xp9-vwfh-vxw4](https://github.com/vercel/next.js/security/advisories/GHSA-2xp9-vwfh-vxw4)
+### Image quality coercion
+Version boundary: Changed in 16.0.0
 
-### MozJPEG output
+`next/image` maps the `quality` prop to the nearest value in `images.qualities`.
 
-**2026-10-next-release-notes:** Set `experimental.imgOptMozjpeg` to `true` to use MozJPEG for JPEG output from the Image Optimization API.
+Source: <https://nextjs.org/blog/next-16>
 
-## Metadata images and icons
+### Image optimizer redirect limit
+Version boundary: Changed in 16.0.0
 
-### Asynchronous metadata image inputs
+The image optimizer now follows up to three redirects by default. Set `images.maximumRedirects` to `0` to disable redirect following.
 
-**16.0.0:** Await `params` in the metadata image handler. When `generateImageMetadata` defines image variants, the handler also receives `id` as a `Promise<string>`.
+Source: <https://nextjs.org/blog/next-16>
 
-```tsx
-// app/[slug]/opengraph-image.tsx
-import { ImageResponse } from 'next/og'
+### AVIF image optimization disabled
+Version boundary: Changed in 15.5.24
 
-export function generateImageMetadata() {
-  return [{ id: 'card', alt: 'Article card', size: { width: 1200, height: 630 } }]
-}
+The patched releases disable AVIF optimization in the Image Optimization API until the upstream security fix reaches Next.js.
 
-export default async function Image({ params, id }: {
-  params: Promise<{ slug: string }>
-  id: Promise<string>
-}) {
-  const { slug } = await params
-  return new ImageResponse(<div>{`${slug} (${await id})`}</div>)
-}
-```
+Source: <https://nextjs.org/blog/august-2026-security-release>
 
-### ImageResponse CSS support and default font
+### AVIF image optimization restored with newer `sharp` versions
+Version boundary: Changed in 15.5.25
 
-**16.2.0:** `ImageResponse` now supports inline CSS variables, `text-indent`, `text-decoration-skip-ink`, `box-sizing`, `display: contents`, `position: static`, and percentages for `gap`. The default font changes from Noto Sans to Geist Sans.
+Next.js re-enables AVIF image optimization when a newer version of `sharp` is installed.
 
-### Multiple app icon formats
+Source: <https://github.com/vercel/next.js/releases/tag/v15.5.25>
 
-**16.2.0:** Use files such as `app/icon.svg` and `app/icon.png` together. Next.js emits a separate `<link>` for each format so browsers can use a supported icon.
+### AVIF image optimization restored on 16.3
+Version boundary: Changed in 16.3.4
 
-## CSS configuration and scaffolding
+The Image Optimization API can produce AVIF again on the 16.3 release line.
 
-### Lightning CSS feature overrides
+Source: <https://github.com/vercel/next.js/releases/tag/v16.3.4>
 
-**16.2-guide:** With `experimental.useLightningcss`, use `lightningCssFeatures.include` and `exclude` to force or skip transpilation for specific features regardless of the Browserslist targets.
+### MozJPEG image optimization
+Version boundary: Added in 16.4.0
+
+Opt into MozJPEG for JPEG image optimization with `export default { experimental: { imgOptMozjpeg: true } }`.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+## Metadata, generated images, and icons
+
+### Pinterest Rich Pins
+Version boundary: Added in 15.3.0
+
+Next.js now supports Pinterest Rich Pins, which use page metadata to show extra details on pins.
+
+Source: <https://nextjs.org/blog/next-15-3>
+
+### Asynchronous metadata image arguments
+Version boundary: Changed in 16.0.0
+
+In a metadata image route, use `await params` before reading the route parameters. When `generateImageMetadata` supplies an image ID, the image handler receives `id` as a `Promise<string>`, so read it with `await id`.
+
+Source: <https://nextjs.org/blog/next-16>
+
+### `ImageResponse` CSS support and default font
+Version boundary: Changed in 16.2.0
+
+`ImageResponse` adds support for inline CSS variables, `text-indent`, `text-decoration-skip-ink`, `box-sizing`, `display: contents`, `position: static`, and percentage values for `gap`. The default font changes from Noto Sans to Geist Sans.
+
+Source: <https://nextjs.org/blog/next-16-2>
+
+### Multiple formats for app icons
+Version boundary: Added in 16.2.0
+
+Icon files with the same base name and different extensions, such as `app/icon.png` and `app/icon.svg`, produce separate `<link>` tags so browsers can use a supported format.
+
+Source: <https://nextjs.org/blog/next-16-2>
+
+## CSS and PostCSS
+
+### Lightning CSS transpilation controls
+Version boundary: Added in 16.2
+
+With `experimental.useLightningcss`, use experimental `lightningCssFeatures.include` and `.exclude` to force selected CSS features to always or never transpile, respectively.
 
 ```ts
+// next.config.ts
 export default {
   experimental: {
     useLightningcss: true,
@@ -95,12 +135,48 @@ export default {
 }
 ```
 
-### PostCSS configuration in Turbopack
+Source: <https://nextjs.org/blog/next-16-2-turbopack>
 
-**16.2-guide:** Turbopack now loads `postcss.config.ts`.
+### TypeScript PostCSS configuration
+Version boundary: Added in 16.2
 
-**16.3.0:** Set `experimental.turbopackLocalPostcssConfig: true` to make Turbopack use the PostCSS config closest to each CSS file, with the project root config as a fallback.
+Turbopack can load `postcss.config.ts` alongside the supported `.js` and `.cjs` variants.
+
+Source: <https://nextjs.org/blog/next-16-2-turbopack>
+
+### Package-local PostCSS configuration
+Version boundary: Added in 16.3.0
+
+With `export default { experimental: { turbopackLocalPostcssConfig: true } }` in `next.config.ts`, Turbopack resolves the closest PostCSS config to each CSS file and falls back to the project root.
+
+Source: <https://nextjs.org/blog/next-16-3-turbopack>
+
+### Pages Router styles in adapter builds
+Version boundary: Changed in 16.3.1
+
+Adapter builds again include `styled-jsx` styles when server-rendering Pages Router pages.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.3.1>
 
 ### Tailwind version in new projects
+Version boundary: Changed in 16.4.6
 
-**2026-11-next-release-notes:** `create-next-app@16.4.6` pins Tailwind CSS to `4.3.3` when scaffolding a project with Tailwind. [16.4.6 release notes](https://github.com/vercel/next.js/releases/tag/v16.4.6)
+`create-next-app` pins Tailwind CSS to `4.3.3` when scaffolding a project with Tailwind CSS.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.6>
+
+## Immutable assets
+
+### Immutable static asset reuse
+Version boundary: Added in 16.3
+
+Reuse of immutable static assets across deployments is opt-in.
+
+Source: <https://nextjs.org/blog/next-16-3>
+
+### Immutable assets in static exports
+Version boundary: Added in 16.4.0
+
+Immutable static assets are supported when the app is built with `output: 'export'`.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>

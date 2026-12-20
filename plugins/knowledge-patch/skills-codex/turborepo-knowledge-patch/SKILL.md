@@ -3,207 +3,90 @@ name: turborepo-knowledge-patch
 description: "Turborepo"
 ---
 
+# Turborepo knowledge patch
 
-# Turborepo compatibility guidance
+## References
 
-Load this skill when configuring, upgrading, running, querying, or troubleshooting
-Turborepo repositories. It covers configuration and inputs, execution and caching,
-package boundaries, observability, package managers, native tasks, and setup.
-Use the topic references for complete guidance, examples, and version attribution.
-
-## Reference index
-
-| Reference | Topics |
-| --- | --- |
-| [Package boundaries and environment linting](references/boundaries-and-linting.md) | Experimental import checks, graph cycles, peer dependencies, ESLint, Biome |
-| [Configuration and task inputs](references/configuration-and-inputs.md) | Schemas, JSONC, inheritance, tags, JIT inputs, dependency outputs, file hashing, environment variables |
-| [Execution and caching](references/execution-and-caching.md) | Deprecations, sidecars, shutdown, affected detection, filters, Watch Mode, local and Remote Cache |
-| [Queries, observability, and terminal UI](references/queries-observability-and-ui.md) | Queries, graphs, metrics, structured logs, profiling, tracing, terminal controls |
-| [Ecosystem, documentation, and migrations](references/ecosystem-and-migrations.md) | Installation, experimental setup, managed tools, native Cargo/uv/Go tasks, package managers, pruning, generators, documentation, microfrontends |
+- [Package Boundaries and Environment Linting](references/boundaries-and-linting.md)
+- [Configuration and Task Inputs](references/configuration-and-inputs.md)
+- [Ecosystem, Documentation, and Migrations](references/ecosystem-and-migrations.md)
+- [Execution and Caching](references/execution-and-caching.md)
+- [Queries, Observability, and Terminal UI](references/queries-observability-and-ui.md)
 
 ## Breaking changes and deprecations
 
-`turbo run` and `turbo watch` run without the daemon. Remove the deprecated
-`--daemon`, `--no-daemon`, `TURBO_DAEMON`, and `daemon` configuration key.
-Migrate `--parallel` workflows to `persistent` tasks and `with` dependencies.
+### Deprecated commands
+Version boundary: Deprecated in 2.9.0
 
-| Deprecated option or workflow | Supported migration |
-| --- | --- |
-| `--no-cache` | `--cache=local:r,remote:r` |
-| `--remote-only` or `TURBO_REMOTE_ONLY` | `--cache=remote:rw` |
-| `--remote-cache-read-only` or `TURBO_REMOTE_CACHE_READ_ONLY` | `--cache=local:rw,remote:r` |
-| `turbo-ignore` | `turbo query affected`, which emits JSON for CI and defaults to affected tasks |
-| `turbo prune --scope=web` | `turbo prune web` |
-| `.png`, `.jpg`, `.pdf`, or `.json` graph exports | `.svg`, `.html`, `.mermaid`, or `.dot`; use `turbo query` for structured graph data |
+Use `turbo query affected` in place of `turbo-ignore`. The functionality of `turbo scan` is obsolete. Both deprecated commands warn when used.
 
-`turbo scan` emits a deprecation warning. Incremental task caching was removed.
-`peerDependencies` no longer provide package graph edges for `^` task dependencies.
-A package dependency cycle is allowed when the resulting task graph is acyclic;
-mutual `build` tasks with `"dependsOn": ["^build"]` still fail cycle validation.
+Source: <https://turborepo.dev/blog/2-9>
 
-Turborepo 2.11.3 removes the experimental embedded `sccache` integration that used
-Remote Cache for Cargo compilation. Setup-specific lifecycle controls were removed
-in 2.11.9; use native package-manager configuration for lifecycle scripts.
-In 2.11.11, setup removes `verify-system` and the requirement to Git-ignore `.turbo/`.
+### Deprecated cache options
+Version boundary: Deprecated in 2.9.0
 
-## Configuration and generated inputs
+Use these `--cache` options when migrating existing invocations or environment settings.
 
-Point `$schema` at the installed package, such as `./node_modules/turbo/schema.json`,
-resolving the path from the configuration file. For a hosted schema, use the
-release-specific documentation subdomain for the installed version.
-`turbo.json` accepts trailing commas, and packages can use `turbo.jsonc`.
+- `--no-cache` → `--cache=local:r,remote:r`
+- `--remote-only` or `TURBO_REMOTE_ONLY` → `--cache=remote:rw`
+- `--remote-cache-read-only` or `TURBO_REMOTE_CACHE_READ_ONLY` → `--cache=local:rw,remote:r`
 
-Package `extends` arrays can name other workspace packages: `"extends": ["//", "web"]`.
-Start an array with `$TURBO_EXTENDS$` to retain inherited entries and append local
-ones; its associated future flag is `turboExtendsKeyword`.
-Task tags participate in inheritance, CLI selection, and query filtering.
+Source: <https://turborepo.dev/blog/2-9>
 
-Use `$TURBO_ROOT$/` for workspace-relative input globs. Use `"mode": "jit"` to hash
-generated files after upstream tasks finish. Exclude the same paths from startup
-inputs when `$TURBO_DEFAULT$` would include them:
+### Deprecated parallel flag
+Version boundary: Deprecated in 2.9.0
 
-```json
-{
-  "tasks": {
-    "codegen": { "cache": false },
-    "build": {
-      "dependsOn": ["codegen"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "!src/generated/**",
-        { "mode": "jit", "globs": ["src/generated/**"] }
-      ]
-    }
-  }
-}
-```
+For long-running tasks that need to run together, migrate from `--parallel` to `persistent` and `with` in `turbo.json`.
 
-Use `"mode": "dependencyOutputs"` with `from` to select task dependencies and
-`globs` to choose output files contributing to the downstream hash. An upstream
-edit that leaves selected declarations unchanged can preserve a downstream hit.
-Bare output directories such as `"outputs": ["dist"]` work with downstream globs
-matching files in that directory.
+Source: <https://turborepo.dev/blog/2-9>
 
-Git-tracked outputs are eligible for input hashing; that step is skipped when Git
-is unusable starting in 2.11.12. Symlink hashing follows targets only inside the
-repository. Executable-permission hashing is opt-in through a future flag.
+### Daemon use in runs and Watch Mode
+Version boundary: Removed in 2.9.0
 
-## Affected detection, filtering, and Watch Mode
+`turbo run` and `turbo watch` no longer use the daemon. The `--daemon` and `--no-daemon` flags, the `TURBO_DAEMON` environment variable, and the `daemon` configuration key are deprecated.
 
-`--affected` and `--filter` select their intersection for both `turbo run` and
-`turbo query ls`. Git selectors accept two-dot ranges, as in
-`turbo run build --filter='[main..HEAD]'`:
+Source: <https://turborepo.dev/blog/2-9>
 
-```bash
-turbo run build --affected --filter=web
-turbo query ls --affected --filter=web
-```
+### Deprecated graph export formats
+Version boundary: Deprecated in 2.9.0
 
-| Future flag | Behavior when enabled |
-| --- | --- |
-| `affectedUsingTaskInputs` | `--affected` uses task `inputs`; root `package.json` changes stop being an automatic repository-wide trigger |
-| `watchUsingTaskInputs` | Watch Mode reruns tasks whose inputs match changed files, including `$TURBO_ROOT$/` inputs |
-| `filterUsingTasks` | Git-range filters use task inputs; `...` traverses the task graph; explicit `package#task` includes its package in scope |
-| `pruneIncludesGlobalFiles` | Pruning copies files matching `globalDependencies` |
-| `globalConfiguration` | Repository-wide settings move under top-level `global` |
+For `.png`, `.jpg`, or `.pdf` graph exports, switch to `.svg`, `.html`, `.mermaid`, or `.dot`. SVG rendering is native, as in `turbo run build --graph=tasks.svg`. Use `turbo query` in place of `--graph` with a `.json` filename.
 
-Future flags can be enabled individually and affect the global hash.
-Task-level affected detection also matches JIT inputs, package configuration files,
-and directory inputs. In 2.11.12, global dependency matches take precedence over
-package and lockfile mapping; root `.gitattributes` changes select all tasks.
-In 2.11.13, root JavaScript dependencies are scoped to JavaScript tasks and root tasks.
+Source: <https://turborepo.dev/blog/2-9>
 
-Watch Mode supports single-package repositories and discovers new workspace packages
-during a run. A watcher rescan alone no longer reruns every watched task starting
-in 2.11.12. Pass `--experimental-write-cache` to let Watch Mode write task results
-to the cache (experimental).
-`turbo watch` requires a task name, as in `turbo watch dev --experimental-write-cache`.
+### Deprecated prune scope flag
+Version boundary: Deprecated in 2.9.0
 
-## Task lifecycle and cache controls
+Pass the package as a positional argument, as in `turbo prune web`, to replace `turbo prune --scope=web`.
 
-Use `with` to start a long-running task alongside another task. Set `tasks.dev`
-in `apps/web/turbo.json` to the following to start `api#start` with `web`'s `dev`:
+Source: <https://turborepo.dev/blog/2-9>
 
-```json
-{
-  "with": ["api#start"],
-  "persistent": true,
-  "cache": false
-}
-```
+### Incremental task caching
+Version boundary: Removed in 2.10.12
 
-Tasks launched with `with` stop when their parent exits starting in 2.11.3.
-Turborepo forwards `SIGINT` and `SIGTERM` and waits for task cleanup;
-press Ctrl+C again to force exit.
+Turborepo no longer uses incremental task caching.
 
-Git worktrees of the same repository automatically share the local task cache;
-tasks can reuse entries when their task hashes match.
-Opt into eviction with `cacheMaxAge` and/or `cacheMaxSize` in the root configuration.
-Age removes old artifacts; size removes the oldest artifacts above the cap.
-Eviction starts in the background on `turbo run`.
-`--force` takes precedence over cache settings, including Remote Cache enablement.
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.12>
 
-Link Remote Cache with `turbo link --scope=my-team --yes`. The `longerSignatureKey`
-future flag requires at least 32 bytes in `TURBO_REMOTE_CACHE_SIGNATURE_KEY`.
-Hosted Remote Cache supports OIDC policies. Starting in 2.11.11, reads remain
-available when an upload is forbidden or a token is read-only.
+### Experimental Cargo compile cache
+Version boundary: Removed in 2.11.3
 
-## Queries, diagnostics, and experimental observability
+Turborepo removed the experimental sccache-backed compile cache for Cargo.
 
-`turbo query` is stable: run it alone to open GraphiQL, use
-`turbo query --file=my-query.gql` for a saved query, or print the schema with
-`turbo query --schema`. `turbo query affected --tasks build` selects task names;
-`turbo query affected --packages` returns packages. Affected results include virtual tasks.
-`turbo query ls web` inspects dependencies and tasks; `--output=json` supports scripts.
-Queries expose task plans, resolved `experimentalCI`, task hashes, and log files.
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.3>
 
-`turbo devtools` opens package and task graphs that reload as the repository changes.
-SVG export renders directly; DOT export does not require Graphviz.
-`--profile` and `--anon-profile` accept omitted filenames; `--profile` also writes
-a Markdown summary alongside its trace.
+### Removed setup requirements and policy
+Version boundary: Removed in 2.11.11
 
-Experimental metrics require `futureFlags.experimentalObservability` and root
-`experimentalObservability.otel` configuration; `runAttributes` controls cardinality.
-Experimental `--json` streams newline-delimited structured logs. `--log-file` keeps
-normal terminal output and writes `.turbo/logs/<epoch-millis>.json` by default;
-`--log-file=./build-log.json` selects a path, and both flags can be used together.
-Experimental `turbo trace` has its graph directory subject to `cacheMaxAge` and
-`cacheMaxSize` starting in 2.11.13.
+`turbo setup` drops the `verify-system` policy and the requirement to Git-ignore `.turbo/`.
 
-In the terminal UI, `/` searches tasks, `h` toggles the task list, `j`/`k` select,
-`p` pins, `u`/`d` scroll logs, `c` copies mouse-selected logs, and `m` shows shortcuts.
-Mouse-wheel scrolling works in the task list. Task selection, list visibility,
-and pinning persist across runs. `--no-color` and `NO_COLOR` strip task-output color
-starting in 2.11.12.
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-## Experimental setup and native toolchains
+## Common workflows
 
-`turbo setup` is experimental and behind a future flag. Setup policy belongs in
-root `turbo.json` and accepts CLI overrides. Setup can create or reconcile
-`turbo.lock`, refresh selections, or reinstall tools from the lock.
-Frozen setup in CI uses locked selections; `turbo setup --no-lock` provisions
-clone-local selections that plain `turbo run` can use and hash.
-`turbo setup --check` checks readiness without changing the installation.
-
-Plain setup provisions tools and reports skipped dependency installs. Requested
-dependency setup can install locked JavaScript dependencies, sync from `uv.lock`,
-and prefetch Cargo dependencies or Go modules. Use `turbo setup --verbose` for
-more output; enabled dependency installs run in parallel starting in 2.11.12.
-Plain setup repairs managed installations with a missing executable in 2.11.11.
-
-`turbo run` and `turbo watch` activate provisioned tools; `turbo exec` runs a
-standalone command in that environment. Managed package-manager resolution is
-per task starting in 2.11.12. Unix shell-hook installation is opt-in.
-The shared store's automatic cleanup was removed before release. On macOS, managed
-tools live under `~/.local/share`. Setup rejects Windows ARM64 even when the x64
-CLI runs under emulation.
-
-Native Cargo `run` tasks are uncached; cacheable Cargo tasks require a current
-`Cargo.lock` and have host-platform-scoped cache entries. Native uv task hashing
-uses the relevant dependency closure from the uv lockfile. Native Go workspace support is
-experimental. A task's `command` override preserves metadata and bypasses the
-toolchain's inferred cache inputs and outputs.
-
-For installation, declaration formats, pruning, native-task diagnostics, Python
-virtual environments, documentation access, and local microfrontend routing, load
-the ecosystem reference linked above.
+- Configure [task inheritance](references/configuration-and-inputs.md#configuration-files-and-inheritance), [task inputs](references/configuration-and-inputs.md#task-inputs-and-hashing), and [task environments](references/configuration-and-inputs.md#task-environment).
+- Run [tasks and sidecars](references/execution-and-caching.md#task-execution-and-sidecars) and configure [Watch Mode](references/execution-and-caching.md#watch-mode).
+- Scope runs with [affected detection and filters](references/queries-observability-and-ui.md#affected-detection-and-filters) and inspect [repository queries and listings](references/queries-observability-and-ui.md#repository-queries-and-listings).
+- Configure [local caching](references/execution-and-caching.md#local-caching) and [Remote Cache](references/execution-and-caching.md#remote-cache).
+- Apply [package boundary checks](references/boundaries-and-linting.md#boundary-checks-and-imports) and [environment linting](references/boundaries-and-linting.md#environment-linting).
+- [Prune workspaces](references/ecosystem-and-migrations.md#pruning-workspaces) and provision tools with [managed toolchain setup](references/ecosystem-and-migrations.md#managed-toolchain-setup).

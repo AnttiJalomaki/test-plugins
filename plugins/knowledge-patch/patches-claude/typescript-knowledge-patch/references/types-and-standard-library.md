@@ -1,87 +1,121 @@
 # Types and Standard Libraries
 
-## Inference and assignability
+## Assignability and inference
 
-### Stricter buffer assignability (5.9.0)
+### Stricter buffer assignability
+Version boundary: Changed in 5.9.0
 
-TypeScript 5.9 tightens buffer assignability, so a plain `Uint8Array` with its default `ArrayBufferLike` backing type can fail a DOM `BufferSource` check. Specify `Uint8Array<ArrayBuffer>` for views backed by an `ArrayBuffer`, pass `.buffer` to APIs that take the backing buffer, and update `@types/node` first if errors involve Node.js `Buffer`.
+TypeScript can now reject typed arrays and Node.js `Buffer` values where an `ArrayBuffer` is required. A plain `Uint8Array` defaults to `Uint8Array<ArrayBufferLike>`. When the backing buffer is an `ArrayBuffer`, specify `Uint8Array<ArrayBuffer>` and use `.buffer` when the API expects the backing buffer itself.
 
 ```ts
-declare function useSource(source: BufferSource): void;
-declare function useBuffer(buffer: ArrayBuffer): void;
-
 const bytes: Uint8Array<ArrayBuffer> = new Uint8Array([0, 1, 2]);
-useSource(bytes);
-useBuffer(bytes.buffer);
+const buffer: ArrayBuffer = bytes.buffer;
 ```
 
-### Generic type argument inference changes (5.9)
+If you encounter new errors involving Node.js `Buffer`, check that `@types/node` is up to date.
 
-Fixes for leaked type variables can change inferred types or cause new errors in existing generic calls. Pass the intended type arguments explicitly when inference changes after the upgrade.
+Source: typescript-5.9.md
 
-### Function expressions in generic JSX calls (6.0.0)
+### Generic type argument inference changes
+Version boundary: Changed in 5.9
 
-TypeScript 6.0 can report new type errors in function expressions passed to generic calls, especially callbacks passed to generic JSX components. If checking a JSX callback fails because of inference, supply the component's type argument explicitly.
+A fix for type variables leaking during inference may change inferred types or cause new errors. Adding explicit type arguments to affected generic function calls can often resolve those errors.
 
-### Inference from methods with an unused `this` (6.0)
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-5-9/>
 
-A producer method with explicitly typed parameters that leaves `this` unused can supply the inferred type for a consumer listed earlier in the object literal.
+### Inference from methods that do not use `this`
+Version boundary: Changed in 6.0
+
+An implicit `this` parameter no longer makes a function contextually sensitive by itself when the body never uses it. In this example, the annotated `produce` method can supply the type for `y` even though `consume` appears first.
 
 ```ts
-function connect<T>(callbacks: {
-  consume(value: T): void;
-  produce(input: number): T;
-}): void {
-  callbacks.consume(callbacks.produce(2));
-}
+declare function callIt<T>(obj: {
+    produce: (x: number) => T;
+    consume: (y: T) => void;
+}): void;
 
-connect({
-  consume(value) { value.toFixed(); },
-  produce(input: number) { return input * 2; },
+callIt({
+    consume(y) { return y.toFixed(); },
+    produce(x: number) { return x * 2; },
 });
 ```
 
-### Unicode template-literal inference (7.0-native-port)
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
 
-When inferring across an empty delimiter in a template literal type, the checker advances by one Unicode code point.
+### Function expressions in generic calls
+Version boundary: Changed in 6.0.0
+
+TypeScript checks function expressions in generic calls differently, particularly in generic JSX expressions. Some calls may now need an explicit type argument.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
+
+### Unicode template-literal inference
+Version boundary: Changed in 7.0
+
+Template-literal inference with an empty delimiter consumes a full Unicode code point, keeping the surrogate pair of an emoji together.
 
 ```ts
 type First<S> = S extends `${infer H}${string}` ? H : never;
-type Emoji = First<"😀abc">; // "😀"
+type Result = First<"😀abc">; // "😀"
 ```
 
-## Comparing and checking declarations
+Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
 
-### Stable type ordering for migration checks (6.0)
+## Namespaces and declaration files
 
-Run `tsc --stableTypeOrdering` to use TypeScript 7.0's type ordering when comparing declaration output or diagnostics. If the flag exposes an inference error, try an explicit type argument or an annotation on the value passed to the generic function.
+### Legacy namespace syntax
+Version boundary: Deprecated in 6.0.0
 
-### Mandatory stable type ordering (7.0.0)
+Declaring a namespace with `module Foo { ... }` now produces a deprecation error. Use `namespace` for namespaces. Quoted ambient declarations such as `declare module "some-module" { ... }` remain supported.
 
-TypeScript 7.0 always uses stable type ordering. Remove any `stableTypeOrdering: false` setting when upgrading.
+```ts
+namespace Foo {
+    export const bar = 10;
+}
+```
 
-### Declaration conflicts under `skipLibCheck` (7.0-native-port)
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
 
-The compiler reports declaration conflicts at every contributing declaration. A conflict involving a source file can now report an error there even with `skipLibCheck` enabled.
+### Declaration conflicts under skipLibCheck
+Version boundary: Changed in 7.0
 
-### `skipDefaultLibCheck` and declaration directives (7.0.0)
+Declaration conflicts now report diagnostics at every contributing declaration. A conflict can surface in a non-`.d.ts` file with `--skipLibCheck` even if that option previously hid it.
 
-A `/// <reference no-default-lib="true" />` directive in a declaration file no longer exempts that file from checking under `skipDefaultLibCheck`.
+Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
 
-## Standard-library declarations
+## Standard and DOM library declarations
 
-### ES2025 library declarations (6.0)
+### Default library directives
+Version boundary: Removed in 6.0
 
-Use `es2025` as a `target` or `lib` value to pick up declarations for APIs such as `RegExp.escape`, `Promise.try`, iterator helpers, and the newer `Set` methods.
+The `/// <reference no-default-lib="true" />` directive is no longer supported. Consider `--noLib` or `--libReplacement` if you relied on it.
 
-### Built-in Temporal declarations (6.0)
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
 
-Enable `Temporal` types with `target: esnext` and the default libraries, or include `esnext.temporal` in your `lib` array. With runtime support, use expressions such as `Temporal.Now.instant().add({ hours: 24 })`.
+### ES2025 target and library
+Version boundary: Added in 6.0
 
-### Map and WeakMap upsert declarations (6.0)
+`target` and `lib` now accept `es2025`. The library declares `RegExp.escape` and brings declarations such as `Promise.try`, `Iterator` methods, and `Set` methods over from `esnext`.
 
-The `esnext` library declares `getOrInsert` and `getOrInsertComputed` on both `Map` and `WeakMap`. For example, `cache.getOrInsertComputed(key, compute)` calls `compute(key)` only when the key is absent.
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
 
-### DOM iteration declarations move into `dom` (6.0)
+### Built-in Temporal declarations
+Version boundary: Added in 6.0
 
-The `dom` library now includes the synchronous and asynchronous iterable declarations for DOM APIs. Existing `dom.iterable` and `dom.asynciterable` entries can be dropped because those libraries are empty in 6.0.
+TypeScript now includes `Temporal` declarations when you use `--target esnext` or include `esnext` in `lib`. Add `esnext.temporal` to `lib` to select the narrower set of declarations.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
+
+### Map and WeakMap upsert declarations
+Version boundary: Added in 6.0
+
+The `esnext` library adds `getOrInsert(key, value)` and `getOrInsertComputed(key, callback)` to `Map` and `WeakMap`. The computed variant passes the key to its callback and only calls it when the key is absent.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
+
+### DOM iteration declarations move into `dom`
+Version boundary: Changed in 6.0
+
+The `dom` library now includes the synchronous and asynchronous DOM iteration declarations. Existing `lib` arrays can still list `dom.iterable` and `dom.asynciterable`, which now resolve to empty declaration files.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>

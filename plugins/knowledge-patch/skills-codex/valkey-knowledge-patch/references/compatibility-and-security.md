@@ -1,70 +1,250 @@
 # Compatibility and security fixes
 
-## Release selection
+## Revoked releases and command deprecations
 
 ### Revoked 8.0.8 release
+Version boundary: Changed in 8.0.9
 
-Source: `8.0.3`.
+8.0.8 was revoked because its tag points outside the 8.0 release branch. Users should upgrade directly from 8.0.7 to 8.0.9.
 
-The 8.0.8 tag was revoked because it pointed to a commit outside the 8.0 release branch. Upgrade from 8.0.7 directly to 8.0.9 or later for the intended security fixes.
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
 
 ### Restored command recommendations
+Version boundary: Changed in 9.0.0
 
-Source: `9.0.0`.
+Valkey reversed the deprecation of 25 commands and restored their recommended status.
 
-Version 9.0 restores the usage recommendation for 25 previously deprecated commands as part of its API compatibility policy.
+Source: <https://valkey.io/blog/introducing-valkey-9>
 
-## RESP compatibility
+## Protocol compatibility
 
-Sources: `8.1.0`, `9.0.0`.
+### RESP request terminators
+Version boundary: Changed in 8.1.8
 
-Version 8.1.8 strictly validates CRLF delimiters in RESP requests; clients generating
-RESP frames must terminate fields with `\r\n`. Version 9.0.5 rejects malformed RESP
-requests with invalid CRLF terminators.
+The RESP request parser checks for exact CRLF terminators.
 
-For commands without subcommands, the RESP3 `COMMAND INFO` subcommands field is an
-empty Array starting with 8.1.9 and in 9.0.5. Older 8.1 releases returned an empty Set.
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
 
-## Security fix versions by release line
+### COMMAND INFO in RESP3
+Version boundary: Changed in 8.1.9
 
-Sources: `7.2.9`, `8.0.3`, `8.1.0`, `9.0.0`, `9.1.0`.
+In RESP3, `COMMAND INFO` returns an empty array in the subcommands field for commands with no subcommands. Earlier versions returned an empty set there.
 
-For all fixes specified for a line in the following table, use 7.2.14 or later,
-8.0.10 or later, 8.1.9 or later, 9.0.5 or later, or 9.1.1 or later on that line.
-The table gives the first fix versions listed in these sources. A dash means no
-fix version is specified here.
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
 
-| Security issue | 7.2 line | 8.0 line | 8.1 line | 9.0 line | 9.1 line |
-| --- | --- | --- | --- | --- | --- |
-| CVE-2025-21605 | 7.2.9 | 8.0.3 | 8.1.1 | — | — |
-| CVE-2025-27151 in `valkey-check-aof` | 7.2.10 | 8.0.5 | 8.1.2 | — | — |
-| CVE-2025-32023, CVE-2025-48367 | 7.2.10 | 8.0.4 | 8.1.3 | — | — |
-| CVE-2025-49844, CVE-2025-46817, CVE-2025-46818, CVE-2025-46819 | 7.2.11 | 8.0.6 | 8.1.4 | — | — |
-| CVE-2026-21863, CVE-2025-67733 | 7.2.12 | 8.0.7 | 8.1.6 | 9.0.3 | — |
-| CVE-2026-27623 | — | — | — | 9.0.3 | — |
-| CVE-2026-23479, CVE-2026-25243, CVE-2026-23631 | 7.2.13 | 8.0.9 | 8.1.7 | 9.0.4 | 9.1.0 |
-| CVE-2026-56684, CVE-2026-63639 | 7.2.14 | 8.0.10 | 8.1.9 | 9.0.5 | 9.1.1 |
+## 7.2 security fixes
 
-Versions 7.2.9 and 8.1.1 limit unauthenticated clients' output buffers for
-CVE-2025-21605.
+### Security fix in 7.2.9
+Version boundary: Changed in 7.2.9
 
-## Security fixes with deployment conditions
+This release fixes CVE-2025-21605 in the 7.2 line. The release notes recommend applying the update as soon as possible.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+
+### Security fixes in 7.2.10
+Version boundary: Changed in 7.2.10
+
+This release fixes CVE-2025-27151, CVE-2025-32023, and CVE-2025-48367 in the 7.2 line. The release notes recommend applying the update as soon as possible if you use `valkey-check-aof`.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+
+### Security fixes in 7.2.11
+Version boundary: Changed in 7.2.11
+
+This release fixes CVE-2025-49844, CVE-2025-46817, CVE-2025-46818, and CVE-2025-46819 in the 7.2 line.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+
+### Security fixes in 7.2.12
+Version boundary: Changed in 7.2.12
+
+This release fixes CVE-2026-21863 and CVE-2025-67733 in the 7.2 line.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+
+### Security fixes in 7.2.13
+Version boundary: Changed in 7.2.13
+
+This release fixes CVE-2026-23479, CVE-2026-25243, and CVE-2026-23631 in the 7.2 line.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+
+### Security fixes in 7.2.14
+Version boundary: Changed in 7.2.14
+
+This release fixes CVE-2026-56684 and CVE-2026-63639 in the 7.2 line. The release notes also list a `RESTORE` fix under CVE-2026-25243.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+
+## 8.0 security fixes
+
+### Security fix in 8.0.3
+Version boundary: Changed in 8.0.3
+
+This release fixes CVE-2025-21605 in the 8.0 line. The release notes recommend applying the update as soon as possible.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+### Security fixes in 8.0.4
+Version boundary: Changed in 8.0.4
+
+This release fixes CVE-2025-32023 and CVE-2025-48367 in the 8.0 line.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+### Security fix in 8.0.5
+Version boundary: Changed in 8.0.5
+
+This release fixes CVE-2025-27151 in `valkey-check-aof`.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+### Security fixes in 8.0.6
+Version boundary: Changed in 8.0.6
+
+This release fixes CVE-2025-49844, CVE-2025-46817, CVE-2025-46818, and CVE-2025-46819 in the 8.0 line.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+### Security fixes in 8.0.7
+Version boundary: Changed in 8.0.7
+
+This release fixes CVE-2026-21863 and CVE-2025-67733 in the 8.0 line.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+### Security fixes in 8.0.9
+Version boundary: Changed in 8.0.9
+
+This release fixes CVE-2026-23479, CVE-2026-25243, and CVE-2026-23631 in the 8.0 line.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+### Security fixes in 8.0.10
+Version boundary: Changed in 8.0.10
+
+This release fixes CVE-2026-56684 and CVE-2026-63639 in the 8.0 line.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+## 8.1 security fixes
+
+### Security fixes in 8.1.1
+Version boundary: Changed in 8.1.1
+
+This update fixes CVE-2025-21605. The release limits output buffers for unauthenticated clients.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Security fixes in 8.1.2
+Version boundary: Changed in 8.1.2
+
+This update fixes CVE-2025-27151. The release notes recommend applying this fix as soon as possible if you use `valkey-check-aof`.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Security fixes in 8.1.3
+Version boundary: Changed in 8.1.3
+
+This update fixes CVE-2025-32023 and CVE-2025-48367.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Security fixes in 8.1.4
+Version boundary: Changed in 8.1.4
+
+This update fixes CVE-2025-49844, CVE-2025-46817, CVE-2025-46818, and CVE-2025-46819.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Security fixes in 8.1.6
+Version boundary: Changed in 8.1.6
+
+This update fixes CVE-2026-21863 and CVE-2025-67733.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Security fixes in 8.1.7
+Version boundary: Changed in 8.1.7
+
+This update fixes CVE-2026-23479, CVE-2026-25243, and CVE-2026-23631.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Security fixes in 8.1.9
+Version boundary: Changed in 8.1.9
+
+This update fixes CVE-2026-56684 and CVE-2026-63639.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+## 9.0 security fixes
+
+### Security fixes in 9.0.3
+Version boundary: Changed in 9.0.3
+
+This release fixes CVE-2025-67733, CVE-2026-21863, and CVE-2026-27623 in the 9.0 line. The release notes recommend applying the update as soon as possible.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Security fixes in 9.0.4
+Version boundary: Changed in 9.0.4
+
+This release fixes CVE-2026-23479, CVE-2026-25243, and CVE-2026-23631 in the 9.0 line. The release notes recommend applying the update as soon as possible.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Security fixes in 9.0.5
+Version boundary: Changed in 9.0.5
+
+This release fixes CVE-2026-56684 and CVE-2026-63639 in the 9.0 line. The release notes recommend applying the update as soon as possible.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+## 9.1 security fixes
+
+### Security fixes in 9.1.0
+Version boundary: Changed in 9.1.0
+
+The first stable 9.1 release includes fixes for CVE-2026-23479, CVE-2026-25243, and CVE-2026-23631.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
+
+### Security fixes in 9.1.1
+Version boundary: Changed in 9.1.1
+
+This release fixes CVE-2026-56684 and CVE-2026-63639 in the 9.1 line. The release notes recommend applying the update as soon as possible.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
+
+## Security updates across release lines
 
 ### Security updates for 9.0 and 9.1
+Version boundary: Changed in 9.0.6 and 9.1.2
 
-Source: `2026-09-valkey-io-valkey-release-notes`.
+The release notes recommend applying these updates as soon as possible. Both fix GHSA-jcj7-v34w-v9vv, which only affects servers built with `USE_RDMA` and configured with an RDMA listener, and 9.1.2 also fixes GHSA-fq2f-crmw-q97r in Lua debugging.
 
-Upgrade to 9.0.6 or 9.1.2 on the corresponding release line for GHSA-jcj7-v34w-v9vv, which affects servers built with `USE_RDMA` and configured with an RDMA listener. Version 9.1.2 also fixes GHSA-fq2f-crmw-q97r in Lua scripting.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
 ### Security updates for all five release lines
+Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-Source: `2026-10-valkey-io-valkey-release-notes`.
+These releases fix GHSA-f4q9-j22m-xqq9 in cluster Pub/Sub. The release notes recommend applying the updates as soon as possible.
 
-Upgrade to 7.2.15, 8.0.12, 8.1.11, 9.0.7, or 9.1.3 on the corresponding release line for the cluster Pub/Sub fix in GHSA-f4q9-j22m-xqq9.
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
 ### Client eviction security update
+Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+The maintenance releases fix CVE-2026-130822 in client eviction with `maxmemory-clients` enabled and recommend applying the updates as soon as possible. The first stable 9.2 release also includes the fix.
 
-CVE-2026-130822 affects client eviction with `maxmemory-clients` enabled. The fix is in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0.
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
+## 7.2 maintenance fixes
+
+### September fixes available on the 7.2 line
+Version boundary: Changed in 7.2.15
+
+The 7.2 line gains the earlier fixes for incomplete AOF transactions, AOF replay with a disabled default user, listpack and stream payload validation, module timers that stop themselves, cluster module message type `255`, and `GEORADIUS` destination ACL checks. In 7.2, `sanitize-dump-payload` and its ACL flags become no-ops with this release.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>

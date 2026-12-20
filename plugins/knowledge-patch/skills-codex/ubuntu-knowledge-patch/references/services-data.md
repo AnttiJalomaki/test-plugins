@@ -1,153 +1,239 @@
 # Services, Data Stores, and Administration
 
-## Apache proxy, TLS, systemd, and HTTP/2 configuration
+## Databases and data migration
 
-### Apache proxy configuration (Ubuntu 24.10)
+### Redis-to-Valkey migration guard
+Version boundary: Added in Ubuntu 24.10
 
-Apache 2.4.62 accepts an optional third argument to `ProxyRemote` for Basic authentication to the upstream proxy. `ProxyPassMatch` ignores `enablereuse=on` and logs a warning if a backreference expands into the target hostname or port.
+Installing `valkey-redis-compat` attempts to migrate Redis configuration and data and creates `/etc/valkey/REDIS_MIGRATION`, which prevents automatic service startup. Verify the migration before removing the file so the Valkey services can be started.
 
-### Apache TLS module (Ubuntu 25.04)
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-The bundled experimental `mod_tls` was removed and is available as a standalone module. Review deployments that load it as part of the stock Apache installation.
+### MySQL 8.4 server and backup packages
+Version boundary: Changed in Ubuntu 25.04
 
-### Apache systemd socket activation (Ubuntu 25.10)
+MySQL moves to the 8.4 LTS series and removes 32-bit server support, while Ubuntu continues to ship the 8.4 client and client library. Percona XtraBackup moves to the matching 8.4 series and supports the `keyring_vault` component.
 
-Apache 2.4.64 supports systemd socket activation through `mod_systemd`.
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### Apache HTTP/2 response header limit (Ubuntu 25.10)
+### PostgreSQL 17 maintenance after upgrade
+Version boundary: Changed in Ubuntu 25.10 with PostgreSQL 17.6
 
-`mod_http2` adds `H2MaxHeaderBlockLen` to cap HTTP/2 response header block size. For example, set `H2MaxHeaderBlockLen 65536` in the Apache configuration.
+Upgrading from PostgreSQL 17.x does not require a dump and restore, but self-referential foreign keys on partitioned tables may need to be recreated for correct enforcement. Reindexing BRIN indexes using `numeric_minmax_multi_ops` after the update is advisable.
 
-## HAProxy configuration and policy changes
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### HAProxy 3.0 compatibility (Ubuntu 25.04)
+### Valkey migration from Redis
+Version boundary: Removed in Ubuntu 25.10
 
-Rename `tune.ssl.ocsp-update` to `tune.ocsp-update` and remove `enabled` from dynamic server configuration. HAProxy also detects accidental multiple commands sent to the Runtime API and parses nonstandard URIs more strictly.
+Ubuntu removes `valkey-redis-compat` because Valkey is no longer a drop-in replacement for Redis 8.0. If you plan to switch from Redis to Valkey, make the switch before upgrading Ubuntu.
 
-### HAProxy default policies
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-HAProxy 3.4 defaults to `balance random` and `cpu-policy performance`, and HTTP backends enable `option abortonclose` by default. Set `balance roundrobin` where a backend needs the previous balancing policy.
+### MySQL upgrade and native-password accounts
+Version boundary: Changed in Ubuntu 26.10
 
-### HAProxy configuration compatibility
-
-Remove `program` sections and resolve duplicate `frontend`, `backend`, `listen`, `defaults`, and `log-forward` names, duplicate server names within a backend, and multiple `-m` match types in an ACL. Update `http-send-name-header` directives that target `connection`, `content-length`, `host`, or `transfer-encoding`, and plan to replace the deprecated `master-worker`, `dispatch`, and `option transparent` directives. [HAProxy 3.3 changes](https://www.haproxy.com/blog/announcing-haproxy-3-3) · [HAProxy 3.4 changes](https://www.haproxy.com/blog/announcing-haproxy-3-4)
-
-## MySQL packages and authentication migration
-
-### MySQL 8.4 server and backup packages (Ubuntu 25.04)
-
-The MySQL 8.4 server drops 32-bit builds while the client and client library remain available. MySQL Shell and Percona XtraBackup move to their 8.4 lines, and XtraBackup adds support for `keyring_vault`.
-
-### MySQL native-password migration
-
-The Ubuntu upgrader blocks migration to MySQL 9.7 LTS while accounts or server configuration use `mysql_native_password`. Before upgrading, convert affected accounts and remove any `mysql_native_password=ON` setting under `[mysqld]` in `/etc/mysql/mysql.conf.d/mysqld.cnf`.
+Ubuntu moves from MySQL 8.4 LTS to 9.7 LTS. Before upgrading, remove any `mysql_native_password=ON` setting and migrate accounts that still use the removed plugin. The release upgrader blocks the upgrade if it finds either the setting or affected accounts.
 
 ```sql
-ALTER USER 'user'@'host' IDENTIFIED WITH caching_sha2_password BY 'password';
+ALTER USER 'user'@'host' IDENTIFIED WITH caching_sha2_password BY 'replace-with-a-strong-password';
 ```
 
-## PostgreSQL maintenance and SASL support
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### PostgreSQL 17 maintenance after update (Ubuntu 25.10)
+### PostgreSQL support in i386 Cyrus SASL
+Version boundary: Removed in Ubuntu 26.04 LTS
 
-After updating to 17.6, check whether self-referential foreign-key constraints on partitioned tables need to be recreated for correct enforcement, and reindex BRIN indexes that use `numeric_minmax_multi_ops`. Existing 17.x installations can upgrade without a dump and restore.
+`libsasl2-modules-sql` no longer supports PostgreSQL on i386. The package still supports PostgreSQL on the other supported architectures.
 
-### PostgreSQL SASL backend on i386
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-Starting with Ubuntu 26.04 LTS, the i386 build of `libsasl2-modules-sql` lacks PostgreSQL support. [Package issue](https://bugs.launchpad.net/ubuntu/+source/cyrus-sasl2/+bug/2142320)
+## Web servers, proxies, and PHP
 
-## Redis and Valkey migration
+### Apache experimental TLS module
+Version boundary: Removed in Ubuntu 25.04
 
-### Redis-to-Valkey migration guard (Ubuntu 24.10)
+Apache no longer bundles the experimental Rustls-based `mod_tls`. The module is available as a standalone project.
 
-`valkey-redis-compat` attempts to migrate Redis configuration and data and creates `/etc/valkey/REDIS_MIGRATION`, which blocks Valkey from starting automatically. Verify the migrated configuration and data, then remove the marker and start Valkey.
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### Valkey Redis migration package (Ubuntu 25.10)
+### HAProxy configuration compatibility
+Version boundary: Changed in Ubuntu 25.04 with HAProxy 3.0.7
 
-The `valkey-redis-compat` package was removed following the move to Redis 8.0. Complete migrations that depend on the compatibility package before upgrading to 25.10.
+Rename `tune.ssl.ocsp-update` to `tune.ocsp-update`. HAProxy rejects `enabled` for dynamic servers, parses nonstandard URIs more strictly, and detects accidental multiple commands sent to the Runtime API.
 
-## RabbitMQ upgrade compatibility
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### RabbitMQ 4.3 upgrade compatibility
+### Squid time-quota helper
+Version boundary: Removed in Squid 6.13 in Ubuntu 25.04
 
-Migrate Mnesia deployments and classic queues using v1 storage before upgrading to RabbitMQ 4.3.2. Review configurations using removed partition-handling strategies and deployments that pin Erlang, since this release uses Erlang 29.
+The `ext_time_quota_acl` helper no longer accepts `-l`.
 
-## Dovecot configuration and authentication
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### Dovecot 2.4 migration (Ubuntu 25.10)
+### Apache socket activation and header limits
+Version boundary: Added in Ubuntu 25.10 with Apache 2.4.64
 
-Convert and review existing 2.3 configuration before upgrading because 2.4 changes configuration syntax and renames settings. Native packages for `i386` and `armhf` are no longer available. [Configuration migration guide](https://doc.dovecot.org/main/installation/upgrade/2.3-to-2.4.html)
+`mod_systemd` supports systemd socket activation. `mod_http2` 2.0.32 adds `H2MaxHeaderBlockLen` to limit the size of HTTP/2 response headers.
 
-### Dovecot LOGIN authentication
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-Dovecot 2.4.4 drops `login` from the default `auth_mechanisms`, so add it to that setting on servers with clients that require LOGIN.
+### Nginx TLS file caching
+Version boundary: Changed in Ubuntu 25.10 with Nginx 1.28
 
-## Postfix maps and DMARC reporting
+Nginx caches TLS certificates, private keys, and certificate revocation lists at startup or during reconfiguration.
 
-### Postfix map migration and JSON output
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-Migrate Berkeley DB `hash:` and `btree:` maps to other supported formats because Postfix now warns on use of these map types. Postfix 3.11 adds JSON output to `postconf`, `postalias`, `postmap`, and `postmulti`. [Map migration guide](https://www.postfix.org/NON_BERKELEYDB_README.html) · [Postfix 3.11 announcement](https://www.postfix.org/announcements/postfix-3.11.0.html)
+### HAProxy defaults
+Version boundary: Changed in Ubuntu 26.10 with HAProxy 3.4.2
 
-### DMARC report storage and ingestion
+The default load-balancing algorithm changes from `roundrobin` to `random` using two choices. `cpu-policy` defaults to `performance`, the thread count is no longer capped at 64, and `mode http` backends enable `option abortonclose` by default.
 
-Use `dmarc_sqlite_to_mysql` to migrate a DMARC report store from SQLite to MySQL. The updated `dmarc_receive` accepts gzip, ZIP, and XML reports.
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## Samba packaging, domain controllers, and authentication
+### HAProxy configuration compatibility
+Version boundary: Changed in Ubuntu 26.10 with HAProxy 3.4.2
 
-### Samba VFS packages (Ubuntu 24.10)
+The `program` section is removed. `master-worker`, `dispatch`, and `option transparent` are deprecated. Duplicate `frontend`, `backend`, `listen`, `defaults`, and `log-forward` names, or duplicate server names within a backend, now cause errors. `http-send-name-header` can no longer target `connection`, `content-length`, `host`, or `transfer-encoding`, and an ACL cannot specify multiple `-m` match types.
 
-Most modules from `samba-vfs-modules` now ship in `samba`. Install `samba-vfs-ceph` or `samba-vfs-glusterfs` for those backends. Both `samba-vfs-modules` and `samba-vfs-modules-extra` are transitional packages.
-
-### Samba AD/DC upgrade and i386 tools (Ubuntu 25.04)
-
-Install `samba-ad-dc` before upgrading an existing Active Directory domain controller to 25.04 so the upgrade retains the required components. On i386, `python3-samba` is no longer built and `samba-tool` is unavailable.
-
-### Samba 4.22 configuration removals (Ubuntu 25.10)
-
-Remove `nmbd proxy logon`, `cldap port`, and `fruit:posix_rename` from Samba configurations when upgrading to 4.22.
-
-### Samba domain encryption and certificate logon
-
-Samba 4.24 defaults to AES domain encryption types. It supports Kerberos PKINIT KeyTrust logon and the Windows Strong and Flexible certificate key mappings. [Samba 4.24 release notes](https://www.samba.org/samba/history/samba-4.24.0.html)
-
-## Squid protocol and helper compatibility
-
-### Squid time-quota helper (Ubuntu 25.04)
-
-Remove `-l` from invocations of the `ext_time_quota_acl` helper when migrating to Squid 6.13.
-
-### Squid compatibility with HTTP and FTP peers
-
-Squid 7.7 rejects HTTP/1.1 messages with `Transfer-Encoding: identity`. Its FTP control responses now honor `reply_header_max_size`.
-
-## PHP-FPM service packaging
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
 ### PHP-FPM systemd packaging
+Version boundary: Changed in Ubuntu 26.10 with PHP 8.5.9
 
-The packaged unit drops `PrivateTmp=true`, and PHP-FPM no longer creates the obsolete PID file. Update local automation that expects this PID file when reopening logs.
+The `php-fpm` systemd unit drops `PrivateTmp=true` as part of aligning with upstream hardening. The obsolete PID file is no longer created, and `php-fpm-reopenlogs` no longer requires it.
 
-## Bacula backup upgrades
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### Bacula 15 upgrade order (Ubuntu 25.10)
+### Squid request and response validation
+Version boundary: Changed in Ubuntu 26.10 with Squid 7.7
 
-Upgrade the director and storage daemons together and migrate the catalog schema. `dbconfig-common` performs the schema migration when installed. Older file daemons and `BB02` storage volumes remain usable after the switch to `BB03`.
+Squid rejects HTTP/1.1 messages with `Transfer-Encoding: identity`. It also applies `reply_header_max_size` to FTP control replies and rejects FTP commands containing CR or LF.
 
-## High-availability cluster packages and migration
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### Fence-agent package selection (Ubuntu 24.10)
+## Mail and messaging
 
-Replace the transitional `fence-agents` package with `fence-agents-base` for agents in `main`, `fence-agents-extra` for agents in `universe`, or both if the cluster uses agents from both sets.
+### Dovecot 2.4 migration
+Version boundary: Changed in Ubuntu 25.10 with Dovecot 2.4
 
-### Migrate high-availability clusters from `crmsh` to `pcs`
+Upgrades from 2.3.x require converting the configuration to the new syntax and reviewing renamed settings so site customizations carry over. Native installation on i386 and armhf is unavailable because upstream dropped 32-bit builds.
 
-Use the Ubuntu Server migration reference when switching an existing high-availability cluster from `crmsh` to `pcs`. [Migration reference](https://documentation.ubuntu.com/server/reference/high-availability/migrate-from-crmsh-to-pcs/#migrate-from-crmsh-to-pcs)
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-## sos diagnostics and temporary storage
+### Postfix Berkeley DB maps
+Version boundary: Deprecated in Ubuntu 26.10 with Postfix 3.11.7
 
-### sos diagnostic commands (Ubuntu 25.04)
+`hash:` and `btree:` maps still work and emit deprecation warnings. These maps should be migrated to other formats.
 
-The `sosreport` package is now transitional and provides compatibility commands temporarily. Use the `sos` package with `sos report` or `sos collect`, and use `sos upload` to transfer a collected report separately.
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### sos temporary storage (Ubuntu 25.10)
+### Postfix JSON output
+Version boundary: Added in Ubuntu 26.10 with Postfix 3.11.7
 
-`sos` 4.10 uses `/var/tmp` for temporary storage. Update automation that expects this data in `/tmp`.
+`postconf`, `postalias`, `postmap`, and `postmulti` can produce JSON output.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+### DMARC report migration and input formats
+Version boundary: Added in Ubuntu 26.10 with libmail-dmarc-perl 1.20260306
+
+Use `dmarc_sqlite_to_mysql` to migrate a SQLite report store to MySQL. `dmarc_receive` accepts gzip, ZIP, and XML report files.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+### RabbitMQ storage and partition settings
+Version boundary: Removed in Ubuntu 26.10 with RabbitMQ 4.3.2
+
+RabbitMQ removes Mnesia, partition handling strategies, and Classic Queues v1 (CQv1) storage.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+### Dovecot authentication and protocol options
+Version boundary: Changed in Ubuntu 26.10 with Dovecot 2.4.4
+
+`login` is no longer in the default `auth_mechanisms`, and token authentication has a default `auth-token` Unix socket. The experimental mail UTF-8 feature requires building with `--enable-experimental-mail-utf8` and setting `mail_utf8_extensions=yes`. The experimental IMAP4rev2 feature requires `--enable-experimental-imap4rev2` and `imap4rev2_enabled=yes`.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Samba
+
+### Samba VFS package layout
+Version boundary: Changed in Ubuntu 24.10
+
+The `samba` package absorbs the standard VFS modules, while Ceph and GlusterFS move to `samba-vfs-ceph` and `samba-vfs-glusterfs`. The old `samba-vfs-modules` and `samba-vfs-modules-extra` packages are transitional and can be removed after the release upgrade.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Samba AD/DC upgrade prerequisite
+Version boundary: Changed in Ubuntu 25.04
+
+If a Samba Active Directory domain controller was deployed without `samba-ad-dc`, you should install it before upgrading. Upgrading without the package leaves required components missing and breaks domain controller functionality.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Samba administration on i386
+Version boundary: Removed in Ubuntu 25.04
+
+Ubuntu no longer builds `python3-samba` for i386 because Samba 4.21 adds a dependency on `python3-cryptography`, which is unavailable for that architecture. This removes `samba-tool` on i386.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Samba configuration removals
+Version boundary: Removed in Ubuntu 25.10 with Samba 4.22
+
+Samba removes the `nmbd proxy logon`, `cldap port`, and `fruit:posix_rename` settings.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Samba domain encryption and certificate logon
+Version boundary: Changed in Ubuntu 26.10 with Samba 4.24.7
+
+Domain encryption types default to AES. Samba supports Kerberos PKINIT KeyTrust logon and the Windows Strong and Flexible certificate key mappings described in KB5014754.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Backup, diagnostics, and administration
+
+### Fence agent package selection
+Version boundary: Removed in Ubuntu 24.10
+
+The transitional `fence-agents` package is removed. Install `fence-agents-base` for agents in Main or `fence-agents-extra` for agents in Universe, or both if needed.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Legacy login accounting
+Version boundary: Removed in Ubuntu 25.04
+
+Ubuntu builds systemd without utmp support, so its default tmpfiles configuration no longer creates `/run/utmp`. The release notes flag that `who` needs a coreutils rebuild to work correctly. FreeRADIUS drops `radlast` because it calls the now-unavailable `last` command.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### ClamAV archive support
+Version boundary: Added in ClamAV 1.4.0, shipped in Ubuntu 25.04
+
+ClamAV can extract ALZ and LHA/LZH archives, identified as `CL_TYPE_ALZ` and `CL_TYPE_LHA_LZH`. Dynamic Configuration via ClamAV `.cfg` signatures can enable or disable each archive format.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### sos package and commands
+Version boundary: Changed in Ubuntu 25.04 with sos 4.9.0
+
+The package is now `sos`, and the transitional `sosreport` package temporarily carries the old `sosreport` and `sos-collector` commands. The new `sos upload` subcommand can upload a collected report or file to a vendor.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Bacula 15 upgrade requirements
+Version boundary: Changed in Ubuntu 25.10 with Bacula 15.0.3
+
+You must upgrade the director and storage daemons together, while older file daemons and `BB02` volumes remain compatible. The catalog schema requires migration, which runs automatically when `dbconfig-common` is installed.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### sos temporary storage
+Version boundary: Changed in Ubuntu 25.10 with sos 4.10.0
+
+`sos` now uses `/var/tmp` as its temporary directory.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>

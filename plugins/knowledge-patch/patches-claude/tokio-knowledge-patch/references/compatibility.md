@@ -1,96 +1,95 @@
 # Compatibility and upgrade floors
 
-## Toolchain and dependency requirements
+## Rust versions and dependencies
 
-### Tokio compiler and platform dependency floors
+See also [Yanked release](../SKILL.md#yanked-release).
 
-*Tokio; batch `2026-10-tokio-rs-tokio-release-notes`.*
+### Minimum Rust version and dependency upgrades
+Version boundary: Changed in 1.39.0
 
-Tokio 1.54 raises its minimum supported Rust version to 1.85. Upgrade the toolchain before moving to the 1.54 line.
+Tokio requires Rust 1.70 and upgrades its dependencies to `mio` 1 and `windows-sys` 0.52.
 
-*Tokio; batch `1.39.0`.*
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
 
-Tokio 1.39 requires Rust 1.70 or later. It also moves to Mio 1 and `windows-sys` 0.52.
+### Windows and socket dependencies
+Version boundary: Changed in 1.47.0
 
-*Tokio; batch `1.48.0`.*
+Tokio upgrades `windows-sys` from 0.52 to 0.59 and `socket2` to 0.6.
 
-Tokio 1.48 requires Rust 1.71 or later. Its Windows dependency moves to `windows-sys` 0.61.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.47.0>
 
-### tokio-util compiler and Tokio dependency floors
+### Minimum Rust version
+Version boundary: Changed in 1.48.0
 
-The minimum Rust version rose to 1.56 in `tokio-util` 0.7.8, 1.63 in 0.7.11, 1.70 in 0.7.12, and 1.71 in 0.7.17. Version 0.7.18 requires Tokio 1.44.0 or later.
+Tokio requires Rust 1.71 or later.
 
-*tokio-util; batch `2026-10-tokio-release-notes`.*
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-`tokio-util` 0.7.20 requires Rust 1.85 or later.
+### Windows bindings dependency
+Version boundary: Changed in 1.48.0
 
-### Minimum Rust versions
+Tokio now depends on `windows-sys` 0.61.
 
-`tokio-stream` 0.1.13 requires Rust 1.56, 0.1.15 requires Rust 1.63, and 0.1.16 requires Rust 1.70.
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-## Cargo features
+### Minimum Rust version for Windows signals
+Version boundary: Changed in 1.53.1
 
-### Cargo features when migrating from 0.2
+Tokio restores compatibility with its minimum supported Rust version on Windows by removing the signal handler's use of `OnceLock::wait`.
 
-Tokio 0.3 consolidates `rt-core` and `rt-util` into `rt`, renames `rt-threaded` to `rt-multi-thread`, and consolidates `tcp`, `udp`, `uds`, and `dns` into `net`. Use those feature names when moving a 0.2 manifest to 1.x.
+Source: <https://github.com/tokio-rs/tokio/releases>
 
-### Cargo features for unstable subsystems
+### Minimum supported Rust version
+Version boundary: Changed in 1.54.0
 
-*Tokio; batch `1.48.0`.*
+Tokio now requires Rust 1.85 or newer.
 
-Select the unstable task dump and io_uring support with the `taskdump` and `io-uring` Cargo features. Continue building with `RUSTFLAGS="--cfg tokio_unstable"`.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
+
+## Cargo features and build configuration
+
+### Selecting Mio's poll backend
+Version boundary: Added in 1.30.0
+
+Tokio honors Mio's `mio_unsupported_force_poll_poll` cfg for selecting the `poll` backend.
+
+```sh
+RUSTFLAGS='--cfg mio_unsupported_force_poll_poll' cargo build
+```
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Cargo features for unstable task dumps and io_uring
+Version boundary: Changed in 1.48.0
+
+Tokio moves the opt-ins for unstable task dumps and io_uring from subsystem-specific `--cfg` flags to Cargo features. To opt in to task dumps, add `taskdump` to the Tokio dependency’s feature list.
 
 ```toml
 [dependencies]
-tokio = { version = "1.48", features = ["rt", "taskdump", "io-uring"] }
+tokio = { version = "1.48", features = ["rt", "taskdump"] }
 ```
 
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
+
 ### All-features builds
+Version boundary: Changed in 1.54.0
 
-*Tokio; batch `2026-10-tokio-rs-tokio-release-notes`.*
+Tokio can build with `--all-features` without setting the `tokio_unstable` cfg.
 
-Tokio 1.54 can build with `--all-features` while `tokio_unstable` is unset.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-## Upgrade fixes
+## Target support
 
-### Upgrading within the 1.39 line
+### Multithreaded runtime on WASI Preview 1
+Version boundary: Added in 1.38.0
 
-*Tokio; batch `1.39.0`.*
+Tokio supports the `rt-multi-thread` feature on the WASI Preview 1 target with threads.
 
-Tokio 1.39.0 was yanked, and 1.39.1 reverted its buggy timer-wheel change. Use 1.39.3 to also pick up the fix for `select!` expressions that rely on temporary lifetime extension in 1.39.2 and the restoration of Unix abstract-namespace socket support in 1.39.3.
-
-### WebAssembly regression fixed in 1.45.1
-
-*Tokio; batch `1.45.0`.*
-
-Use 1.45.1 or later on `wasm32-unknown-unknown`. The patch disables time-based metrics on that target to prevent the `Instant::now()` panics introduced in 1.45.0.
-
-### Blocking-pool hang fixed in 1.52.1
-
-*Tokio; batch `1.52.0`.*
-
-Tokio 1.52.0 can hang in `spawn_blocking` because of its sharded blocking queue. Use 1.52.1 or later on the 1.52 line for the fix.
-
-### Windows minimum Rust version restored in 1.53.1
-
-*Tokio; batch `1.53.0`.*
-
-Use 1.53.1 when building Windows signal support with Tokio’s minimum supported Rust version. The 1.53.0 Windows signal handler used `OnceLock::wait`, which requires a newer compiler.
-
-## WebAssembly targets and features
-
-### WebAssembly runtime features
-
-Tokio 1.21 stabilizes `sync`, `macros`, `io-util`, `rt`, and `time` on WebAssembly. Tokio 1.38 adds `rt-multi-thread` support for the threaded WASI Preview 1 target then named `wasm32-wasi-preview1-threads`.
-
-### Filesystem support on WASI
-
-*Tokio; batch `1.41.0`.*
-
-The filesystem target gate now includes WASI. In a WASI build with `--cfg tokio_unstable`, enable Tokio's `fs` feature to compile `tokio::fs`.
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Emscripten support
+Version boundary: Added in 1.54.0
 
-*Tokio; batch `2026-10-tokio-rs-tokio-release-notes`.*
+Tokio supports the `wasm32-unknown-emscripten` target, including JavaScript Promise Integration (JSPI) on that target.
 
-Tokio 1.54 supports the `wasm32-unknown-emscripten` target, including JavaScript Promise Integration (JSPI).
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>

@@ -1,232 +1,284 @@
 # Operations, observability, and tools
 
-## Logs and redaction
+## Server logs and redaction
 
-### Structured logs and timestamp formats
+### Log formats and timestamps
+Version boundary: Added in 8.1.0
 
-Source: `8.1.0`.
-
-Set `log-format` to `logfmt` for structured logging. Independently, set `log-timestamp-format` to `iso8601` for timestamps with milliseconds and a time-zone offset, or `milliseconds` for milliseconds since the Unix epoch. Both settings default to `legacy`.
+Set `log-format` to `legacy` (default) or `logfmt`. Set `log-timestamp-format` independently to `legacy` (default), `iso8601` (with a time-zone offset), or `milliseconds` (since the epoch).
 
 ```conf
 log-format logfmt
 log-timestamp-format iso8601
 ```
 
+Source: <https://valkey.io/blog/valkey-8-1-0-ga>
+
 ### JSON server logs
+Version boundary: Added in 9.1.0
 
-Source: `9.1.0`.
-
-Set `log-format json` in `valkey.conf` to emit one JSON object per log line with `pid`, `role`, `timestamp`, `level`, and `message` fields.
+Set `log-format json` to emit one JSON object per log line with `pid`, `role`, `timestamp`, `level`, and `message`.
 
 ```conf
 log-format json
 ```
 
-### COMMANDLOG for large requests and replies
-
-Source: `8.1.0`.
-
-`COMMANDLOG` records commands with large requests or replies, making network volume visible alongside slow command execution.
-
-### Command log limits and transaction entries in 9.2
-
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-`commandlog-request-larger-than` and `commandlog-reply-larger-than` accept memory units, such as `commandlog-request-larger-than 10mb`. An `EXEC` can appear in the slow log and command log based on the total execution time of the transaction.
-
-### MONITOR escaping in 8.1.2
-
-Source: `8.1.0`.
-
-`MONITOR` output escapes double quotes and backslashes correctly starting with 8.1.2. Log consumers can use the escaping to identify argument boundaries.
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
 
 ### Protocol-error log redaction
+Version boundary: Changed in 8.1.0
 
-Source: `8.1.0`.
+When `hide-user-data-from-log` is enabled, protocol-error logs omit input-buffer data.
 
-With `hide-user-data-from-log` enabled, 8.1.0 omits the client input buffer from protocol-error log messages. Version 8.1.8 extends redaction to additional RDB, networking, debug, and hash log messages.
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### MONITOR output escaping
+Version boundary: Changed in 8.1.2
+
+`MONITOR` escapes double quotes and backslashes in its output.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Server log redaction
+Version boundary: Changed in 9.1.1
+
+With `hide-user-data-from-log` enabled, additional server log messages redact key names and user data.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
 
 ### Command log redaction in transactions and scripts
+Version boundary: Changed in 9.1.2
 
-Source: `2026-09-valkey-io-valkey-release-notes`.
+Command log redaction is applied independently to each command in a `MULTI` transaction. It also applies to commands executed from scripts.
 
-In 9.1.2, command log redaction applies to commands run by scripts and is tracked separately for each command in a `MULTI` transaction.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-### Server error log redaction
+### Error text redaction in server logs
+Version boundary: Changed in 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-Source: `2026-10-valkey-io-valkey-release-notes`.
+When `hide-user-data-from-log` is enabled, Valkey redacts error reply text in the server log because the text can contain command arguments.
 
-With `hide-user-data-from-log` enabled, 8.0.12, 8.1.11, 9.0.7, and 9.1.3 redact error reply text from server logs so those messages omit command arguments.
+Source: <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
 ### Credential redaction for rejected commands
+Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+`MONITOR` and the command log redact credentials from rejected `HELLO`, `AUTH`, and `MIGRATE` commands.
 
-The November maintenance releases and 9.2.0 redact credentials for rejected `HELLO`, `AUTH`, and `MIGRATE` commands in `MONITOR` and the command log.
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-## Metrics, clocks, and diagnostics
+## Command log and slow log
 
-### LATENCY LATEST totals and spike counts
+### Command logging for large payloads
+Version boundary: Added in 8.1.0
 
-Source: `8.1.0`.
+`COMMANDLOG` records large requests and replies, so you can investigate the contribution of network payloads to end-to-end latency.
 
-With latency monitoring enabled via `latency-monitor-threshold`, `LATENCY LATEST` includes the sum of recorded latencies and the number of recorded spikes for each event.
+Source: <https://valkey.io/blog/valkey-8-1-0-ga>
 
-### Module latency samples with monitoring disabled
+### Large-payload log thresholds
+Version boundary: Changed in 9.2.0
 
-Source: `7.2.9`.
+`commandlog-request-larger-than` and `commandlog-reply-larger-than` accept memory units.
 
-Setting `latency-monitor-threshold 0` now suppresses samples submitted through the module API `LatencyAddSample`.
+```conf
+commandlog-request-larger-than 10mb
+commandlog-reply-larger-than 10mb
+```
 
-### Thread usage metrics
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-Source: `9.1.0`.
+### Transaction entries in the slow log and command log
+Version boundary: Changed in 9.2.0
 
-Use the cumulative main-thread and I/O-thread usage metrics to monitor load. Busy waiting can make CPU usage appear high during idle periods.
+`EXEC` transactions appear in the slow log and command log when their total execution time crosses the respective threshold.
 
-### Cluster bus traffic metric
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-Source: `9.1.0`.
+## Client connections
 
-The cluster bus now reports its network traffic in bytes.
+### Paused clients
+Version boundary: Changed in 8.1.2
 
-### Replication and cluster diagnostics in 9.2
+The server keeps command processing paused for affected clients, and `CLIENT UNBLOCK` leaves those clients paused.
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-`INFO replication` reports `last_successful_sync_duration_ms` for a replica's last full sync. `CLUSTER INFO` exposes `total_cluster_links_established_inbound` and `total_cluster_links_established_outbound` to help identify link churn.
-
-### Hardware clock default
-
-Source: `9.1.0`.
-
-Hardware clock use is enabled by default. Check the `monotonic clock` startup message for the clock in use.
-
-### Clocksource diagnostics
-
-Source: `2026-09-valkey-io-valkey-release-notes`.
-
-In 9.1.2, `valkey-server --check-system` skips the clocksource check when the host uses a hardware clock and limits suggestions to available clocksources.
-
-### Monotonic clock selection on virtual machines
-
-Source: `2026-10-valkey-io-valkey-release-notes`.
-
-Version 9.1.3 uses raw TSC for the monotonic clock on VMs only when the kernel clocksource is `tsc`.
-
-### Detecting hot keys in 9.2
-
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-Set `hotkeys-top-k 10` to enable server-side tracking, use `HOTKEYS GET` to inspect the results, and run `HOTKEYS RESET` to clear them.
-
-## Connections and configuration
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
 
 ### CLIENT LIST filters
+Version boundary: Added in 9.0.0
 
-Source: `9.0.0`.
+`CLIENT LIST` can filter connections by flags, client name, idle time, library name or version, selected database, IP address, and capabilities.
 
-Filter `CLIENT LIST` by flags, client name, idle time, library name or version, selected database, IP address, or capabilities.
+Source: <https://valkey.io/blog/introducing-valkey-9>
 
-### Client memory reporting in 9.2
+### Multipath TCP
+Version boundary: Added in 9.0.0
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+Valkey supports Multipath TCP connections.
 
-Watched key names and Pub/Sub channel and pattern names count toward `CLIENT INFO`'s `tot-mem` and the `maxmemory-clients` limit.
+Source: <https://valkey.io/blog/introducing-valkey-9>
 
-### Reserved client connections in 9.2
+### Reserved client connections
+Version boundary: Added in 9.2.0
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-`priority-subnets` marks client connections from the listed CIDR ranges as prioritized. `maxclients-reserved` limits normal clients to `maxclients` minus the reserved count, and `INFO clients` reports `connected_priority_clients`.
+`priority-subnets` marks connections from the listed CIDR ranges as prioritized. `maxclients-reserved` limits normal connections to `maxclients` minus the reservation, and `INFO clients` reports `connected_priority_clients`.
 
 ```conf
 priority-subnets 192.0.2.0/24
 maxclients-reserved 10
 ```
 
-### Multipath TCP
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-Source: `9.0.0`.
+### Priority polling for cluster and replication events
+Version boundary: Added in 9.2.0
 
-The server supports Multipath TCP connections.
+`priority-preemptive-poll-interval-us` tunes priority polling for system-critical events such as cluster heartbeats, replication, and slot migration during heavy client traffic.
 
-### Event scheduling and replication throttling in 9.2
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+### Client memory reporting and eviction accounting
+Version boundary: Changed in 9.2.0
 
-Use `priority-preemptive-poll-interval-us` to tune polling for time-sensitive cluster, replication, and slot migration events. Set `repl-throttling-enabled yes` to slow client writes when replicas fall behind, reducing disconnects and full syncs.
+Watched key names and Pub/Sub channel and pattern names count toward `CLIENT INFO`'s `tot-mem` and the `maxmemory-clients` limit.
 
-### Configuration introspection in 9.2
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+## Metrics and diagnostics
 
-Use `CONFIG INFO maxmemory` to query configuration metadata such as type, flags, valid enum values, and numeric bounds where applicable.
+### LATENCY LATEST response fields
+Version boundary: Changed in 8.1.0
 
-### Keyspace notification configuration round trips
+`LATENCY LATEST` adds the sum of recorded latencies and the number of recorded spikes to each event in its response. Clients that parse the response need to accept the extra fields.
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+Source: <https://valkey.io/blog/valkey-8-1-0-ga>
 
-The November maintenance releases and 9.2.0 preserve the new-key notification flag `n` in `CONFIG GET` and `CONFIG REWRITE` when `notify-keyspace-events` also includes `A`.
+### Module latency samples with monitoring disabled
+Version boundary: Changed in 7.2.9
 
-### Process title length in 8.0.10
+The module API's `LatencyAddSample` skips recording samples when `latency-monitor-threshold` is set to `0`.
 
-Source: `8.0.3`.
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
 
-The process title limit increases from 255 to 1024 characters, reducing truncation when the title includes long paths.
+### Thread usage metrics
+Version boundary: Added in 9.1.0
 
-### Sentinel configuration directory in 9.2
+Cumulative usage metrics for the main thread and I/O threads help measure load when busy waiting makes CPU usage appear high.
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
 
-Sentinel requires write access to the directory containing its configuration at startup so it can persist state.
+### Server-side hot key detection
+Version boundary: Added in 9.2.0
 
-### Sentinel configuration validation in 7.2.14
+Set `hotkeys-top-k` to enable detection. Read the results with `HOTKEYS GET` and clear them with `HOTKEYS RESET`.
 
-Source: `7.2.9`.
-
-`SENTINEL SET` rejects values containing control characters. Sentinel escapes control characters when rewriting its configuration.
-
-## CLI and benchmark workflows
-
-### CLI connection defaults in 9.2
-
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-`valkey-cli` reads `VALKEYCLI_HOST` and `VALKEYCLI_PORT` for the default endpoint and `VALKEYCLI_USER` as an alternative to `--user`.
-
-### Cluster CLI addresses and failures
-
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-Version 9.2 accepts bracketed IPv6 endpoints, as in `valkey-cli --cluster check '[::1]:7000'`. Starting with 9.1.4 and 9.2.0, `--cluster reshard` and `--cluster rebalance` return a failure exit status when slot migration fails.
-
-### Removing unreachable cluster nodes in 8.1.8
-
-Source: `8.1.0`.
-
-`valkey-cli --cluster del-node` can remove an unreachable node starting with 8.1.8.
-
-### Assignment of uncovered slots in 7.2.14
-
-Source: `7.2.9`.
-
-`valkey-cli --cluster fix` assigns uncovered slots randomly across primaries.
-
-### Benchmark run controls
-
-Source: `9.1.0`.
-
-`valkey-benchmark` accepts `--warmup` and `--duration` to control a run and reports the distribution of requests per second.
-
-```sh
-valkey-benchmark --warmup 5 --duration 30
+```conf
+hotkeys-top-k 10
 ```
 
-### Benchmark datasets in 9.2
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+### Hardware clock default
+Version boundary: Changed in 9.1.0
 
-`valkey-benchmark` can load CSV and TSV datasets and substitute named columns into commands. With a dataset containing a `key` column, use `GET __field:key__` as the command template.
+Valkey enables hardware clock use by default.
 
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
+
+### Clocksource diagnostics
+Version boundary: Changed in 9.1.2
+
+`valkey-server --check-system` skips the clocksource check on hosts using a hardware clock. When it suggests a clocksource, it only lists choices available on that host.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
+
+### Monotonic clock selection on virtual machines
+Version boundary: Changed in 9.1.3
+
+On virtual machines, Valkey uses raw TSC for its monotonic clock only when the kernel clocksource is `tsc`.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+## Server configuration
+
+### Active defragmentation build requirement
+Version boundary: Changed in 8.1.1
+
+Active defragmentation is available only in builds that use Valkey’s vendored jemalloc.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Process title length
+Version boundary: Changed in 8.1.9
+
+The maximum process title length increases from 255 to 1024 characters, reducing truncation with long installation paths.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Configuration introspection
+Version boundary: Added in 9.2.0
+
+`CONFIG INFO` returns configuration metadata such as types, flags, valid enum values, and numeric ranges.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Keyspace notification configuration round trips
+Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
+
+`CONFIG GET` and `CONFIG REWRITE` preserve the `n` flag for new-key notifications when `notify-keyspace-events` also contains `A`.
+
+```conf
+notify-keyspace-events AnK
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Builds and platforms
+
+### 32-bit ARM builds
+Version boundary: Changed in 9.0.1
+
+Valkey limits NEON use to AArch64, restoring builds on affected 32-bit ARM systems.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Startup on 32-bit systems with 64-bit time_t
+Version boundary: Changed in 9.0.5
+
+This release fixes startup on affected 32-bit systems with a 64-bit `time_t`, including Alpine 3.23.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### CMake minimum version
+Version boundary: Changed in 9.2.0
+
+Building with CMake requires CMake 3.24 or newer.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## CLI and benchmarking
+
+### CLI connection defaults
+Version boundary: Added in 9.2.0
+
+`valkey-cli` reads default connection settings from `VALKEYCLI_HOST` and `VALKEYCLI_PORT`, and accepts `VALKEYCLI_USER` as an alternative to `--user`.
+
+```sh
+VALKEYCLI_HOST=127.0.0.1 VALKEYCLI_PORT=6379 valkey-cli PING
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Benchmark run controls
+Version boundary: Added in 9.1.0
+
+`valkey-benchmark` accepts `--warmup` and `--duration` to control the run and reports the requests-per-second distribution.
+
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
+
+### Benchmark command data from files
+Version boundary: Added in 9.2.0
+
+`valkey-benchmark` can load CSV and TSV datasets and substitute fields into commands using `__field:name__` placeholders, where `name` is the field name.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>

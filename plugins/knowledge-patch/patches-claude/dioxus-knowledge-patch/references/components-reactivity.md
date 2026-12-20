@@ -1,488 +1,569 @@
 # Components, Reactivity, Events, and Hooks
 
-Use the topic sections below; parenthetical labels preserve the source context for version-specific guidance and examples.
+- [Signals, context, and memos](#signals-context-and-memos)
+- [Reactive stores and lenses](#reactive-stores-and-lenses)
+- [Component props and callbacks](#component-props-and-callbacks)
+- [Events and file inputs](#events-and-file-inputs)
+- [Hooks, actions, and resources](#hooks-actions-and-resources)
+- [Error and suspense boundaries](#error-and-suspense-boundaries)
+- [Prerelease 0.8.0-alpha.0](#prerelease-080-alpha0)
+- [Prerelease 0.8.0-alpha.1](#prerelease-080-alpha1)
+- [Prerelease 0.8.0-alpha.1 crate docs](#prerelease-080-alpha1-crate-docs)
+- [Prerelease 0.8.0-alpha.3](#prerelease-080-alpha3)
+- [Prerelease 0.8.0-alpha.4](#prerelease-080-alpha4)
 
-## Signals, context, and lifetime
+## Signals, context, and memos
 
-### Runtime calls and owned elements (0.5)
+### Signals across threads
+Version boundary: Added in 0.5
 
-An `Element` can now be stored in a hook or provided through context because it is `'static`. Free runtime functions such as `consume_context::<T>()` also work in Dioxus-spawned futures and event handlers.
+Use `let state = use_signal_sync(|| 0);` for a `Send + Sync` signal handle you can copy into another thread. Ordinary signals can hold `!Send` data.
 
-### Signal subscriptions and shared state (0.5)
+Source: <https://dioxuslabs.com/blog/release-050>
 
-A component subscribes when it reads a signal during render, so a parent can pass a signal to a child and leave the subscription to the child. For subtree state, pair `use_context_provider(|| Signal::new(0))` with `use_context::<Signal<i32>>()` in descendants.
+### Signal dependencies in handlers and hooks
+Version boundary: Changed in 0.5.0
 
-### Signal ownership on unmount (0.5.0)
-
-A signal created by `use_signal` belongs to the component that created it. Unmounting that component drops the stored value even if another component still holds a copy of the signal handle.
-
-### Thread-safe signal and store handles (0.5; 0.7.2)
-
-(0.5) Use `use_signal_sync(|| 0)` when a signal handle must cross a Rust thread boundary. The handle is `Copy` and uses thread-safe storage.
-
-(0.7.2) Use `use_store_sync` from `dioxus-stores` when a store handle needs to cross a thread boundary. The hook returns a `SyncStore<T>`.
+Reads made only in an event handler or spawned task do not subscribe the component to the signal. Hooks such as `use_memo` and `use_future` automatically track signals read inside the hook.
 
 ```rust
-use dioxus_stores::{use_store_sync, SyncStore};
-
-let count: SyncStore<u32> = use_store_sync(|| 0);
+let count = use_signal(|| 0);
+let doubled = use_memo(move || count() * 2);
 ```
 
-### Global signals replace Fermi atoms (0.5.0)
+Source: <https://dioxuslabs.com/blog/release-050#smarter-subscriptions>
 
-Use a lazily initialized `GlobalSignal<T>` in place of a Fermi atom and read it directly from the component. A `use_memo` closure that reads the signal automatically tracks it as a dependency.
+### Sharing signals through context
+Version boundary: Changed in 0.5.0
+
+Replace the dedicated shared-state hook with a signal in context. The provider and its descendants can use the same signal handle.
 
 ```rust
-use dioxus::prelude::*;
+fn Parent() -> Element {
+    let mut count = use_context_provider(|| Signal::new(0));
+    rsx! {
+        button { onclick: move |_| count += 1, "Increment" }
+        Child {}
+    }
+}
 
-static COUNT: GlobalSignal<i32> = Signal::global(|| 0);
-
-fn HalfCount() -> Element {
-    let half = use_memo(move || COUNT() / 2);
-    rsx! { "{half}" }
+fn Child() -> Element {
+    let count = use_context::<Signal<i32>>();
+    rsx! { "{count}" }
 }
 ```
 
-### Global state per application instance (docsite-essentials-basics)
+Source: <https://dioxuslabs.com/blog/release-050#smarter-subscriptions>
 
-Each app instance gets its own value for a `GlobalSignal`, including separate instances used for server rendering or desktop windows. Use `static DOUBLE: GlobalMemo<i32> = Memo::global(|| COUNT() * 2);` for derived state that tracks a global signal within that instance.
+### Stale global signal cache entries
+Version boundary: Changed in 0.7.3
 
-### Replacing context at runtime (docsite-essentials-basics)
+Dioxus Signals now automatically rebuilds stale cache entries for global signals.
 
-`dioxus::core::provide_context(new_value)` replaces the current scope's entry for the value's type. For reactive updates, provide a signal through context and update its value, since replacing a context entry triggers no subscriptions.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.3>
 
-### Reading a memo after a write (docsite-essentials-basics)
+### Replacing context at runtime
+Version boundary: unversioned, documented as of 2026-12-20
 
-If you write a dependency and immediately read the memo, the read recomputes the dirty memo synchronously. An event handler can use the updated result in the same step, before queued effects run.
+`dioxus::core::provide_context(new_theme)` replaces the current component's context entry for that type if present. Context replacement is nonreactive.
 
-### Writable result signals (0.7.4)
+Source: dioxus-docsite-0.7-essentials-basics.md
 
-The `WritableResultExt` trait in `dioxus-signals` adds extension methods for writable values that contain a `Result`. [Trait addition](https://github.com/DioxusLabs/dioxus/pull/5338)
+### Global signal isolation
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Tasks that outlive a component (docsite-essentials-basics)
+Each app instance gets its own value for a global signal, including separate instances used in SSR or multi-window desktop apps.
 
-`spawn_forever` attaches a task to the root, so a child can start work that continues after it unmounts. Start it once with `use_hook(|| spawn_forever(async move { println!("Background task started"); }))` and give any captured signals the same lifetime as the task.
+Source: dioxus-docsite-0.7-essentials-basics.md
 
-## Stores and projected state
+### Reading memos after a batched write
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Nested stores and lens types at API boundaries (0.7.0; docsite-essentials-basics)
+Dioxus batches writes within a runtime step where possible, and an `.await` that yields lets the runtime process pending UI updates. Reading a memo immediately after writing one of its dependencies recomputes the memo on demand.
 
-(0.7.0) Derive `Store` on your data and use the generated field methods to subscribe to or update a specific part of it. Collection operations track updates to individual entries, and `GlobalStore` is available from the prelude for shared nested state.
+Source: dioxus-docsite-0.7-essentials-basics.md
+
+## Reactive stores and lenses
+
+### Reactive fields and collections with stores
+Version boundary: Added in 0.7.0
+
+Derive `Store` on a data struct to generate field methods such as `state.items()`. The method returns a reactive handle to that field, and supported collection operations track changes to the individual items they affect.
 
 ```rust
 #[derive(Store)]
-struct Counts {
-    apples: u32,
-    oranges: u32,
+struct State {
+    items: Vec<String>,
 }
 
-#[component]
-fn Apples(counts: Store<Counts>) -> Element {
-    let mut apples = counts.apples();
-    rsx! { button { onclick: move |_| *apples.write() += 1, "{apples}" } }
+fn remove_first(state: Store<State>) {
+    let mut items = state.items();
+    items.remove(0);
 }
 ```
 
-(docsite-essentials-basics) A projected field has type `Store<T, Lens>`, so helpers can accept `Store<T, impl Readable<Target = T>>` or use `Writable<Target = T>` for mutation. In RSX, pass a map entry lens to a `ReadStore<T>` prop to keep its field accessors when `T` derives `Store`, or to a `ReadSignal<T>` prop to read the whole value.
+Source: <https://dioxuslabs.com/blog/release-070#stores---a-new-primitive-for-nested-reactive-state>
 
-```rust
-rsx! {
-    for (id, user) in users.iter() {
-        UserRow { key: "{id}", user }
-    }
-}
+### Synchronized stores
+Version boundary: Added in 0.7.2
+
+`dioxus-stores` exposes the `SyncStore` type alias and the `use_store_sync` hook for synchronized stores.
+
+Source: dioxus-0.7.2.md
+
+### Cargo feature for store re-exports
+Version boundary: unversioned, documented as of 2026-01-17
+
+With default features disabled, enable the `signals` Cargo feature to import `dioxus::stores`.
+
+```toml
+[dependencies]
+dioxus = { version = "0.7.3", default-features = false, features = ["signals"] }
 ```
 
-### Matching variants through a store (architecture-internals)
+Source: <https://docs.rs/dioxus/0.7.3/dioxus/>
 
-Deriving `Store` on an enum generates a predicate for a unit variant and an optional store accessor for a payload variant. Call `transpose()` to get the generated projected view for a struct or enum store.
+### Parent store notifications
+Version boundary: Changed in 0.7.6
+
+Marking a child store dirty now notifies its parent store.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### Stores for enum variants
+Version boundary: unversioned, documented as of 2026-12-20
+
+Deriving `Store` on an enum generates variant accessors. In this example `status.is_loading()` checks the active variant, and `status.ready()` returns an optional store for the string payload.
 
 ```rust
-use dioxus::prelude::*;
-
 #[derive(Store)]
 enum Status {
     Loading,
     Ready(String),
 }
-
-fn StatusLine(status: Store<Status>) -> Element {
-    match status.ready() {
-        Some(message) => rsx! { p { "{message}" } },
-        None => rsx! { p { "Loading…" } },
-    }
-}
 ```
 
-### Optional store fields (docsite-essentials-basics)
+Source: 04-SIGNALS.md
 
-For a field of type `Option<T>`, `header.subtitle().transpose()` yields an optional store lens into `T`. This lets you keep projecting into the inner value when it exists.
+### Destructuring struct stores
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Methods on store lenses (docsite-essentials-basics)
+A struct with `#[derive(Store)]` gets `transpose()`, which returns a struct of field stores. For `TodoItem { checked, contents }`, use `let TodoItemStoreTransposed { checked, contents } = item.transpose();` to bind both field stores at once.
 
-Apply `#[store]` to an `impl<Lens> Store<T, Lens>` block to make methods available on root and projected stores. The macro gives each `&self` method a `Readable` bound and each `&mut self` method a `Writable` bound, and uses explicit bounds for by-value `self` methods.
+Source: 04-SIGNALS.md
+
+### Generic store lens bounds
+Version boundary: unversioned, documented as of 2026-12-20
+
+For a helper that accepts stores backed by different lenses, use `Store<User, impl Readable<Target = User>>` to read or `Store<User, impl Writable<Target = User>>` to write. A nested struct must derive `Store` for its fields to be accessible through generated lenses.
+
+Source: dioxus-docsite-0.7-essentials-basics.md
+
+### Keeping a lens through an optional field
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `user.address().transpose()` to turn a store of `Option<T>` into an optional store of `T`. The inner store retains its lens, so it can track a narrower path through the value.
+
+Source: dioxus-docsite-0.7-essentials-basics.md
+
+### Passing map entries as reactive props
+Version boundary: unversioned, documented as of 2026-12-20
+
+On a `Store<HashMap<K, V>>`, `.iter()` yields entry lenses. An RSX loop can pass each entry lens to a `ReadSignal<V>` prop with `for (id, user) in users.iter() { UserRow { key: "{id}", user } }`. A `ReadStore<V>` prop preserves access to generated field lenses when `V` derives `Store`.
+
+Source: dioxus-docsite-0.7-essentials-basics.md
+
+### Store methods with receiver-specific bounds
+Version boundary: unversioned, documented as of 2026-12-20
+
+`#[store]` converts the impl into an extension trait. It adds a `Readable` lens bound for `&self`, a `Writable` bound for `&mut self`, and no automatic bound for `self`.
 
 ```rust
 #[derive(Store)]
-struct Header {
-    title: String,
+struct User {
+    name: String,
 }
 
 #[store]
-impl<Lens> Store<Header, Lens> {
-    fn clear_title(&mut self) {
-        self.title().write().clear();
+impl<Lens> Store<User, Lens> {
+    fn name_copy(&self) -> String {
+        self.name().cloned()
+    }
+
+    fn clear_name(&mut self) {
+        self.name().take();
     }
 }
 ```
 
-### Opaque return types on store methods (2026-11-dioxus-release-notes-alpha)
+Source: dioxus-docsite-0.7-essentials-basics.md
 
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+## Component props and callbacks
 
-Methods generated by `#[store]` can now return `impl Trait`. For example, a method on a store can expose a return type of `impl Iterator<Item = String>` while keeping the concrete iterator type private. [Store method return types](https://github.com/DioxusLabs/dioxus/pull/5995)
+### Read-only signal props for non-cloneable values
+Version boundary: unversioned, documented as of 2024-03-21
 
-### Parent store notifications (0.7.6)
-
-Marking a child store dirty now notifies the parent store, so subscribers to the parent can observe the update. [Store notification fix](https://github.com/DioxusLabs/dioxus/pull/5365)
-
-### Visibility of derived store accessors (0.8.0-alpha.0)
-
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
-Access through a derived store now respects the declared visibility of fields and methods. Give members the visibility their callers need when exposing them through a store. [Store visibility change](https://github.com/DioxusLabs/dioxus/pull/5425)
-
-### Store comparisons after signal coercion (0.8.0-alpha.0)
-
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
-Coercing a store to a `ReadSignal` now preserves its comparison behavior. [Store coercion fix](https://github.com/DioxusLabs/dioxus/pull/5312)
-
-### Readable lenses for mapped stores (0.8.0-alpha.1)
-
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
-
-Converting a `MappedMutSignal` into a `ReadStore` requires `Lens: Readable`. Add that bound to generic code performing the conversion. [ReadStore bound](https://github.com/DioxusLabs/dioxus/pull/5607)
-
-## Props and callbacks
-
-### Props for values without Clone (0.5)
-
-Use `ReadOnlySignal<T>` for a component prop whose value lacks `Clone`. The call `Summary { report: Report(3) }` lets Dioxus wrap the value automatically.
+Props implement `Clone` and `PartialEq` for memoization. Declare a non-cloneable prop as `ReadOnlySignal<T>` and Dioxus wraps the value passed by the caller.
 
 ```rust
-#[derive(PartialEq)]
-struct Report(u32);
+struct Label(String);
 
 #[component]
-fn Summary(report: ReadOnlySignal<Report>) -> Element {
-    let total = report.read().0;
-    rsx! { "Total: {total}" }
-}
-```
-
-### Automatic conversion of reactive props (docsite-essentials-basics)
-
-A `ReadSignal<bool>` prop accepts a `Signal<bool>`, a `Memo<bool>`, or a plain `bool` passed through RSX. For example, `Validator { valid: true }` turns the plain value into a reactive prop that effects and memos inside `Validator` can track.
-
-### Clone bounds on generic props (0.7.6)
-
-Generated props can accept a generic argument that lacks `Clone` when the prop type can be cloned without that bound. [Generic props fix](https://github.com/DioxusLabs/dioxus/pull/5451)
-
-### Required `Option` props (docsite-essentials-ui)
-
-An `Option<T>` prop ordinarily defaults to `None`. Add `#[props(!optional)]` to require callers to pass `Some(value)` or `None` explicitly.
-
-```rust
-#[component]
-fn Badge(#[props(!optional)] label: Option<String>) -> Element {
-    rsx! { span { {label} } }
+fn Show(label: ReadOnlySignal<Label>) -> Element {
+    let label = label.read();
+    rsx! { "{label.0}" }
 }
 
 fn App() -> Element {
-    rsx! { Badge { label: None } }
+    rsx! { Show { label: Label("Hello".into()) } }
 }
 ```
 
-### Spreading component props (docsite-essentials-ui)
+Source: <https://docs.rs/dioxus/0.5/dioxus/>
 
-Reuse a complete props value with `..props`. For example, `Card { title: "Chapter 1", ..props }` sets `title` explicitly and takes the remaining fields from `props`.
+### Clone bounds on generic props
+Version boundary: Changed in 0.7.6
 
-### Passing collection data to child props (docsite-essentials-ui)
+Dioxus relaxes the `Clone` bounds it generates for props with generic parameters.
 
-Props outlive the temporary borrow from iterating a signal-backed collection. Pass an owned field value, or give the child the signal handle and the item's index.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
 
-### Optional callback props (releases)
+### Callbacks carry the Dioxus runtime
+Version boundary: unversioned, documented as of 2026-12-20
 
-Dioxus 0.7.3 fixes optional callback props. Declare an optional handler as `Option<Callback<T>>` and omit the prop at the call site when no handler is needed. [Optional callback fix](https://github.com/DioxusLabs/dioxus/pull/5225)
+`EventHandler` and `Callback` activate their captured Dioxus runtime when called. This allows runtime functions inside callbacks invoked by code such as filesystem watchers, where the runtime would otherwise be absent.
+
+Source: dioxus-docsite-0.7-essentials-basics.md
+
+### Building and spreading component props
+Version boundary: unversioned, documented as of 2026-12-20
+
+Build props outside RSX with the builder generated by `#[derive(Props)]`. Pass the result with `..props` and place explicit field overrides before the spread.
 
 ```rust
-use dioxus::prelude::*;
-
-#[component]
-fn NotifyButton(on_notify: Option<Callback<()>>) -> Element {
-    rsx! {
-        button {
-            onclick: move |_| {
-                if let Some(callback) = on_notify {
-                    callback.call(());
-                }
-            },
-            "Notify"
-        }
-    }
-}
-
-fn App() -> Element {
-    rsx! { NotifyButton {} }
-}
+let props = CardProps::builder().title("Default".to_string()).build();
+rsx! { Card { title: "Chapter 1".to_string(), ..props } }
 ```
 
-### Callback return values and runtime access (docsite-essentials-basics)
+Source: dioxus-docsite-0.7-essentials-ui.md
 
-Declare a `Callback<I, O>` prop to accept a closure with a return value, then call it with `.call(input)` to get the `O`. Both `Callback` and `EventHandler` restore the originating runtime during invocation, so runtime functions such as `consume_context` also work when external code invokes the callback.
+### Required optional props
+Version boundary: unversioned, documented as of 2026-12-20
 
-## Async actions, resources, and render errors
+A prop of type `Option<T>` defaults to `None` when omitted. Annotate it with `#[props(!optional)]` to require callers to supply the prop, as in `#[props(!optional)] label: Option<String>`.
 
-### Actions that replace pending work (docsite-essentials-basics)
+Source: dioxus-docsite-0.7-essentials-ui.md
 
-`use_action` takes a callback that returns a future producing a `Result`. Calling `.call(input)` cancels any pending invocation and starts a new one, and `.value()` gives a reactive optional result.
+## Events and file inputs
+
+### Native web events
+Version boundary: Added in 0.5
+
+Inside a web `onclick` handler, `let native: web_sys::MouseEvent = event.web_event();` retrieves the underlying browser event for use with browser APIs or other libraries.
+
+Source: <https://dioxuslabs.com/blog/release-050>
+
+### Desktop file-drop events
+Version boundary: Changed in 0.5
+
+Desktop file drops now go through the Dioxus event system, so components can handle them as events.
+
+Source: <https://dioxuslabs.com/blog/release-050>
+
+### Element resize events
+Version boundary: Added in 0.6
+
+Add `onresize: move |event| { if let Ok(size) = event.get_border_box_size() { println!("{size:?}"); } }` to an RSX element to read its border-box dimensions on resize.
+
+Source: <https://dioxuslabs.com/blog/release-060#tracking-size-with-onresize>
+
+### Element visibility events
+Version boundary: Added in 0.6
+
+Attach `onvisible: move |_| println!("Visibility changed")` to an element to receive visibility events in RSX without setting up a JavaScript observer yourself.
+
+Source: <https://dioxuslabs.com/blog/release-060#tracking-visibility-with-onvisible>
+
+### Relative paths for web files
+Version boundary: Changed in 0.7.2
+
+The file-path accessor on `WebFileData` now returns the browser's `webkitRelativePath`. The accessor previously returned the filename.
+
+Source: dioxus-0.7.2.md
+
+### Auxiliary clicks and scroll completion
+Version boundary: Added in 0.7.3
+
+In RSX, use `onauxclick` for auxiliary-button clicks and `onscrollend` for the end of scrolling.
+
+Source: dioxus-0.7.3.md
+
+### Full paths in file-drop handlers
+Version boundary: Changed in 0.7.3
+
+File-drop handlers now receive the full paths of dropped files.
+
+Source: dioxus-0.7.3.md
+
+### Web event handler panics
+Version boundary: Changed in 0.7.6
+
+In Dioxus Web, a panic during event handling no longer leaves the page unusable.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### Autofill events of the wrong type
+Version boundary: Changed in 0.7.6
+
+Autofill event handling ignores events of the wrong type when downcasting them.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### Directory selection in file inputs
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `input { type: "file", directory: true }` to let the user pick a folder. Dioxus maps the `directory` prop to browser-specific attributes.
+
+Source: dioxus-docsite-0.7-essentials-basics.md
+
+### Raw events on the web renderer
+Version boundary: unversioned, documented as of 2026-12-20
+
+In a web event handler, call `event.as_web_event()` to retrieve the underlying `web-sys` event.
+
+Source: dioxus-docsite-0.7-essentials-advanced.md
+
+## Hooks, actions, and resources
+
+### Action equality
+Version boundary: Added in 0.7.6
+
+`Action` implements `PartialEq`, so action handles can be compared with `==`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### Replacing a pending action
+Version boundary: unversioned, documented as of 2026-12-20
+
+`use_action` takes a callback that returns a future yielding a `Result`. Calling `.call(input)` cancels any pending task for that action and starts a replacement, and `.value()` exposes the result as `Some(Ok(value))` or `Some(Err(error))` when available. Plain async event handlers start a separate task for every invocation.
 
 ```rust
-fn DoubleButton() -> Element {
-    let mut double = use_action(|value: u32| async move { dioxus::Ok(value * 2) });
-    let label = match double.value() {
-        Some(Ok(value)) => value.read().to_string(),
-        Some(Err(_)) => String::from("Failed"),
-        None => String::from("Double 21"),
-    };
-    rsx! { button { onclick: move |_| { double.call(21); }, "{label}" } }
+let mut action = use_action(|n: u32| async move { dioxus::Ok(n + 1) });
+rsx! { button { onclick: move |_| { action.call(1); }, "Run" } }
+```
+
+Source: dioxus-docsite-0.7-essentials-basics.md
+
+### Resource restarts and result updates
+Version boundary: unversioned, documented as of 2026-12-20
+
+`use_resource` subscribes to signal reads while polling its future and restarts when a dependency changes, so the future must be cancel safe. Readers rerun even if the restarted future returns the same value.
+
+Source: dioxus-docsite-0.7-essentials-basics.md
+
+### Rerendering from custom hook state
+Version boundary: unversioned, documented as of 2026-12-20
+
+Changing state stored with `use_hook` alone leaves rerender scheduling to the caller. Call `dioxus::core::needs_update()` from the component's event handler to queue a rerender of that component.
+
+Source: dioxus-docsite-0.7-essentials-advanced.md
+
+## Error and suspense boundaries
+
+### Throwing errors to a parent boundary
+Version boundary: Added in 0.5
+
+Use `.throw()?` on a `Result` with a `Debug` error to return early and make the error available to an enclosing `ErrorBoundary`. Its `handle_error` callback renders the fallback, and boundaries can be nested.
+
+```rust
+fn Parent() -> Element {
+    rsx! { ErrorBoundary { handle_error: |err| rsx! { "{err}" }, Child {} } }
+}
+
+fn Child() -> Element {
+    let value: u32 = "invalid".parse().throw()?;
+    rsx! { "{value}" }
 }
 ```
 
-### Equality for actions (0.7.6)
+Source: <https://dioxuslabs.com/blog/release-050>
 
-`Action` implements `PartialEq`, so action handles can be compared with `==` or used as fields in props that derive `PartialEq`. [Action equality](https://github.com/DioxusLabs/dioxus/pull/5488)
+### Suspense boundaries and HTML streaming
+Version boundary: Added in 0.6
 
-### Resource subscriptions and repeated results (docsite-essentials-basics)
-
-`use_resource` tracks signal reads while polling its future and replaces the running future when a tracked signal changes. A rerun publishes the result even when it equals the previous one.
-
-### Suspending a component on a resource (0.6)
-
-Use `use_resource(...).suspend()?` to propagate a resource's pending state to the nearest `SuspenseBoundary`. The boundary renders its fallback on web and native clients, and a fullstack web server can stream resolved boundaries as their data becomes ready.
+Use `.suspend()?` on a resource in a child component to render the nearest `SuspenseBoundary` fallback while the future is pending. Suspense works on desktop and mobile too, and fullstack web can stream each resolved boundary as its futures finish.
 
 ```rust
 fn App() -> Element {
     rsx! {
         SuspenseBoundary {
-            fallback: |_| rsx! { "Loading…" },
+            fallback: |_: SuspenseContext| rsx! { "Loading…" },
             Article {}
         }
     }
 }
 
 fn Article() -> Element {
-    let title = use_resource(|| async { String::from("Article title") }).suspend()?;
-    rsx! { h1 { "{title}" } }
+    let title = use_resource(|| async { "Article" }).suspend()?;
+    rsx! { "{title}" }
 }
 ```
 
-### Fallible loaders (docsite-essentials-basics)
+Source: <https://dioxuslabs.com/blog/release-060#suspense-and-html-streaming-for-the-web>
 
-`use_loader` takes a closure that returns a future producing a `Result` and yields `Result<Loader<T>, Loading>`, so applying `?` suspends the component while pending or sends an error to an error boundary. Initialize independent loaders before applying `?` so they can start together.
+### `dioxus::Result` and `dioxus::Ok`
+Version boundary: unversioned, documented as of 2024-12-09
 
-```rust
-let count = use_loader(|| async { dioxus::Ok(42_u32) });
-let label = use_loader(|| async { dioxus::Ok(String::from("Items")) });
-let (count, label) = (count?, label?);
-```
-
-### Child-provided suspense placeholders (docsite-essentials-basics)
-
-Use `with_loading_placeholder` at the suspension site to pass a loading element to the enclosing `SuspenseBoundary`. The boundary can use it in place of its default loading view.
-
-### Error boundaries and thrown results (0.5)
-
-On failure, `.throw()?` on a `Result` with a `Debug` error exits the component and passes the error to the nearest enclosing `ErrorBoundary`. Its `handle_error` prop renders the fallback, and boundaries can be nested.
+Use `dioxus::Result<T>` for a result with `CapturedError` as its error type and `dioxus::Ok(value)` to construct a successful result without specifying the error type.
 
 ```rust
-fn App() -> Element {
-    rsx! {
-        ErrorBoundary {
-            handle_error: |error| rsx! { "Could not render: {error}" },
-            ParseNumber {}
-        }
-    }
-}
-
-fn ParseNumber() -> Element {
-    let number: i32 = "1.234".parse().throw()?;
-    rsx! { "{number}" }
+fn initial_count() -> dioxus::Result<u32> {
+    dioxus::Ok(0)
 }
 ```
 
-### Render results and fallible event handlers (0.6)
+Source: <https://docs.rs/dioxus/0.6/dioxus/#functions>
 
-`Element` is now a result, so returning `rsx! {}` renders an empty component and `?` sends standard errors to an enclosing error boundary. Async event handlers can also propagate errors with `?` and return `dioxus::Ok(())` on success.
+### Signal extension trait for results
+Version boundary: Added in 0.7.4
 
-```rust
-fn Counter() -> Element {
-    let initial: u32 = "0".parse()?;
-    let mut count = use_signal(|| initial);
-    rsx! {
-        button {
-            onclick: move |_| async move {
-                count.set("42".parse()?);
-                dioxus::Ok(())
-            },
-            "{count}"
-        }
-    }
-}
-```
+Dioxus Signals adds the `WritableResultExt` trait for writable handles holding a `Result`.
 
-### Result type for captured errors (0.7.5-update-2)
+Source: dioxus-0.7.4.md
 
-Use `dioxus::Result<T>` when a helper should return the same error type as a fallible component. It defaults to `CapturedError`, which wraps an `anyhow::Error` in an `Arc` so the error can be cloned. [Result alias](https://docs.rs/dioxus/0.7.5/dioxus/type.Result.html) · [CapturedError](https://docs.rs/dioxus/0.7.5/dioxus/struct.CapturedError.html)
+### Cloning captured errors
+Version boundary: unversioned, documented as of 2026-03-28
 
-```rust
-fn parse_count(input: &str) -> dioxus::Result<u32> {
-    Ok(input.parse()?)
-}
-```
+You can clone a `dioxus::CapturedError` to share the underlying `anyhow::Error`.
 
-### Forwarding a captured error (docsite-essentials-basics)
+Source: <https://docs.rs/dioxus/0.7.4/dioxus/>
 
-In an error boundary's `handle_error` callback, get the captured error with `ErrorContext::error()`. Return `Err(err.into())` from the callback to pass that error to an enclosing boundary.
+### Forwarding errors from a boundary
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Explicit rerenders for custom hook state (docsite-essentials-misc)
+In an `ErrorBoundary` fallback, call `.error()` on the `ErrorContext` to get the current error. Returning `Err(err.into())` forwards that error to an enclosing boundary.
 
-`use_hook` retains ordinary mutable state across renders. If the state is stored in a `Cell` or `RefCell`, call `dioxus::core::needs_update()` from the component's scope after a write to queue a rerender.
+Source: dioxus-docsite-0.7-essentials-basics.md
+
+### Suspending or throwing from a loader
+Version boundary: unversioned, documented as of 2026-12-20
+
+`use_loader` takes a reactive future yielding `Result<T, E>` and returns `Result<Loader<T>, Loading>`. Applying `?` suspends on pending work and propagates errors to an error boundary. For independent requests, call each loader before applying `?` so an early return cannot delay starting the next one.
 
 ```rust
-use std::{cell::Cell, rc::Rc};
-
-fn Counter() -> Element {
-    let count = use_hook(|| Rc::new(Cell::new(0u32)));
-    let label = count.get();
-    rsx! {
-        button {
-            onclick: move |_| {
-                count.set(count.get() + 1);
-                dioxus::core::needs_update();
-            },
-            "{label}"
-        }
-    }
-}
+let breeds = use_loader(|| async {
+    reqwest::get("https://dog.ceo/api/breeds/list/all").await?.text().await
+})?;
 ```
 
-## Element events, files, and mounted handles
+Source: dioxus-docsite-0.7-essentials-basics.md
 
-### Native web events (0.5)
+### Loading views supplied by a suspended child
+Version boundary: unversioned, documented as of 2026-12-20
 
-In a web `onclick` handler, use `let native: web_sys::MouseEvent = event.web_event();` to access browser-specific event data alongside the cross-platform event API.
+A child can supply a task-specific loading view with `with_loading_placeholder` while it suspends. The enclosing `SuspenseBoundary` may choose to render that view in place of its default.
 
-### Element size and visibility events (0.6)
+Source: dioxus-docsite-0.7-essentials-basics.md
 
-Attach `onresize` to the element you want to measure and use `event.get_border_box_size()` to read its border-box dimensions. Attach `onvisible` to observe the element's visibility changes.
+## Prerelease 0.8.0-alpha.0
 
-### Auxiliary clicks and scroll completion (0.7.3)
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
 
-Use `onauxclick` for clicks from a non-primary mouse button and `onscrollend` on a scrollable element to handle the end of scrolling.
+### Visibility in store derives
+Version boundary: Changed in 0.8.0-alpha.0
 
-```rust
-use dioxus::prelude::*;
+Store derives now enforce the declared visibility of fields and methods.
 
-fn App() -> Element {
-    rsx! {
-        button { onauxclick: |_| {}, "Auxiliary click target" }
-        div {
-            style: "height: 5rem; overflow: auto",
-            onscrollend: |_| {},
-            div { style: "height: 15rem", "Scrollable content" }
-        }
-    }
-}
-```
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
 
-### Web resize and visibility payloads (0.7.6)
+### Non-bubbling desktop events
+Version boundary: Changed in 0.8.0-alpha.0
 
-The web renderer now converts browser resize and visibility payloads to the corresponding Dioxus event data types. [Web event conversion fix](https://github.com/DioxusLabs/dioxus/pull/5483)
+Dioxus Desktop now preserves forwarding for non-bubbling events.
 
-### Web event-handler panic recovery (0.7.6)
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
 
-A panic in a web event handler no longer leaves the page unable to handle later events. [Panic recovery](https://github.com/DioxusLabs/dioxus/pull/5489)
-
-### Autofill event handling (0.7.6-update-2)
-
-Dioxus now ignores unexpected event types when converting events for autofill. [Autofill event fix](https://github.com/DioxusLabs/dioxus/pull/5379)
-
-### Directory selection (docsite-essentials-basics)
-
-Set `directory: true` on a file input to request a folder picker using the browser's corresponding attribute.
-
-```rust
-rsx! { input { type: "file", directory: true } }
-```
-
-### Directory paths for browser files (0.7.2)
-
-For browser directory selections, the `WebFileData` file path uses the browser's `webkitRelativePath`. Use that path to preserve the directory hierarchy when processing the selected files.
-
-### Desktop file-drop events and paths (0.5; 0.7.3)
-
-(0.5) Desktop forwards native file drops through the regular event system, so app components can handle them as events.
-
-(0.7.3) Desktop `ondrop` handlers receive full filesystem paths for dropped files, which lets them open the original files directly.
-
-### Selection events (0.8.0-alpha.1)
+## Prerelease 0.8.0-alpha.1
 
 > **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
 
-Dioxus supports selection events, so components can respond to changes in text selection. [Selection event support](https://github.com/DioxusLabs/dioxus/pull/5570)
+### Selection events
+Version boundary: Added in 0.8.0-alpha.1
 
-### Before-input events (0.8.0-alpha.1)
+Dioxus supports handlers for selection events.
 
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
 
-Use `onbeforeinput` to handle an edit before it changes the input value. This handler blocks edits for which the event is cancelable. [Before-input event support](https://github.com/DioxusLabs/dioxus/pull/5581)
+### Readable lens bound for mapped signals
+Version boundary: Changed in 0.8.0-alpha.1
+
+Creating a `ReadStore` from a `MappedMutSignal` now requires `Lens: Readable`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### Before-input events
+Version boundary: Added in 0.8.0-alpha.1
+
+Dioxus supports handlers for the `beforeinput` event.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### Clipboard paste data
+Version boundary: Added in 0.8.0-alpha.1
+
+Clipboard events expose the pasted data to handlers.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+## Prerelease 0.8.0-alpha.1 crate docs
+
+> **Prerelease (`dioxus-0.8.0-alpha.1-docs`):** This guidance may change before stable release.
+
+### Cargo features for hooks, signals, and RSX elements
+Version boundary: unversioned, documented as of 2026-07-31
+
+The `hooks`, `signals`, and `html` features are enabled by default and expose `dioxus::hooks`, `dioxus::signals`, and `dioxus::html`, respectively. The `html` feature provides the default RSX elements. Select these features explicitly to retain the three modules in a custom feature set.
+
+```toml
+[dependencies]
+dioxus = { version = "0.8.0-alpha.1", default-features = false, features = ["hooks", "signals", "html"] }
+```
+
+Source: <https://docs.rs/dioxus/0.8.0-alpha.1/dioxus/>
+
+## Prerelease 0.8.0-alpha.3
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+### Named keyboard keys
+Version boundary: Changed in 0.8.0-alpha.3
+
+With keyboard-types 0.8, migrate `Key::Enter` matches to `Key::Named(NamedKey::Enter)`. `NamedKey` is re-exported alongside `Key` from `dioxus::prelude`, `dioxus-html`, and `dioxus_native::prelude`.
 
 ```rust
-rsx! {
-    input { onbeforeinput: move |event| event.prevent_default() }
+use dioxus::prelude::{Key, NamedKey};
+
+fn is_enter(key: Key) -> bool {
+    matches!(key, Key::Named(NamedKey::Enter))
 }
 ```
 
-### Paste event data (0.8.0-alpha.1)
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
 
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
-
-Clipboard events now expose pasted data to the `onpaste` handler. [Clipboard event data](https://github.com/DioxusLabs/dioxus/pull/5611)
-
-### Mounted element handles (docsite-essentials-misc)
-
-`onmounted` fires when an element first mounts and supplies a live handle. Use it to focus an input or scroll to the element as soon as it exists.
-
-```rust
-rsx! {
-    input {
-        onmounted: move |event| async move {
-            let _ = event.set_focus(true).await;
-        }
-    }
-}
-```
-
-### Pointer capture on mounted elements (2026-11-dioxus-release-notes-alpha)
+## Prerelease 0.8.0-alpha.4
 
 > **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-On web, desktop, and Dioxus Native, call `MountedData::set_pointer_capture` for the active pointer when a drag starts so the element keeps receiving pointer events outside its bounds. Use `release_pointer_capture` for the same pointer when the drag ends. [Web and desktop capture](https://github.com/DioxusLabs/dioxus/pull/6121) · [Native capture](https://github.com/DioxusLabs/dioxus/pull/6135)
+### Opaque return types in stores
+Version boundary: Added in 0.8.0-alpha.4
 
-### Resize events in Dioxus Native (2026-11-dioxus-release-notes-alpha)
+Methods handled by `#[store]` can return `impl Trait`.
 
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
 
-Element-level `onresize` handlers now run in Dioxus Native. [Native resize support](https://github.com/DioxusLabs/dioxus/pull/6152)
+### Pointer capture
+Version boundary: Added in 0.8.0-alpha.4
+
+Use `MountedData::set_pointer_capture` and `MountedData::release_pointer_capture` to start and end capture on web, desktop, and Dioxus Native. The element continues receiving that pointer's events after the pointer leaves its bounds.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>

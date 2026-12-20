@@ -1,134 +1,115 @@
 # Projects, CLI, and Presets
 
-## Initialize projects and choose primitives
+## Project setup
 
-### Component bases and the default
+### Scaffold a full project with `init`
+Version boundary: Changed in 4
 
-New projects initialize with Base UI by default, including registry-based setup when a `registry:base` item does not pin the library. Pass `-b radix` in non-interactive `init` scripts that expect Radix.
-
-Use `init --base` when starting a project to choose between Radix and Base UI primitives. (Since 4.)
-
-```sh
-pnpm dlx shadcn@latest init --base radix
-```
-
-Pass `aria` to `init --base` to select React Aria primitives.
+`init` can scaffold Next.js, Vite, TanStack Start, React Router, Astro, and Laravel projects. Next.js and Vite templates include dark mode. Pass `--monorepo` to scaffold a monorepo.
 
 ```sh
-pnpm dlx shadcn@latest init --base aria
+pnpm dlx shadcn@latest init -t next --monorepo
 ```
 
-### Full project templates
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-`init` can scaffold Next.js, Vite, TanStack Start, React Router, Astro, and Laravel projects. Next.js and Vite include dark mode. Pass `--monorepo` to scaffold a monorepo. (Since 4.)
+### Default configuration for new projects
+Version boundary: unversioned, documented as of 2026-12-20
 
-```sh
-pnpm dlx shadcn@latest init --template next --monorepo
-```
+`init --defaults` selects the `next` template and `nova` preset. The `create` alias accepts the same options, as in `pnpm dlx shadcn@latest create --name my-app --defaults`.
 
-### Default project template and preset
+Source: <https://ui.shadcn.com/docs/cli>
 
-`init --defaults` selects the `next` template and the `nova` preset. Supply `--name` to scaffold a named project.
+### CLI skill for coding agents
+Version boundary: Added in 4.0
 
-```sh
-pnpm dlx shadcn@latest init --name my-app --defaults
-```
+Install the shadcn skill with `pnpm dlx skills add shadcn/ui` to give coding agents CLI and registry workflows and component patterns for both Radix and Base UI.
 
-## Design styles and presets
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-### Visual styles in `create`
+## Preset management
 
-Choose Vega for the classic layout, Nova for reduced padding and margins, Maia for rounded components with generous spacing, Lyra for sharp corners, or Mira for dense interfaces. The selected style changes the generated component code, including spacing and structure.
+### Apply and switch design presets
+Version boundary: Added in 4
 
-```sh
-npx shadcn create
-```
-
-### Portable design presets and component reinstallation
-
-A preset code bundles the theme, colors, icon library, fonts, and radius. Pass it to `init --preset` when scaffolding, or run the same command in an existing app to reconfigure its design system and installed components. Generate and preview codes in [shadcn/create](https://ui.shadcn.com/create). (Since 4.)
+Create a preset code in `shadcn/create` to carry colors, theme, icon library, fonts, and radius into a new project. Running `init --preset` inside an existing app reconfigures the app, including its components.
 
 ```sh
 pnpm dlx shadcn@latest init --preset a1Dg5eFl
 ```
 
-Pass `--no-reinstall` when switching presets through `init` to skip reinstalling existing UI components.
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-```sh
-pnpm dlx shadcn@latest init --preset a2r6bw --no-reinstall
-```
+### Component reinstallation during init
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `pnpm dlx shadcn@latest init --preset a2r6bw --no-reinstall` to skip reinstalling existing UI components, or pass `--reinstall` to reinstall them.
+
+Source: <https://ui.shadcn.com/docs/cli>
 
 ### Applying part of a preset
+Version boundary: unversioned, documented as of 2026-12-20
 
-Use `apply --only theme` or `apply --only font` to limit a preset change in an existing project to that part.
+Use `pnpm dlx shadcn@latest apply a2r6bw --only theme` to apply the theme and skip component reinstallation. Use `--only font` to apply just the fonts.
 
-```sh
-pnpm dlx shadcn@latest apply a2r6bw --only theme
-```
+Source: <https://ui.shadcn.com/docs/cli>
 
-### Inspecting preset codes and project settings
+### Inspecting presets
+Version boundary: unversioned, documented as of 2026-12-20
 
-`preset decode` reads a supplied preset code, and `preset resolve` derives a preset from the current project. Both support `--json`.
+Use `shadcn preset decode a2r6bw` to inspect a code and `shadcn preset resolve` (alias `preset info`) to resolve the current project's preset. Both accept `--json`, and `preset url <code>` prints the create URL that `preset open <code>` opens in a browser.
 
-```sh
-pnpm dlx shadcn@latest preset decode a2r6bw --json
-pnpm dlx shadcn@latest preset resolve --json
-```
+Source: <https://ui.shadcn.com/docs/cli>
 
 ## Project inspection and documentation
 
-### Inspect project configuration
+### Inspect the current project with `info`
+Version boundary: Changed in 4
 
-`info` reports framework and version, CSS variables, installed components, and links to their documentation and examples. (Since 4.)
+`shadcn info` reports the project's framework, version, CSS variables, and installed components. It also shows where to find component docs and examples.
 
-```sh
-pnpm dlx shadcn@latest info
-```
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-### Component documentation and primitive selection
+### Find component documentation links
+Version boundary: Added in 4
 
-`docs` prints links to a component's documentation, example source, and primitive API reference. (Since 4.)
+`pnpm dlx shadcn@latest docs combobox` returns links to the component's documentation, example source, and primitive API reference.
 
-```sh
-pnpm dlx shadcn@latest docs combobox
-```
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-`docs --base` overrides the project base for the lookup and accepts `base`, `radix`, or `aria`. Pass `--json` for machine-readable output.
+### Documentation link rewriting
+Version boundary: Changed in 4.21.1
 
-```sh
-pnpm dlx shadcn@latest docs combobox --base aria --json
-```
+`shadcn docs` rewrites links only when the link host is `ui.shadcn.com`.
 
-Starting in 4.21.1, `shadcn docs` limits link rewriting to the `ui.shadcn.com` host. (Release notes: `2026-10-shadcn-release-notes`.)
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.1>
 
-## Agent tooling
+### Documentation for a chosen component base
+Version boundary: unversioned, documented as of 2026-12-20
 
-### CLI skill for coding agents
+`docs` defaults to the current project's base. Override it with `--base base`, `--base radix`, or `--base aria`, as in `pnpm dlx shadcn@latest docs combobox --base aria`.
 
-Install the shadcn skill to give coding agents component APIs and CLI and registry workflows for both Radix and Base UI projects. (Since 4.)
+Source: <https://ui.shadcn.com/docs/cli>
 
-```sh
-pnpm dlx skills add shadcn/ui
-```
-
-### MCP server setup
-
-Run `mcp init` to set up the server for a project. It works with all of the project's registries, including projects configured with multiple registries. (Since 3.0.)
-
-```sh
-pnpm dlx shadcn@latest mcp init
-```
-
-## CLI project handling
+## Project discovery and dependency management
 
 ### Unreadable directories during project discovery
+Version boundary: Changed in 4.18.0
 
-File scans and monorepo target resolution skip unreadable directories and continue through accessible paths. (Since 4.16.1-4.18.0.)
+The CLI skips unreadable directories during file scans and monorepo target resolution, so a file scan can continue past a directory that would have caused `EACCES`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.18.0>
 
 ### UTF-8 byte order marks in project configuration
+Version boundary: Changed in 4.21.2
 
-Starting in 4.21.2, the CLI accepts a leading UTF-8 byte order mark in `components.json` and `package.json`. (Release notes: `2026-10-shadcn-release-notes`.)
+The CLI accepts a leading UTF-8 byte order mark in `components.json` and `package.json`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.2>
 
 ### npm audit and funding checks
+Version boundary: Changed in 4.21.2
 
-Starting in 4.21.2, the CLI skips npm audit and funding checks when using npm to install or remove dependencies or to create a project. (Release notes: `2026-10-shadcn-release-notes`.)
+When the CLI uses npm to install or remove dependencies or to create a project, it skips `npm audit` and the funding check.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.2>

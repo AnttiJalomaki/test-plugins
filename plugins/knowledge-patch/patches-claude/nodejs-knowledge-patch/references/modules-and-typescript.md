@@ -1,267 +1,373 @@
 # Modules, TypeScript, and WebAssembly
 
-## TypeScript execution
+## Module loading and resolution
 
-### Source URLs for type-stripped CommonJS
+### Experimental `require(esm)` enabled by default
+Version boundary: Changed in 23.0.0
 
-*Source batch: `nodejs-24.20.0-changelog-part-001`.*
+The first `require()` of a native ES module in a process emits an experimental warning. Check `process.features.require_module` for support, or use `--no-experimental-require-module` to disable it. Top-level `await` in the imported module or any of its dependencies can cause `ERR_REQUIRE_ASYNC_MODULE`.
 
-In 24.19.0, type-stripped CommonJS uses a `file:` URL for its `sourceURL`. Debugger integrations that match those script identifiers should use file URLs. [CommonJS source URLs](https://github.com/nodejs/node/pull/63705)
+Source: <https://nodejs.org/en/blog/release/v23.0.0#requireesm-is-now-enabled-by-default>
 
-### TypeScript ES module entry points
+### The `module-sync` exports condition
+Version boundary: Added in 23.0.0
 
-*Source batch: `24.3.0`.*
+Use `module-sync` to expose one ES module to both `import` and `require()` when `require(esm)` is enabled. Its dependency graph must be synchronous for `require()` to succeed.
 
-`import.meta.main` now reports entry-point status correctly in TypeScript ES modules, so the same startup guard works in an `.mts` entry point.
-
-### TypeScript in standard input and eval
-
-*Source batch: `23.6.0`.*
-
-With type stripping enabled, `node` recognizes erasable TypeScript syntax in scripts read from stdin or passed through `--eval`.
-
-```sh
-printf '%s\n' 'const port: number = 8080; console.log(port)' | node
-node --eval 'const port: number = 8080; console.log(port)'
+```json
+{"exports":{"module-sync":"./index.mjs","default":"./index.cjs"}}
 ```
 
-### TypeScript in worker source strings
+Source: <https://nodejs.org/en/blog/release/v23.0.0#requireesm-is-now-enabled-by-default>
 
-*Source batch: `23.6.0`.*
+### Stable JSON modules and import attributes
+Version boundary: Changed in 23.1.0
 
-A worker constructed with `{ eval: true }` can evaluate a TypeScript source string when type stripping is enabled.
+JSON modules and import attributes are now stable. Existing imports retain their semantics.
+
+Source: nodejs-23.1.0-changelog-v23.md
+
+### Package metadata lookup with `module.findPackageJSON()`
+Version boundary: Added in 23.2.0
+
+`findPackageJSON()` locates a `package.json` for a module specifier and returns its path.
 
 ```js
-import { Worker } from 'node:worker_threads';
+import { findPackageJSON } from 'node:module';
 
-new Worker('const port: number = 8080; console.log(port)', { eval: true });
+const packagePath = findPackageJSON('./', import.meta.url);
 ```
 
-### TypeScript type stripping and transformation
+Source: nodejs-23.2.0-changelog-v23.md
 
-**Stripping TypeScript from a source string — `23.2.0`.**
+### ES module imports after a failed `require()`
+Version boundary: Changed in 23.2.0
 
-Use `stripTypeScriptTypes()` from `node:module` when the TypeScript source is already in memory. Its default mode removes erasable type syntax.
+A failed `require()` of an ES module no longer blocks a later `import()` of the same module.
 
-```js
-import { stripTypeScriptTypes } from 'node:module';
+Source: nodejs-23.2.0-changelog-v23.md
 
-console.log(stripTypeScriptTypes('const port: number = 8080;'));
-```
+### Experimental default module type flag
+Version boundary: Removed in 23.4.0
 
-**Unsupported TypeScript syntax — `23.7.0`.**
+Node.js removed the `--experimental-default-type` option.
 
-Type stripping reports `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` for syntax that needs transformation, such as an `enum`. Run `node --experimental-transform-types app.ts` to enable that transformation.
+Source: nodejs-23.4.0-changelog-v23.md
 
-**Type stripping warning removed — `24.3.0`.**
+### `require(esm)` warnings in dependencies
+Version boundary: Changed in 23.4.0
 
-Running TypeScript with built-in type stripping no longer emits the experimental warning for stripping.
+Node.js suppresses the experimental `require(esm)` warning for calls that originate in `node_modules`.
 
-**Stable TypeScript type stripping — `25.2.0`.**
-
-Built-in stripping of erasable TypeScript types is now stable. Run `node app.ts` for an entry point that only needs type stripping. [Stability change](https://github.com/nodejs/node/pull/60600)
-
-**TypeScript transformation flag removed — `26.0.0`.**
-
-Node.js removed `--experimental-transform-types`. Transpile TypeScript that needs code generation, such as enums, before running it with Node.js. [Flag removal](https://github.com/nodejs/node/pull/61803)
-
-## WebAssembly and WASI
-
-### WASI instance setup in 24.4.0
-
-*Source batch: `nodejs-24.20.0-changelog-part-003`.*
-
-Use `wasi.setupInstance(instance)` to set up a WebAssembly instance on a `WASI` object independently of `start()` and `initialize()`. [WASI instance setup](https://github.com/nodejs/node/pull/57214)
-
-### WebAssembly global exports in 24.2.0
-
-*Source batch: `nodejs-24.20.0-changelog-part-004`.*
-
-The Wasm ES module loader unwraps `WebAssembly.Global` exports on the module namespace. Read the exported value directly, as in `wasm.counter`. [Wasm global exports](https://github.com/nodejs/node/pull/57525)
-
-### WebAssembly JavaScript Promise Integration
-
-*Source batch: `25.0.0`.*
-
-JSPI is enabled by default. Wrap an asynchronous JavaScript import in `new WebAssembly.Suspending(fn)` and wrap the corresponding Wasm export with `WebAssembly.promising(exportedFn)` to call it as a promise-returning function. [JSPI default](https://github.com/nodejs/node/pull/60014)
-
-### WebAssembly JavaScript string constants
-
-*Source batch: `25.9.0`.*
-
-WebAssembly loaded through the ES module loader can import JavaScript string constants. [WebAssembly string constants](https://github.com/nodejs/node/pull/62198)
-
-### WebAssembly source and instance imports
-
-**WebAssembly source imports — `24.0.0`.**
-
-Run ES modules with `node --experimental-wasm-modules app.mjs` to use source-phase imports. `import source mod from './math.wasm'` yields a `WebAssembly.Module` that you can instantiate with `await WebAssembly.instantiate(mod, imports)`. The flag also allows a `.wasm` entry point without a package `"type": "module"`.
-
-**WebAssembly imports enabled by default — `24.5.0`.**
-
-Source-phase and instance-phase WebAssembly imports no longer require `--experimental-wasm-modules`. The experimental ESM integration also supports WebAssembly JavaScript string built-ins.
-
-**Source-phase import defaults in 24.11.1 — `nodejs-24.20.0-changelog-part-003`.**
-
-The default availability of `import source` becomes conditional in 24.11.1. Check the target runtime when deploying code that uses this syntax. [Source-phase import default](https://github.com/nodejs/node/pull/60364)
-
-**Dynamic WebAssembly source imports in 24.2.0 — `nodejs-24.20.0-changelog-part-004`.**
-
-With experimental Wasm module support enabled, `await import.source('./parser.wasm')` loads a compiled `WebAssembly.Module` for explicit instantiation. The dynamic form lets you choose the module at runtime. [Dynamic source imports](https://github.com/nodejs/node/pull/58147)
-
-## VM modules
-
-### Import phases in VM module requests
-
-*Source batch: `24.4.0`.*
-
-The records exposed by `vm.SourceTextModule.moduleRequests` include the import phase, so a VM loader can distinguish source-phase imports from ordinary evaluation-phase imports.
-
-### Synchronous `SourceTextModule` linkage
-
-*Source batch: `24.8.0`.*
-
-With `--experimental-vm-modules`, pass dependency modules to `linkRequests()` in `moduleRequests` order, then call `instantiate()` once the graph is linked. Both steps are synchronous, and `evaluate()` still returns a promise.
-
-```js
-import { SourceTextModule } from 'node:vm';
-
-const dep = new SourceTextModule('export const value = 42');
-const main = new SourceTextModule('export { value } from "dep"');
-dep.linkRequests([]);
-main.linkRequests([dep]);
-main.instantiate();
-await main.evaluate();
-console.log(main.namespace.value); // 42
-```
-
-### Synchronous VM module evaluation
-
-*Source batch: `25.1.0`.*
-
-`vm.Module#evaluate()` can now finish synchronously when the module graph has no top-level `await`. It still returns a promise, so awaiting it also works for graphs that evaluate asynchronously. [VM evaluation change](https://github.com/nodejs/node/pull/60205)
-
-### Top-level await in VM modules
-
-*Source batch: `24.9.0`.*
-
-Use `SourceTextModule#hasTopLevelAwait()` to check for top-level `await` in the module's own source. After instantiation, `hasAsyncGraph()` checks the module and its dependencies.
-
-### VM evaluation promises
-
-*Source batch: `24.9.0`.*
-
-With `microtaskMode: 'afterEvaluate'`, `vm.Module#evaluate()` returns a promise in the outer context. Promises created by code inside the VM still use the VM context's microtask queue.
-
-## Module hooks
-
-### Async module customization hook status
-
-**Experimental asynchronous module customization hooks — `24.11.0`.**
-
-The 24.11.1 docs mark the asynchronous hooks installed through `module.register()` as experimental. [Stability change](https://github.com/nodejs/node/pull/60302)
-
-**Module hook stability in 24.13.1 — `24.13.0`.**
-
-Synchronous module hooks registered with `module.registerHooks()` reach release candidate status. Asynchronous hooks registered with `module.register()` are marked active development. [Synchronous hooks](https://github.com/nodejs/node/pull/60960) · [Asynchronous hooks](https://github.com/nodejs/node/pull/60849)
-
-**Asynchronous module hook deprecation — `25.9.0`.**
-
-`module.register()`, which installs asynchronous customization hooks, is documentation-deprecated as `DEP0205`. For synchronous hooks, use `module.registerHooks()`. [Module hook deprecation](https://github.com/nodejs/node/pull/62395)
-
-### Export conditions in synchronous resolve hooks
-
-*Source batch: `24.5.0`.*
-
-Synchronous resolve hooks now honor changes to `context.conditions` passed to `nextResolve()`. Preserve the existing conditions when adding one, for example `nextResolve(specifier, { ...context, conditions: [...context.conditions, 'development'] })`.
-
-### Null sources with mixed module hooks
-
-*Source batch: `25.1.0`.*
-
-An asynchronous CommonJS `load` hook that returns `source: null` can now be used alongside synchronous loader hooks. [Loader hook change](https://github.com/nodejs/node/pull/59929)
-
-### Optional context when delegating synchronous module hooks
-
-*Source batch: `23.9.0`.*
-
-In hooks installed with `registerHooks()`, you can omit the context argument to `nextResolve(specifier)` and `nextLoad(url)` to delegate with the current context.
-
-```js
-import { registerHooks } from 'node:module';
-
-registerHooks({
-  resolve(specifier, _context, nextResolve) {
-    return nextResolve(specifier);
-  },
-  load(url, _context, nextLoad) {
-    return nextLoad(url);
-  },
-});
-```
-
-### Resolve hooks for imported CommonJS modules
-
-*Source batch: `24.14.0`.*
-
-An ES module import of a CommonJS module now calls the registered `resolve` hooks once for that import. This changes the event count for hooks that log resolutions. [Resolve hook fix](https://github.com/nodejs/node/pull/61529)
-
-### Scope-bound module hooks
-
-*Source batch: `26.7.0`.*
-
-The `ModuleHooks` handle returned by `registerHooks()` now implements `Symbol.dispose`. Declare it with `using` to deregister its hooks when the scope exits. [Module hook disposal](https://github.com/nodejs/node/pull/63928)
-
-```js
-import { registerHooks } from 'node:module';
-
-{
-  using hooks = registerHooks({
-    resolve(specifier, context, nextResolve) {
-      return nextResolve(specifier === 'app:fs' ? 'node:fs/promises' : specifier, context);
-    },
-  });
-  await import('app:fs');
-}
-```
-
-### Synchronous hooks for `require.resolve()` in 24.15.0
-
-*Source batch: `nodejs-24.20.0-changelog-part-002`.*
-
-`require.resolve()` now goes through synchronous resolve hooks installed with `module.registerHooks()`, so explicit resolution observes the same custom rules as `require()`. [Resolve hook integration](https://github.com/nodejs/node/pull/62028)
+Source: nodejs-23.4.0-changelog-v23.md
 
 ### Synchronous module loader hooks
+Version boundary: Added in 23.5.0
 
-*Source batch: `23.5.0`.*
+Pass `resolve` or `load` functions directly to `registerHooks()` from `node:module`. The hooks run on the registering thread for modules loaded through `import`, `require()`, and functions returned by `createRequire()`.
 
-`registerHooks()` from `node:module` takes synchronous `resolve` and `load` functions. They run in the loading thread for `import`, `require()`, and functions returned by `createRequire()`, including when the loader scans an imported CommonJS module for named exports.
-
-```js
+```mjs
+import { writeFileSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
 
+writeFileSync(new URL('./hook-target.mjs', import.meta.url), 'export const value = 1;');
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    return nextResolve(specifier === 'app-path' ? 'node:path' : specifier, context);
+    return nextResolve(specifier.replace('./hook-alias.mjs', './hook-target.mjs'), context);
   },
 });
 
 const require = createRequire(import.meta.url);
-console.log(require('app-path').basename('/app/index.js'));
-console.log((await import('app-path')).basename('/app/index.js'));
+console.log(require('./hook-alias.mjs').value); // 1
+console.log((await import('./hook-alias.mjs')).value); // 1
 ```
 
-## Compile cache
+Source: nodejs-23.5.0-changelog-v23.md
 
-### Module compile cache
+### Opt-in `require(esm)` warnings
+Version boundary: Changed in 23.5.0
 
-**Portable module compile cache — `25.0.0`.**
+Loading ES modules through `require()` emits the experimental warning only when `--trace-require-module` is enabled.
 
-The module compile cache can now be configured for reuse when a project and its cache move together. [Portable cache option](https://github.com/nodejs/node/pull/58797)
+Source: nodejs-23.5.0-changelog-v23.md
 
-**Custom module compile cache directories — `24.12.0`.**
+### Prefix-only built-in modules
+Version boundary: Changed in 23.5.0
 
-`enableCompileCache()` now honors the `directory` option, so applications can choose where to store the module compile cache. [Directory option fix](https://github.com/nodejs/node/pull/59931)
+`module.builtinModules` now includes built-ins that must be imported with the `node:` prefix.
+
+Source: nodejs-23.5.0-changelog-v23.md
+
+### Experimental native addon imports
+Version boundary: Added in 23.6.0
+
+The ES module loader adds experimental support for importing native addons.
+
+Source: <https://nodejs.org/en/blog/release/v23.6.0#commits>
+
+### Optional context when chaining synchronous module hooks
+Version boundary: Changed in 23.9.0
+
+A synchronous module hook can omit the context argument when delegating with `nextResolve(specifier)` or `nextLoad(url)`.
+
+Source: <https://nodejs.org/en/blog/release/v23.9.0#commits>
+
+### ES module entry-point detection
+Version boundary: Added in 24.2.0
+
+`import.meta.main` is a boolean that identifies the process entry point. Guard startup code with it so the same ES module can also be imported.
+
+```js
+if (import.meta.main) {
+  console.log('Started directly')
+}
+```
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### CommonJS cycles through the ES module loader
+Version boundary: Changed in 24.3.0
+
+CommonJS modules loaded through the ES module loader can now form cycles through `require()` calls between those modules.
+
+Source: <https://nodejs.org/en/blog/release/v24.3.0#commits>
+
+### Overriding conditions in synchronous resolve hooks
+Version boundary: Changed in 24.5.0
+
+A synchronous `resolve` hook can pass a different set of package resolution conditions to `nextResolve()`. For example, `nextResolve(specifier, { ...context, conditions: [...context.conditions, 'development'] })` adds a condition for this resolution.
+
+Source: <https://nodejs.org/en/blog/release/v24.5.0#commits>
+
+### ES modules in `require.cache`
+Version boundary: Changed in 24.9.0
+
+For ES modules loaded through `require()`, only the modules directly requested by `require()` get entries in `require.cache`.
+
+Source: <https://nodejs.org/en/blog/release/v24.9.0#commits>
+
+### Asynchronous module customization hooks
+Version boundary: Changed in 24.11.1
+
+The documentation now classifies asynchronous module customization hooks as experimental.
+
+Source: <https://nodejs.org/en/blog/release/v24.11.1#commits>
+
+### Resolve hooks for CommonJS imports
+Version boundary: Changed in 24.14.0
+
+The ES module loader now performs a single resolution through registered hooks when importing a CommonJS module.
+
+Source: nodejs-24.14.0-changelog-v24.md
+
+### Resolve hooks for `require.resolve()`
+Version boundary: Changed in 24.15.0
+
+`require.resolve()` now runs through synchronous module customization hooks registered with `module.registerHooks()`, so explicit CommonJS resolution observes those hooks.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Null sources when combining module hooks
+Version boundary: Changed in 25.1.0
+
+Synchronous module hooks now handle a `null` source returned by an asynchronous load hook.
+
+Source: <https://nodejs.org/en/blog/release/v25.1.0#commits>
+
+### Stable `require(esm)` and CLI controls
+Version boundary: Changed in 25.4.0
+
+Loading ES modules through `require()` is now stable. Use `--require-module` to enable it explicitly or `--no-require-module` to disable it.
+
+Source: <https://nodejs.org/en/blog/release/v25.4.0#notable-changes>
+
+### Package imports starting with `#/`
+Version boundary: Added in 25.4.0
+
+A package can now use `#/` as a prefix for internal subpath imports. With the following `package.json`, code in the package can use `import '#/setup'` to load `setup.mjs`.
+
+```json
+{
+  "imports": {
+    "#/setup": "./setup.mjs"
+  }
+}
+```
+
+Source: <https://nodejs.org/en/blog/release/v25.4.0#notable-changes>
+
+### Stability of module customization hooks
+Version boundary: Changed in 25.4.0
+
+Synchronous hooks registered with `module.registerHooks()` are now release candidate. Asynchronous registration through `module.register()` is classified as active development.
+
+Source: <https://nodejs.org/en/blog/release/v25.4.0#commits>
+
+### Asynchronous module hook registration
+Version boundary: Deprecated in 25.9.0
+
+`module.register()` is deprecated under DEP0205.
+
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>
+
+### Runtime warning for asynchronous module hooks
+Version boundary: Changed in 26.0.0
+
+Calling `module.register()` now triggers a runtime deprecation warning under DEP0205.
+
+Source: <https://nodejs.org/en/blog/release/v26.0.0#deprecations-and-removals>
+
+### Extensionless files in ES module packages
+Version boundary: Changed in 26.0.0
+
+The CommonJS exception for extensionless JavaScript files inside packages with `"type": "module"` has been removed.
+
+Source: <https://nodejs.org/en/blog/release/v26.0.0#semver-major-commits>
+
+### Package maps
+Version boundary: Added in 26.4.0
+
+The module loader supports package maps for controlling package resolution.
+
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
+
+### Deferred static module imports
+Version boundary: Changed in 26.4.0
+
+The module loader now enables deferred imports of static modules.
+
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
+
+### Experimental text imports
+Version boundary: Added in 26.5.0
+
+Pass `--experimental-import-text` to opt in to text imports in ES modules.
+
+```sh
+node --experimental-import-text app.mjs
+```
+
+Source: <https://nodejs.org/en/blog/release/v26.5.0>
+
+### Native addon imports enabled by default
+Version boundary: Changed in 26.5.0
+
+ES module imports of native addons are enabled by default.
+
+Source: <https://nodejs.org/en/blog/release/v26.5.0>
+
+### Top-level await diagnostics for `require()`
+Version boundary: Changed in 26.5.0
+
+When diagnosing a `require()` of an ES module with top-level `await`, Node.js can print the await locations without evaluating the module.
+
+Source: <https://nodejs.org/en/blog/release/v26.5.0>
+
+### Disposable module hooks
+Version boundary: Added in 26.7.0
+
+The `ModuleHooks` object returned by `registerHooks()` implements `Symbol.dispose`. Declare it with `using` to deregister the hooks when the scope exits.
+
+```mjs
+import { registerHooks } from 'node:module'
+
+{
+  using hooks = registerHooks({
+    resolve: (specifier, context, nextResolve) => nextResolve(specifier, context),
+  })
+  await import('node:path')
+}
+```
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
+
+## TypeScript support
+
+### TypeScript stripping with `module.stripTypeScriptTypes()`
+Version boundary: Added in 23.2.0
+
+Use `stripTypeScriptTypes()` from `node:module` to remove type annotations from TypeScript source text.
+
+```js
+import { stripTypeScriptTypes } from 'node:module';
+
+const javascript = stripTypeScriptTypes('const count: number = 1;');
+```
+
+Source: nodejs-23.2.0-changelog-v23.md
+
+### Built-in TypeScript support status
+Version boundary: Changed in 23.2.0
+
+Node.js classifies its built-in TypeScript support as active development.
+
+Source: nodejs-23.2.0-changelog-v23.md
+
+### TypeScript in standard input and evaluated workers
+Version boundary: Added in 23.6.0
+
+Node.js can evaluate TypeScript from standard input and in workers created with `eval: true`. This uses experimental type stripping, which this release enables by default.
+
+```sh
+printf '%s\n' 'const count: number = 1; console.log(count);' | node
+```
+
+```js
+import { Worker } from 'node:worker_threads';
+
+new Worker('const count: number = 1; console.log(count);', { eval: true });
+```
+
+Source: <https://nodejs.org/en/blog/release/v23.6.0#other-notable-changes>
+
+### Error code for unsupported TypeScript syntax
+Version boundary: Added in 23.7.0
+
+Node.js reports `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` when type stripping encounters syntax that requires transformation, such as a TypeScript `enum`.
+
+Source: <https://nodejs.org/en/blog/release/v23.7.0#notable-changes>
+
+### Type stripping warning removed
+Version boundary: Changed in 24.3.0
+
+Built-in TypeScript type stripping no longer emits an experimental warning.
+
+Source: <https://nodejs.org/en/blog/release/v24.3.0#notable-changes>
+
+### TypeScript entry points with import.meta.main
+Version boundary: Changed in 24.3.0
+
+`import.meta.main` now works for TypeScript ES modules, allowing an entry-point guard in a TypeScript file.
+
+Source: <https://nodejs.org/en/blog/release/v24.3.0#commits>
+
+### Stable TypeScript type stripping
+Version boundary: Changed in 25.2.0
+
+Built-in TypeScript type stripping is now stable.
+
+Source: <https://nodejs.org/en/blog/release/v25.2.0#notable-changes>
+
+### TypeScript transformation flag
+Version boundary: Removed in 26.0.0
+
+The CLI flag `--experimental-transform-types` has been removed.
+
+Source: <https://nodejs.org/en/blog/release/v26.0.0#deprecations-and-removals>
+
+### Source URLs for type-stripped CommonJS
+Version boundary: Changed in 26.4.0
+
+Type-stripped CommonJS scripts use a `file:` URL as their `sourceURL`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
+
+## Module compile cache
+
+### Compile cache directory option
+Version boundary: Changed in 24.12.0
+
+`module.enableCompileCache()` now honors the `directory` option when choosing where to store the module compile cache.
 
 ```js
 import { enableCompileCache } from 'node:module';
@@ -269,171 +375,132 @@ import { enableCompileCache } from 'node:module';
 enableCompileCache({ directory: './.node-compile-cache' });
 ```
 
-**Stable module compile cache — `25.4.0`.**
+Source: <https://nodejs.org/en/blog/release/v24.12.0#commits>
 
-The module compile cache is now stable, including programmatic opt-in through `enableCompileCache()` from `node:module`. [Compile cache stability](https://github.com/nodejs/node/pull/60971)
+### Portable module compile cache
+Version boundary: Added in 25.0.0
 
-**Read-only module compile cache — `26.8.0`.**
+The module compile cache has an opt-in portable mode that can preserve cache reuse when a project moves.
 
-Use read-only mode to consume an existing module compile cache without writing new cache entries. Portable cache access is also no longer partitioned by user ID. [Read-only mode](https://github.com/nodejs/node/pull/65302) · [Portable cache reuse](https://github.com/nodejs/node/pull/65293)
+Source: <https://nodejs.org/en/blog/release/v25.0.0#semver-minor-commits>
 
-## Resolution, entry points, and CommonJS interoperability
+### Stable module compile cache
+Version boundary: Changed in 25.4.0
 
-### CommonJS dependency cycles through the ES module loader
+The module compile cache is now stable.
 
-*Source batch: `24.3.0`.*
+Source: <https://nodejs.org/en/blog/release/v25.4.0#notable-changes>
 
-CommonJS modules can form `require()` cycles even when an ES module loads them through `import`.
+### Read-only module compile cache
+Version boundary: Added in 26.8.0
 
-### Deferred imports of static modules
+The module compile cache can run in read-only mode to use existing cached entries without writing new ones.
 
-*Source batch: `26.4.0`.*
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
 
-The module loader now supports deferred imports of static modules, allowing evaluation to wait until the imported namespace is used. [Deferred imports](https://github.com/nodejs/node/pull/63712)
+### Portable compile cache across user IDs
+Version boundary: Changed in 26.8.0
 
-### ES module entry points
+Portable compile cache entries now share the same cache layout across user IDs.
 
-*Source batch: `24.2.0`.*
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
 
-`import.meta.main` is `true` when the current ES module is the process entry point. Guard startup code with it so other modules can import the exports without starting the application.
+## VM modules
 
-```js
-export function main() {
-  console.log('Starting');
-}
+### Import phases on VM module requests
+Version boundary: Added in 24.4.0
 
-if (import.meta.main) main();
-```
+In the experimental VM modules API, entries in `SourceTextModule.moduleRequests` expose the import phase through their `phase` property. For example, an `import source` request has phase `source`.
 
-### Experimental text imports
+Source: <https://nodejs.org/en/blog/release/v24.4.0#commits>
 
-*Source batch: `26.5.0`.*
+### Synchronous linkage for VM modules
+Version boundary: Added in 24.8.0
 
-Run `node --experimental-import-text app.mjs` to enable experimental text imports in the ES module loader. [Text imports](https://github.com/nodejs/node/pull/62300)
+`vm.SourceTextModule` supports synchronous module linking.
 
-### Extensionless files in ES module packages
+Source: <https://nodejs.org/en/blog/release/v24.8.0#commits>
 
-*Source batch: `26.0.0`.*
+### VM evaluation promise context
+Version boundary: Changed in 24.9.0
 
-Extensionless files in a `"type": "module"` package no longer get a CommonJS exception. Give files that need CommonJS semantics a `.cjs` extension. [Package rule](https://github.com/nodejs/node/pull/62176)
+With `microtaskMode: 'afterEvaluate'`, `vm.Module.evaluate()` returns a promise from the outer context.
 
-### Looking up package manifests
+Source: <https://nodejs.org/en/blog/release/v24.9.0#commits>
 
-*Source batch: `23.2.0`.*
+### Top-level await detection in VM modules
+Version boundary: Added in 24.9.0
 
-`findPackageJSON()` from `node:module` returns the path to a package manifest, or `undefined` when no manifest is found. Pass `import.meta.url` as the base for a bare or relative specifier. A bare package specifier finds the manifest at that package's root.
+Call `hasTopLevelAwait()` on a `vm.SourceTextModule` to check whether the module itself contains top-level `await`.
 
-```js
-import { findPackageJSON } from 'node:module';
+Source: <https://nodejs.org/en/blog/release/v24.9.0#commits>
 
-console.log(findPackageJSON('some-installed-package', import.meta.url));
-```
+### Conditionally synchronous VM module evaluation
+Version boundary: Changed in 25.1.0
 
-### Native addon ES module imports
+Evaluation through `vm.Module.evaluate()` can now be synchronous.
 
-**Native addons in ES modules — `23.6.0`.**
+Source: <https://nodejs.org/en/blog/release/v25.1.0#commits>
 
-Run `node --experimental-addon-modules app.mjs` to enable experimental `.node` imports such as `import addon from './addon.node'`.
+## WebAssembly and WASI
 
-**Native addon imports enabled by default — `26.5.0`.**
+### WebAssembly source-phase imports
+Version boundary: Added in 24.0.0
 
-ES module imports of `.node` addons are now enabled by default. You can drop `--experimental-addon-modules` from the launch command. [Native addon import default](https://github.com/nodejs/node/pull/64221)
-
-### Package imports starting with `#/`
-
-*Source batch: `25.4.0`.*
-
-The `imports` map in `package.json` accepts keys starting with `#/`. With the map below, modules in the package can use `import '#/config';` to load `src/config.js`. [Subpath imports](https://github.com/nodejs/node/pull/60864)
-
-```json
-{
-  "imports": {
-    "#/config": "./src/config.js"
-  }
-}
-```
-
-### Package maps
-
-*Source batch: `26.4.0`.*
-
-The module loader now supports package maps for resolving package specifiers. [Package maps](https://github.com/nodejs/node/pull/62239)
-
-### Prefix-only built-ins in module discovery
-
-*Source batch: `23.5.0`.*
-
-`module.builtinModules` now lists built-ins such as `node:test` with their mandatory `node:` prefix. Keep that prefix when passing a listed specifier to a loader.
-
-### QUIC in built-in module discovery
-
-*Source batch: `23.8.0`.*
-
-`module.builtinModules` lists `node:quic` only when QUIC is enabled with `--experimental-quic`.
-
-### Source maps for dependencies
-
-*Source batch: `23.7.0`.*
-
-You can enable source-map support while skipping files under `node_modules`.
+With the experimental `--experimental-wasm-modules` flag, `import source` provides a compiled `WebAssembly.Module` that code can instantiate with its own imports. For a module with no imports, use the following in an ES module.
 
 ```js
-import { setSourceMapsSupport } from 'node:module';
-setSourceMapsSupport(true, { nodeModules: false });
+import source wasm from './module.wasm'
+const instance = await WebAssembly.instantiate(wasm)
 ```
 
-### Synchronous CommonJS loading for `.cts` imports
+Source: <https://nodejs.org/en/blog/release/v24.0.0#semver-minor-commits>
 
-*Source batch: `24.10.0`.*
+### WebAssembly global exports
+Version boundary: Changed in 24.2.0
 
-Importing a `.cts` file from an ES module now uses synchronous CommonJS loading for that file.
+WebAssembly module namespaces expose the underlying values of global exports, unwrapping their `WebAssembly.Global` objects.
 
-### Synchronous ES module loading
+Source: <https://nodejs.org/en/blog/release/v24.2.0#commits>
 
-**Synchronous ES module package exports — `23.0.0`.**
+### WASI instance setup
+Version boundary: Added in 24.4.0
 
-The experimental `require(esm)` support is enabled by default and warns on first use. Check `process.features.require_module` at runtime or put `"module-sync"` before `"default"` in package exports to serve the same ES module to `import` and `require()` when supported. Keep that module and its dependencies free of top-level `await` for synchronous loading.
+Call `wasi.setupInstance(instance)` to associate an instantiated WebAssembly module with a `WASI` object before invoking the module's exports.
 
-```json
-{"exports": {"module-sync": "./index.mjs", "default": "./index.cjs"}}
-```
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
-**Importing after a failed synchronous require — `23.2.0`.**
+### WebAssembly module imports enabled by default
+Version boundary: Changed in 24.5.0
 
-If `require()` fails because an ES module uses top-level `await`, a subsequent dynamic `import()` can load it. Repeating the synchronous load still reports `ERR_REQUIRE_ASYNC_MODULE`.
+Source-phase imports and instance-phase imports such as `import * as wasm from './module.wasm'` now work without `--experimental-wasm-modules`. WebAssembly modules can also import from JavaScript modules. The implementation and the Phase 3 WebAssembly ESM integration proposal are still subject to change.
 
-**Synchronous ES module warnings in dependencies — `23.4.0`.**
+Source: <https://nodejs.org/en/blog/release/v24.5.0#unflag---experimental-wasm-modules>
 
-Node.js suppresses the experimental `require(esm)` warning when the `require()` call originates inside `node_modules`.
+### JavaScript string built-ins for WebAssembly modules
+Version boundary: Added in 24.5.0
 
-**Opt-in warnings for synchronous ES module loading — `23.5.0`.**
+WebAssembly modules loaded through the ESM integration can use the `js-string` built-ins.
 
-The experimental `require(esm)` warning is off by default. Use `--trace-require-module=all` to enable it or `--trace-require-module=no-node-modules` to exclude calls from dependencies.
+Source: <https://nodejs.org/en/blog/release/v24.5.0#commits>
 
-**ES modules in `require.cache` — `24.9.0`.**
+### WebAssembly JavaScript Promise Integration
+Version boundary: Changed in 25.0.0
 
-When `require()` loads an ES module, it adds the directly requested module to `require.cache`. ES modules reached through its `import` statements are tracked by the ES module loader.
+JavaScript Promise Integration (JSPI) is enabled in the bundled V8, so WebAssembly can call asynchronous JavaScript imports.
 
-**Stable `require(esm)` and CLI controls — `25.4.0`.**
+Source: <https://nodejs.org/en/blog/release/v25.0.0#semver-patch-commits>
 
-Synchronous `require()` of ES modules is stable. Use `--no-require-module` to disable it or `--require-module` to enable it explicitly. [Stability and flags](https://github.com/nodejs/node/pull/60959)
+### Default availability of source-phase imports
+Version boundary: Changed in 25.1.0
 
-**Top-level await diagnostics without evaluation — `26.5.0`.**
+Source-phase imports are now disabled by default under some conditions.
 
-The diagnostic for top-level `await` in ES modules loaded by `require()` now reports the relevant locations without evaluating the modules. [Top-level await diagnostics](https://github.com/nodejs/node/pull/64154)
+Source: <https://nodejs.org/en/blog/release/v25.1.0#commits>
 
-**Races between `require()` and ES module imports — `nodejs-26.6.0-changelog-part-002`.**
+### JavaScript string constants in WebAssembly modules
+Version boundary: Added in 25.9.0
 
-In 26.1.0, `require()` can throw `ERR_REQUIRE_ESM_RACE_CONDITION` when the ES module it needs is still being loaded. Await the asynchronous import before starting code that synchronously requires the same module. [Module loading race error](https://github.com/nodejs/node/pull/62462)
+WebAssembly modules loaded through the ES module loader can use JavaScript string constant imports.
 
-### Syntax checking ambiguous ES modules in 26.8.0
-
-*Source batch: `nodejs-26.6.0-changelog-part-001`.*
-
-`node --check app.js` can syntax-check an ES module whose `.js` extension and package metadata leave its module type ambiguous. [Syntax check fix](https://github.com/nodejs/node/pull/65203)
-
-### Unreadable package manifests in 26.8.0
-
-*Source batch: `nodejs-26.6.0-changelog-part-001`.*
-
-The module loader now reports unreadable `package.json` files. Ensure the account running Node.js can read the package manifests along its resolution paths. [Manifest read errors](https://github.com/nodejs/node/pull/65223)
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>

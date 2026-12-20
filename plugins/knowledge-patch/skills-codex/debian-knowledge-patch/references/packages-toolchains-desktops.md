@@ -1,229 +1,332 @@
 # Packages, toolchains, and desktops
 
-## Removed packages and command migrations
+## Package availability and Multi-Arch
 
-### Removed packages and migration options (13-known-issues)
+### util-linux-extra command changes
+Version boundary: Changed in Debian 13 (trixie)
 
-- Replace `libnss-gw-name` with `libnss-myhostname` and `pcregrep` with `pcre2grep` from `pcre2-utils` or `grep -P`.
-- Keep Bookworm’s `request-tracker4` installed while following the data migration instructions in `request-tracker5`.
-- Use `apt-mark minimize-manual` followed by `apt autoremove` to clean up unused dependencies after the removal of `deborphan`.
-- Replace `tldr` with `tealdeer` or `tldr-py`, and `tpp` with `lookatme` or `patat`.
-- Update provisioning that expects `git-daemon-run`, `git-daemon-sysvinit` or `nvidia-graphics-drivers-tesla-470`, all removed from Trixie.
+The `util-linux-extra` package drops `mesg` and `write` and adds `exch` and `waitpid`.
 
-### `util-linux-extra` command changes (13-whats-new)
+Source: debian-13-trixie-wiki.md
 
-`util-linux-extra` drops `mesg` and `write` and adds `exch` and `waitpid`.
+### Guix removed from stable
+Version boundary: Removed in Debian 13.1
 
-### RTMP tools move out of flvstreamer (13.1)
+Debian removed the `guix` package from stable because of supportability and security issues.
 
-`flvstreamer` no longer installs `rtmpsrv` or `rtmpsuck`. Install `rtmpdump` for those commands.
+Source: <https://www.debian.org/News/2025/20250906>
 
-### Guix removed from stable (13.1)
+### rust-profiling-procmacros availability
+Version boundary: Removed in Debian 13.2
 
-The `guix` package was removed from Trixie stable for security and supportability reasons.
+Debian removed `rust-profiling-procmacros` from stable.
 
-### rust-profiling-procmacros removal (13.2)
+Source: <https://www.debian.org/News/2025/20251115>
 
-The `rust-profiling-procmacros` source package was removed from Trixie stable as unused.
+### Ubuntu 26.10 in distro-info-data
+Version boundary: Added in Debian 13.5
 
-### dav4tbsync removed from stable (13.5)
+`distro-info-data` now includes Ubuntu 26.10, Stonking Stingray.
 
-The point release removes `dav4tbsync` because Thunderbird 140 supersedes it.
+Source: <https://www.debian.org/News/2026/20260516>
 
-## Package relationships and co-installation
+### Multi-Arch co-installation
+Version boundary: Changed in Debian 13.5
 
-### 7zip upgrades from Bookworm (13.5)
+`nautilus-wipe` and `python-mapbox-earcut` drop `Multi-Arch: same`, so different architecture builds of each package are no longer co-installable.
 
-The `7zip` package relaxes the version constraints on its `Breaks` and `Replaces` relationships to ease upgrades from Bookworm.
+Source: <https://www.debian.org/News/2026/20260516>
 
-### Multi-Arch co-installation (13.5)
+### GNUstep SQL client co-installation
+Version boundary: Changed in Debian 13.6
 
-The `nautilus-wipe` and `python-mapbox-earcut` updates drop `Multi-Arch: same`. APT can no longer co-install builds of the affected packages for different architectures.
+`gnustep-sqlclient` drops `Multi-Arch: same`, removing support for co-installing builds of the same package for different architectures.
 
-### GNUstep SQL client co-installation (13.6-update-2)
+Source: <https://www.debian.org/News/2026/20260711>
 
-The `gnustep-sqlclient` update drops `Multi-Arch: same`. Builds of the affected packages can no longer be co-installed across architectures.
+### dav4tbsync removed from stable
+Version boundary: Removed in Debian 13.5
 
-## Package builds, toolchains, and reproducibility
+Debian removed `dav4tbsync` from stable because Thunderbird 140 supersedes it.
 
-### Native sbuild unshare mode (13-known-issues)
+Source: <https://www.debian.org/News/2026/20260516>
 
-`sbuild-debian-developer-setup` is deprecated. Run the build directly with `sbuild --chroot-mode=unshare --dist=unstable hello`.
+## Build and packaging tools
 
-### Numeric owners in subordinate ID mappings (13.1)
+### LLVM and Clang version selection
+Version boundary: Changed in Debian 13 (trixie)
 
-`mmdebstrap` and `sbuild` now accept a numeric user ID in the owner field of both `/etc/subuid` and `/etc/subgid`. For example, each file can use this entry for a build user with UID 1001 and an available range starting at 100000.
+LLVM and Clang default to version 19, with versions 17 and 18 also available.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
+
+### Reproducible-build checks
+Version boundary: Added in Debian 13 (trixie)
+
+Use the `debian-repro-status` package to check the reproducibility status of installed packages. You can install `rebuilderd` to run your own verifier.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
+
+### Numeric owners in subordinate ID mappings
+Version boundary: Added in Debian 13.1
+
+Both `mmdebstrap` and `sbuild` accept a numeric UID as the owner in `/etc/subuid` and `/etc/subgid`. This example entry assigns 65,536 subordinate IDs starting at 100,000 to UID 1000.
 
 ```text
-1001:100000:65536
+1000:100000:65536
 ```
 
-### Empty sbuild build paths (13.1)
+Source: <https://www.debian.org/News/2025/20250906>
 
-`sbuild` now accepts an explicitly empty `BUILD_PATH` in its command-line options.
+### Empty sbuild build paths
+Version boundary: Changed in Debian 13.1
 
-```sh
-sbuild --build-path= hello
-```
+`sbuild` now accepts an empty `BUILD_PATH` value when set on the command line.
 
-### sbuild temporary directories for tests (13.3)
+Source: <https://www.debian.org/News/2025/20250906>
 
-`sbuild` preserves `TMPDIR` when invoking autopkgtest and piuparts. It also honors `TMPDIR` when creating the temporary directory for the autopkgtest `.dsc` file.
+### sbuild temporary directories for tests
+Version boundary: Changed in Debian 13.3
 
-### Reproducible-build checks (13-whats-new)
+`sbuild` preserves `TMPDIR` when running autopkgtest and piuparts. It also honors `TMPDIR` when creating the temporary directory for the autopkgtest `.dsc`.
 
-Install `debian-repro-status` to check reproducibility for packages installed on the system. Use `rebuilderd` to run an independent rebuilder and verify published results. [Debian reproducibility results](https://reproduce.debian.net/)
+Source: <https://www.debian.org/News/2026/20260110>
 
-### LLVM and Clang version selection (13-whats-new)
+### debos requires systemd-resolved
+Version boundary: Changed in Debian 13.3
 
-LLVM and Clang default to version 19, with versions 17 and 18 also packaged for builds that need them.
+`debos` moves `systemd-resolved` from `Recommends` to `Depends`, making it a required package dependency.
 
-### Debusine upload permissions and metadata validation (13.6-update-2)
+Source: <https://www.debian.org/News/2026/20260110>
 
-Debusine enforces file upload permissions and restricts who can create or delete artifact relations. It rejects unsafe paths in the checksum entries of `.dsc` and `.changes` files.
+### yorick-gy build dependency
+Version boundary: Changed in Debian 13.3
 
-### Patch output confined to the target tree (2026-11-debian-release-notes)
+The `yorick-gy` source package now build-depends on the Multi-Arch-friendly `libgirepository-1.0-dev`.
 
-A patch can no longer direct `patch` to create a file outside the target tree.
+Source: <https://www.debian.org/News/2026/20260110>
 
-## Image builders, mirrors, and distribution metadata
+### Debusine upload permissions and metadata validation
+Version boundary: Changed in Debian 13.6
 
-### debos requires systemd-resolved (13.3)
+Debusine enforces file upload permissions and restricts who can create or delete artifact relations. It rejects unsafe paths in the checksum lists of `.dsc` and `.changes` files.
 
-`debos` now depends on `systemd-resolved`, so APT installs it even when configured to skip recommended packages.
+Source: <https://www.debian.org/News/2026/20260711>
 
-### debvm console mode (13.4)
+## Language runtimes and libraries
 
-`debvm` now uses the console only in non-graphical mode.
+### R gh response objects and pagination
+Version boundary: Changed in Debian 13.3
 
-### debvm resolver setup (13.4)
+The `gh` R package no longer exposes request headers in returned response objects. Pagination now carries the authentication context to subsequent requests.
 
-`debvm`'s `customize-resolved.sh` now explicitly installs `systemd-resolved` in the guest.
+Source: <https://www.debian.org/News/2026/20260110>
 
-### Explicit APT proxy precedence (13.1)
+### policyd-rate-limit Python compatibility
+Version boundary: Changed in Debian 13.4
 
-`auto-apt-proxy` now checks explicitly configured proxies before probing the network gateway.
+`policyd-rate-limit` now works with Python 3.12 and later.
 
-### debmirror HTTP user agent (13.5)
+Source: <https://www.debian.org/News/2026/20260314>
 
-`debmirror` now sends its own `User-Agent` header. Update mirror rules that identify the client by that header if they rely on the previous value.
+### Python runtime compatibility
+Version boundary: Changed in Debian 13.5
 
-### Ubuntu 26.10 in distro-info-data (13.5)
+`feed2toot` and `python3-lxc` now work with Python 3.13. `python-bottle-sqlite` now works with Python 3.11 and later.
 
-The updated `distro-info-data` includes Ubuntu 26.10 (Stonking Stingray), making the release available to tools that read Debian’s distribution metadata.
+Source: <https://www.debian.org/News/2026/20260516>
 
-## Composer and language runtime compatibility
+### Composer GitHub token compatibility
+Version boundary: Changed in Debian 13.6
 
-### Composer GitHub token compatibility (13.6-update-2)
+Composer now accepts the new GitHub token format.
 
-The packaged Composer now accepts the newer GitHub token format for GitHub authentication.
+Source: <https://www.debian.org/News/2026/20260711>
 
-### Composer lock validation and verbose output (2026-11-debian-release-notes)
+### glibc word expansion on error
+Version boundary: Changed in Debian 13.8
 
-Composer validates resolved packages before writing the lockfile and sanitizes usernames and tokens embedded in URLs in verbose output.
+When called with `WRDE_APPEND`, `wordexp()` preserves the existing word expansion state if it returns an error other than `WRDE_NOSPACE`.
 
-### Python runtime compatibility (13.5)
+Source: <https://www.debian.org/News/2026/20261121>
 
-The updated `feed2toot` and `python3-lxc` packages work with Python 3.13. The `python-bottle-sqlite` update fixes compatibility with Python 3.11 and later.
+## Desktop environments and applications
 
-### Flask-SocketIO compatibility with patched Flask (2026-11-debian-release-notes)
+### Plasma 6 profile upgrades and application compatibility
+Version boundary: Changed in Debian 13 (trixie)
 
-The updated `flask-socketio` works with Flask builds that have the CVE-2026-27205 fix applied.
+In-place Plasma profile upgrades are generally supported, with workarounds for some issues tracked on the Plasma 6 Upgrade Quirks page. Debian still ships Qt 5 and KDE Frameworks 5 for applications that need them, including Krita.
 
-### glibc `wordexp()` append errors (2026-11-debian-release-notes)
+Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
 
-With `WRDE_APPEND`, `wordexp()` now preserves the existing expansion state on errors other than `WRDE_NOSPACE`.
+### Hunspell dictionaries for Qt WebEngine
+Version boundary: Added in Debian 13 (trixie)
 
-## Desktop profiles, scaling, and display backends
+Each Hunspell language package now ships a `.bdic` dictionary for spell-checking in Qt WebEngine browsers with upstream support, including Falkon and Privacy Browser.
 
-### Plasma 6 profile and application compatibility (13-whats-new)
+Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
 
-Plasma 5 user profiles generally upgrade in place. Trixie retains Qt 5 and KDE Frameworks 5 for applications such as Krita, with KDE Frameworks 5 slated for removal during Forky development. [Plasma 6 upgrade quirks](https://wiki.debian.org/Plasma%206#Upgrade_Quirks)
+### Console keyboard layout names
+Version boundary: Changed in Debian 13.2
 
-### Qt fallback logical DPI on X11 (13.4)
+In `console-setup`, the Algerian entries `dz(la)` and `dz(azerty-oss/deadkeys)` become `dz(azerty-oss)` and `dz`, respectively. The Canadian variant previously listed as `ca/multi` is now `ca/multix`.
 
-Qt uses 96 as the fallback logical DPI on X11.
+Source: <https://www.debian.org/News/2025/20251115>
 
-### qiv uses the X11 backend (13.3)
+### StarDict network dictionary packaging
+Version boundary: Changed in Debian 13.2
 
-`qiv` forces the GDK X11 backend. On a Wayland session it needs X11 compatibility, such as Xwayland.
+StarDict ships the network dictionary plugin separately in `stardict-plugin-network-dictionary`. It disables the `stardict_dictdotcn.so` plugin.
 
-### Xwayland environment under Lomiri (13.6-update-2)
+Source: <https://www.debian.org/News/2025/20251115>
 
-The `qtmir` update passes `DISPLAY` to Xwayland applications so they can find the X server.
+### Oversized PDF page sizes in pdftoraster
+Version boundary: Changed in Debian 13.3
 
-### Lomiri global UI scaling (2026-11-debian-release-notes)
+`pdftoraster` now clamps oversized page dimensions derived from the PDF `MediaBox`.
 
-Lomiri now reads its global UI scale from GSettings. `lomiri-session` disables Qt 6’s native HiDPI scaling and applies the configured Lomiri scale.
+Source: <https://www.debian.org/News/2026/20260110>
 
-### Btrfs Assistant runtime directory under Wayland (2026-11-debian-release-notes)
+### MATLAB bundled library filenames
+Version boundary: Changed in Debian 13.3
 
-`btrfs-assistant` preserves the user’s `XDG_RUNTIME_DIR` when running under Wayland.
+`matlab-support` no longer renames MATLAB’s bundled Vulkan and FreeType libraries.
 
-### SLiM under runit (13.4)
+Source: <https://www.debian.org/News/2026/20260110>
 
-The packaged SLiM runit service now passes `-n` to keep the display manager in the foreground.
+### qiv uses the X11 backend
+Version boundary: Changed in Debian 13.3
 
-## Desktop application packaging and behavior
+`qiv` forces GDK to use the X11 backend to avoid a crash on startup under Wayland.
 
-### Qt WebEngine spell-checking dictionaries (13-whats-new)
+Source: <https://www.debian.org/News/2026/20260110>
 
-Install the Hunspell language package for the desired language to get its compiled `.bdic` dictionary. Qt WebEngine browsers with spell-checking support, including Falkon and Privacy Browser, can use these dictionaries.
+### Qt fallback logical DPI on X11
+Version boundary: Changed in Debian 13.4
 
-### StarDict network dictionary packaging (13.2)
+The Qt 5 base package uses 96 as the fallback logical DPI on X11.
 
-Install `stardict-plugin-network-dictionary` for the network dictionary plugin. The `stardict_dictdotcn.so` plugin is disabled.
+Source: <https://www.debian.org/News/2026/20260314>
 
-### TexMaths rendering dependencies (13.5)
+### GVfs passive FTP connections and paths
+Version boundary: Changed in Debian 13.5
 
-`libreoffice-texmaths` adds a package dependency for its DVI rendering tools, `dvipng` and `dvisvgm`.
+GVfs uses the FTP control connection's address for passive-mode data connections and rejects FTP paths containing carriage returns or line feeds.
 
-### OSD Lyrics runtime dependency (13.5)
+Source: <https://www.debian.org/News/2026/20260516>
 
-`osdlyrics` now depends on `python3-pycurl`, so APT installs it with the application.
+### TexMaths rendering dependencies
+Version boundary: Changed in Debian 13.5
 
-### Remmina phone-home functionality (13.5)
+The `libreoffice-texmaths` package now declares a dependency on the `dvipng`/`dvisvgm` rendering tools.
 
-The packaged Remmina client now disables its phone-home functionality.
+Source: <https://www.debian.org/News/2026/20260516>
 
-### Thunderbird 153 extension compatibility (2026-11-debian-release-notes)
+### Remmina phone-home functionality
+Version boundary: Changed in Debian 13.5
 
-The updated `allow-html-temp`, `mailmindr`, and `xnote` packages work with Thunderbird 153.
+Debian disables Remmina's phone-home functionality.
 
-### BRLTTY localhost connections (2026-11-debian-release-notes)
+Source: <https://www.debian.org/News/2026/20260516>
 
-`brltty` now uses a short timeout for localhost connections and fixes localhost connections over IPv6.
+### Xwayland environment under Lomiri
+Version boundary: Changed in Debian 13.6
 
-### MATLAB bundled library filenames (13.3)
+`qtmir` ensures Xwayland applications launched under Lomiri inherit `DISPLAY`.
 
-`matlab-support` leaves the filenames of MATLAB's bundled Vulkan and FreeType libraries intact.
+Source: <https://www.debian.org/News/2026/20260711>
 
-### FluidSynth service audio defaults (13.2)
+### Lomiri global interface scaling
+Version boundary: Changed in Debian 13.8
 
-The packaged FluidSynth service now defaults to a 48,000 Hz sample rate and a 512-frame buffer.
+`lomiri-schemas` provides a global UI scaling setting. `lomiri-session` disables Qt 6's native HiDPI scaling and applies the scaling factor from GSettings.
 
-### Unicode 17.0 emoji (13.2)
+Source: <https://www.debian.org/News/2026/20261121>
 
-`fonts-noto-color-emoji` adds emoji coverage for Unicode 17.0.
+### Packaged extensions for Thunderbird 153
+Version boundary: Changed in Debian 13.8
 
-## Locales and keyboard variants
+`allow-html-temp`, `mailmindr`, and `xnote` are compatible with Thunderbird 153.
 
-### LibreOffice euro support for Bulgaria (13.1)
+Source: <https://www.debian.org/News/2026/20261121>
 
-LibreOffice adds EUR support for Bulgarian locale settings.
+## Audio and media
 
-### LibreOffice default currency for Bulgaria (13.3)
+### RTMP commands supplied by rtmpdump
+Version boundary: Removed in Debian 13.1
 
-LibreOffice now defaults to EUR when formatting currency in the Bulgarian locale.
+`flvstreamer` no longer installs `rtmpsrv` or `rtmpsuck`. Both commands are supplied by `rtmpdump`.
 
-### Bulgarian locale currency symbol in glibc (13.4)
+Source: <https://www.debian.org/News/2025/20250906>
 
-Programs using glibc's `bg_BG` locale for monetary formatting now get the euro currency symbol.
+### FluidSynth service audio defaults
+Version boundary: Changed in Debian 13.2
 
-### Fldigi numeric locale (13.6-update-2)
+The packaged FluidSynth service defaults to a sample rate of 48,000 Hz and a buffer size of 512.
 
-`fldigi` forces `LC_NUMERIC=C.UTF-8` so its API and ADIF logs use a decimal point even when the desktop locale uses a decimal comma.
+Source: <https://www.debian.org/News/2025/20251115>
 
-### Console keyboard variants (13.2)
+### OSD Lyrics runtime dependency
+Version boundary: Changed in Debian 13.5
 
-`console-setup` replaces `dz(la)` with `dz(azerty-oss)`, maps the old `dz(azerty-oss/deadkeys)` entry to plain `dz`, and uses `ca(multix)` in place of `ca(multi)`.
+`osdlyrics` now depends on `python3-pycurl` at runtime.
+
+Source: <https://www.debian.org/News/2026/20260516>
+
+## Locale, currency, and time zones
+
+### Legacy timezone names in application data
+Version boundary: Changed in Debian 13 (trixie)
+
+The upgrade replaces the system’s legacy timezone name, such as a `US/*` name, with an equivalent. Install `tzdata-legacy` if an application such as PostgreSQL still needs the old name in its configuration or stored data.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### LibreOffice euro support for Bulgaria
+Version boundary: Added in Debian 13.1
+
+LibreOffice adds euro (EUR) support for Bulgaria.
+
+Source: <https://www.debian.org/News/2025/20250906>
+
+### LibreOffice currency default for Bulgaria
+Version boundary: Changed in Debian 13.3
+
+The Bulgarian locale in LibreOffice now defaults to `EUR`.
+
+Source: <https://www.debian.org/News/2026/20260110>
+
+### glibc currency symbol for Bulgaria
+Version boundary: Changed in Debian 13.4
+
+The glibc locale `bg_BG` now uses the euro sign (€) as its currency symbol.
+
+Source: <https://www.debian.org/News/2026/20260314>
+
+### Moldova time zone transitions
+Version boundary: Changed in Debian 13.4
+
+`tzdata` reflects Moldova's use of EU clock transition times since 2022.
+
+Source: <https://www.debian.org/News/2026/20260314>
+
+### GLib timezone symlinks
+Version boundary: Changed in Debian 13.5
+
+GLib now handles the timezone symlinks used by Debian and Ubuntu.
+
+Source: <https://www.debian.org/News/2026/20260516>
+
+### Fldigi numeric locale
+Version boundary: Changed in Debian 13.6
+
+Fldigi forces `LC_NUMERIC=C.UTF-8` so that its API and ADIF logs use a decimal point regardless of the user's locale.
+
+Source: <https://www.debian.org/News/2026/20260711>
+
+### Time zone data for Cuba and Canada
+Version boundary: Changed in Debian 13.8
+
+`tzdata` records year-round daylight saving time for Cuba and updates time zone data for Manitoba and the Northwest Territories. `libdatetime-timezone-perl` incorporates the Manitoba update and uses Olson database `2026f`.
+
+Source: <https://www.debian.org/News/2026/20261121>

@@ -1,217 +1,249 @@
 # Builds, targets, and artifacts
 
-## Targets, compilers, and linking
+## Compiler flags and target selection
 
-### Host target selection
+### Compiler wrappers during version probing
+Version boundary: Changed in 1.79.0
 
-**Cargo 1.91.0.** Cargo replaces the literal `host-tuple` in `--target` or `build.target` with the host machine's target triple. Use it when the same command or configuration needs to select the local host on different machines.
+The initial `rustc -vV` probe now honors `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, and variables set in Cargo’s `[env]` configuration.
 
-```console
-cargo build --target host-tuple
-```
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Custom JSON targets
+### Optional target selection with `-Zbuild-std`
+Version boundary: Changed in 1.84.0
 
-**Cargo 1.95.0.** Use nightly `-Zjson-target-spec` when passing a custom JSON target specification to Cargo.
+`--target` is now optional when using unstable `-Zbuild-std`.
 
-```console
-cargo +nightly build -Zjson-target-spec --target ./custom-target.json
-```
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Host build runners and linkers
+### Standard library support in custom target specs
+Version boundary: Changed in 1.85.0
 
-**Cargo 1.95.0.** Nightly `-Zhost-config` supports `host.runner` to wrap executions of host build targets. This configuration sets an environment variable for those executions.
+The nightly `-Zbuild-std` flag checks `metadata.std` in the target specification JSON to determine whether the build target supports `std`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Trailing `cargo rustc` flag precedence
+Version boundary: Changed in 1.85.0
+
+Flags passed after `--` to `cargo rustc` now take precedence when compiler flags conflict. This behavior was nightly-only from 1.83 until it stabilized in 1.85.0.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cargo environment for `cargo rustc --print`
+Version boundary: Changed in 1.86.0
+
+`cargo rustc --print` now sets up the Cargo environment before invoking `rustc`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Host runner and linker configuration
+Version boundary: Changed in 1.95.0
+
+With unstable `-Zhost-config`, the new `host.runner` setting wraps execution of host build targets. Cargo now applies `host.linker` only to host units.
 
 ```toml
 [host]
-runner = ["env", "RUST_BACKTRACE=1"]
+runner = "env"
 ```
 
-**Cargo 1.95.0.** With nightly `-Zhost-config`, `host.linker` now applies only to host build units.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Procedural macros for host and target
+### Custom JSON target specifications
+Version boundary: Added in 1.95.0
 
-The experimental nightly flag `-Zdual-proc-macros` builds procedural macros for both the host and the selected target. [#6547](https://github.com/rust-lang/cargo/pull/6547)
+The unstable `-Zjson-target-spec` flag supports builds that use a custom `.json` target specification.
 
-```console
-cargo +nightly build -Zdual-proc-macros --target aarch64-unknown-linux-gnu
+```sh
+cargo +nightly build -Zjson-target-spec --target ./custom-target.json
 ```
 
-### Compiler flag precedence and query environment
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.85.0.** Compiler flags after `cargo rustc --` now override conflicting flags from `RUSTFLAGS`. This command compiles the library at optimization level 2.
+### Cargo executable during target discovery
+Version boundary: Changed in 1.96.0
 
-```console
-RUSTFLAGS='-Copt-level=1' cargo rustc --lib -- -Copt-level=2
-```
+Cargo sets the `CARGO` environment variable when it invokes `rustc -vV` to discover the target, making the Cargo executable path available during that probe.
 
-**Cargo 1.86.0.** `cargo rustc --print` now sets up the Cargo environment before running the compiler query.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Compiler discovery environment
+## Tests and benchmarks
 
-Since Cargo 1.79, `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, and Cargo's `[env]` configuration apply to the initial `rustc -vV` probe as well as builds. [#13659](https://github.com/rust-lang/cargo/pull/13659)
+### Example builds with a test filter
+Version boundary: Changed in 1.35
 
-**Cargo 1.96.0.** Cargo sets `CARGO` for its `rustc -vV` target-discovery probe, so compiler wrappers can read the Cargo executable path during the probe.
+A filtered run such as `cargo test foo` skips building examples unless they set `test = true`.
 
-### Cfg-specific linkers
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.92.0.** Cargo configuration accepts a `linker` under `target.<cfg>`, so one linker setting can match multiple target triples.
+### Profile for debug benchmark builds
+Version boundary: unversioned, documented as of 2026-12-20
 
-```toml
-[target.'cfg(target_os = "linux")']
-linker = "clang"
-```
+`cargo build` without `--release` builds benchmark targets with the `test` profile, which makes the benchmarks easier to debug. Earlier releases used the `bench` profile for these builds.
 
-### Library search order and cdylib test arguments
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.88.0.** Cargo places library search paths inside `OUT_DIR` before external paths. This can change which library is selected when both locations contain the same name.
+### `cdylib` linker arguments in tests
+Version boundary: Changed in 1.87.0
 
-**Cargo 1.87.0.** Cargo now skips arguments from `cargo::rustc-link-arg-cdylib` when linking test targets.
+Cargo now omits linker arguments from the `cargo::rustc-link-arg-cdylib` build script directive when linking tests.
 
-### Dependency debug information and stripping
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Cargo 1.69 disables debuginfo by default for build dependencies. Enable it explicitly in the profile's build override when debugging a build dependency. [#11252](https://github.com/rust-lang/cargo/pull/11252)
+### Cross-compiled doctests
+Version boundary: Changed in 1.89.0
 
-```toml
-[profile.dev.build-override]
-debug = true
-```
+The `doctest-xcompile` behavior is now stable. `cargo test` automatically runs doctests when cross-compiling for a target that differs from the host, just as it does for other tests.
 
-Since Cargo 1.77, disabling debuginfo while leaving `strip` unset implies `strip = "debuginfo"`, which also strips debug information from prebuilt code such as the standard library. The rule covers explicit `--target` builds starting in 1.79, with Windows MSVC exempt from automatic stripping. [#13257](https://github.com/rust-lang/cargo/pull/13257) [#13618](https://github.com/rust-lang/cargo/pull/13618)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Intermediate and final build artifacts
+### Binary paths at test runtime
+Version boundary: Changed in 1.94.0
 
-### Configuring the intermediate build directory
+Cargo now provides `CARGO_BIN_EXE_<name>` at runtime as well as at compile time. An integration test for a binary named `my-tool` can read its path with `std::env::var_os("CARGO_BIN_EXE_my-tool")`.
 
-**Cargo 1.87.0.** On nightly, enable `-Zbuild-dir` to place intermediate build artifacts in the directory set by `build.build-dir`.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```toml
-[build]
-build-dir = "target/intermediate"
-```
+## Intermediate build directories and artifacts
 
-**Cargo 1.91.0.** `build.build-dir` now works on stable Cargo. The layout inside the configured directory may change between releases.
+### Intermediate build directory
+Version boundary: Added in 1.87.0
 
-In `build.build-dir`, `{workspace-root}` expands to the workspace root and `{cargo-cache-home}` expands to `CARGO_HOME`. Use the latter with `{workspace-path-hash}` to place each workspace's intermediate artifacts in its own directory under a shared cache.
+The unstable `build-dir` feature lets you set `build.build-dir` to choose where Cargo and rustc store intermediate build artifacts. For example, run `cargo +nightly -Z build-dir --config 'build.build-dir="build-intermediates"' build`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Symlinks in workspace path hashes
+Version boundary: Changed in 1.88.0
+
+For `workspace-path-hash` in `build-dir` templates, Cargo now resolves symlinks before hashing the workspace path.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Stable intermediate build directory
+Version boundary: Changed in 1.91.0
+
+`build.build-dir` is now stable and sets where Cargo and rustc store intermediate build artifacts. The layout inside that directory is an implementation detail and may change without notice.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Intermediate build directory templates
+Version boundary: unversioned, documented as of 2026-12-20
+
+In `build.build-dir`, `{workspace-root}` expands to the workspace root, `{cargo-cache-home}` to `CARGO_HOME`, and `{workspace-path-hash}` to a hash of the manifest path.
 
 ```toml
 [build]
 build-dir = "{cargo-cache-home}/build/{workspace-path-hash}"
 ```
 
-**Cargo 1.88.0.** The nightly build-directory template variable `workspace-path-hash` resolves symlinks before hashing the workspace path. Opening the workspace through a symlink produces the same hash as using its resolved path.
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-### Build directory layout
+### Relative paths in dependency information files
+Version boundary: unversioned, documented as of 2026-12-20
 
-**Cargo 1.91.0.** On nightly, opt into the new filesystem layout for intermediate build artifacts with `-Zbuild-dir-new-layout`.
-
-```console
-cargo +nightly build -Zbuild-dir-new-layout
-```
-
-**Cargo 1.95.0.** With nightly `-Zbuild-dir-new-layout`, Cargo stores artifact dependencies in the build unit directory. The build-script run entry previously named `output` is now named `stdout`.
-
-(2026-11-cargo-release-notes)
-
-Cargo 1.100 uses the new intermediate build layout by default, grouping files by build step and putting the build-configuration hash in the parent directory name. Scripts and tests that read files directly from the build directory may need path updates. [Release notes](https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/#reducing-cargo-cache-collisions) [Migration discussion](https://github.com/rust-lang/cargo/issues/17287)
-
-### Path remapping and dep-info paths
-
-**Cargo 1.89.0.** The unstable `trim-paths` feature remaps paths using the intermediate directory configured by `build.build-dir`.
-
-Use `build.dep-info-basedir` to strip a path prefix from dep-info entries for tools that require relative paths. In a workspace's `.cargo/config.toml`, this strips the workspace root prefix.
+`build.dep-info-basedir` strips a path prefix from dep-info file entries. Setting it to `"."` in `.cargo/config.toml` strips the parent of `.cargo` from paths that start there.
 
 ```toml
 [build]
 dep-info-basedir = "."
 ```
 
-### macOS output synchronization
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-**Cargo 1.96.0.** On macOS, Cargo now marks the target directory for exclusion from iCloud Drive sync.
+### Experimental build directory layout
+Version boundary: Added in 1.91.0
 
-## Cleaning build output
+The unstable `-Zbuild-dir-new-layout` flag opts into the new filesystem layout for the intermediate build directory.
 
-### Workspace and configured-target cleanup
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.93.0.** Use `cargo clean --workspace` to remove build artifacts for workspace members only.
+### iCloud Drive exclusion for the target directory
+Version boundary: Changed in 1.96.0
 
-Cargo 1.97 honors the `build.target` configuration when cleaning build outputs. [#16988](https://github.com/rust-lang/cargo/pull/16988)
+On macOS, Cargo excludes the target directory from iCloud Drive sync.
 
-### Explicit target directory validation
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.97.0.** `cargo clean --target-dir` now requires the specified directory to look like a Cargo target directory before removing it.
+### Stable intermediate build directory layout
+Version boundary: Changed in 1.100.0
 
-Cargo 1.97 treats an explicitly selected `--target-dir` that does not exist as a successful no-op. [#16934](https://github.com/rust-lang/cargo/pull/16934)
+Cargo now groups intermediate artifacts by build step and puts the build configuration hash in the parent directory name. The layout change may break build processes and tests that worked around limitations of the previous layout.
 
-## Tests and benchmarks
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
 
-### Frozen mode and partial caches
+## Cleaning target directories
 
-**Cargo 1.87.0.** Cargo now honors `--frozen` wherever `--offline` or `--locked` is accepted.
+### Cleaning workspace members
+Version boundary: Added in 1.93.0
 
-**Cargo 1.95.0.** `cargo test --frozen` no longer fails on missing downloads for dependencies the selected tests do not need.
+Run `cargo clean --workspace` to remove build artifacts for the workspace members.
 
-### Runtime package binaries and scratch paths
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.94.0.** Integration tests can now read `CARGO_BIN_EXE_<name>` at runtime with `std::env::var_os`. For a package binary named `my-tool`, this test runs the binary built by Cargo.
+### Target directory validation during cleanup
+Version boundary: Changed in 1.97.0
 
-```rust
-#[test]
-fn runs_packaged_binary() {
-    let binary = std::env::var_os("CARGO_BIN_EXE_my-tool").unwrap();
-    let status = std::process::Command::new(binary).status().unwrap();
-    assert!(status.success());
-}
+`cargo clean --target-dir` now errors if the supplied directory does not look like a Cargo target directory, preventing accidental deletion of other directories.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cleanup of a missing target directory
+Version boundary: Changed in 1.97.0
+
+`cargo clean --target-dir` now succeeds when the explicitly specified directory is absent.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Documentation builds
+
+### Experimental JSON output from `cargo rustdoc`
+Version boundary: Added in 1.77.0
+
+`cargo rustdoc` accepts the unstable `--output-format` option for rustdoc’s experimental JSON output.
+
+```sh
+cargo +nightly rustdoc -Zunstable-options --output-format=json
 ```
 
-Cargo 1.54 provides `CARGO_TARGET_TMPDIR` to integration tests and benchmarks. Use `env!("CARGO_TARGET_TMPDIR")` to obtain the scratch directory under the build target directory. [#9375](https://github.com/rust-lang/cargo/pull/9375)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Doctests and filtered example builds
+### Rustdoc dependency tracking
+Version boundary: Added in 1.88.0
 
-Starting with Cargo 1.89, `cargo test --target <triple>` includes doctests by default for a target other than the host. The `doctest-xcompile` feature gate is no longer needed. [#15462](https://github.com/rust-lang/cargo/pull/15462)
+Run `cargo +nightly doc -Zrustdoc-depinfo` to opt in to using rustdoc’s dep-info files to decide whether to regenerate documentation.
 
-`cargo test --doc --no-run` returns an error because Cargo does not support a compile-only run for doctests through that flag combination. [#6628](https://github.com/rust-lang/cargo/pull/6628)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-A name filter such as `cargo test parse` skips building examples by default. An example marked `test = true` still builds. [#6683](https://github.com/rust-lang/cargo/pull/6683)
+### Existing dependency docs with `--no-deps`
+Version boundary: unversioned, documented as of 2025-10-30
 
-### Debug benchmark builds
+`cargo doc --no-deps` skips generating dependency docs and keeps any previously generated dependency docs.
 
-Cargo switched benchmark targets built by `cargo build --benches` without `--release` to the `test` profile. [#6309](https://github.com/rust-lang/cargo/pull/6309)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Documentation generation
+### Documentation cleanup across targets
+Version boundary: Changed in 1.93.0
+
+When the rustc version differs, `cargo doc` clears generated documentation only for the requested targets.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Merging rustdoc indexes from separate outputs
+Version boundary: Added in 1.93.0
+
+Run `cargo +nightly doc -Zrustdoc-mergeable-info` to let Cargo run rustdoc in parallel and merge cross-crate information, such as the search and source-file indexes, from separate output directories.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
 ### Cfg-specific rustdoc flags
+Version boundary: Added in 1.96.0
 
-**Cargo 1.96.0.** Set `rustdocflags` in a `target.'cfg(...)'` table in Cargo configuration to pass flags to rustdoc for targets that match the predicate.
+Cargo configuration accepts `target.'cfg(...)'.rustdocflags` to pass flags to rustdoc for matching targets.
 
 ```toml
-[target.'cfg(target_os = "linux")']
-rustdocflags = ["--cfg", "platform_docs"]
+[target.'cfg(unix)']
+rustdocflags = ["--document-private-items"]
 ```
 
-### Documentation cleanup and dependency tracking
-
-**Cargo 1.93.0.** When a rustc version mismatch triggers cleanup, `cargo doc` now clears generated documentation only for the requested targets.
-
-**Cargo 1.88.0.** On nightly, `-Zrustdoc-depinfo` uses rustdoc's dependency information to decide when documentation needs to be regenerated.
-
-```console
-cargo +nightly doc -Zrustdoc-depinfo
-```
-
-### Parallel cross-crate documentation
-
-**Cargo 1.93.0.** Run `cargo +nightly doc -Zrustdoc-mergeable-info` to let Cargo run rustdoc in parallel and merge cross-crate data, such as the search index, from separate output directories.
-
-### JSON documentation output
-
-Unreleased nightly Cargo accepts `--output-format=json` directly on `cargo doc`. Cargo 1.77 introduced the unstable output-format option on `cargo rustdoc`. [#17025](https://github.com/rust-lang/cargo/pull/17025) [#12252](https://github.com/rust-lang/cargo/pull/12252)
-
-```console
-cargo +nightly doc -Zunstable-options --output-format=json
-```
-
-### Direct rustdoc emission
-
-On the unreleased toolchain, pass `--emit` directly to rustdoc. Omit `-Zunstable-options` when it was supplied solely to enable `--emit`. [#17002](https://github.com/rust-lang/cargo/pull/17002)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

@@ -1,107 +1,144 @@
 # Compatibility and Upgrades
 
-## Extension upgrades and removed interfaces
+## Runtime requirements and maintained releases
 
-### SQL upgrade from older releases (3.5.0)
+### PostgreSQL, GEOS, PROJ and SFCGAL requirements
+Version boundary: Changed in 3.5.0
 
-After installing the new binaries or running `pg_upgrade`, call `postgis_extensions_upgrade()` once for PostGIS 3.0–3.4. For PostGIS 2.5 and earlier, use this sequence in each affected database:
+PostGIS requires PostgreSQL 12–17, GEOS 3.8 or later, and PROJ 6.1 or later, with GEOS 3.12 or later needed for the full feature set. Enabling `postgis_sfcgal` requires SFCGAL 1.4 or later, and using all of its features requires SFCGAL 1.5 or later.
 
-```sql
-ALTER EXTENSION postgis UPDATE;
-SELECT postgis_extensions_upgrade();
-SELECT postgis_extensions_upgrade();
+Source: postgis-3.5.0-blog.md
+
+### PostGIS 3.5.4 PostgreSQL compatibility
+Version boundary: Changed in 3.5.4
+
+PostGIS 3.5.4 supports PostgreSQL 12 through 18 beta 1.
+
+Source: <https://postgis.net/news>
+
+### PostgreSQL, GEOS and SFCGAL compatibility
+Version boundary: Changed in 3.6.0
+
+The supported PostgreSQL range is 12 through 18 beta 3. The full PostGIS feature set needs GEOS 3.14 or later, and the full SFCGAL feature set needs SFCGAL 2.2.0 or later.
+
+Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
+
+### PostGIS 3.6.1 runtime compatibility
+Version boundary: Changed in 3.6.1
+
+The release announcement gives the supported PostgreSQL range as 12 through 18 and requires PROJ 6.1 or later and GEOS 3.8 or later, with GEOS 3.12 or later needed for all features. Enabling `postgis_sfcgal` requires SFCGAL 1.4 or later.
+
+Source: <https://postgis.net/news>
+
+### PostgreSQL 19 support and GMP requirement
+Version boundary: Changed in 3.7.0
+
+The supported PostgreSQL range extends through 19. PostGIS now requires `libgmp`.
+
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
+
+### GEOS requirements by feature
+Version boundary: Changed in 3.7.0
+
+GEOS 3.15 or later enables split, coverage edges, and minimum spanning trees in this release. `ST_IsSimpleDetail` requires GEOS 3.16 or later.
+
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
+
+### End of life for PostGIS 3.0 and 3.1
+Version boundary: Changed in 3.0.12 and 3.1.13
+
+PostGIS 3.0.12 and 3.1.13 are the final releases in their branches, and users on either branch should upgrade soon. The subsequent April 2026 bug-fix and security releases cover branches 3.2 through 3.6.
+
+Source: <https://postgis.net/news>
+
+### Patch versions for maintained branches
+Version boundary: Changed in 3.2.9, 3.3.9, 3.4.5, 3.5.5, and 3.6.2
+
+The patch releases announced for the 3.2 through 3.6 branches were 3.2.9, 3.3.9, 3.4.5, 3.5.5, and 3.6.2, respectively.
+
+Source: <https://postgis.net/2026/02/PostGIS-Patch-Releases/>
+
+## Extension and documentation builds
+
+### Extension comments and documentation builds
+Version boundary: Changed in 3.5.0
+
+PostGIS extensions no longer include comments, and building comments requires `xmllint`. Source builds can omit the documentation, and building the HTML manual requires DocBook 5 XSL.
+
+Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
+
+### Documentation build dependencies
+Version boundary: Changed in 3.7.0
+
+Building the documentation requires Python 3 and an SVG rasterizer. The preferred rasterizer is `rsvg-convert`, and GraphicsMagick and ImageMagick are also supported.
+
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
+
+### Visual examples in the documentation
+Version boundary: Changed in 3.7.0
+
+Visual examples are off by default. To generate them automatically during the documentation build, configure with `--with-visual-examples` and have a running PostgreSQL instance. The images can also be generated explicitly.
+
+```sh
+./configure --with-visual-examples
+make -C regress visual-examples
 ```
 
-### Extension schema discovery (3.5.0)
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
 
-PostGIS determines its extension schema independently of `search_path` for compatibility with PostgreSQL 17.
+## Spatial metadata and type modifiers
 
-### Removed lock package (3.5.0)
+### Constraint-based geometry metadata
+Version boundary: Changed in 3.6.0
 
-The optional `WFS_locks` package was removed.
+The `geometry_columns` view stops reading table constraints for geometry metadata in 3.6.0. PostGIS 3.6.1 restores constraint parsing.
 
-### Public geometry and geography typmod helpers (2026-10-postgis-release-notes)
+Source: <https://postgis.net/docs/release_notes.html>
 
-C code that uses the geometry or geography typmod bit helpers can no longer get them from the public `liblwgeom` header.
+### Metadata visibility with column grants
+Version boundary: Changed in 3.7.0
 
-## Runtime and feature dependencies
+PostGIS metadata views use column-level `SELECT` privileges to determine which columns a user can see.
 
-### Supported library versions (3.5.0)
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
 
-PostGIS 3.5.0 supports PostgreSQL 12–17 and requires GEOS 3.8+ and PROJ 6.1+. Full feature coverage requires GEOS 3.12+, while `postgis_sfcgal` requires SFCGAL 1.4+ to build and 1.5+ for all its features.
+### Unvalidated SRID constraints in geometry metadata
+Version boundary: Changed in 3.7.0
 
-### Runtime compatibility (3.6.0)
+`geometry_columns` can handle SRID check constraints declared `NOT VALID` without raising an error.
 
-PostGIS 3.6.0 supports PostgreSQL 12 through 18 beta 3 at release. Full feature coverage requires GEOS 3.14 or later and, for `postgis_sfcgal`, SFCGAL 2.2 or later.
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
 
-### PostGIS 3.6.1 runtime compatibility (news)
+### Public geometry and geography typmod helpers
+Version boundary: Removed in 3.7.0
 
-PostGIS 3.6.1 supports PostgreSQL 12 through 18, including the final PostgreSQL 18 release. It requires GEOS 3.8 or later and PROJ 6.1 or later, with SFCGAL 1.4 or later to enable `postgis_sfcgal`. [3.6.1 release](https://postgis.net/news#361)
+Geometry and geography type modifier bit helpers have moved out of the public `liblwgeom` header.
 
-### PostGIS 3.5.4 PostgreSQL compatibility (news)
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
 
-PostGIS 3.5.4 lists compatibility through PostgreSQL 18 beta 1. [3.5.4 release](https://postgis.net/news#354)
-
-### Runtime requirements (3.7.0alpha1)
-
-> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
-
-PostGIS 3.7.0alpha1 supports PostgreSQL 14 through 19 beta 1 and requires GEOS 3.10 or later. Full feature coverage requires GEOS 3.15 or later and, for `postgis_sfcgal`, SFCGAL 2.3.0 or later.
-
-### PostgreSQL compatibility for PostGIS 3.7 prereleases (news)
-
-PostGIS `3.7.0beta1` and `3.7.0beta2` support PostgreSQL through 19 beta 2, and `3.7.0rc1` extends support through PostgreSQL 19 RC 1. All three require PROJ 6.1 or later. [Beta 1](https://postgis.net/news#370beta1) · [Beta 2](https://postgis.net/news#370beta2) · [RC 1](https://postgis.net/news#370rc1)
-
-### PostgreSQL 19 and GMP (2026-10-postgis-release-notes)
-
-PostGIS 3.7.0 supports the final PostgreSQL 19 release and requires `libgmp`.
-
-### GEOS requirements by feature (2026-10-postgis-release-notes)
-
-GEOS 3.15 or later enables GEOS-backed splitting, `ST_CoverageEdges`, and `ST_MinimumSpanningTree`. `ST_IsSimpleDetail` requires GEOS 3.16 or later.
-
-## Building documentation and installing utilities
-
-### Extension comments and documentation builds (3.5.0)
-
-PostGIS extensions omit SQL comments. Building comments requires `xmllint`, and the optional HTML documentation build requires DocBook 5 XSL.
-
-### Documentation build dependencies (2026-10-postgis-release-notes)
-
-Building the documentation requires Python 3 and an SVG rasterizer. The preferred rasterizer is `rsvg-convert`, with GraphicsMagick and ImageMagick also supported.
-
-### Generated visual examples (2026-10-postgis-release-notes)
-
-Visual examples are disabled by default. Configure with `--with-visual-examples` and have a running PostgreSQL instance to generate them as part of the documentation build, or run `make -C regress visual-examples` explicitly after configuring.
-
-### Utility installation directory (3.7.0alpha1)
+## PostGIS 3.7.0alpha1
 
 > **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
 
-Source builds install PostGIS utilities in the directory reported by `pg_config --bindir` by default.
+### PostgreSQL, GEOS and SFCGAL compatibility
+Version boundary: Changed in 3.7.0alpha1
 
-## Geometry metadata and visibility
+This release supports PostgreSQL 14 through 19 beta 1 and requires GEOS 3.10 or later. The full PostGIS feature set requires GEOS 3.15 or later, and the full SFCGAL feature set requires SFCGAL 2.3.0 or later.
 
-### Geometry column metadata (3.6.0)
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
 
-In 3.6.0, `geometry_columns` stopped deriving metadata from table constraints. Use a geometry typmod such as `geometry(Point, 4326)` to expose the type and SRID in that view on 3.6.0. PostGIS 3.6.1 restored constraint parsing.
+### Constraint metadata for geometry in views
+Version boundary: Changed in 3.7.0alpha1
 
-### Geometry metadata for views (3.7.0alpha1)
+`geometry_columns` infers constraint metadata for direct geometry columns in views and materialized views.
 
-> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
 
-`geometry_columns` can infer metadata from base-column constraints for geometry columns projected directly into views and materialized views. It also handles `NOT VALID` SRID checks without errors.
+## PostGIS 3.7 beta and release candidate compatibility
 
-### Metadata visibility with column grants (2026-10-postgis-release-notes)
+### PostgreSQL compatibility for PostGIS 3.7 prereleases
+Version boundary: Changed in 3.7.0beta1 and 3.7.0rc1
 
-PostGIS metadata views now account for column-level `SELECT` grants when deciding which columns to show.
+PostGIS 3.7.0beta1 and 3.7.0beta2 support PostgreSQL 14 through 19 beta 2. PostGIS 3.7.0rc1 extends that range through PostgreSQL 19 RC 1.
 
-## Maintenance and release status
-
-### PostGIS 3.0 and 3.1 end of life (news)
-
-PostGIS 3.0.12 and 3.1.13 are the final releases in their series. The April 2026 security and bug-fix releases cover PostGIS 3.2 through 3.6. [February releases](https://postgis.net/2026/02/PostGIS-Patch-Releases/) · [April releases](https://postgis.net/2026/04/PostGIS-Patch-Releases/)
-
-### Patch versions for maintained branches (supported-branch-patches)
-
-The announced bug-fix releases for the maintained PostGIS branches were `3.2.9`, `3.3.9`, `3.4.5`, `3.5.5`, and `3.6.2`.
+Source: <https://postgis.net/news>

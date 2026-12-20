@@ -1,74 +1,18 @@
 # Upgrade and Styling
 
-## Component and utility migrations
+## Tailwind v4 transition
 
-### The cn package and migration
+### Component installs in existing Tailwind v3 projects
+Version boundary: unversioned, documented as of 2026-12-20
 
-New registry components import `{ cn }` from `cn`, and `add` installs the package when an item needs it. `init` generates `lib/utils.ts` with `export { cn } from "cn"`, so existing imports from that module still work.
+During the rollout, `shadcn add` continues to install Tailwind v3 and React 18 component versions in existing apps on that stack until they upgrade.
 
-```sh
-pnpm dlx shadcn@latest migrate cn
-```
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-The migration rewrites imports and `twMerge(clsx(...))` calls, then removes `clsx` and `tailwind-merge` once they have no remaining references.
+### Theme variables after the Tailwind upgrade codemod
+Version boundary: unversioned, documented as of 2026-12-20
 
-Starting in 4.20.0, the `cn` migration can also replace `cnfast` with `cn` in Tailwind CSS v4 projects. (Release notes: `2026-09-shadcn-release-notes`.)
-
-Starting in 4.20.1, the `cn` migration preserves leading comments in source files it rewrites. (Release notes: `2026-09-shadcn-release-notes`.)
-
-### Icon library migration
-
-`migrate icons` rewrites imports and JSX usage in the configured UI directory, reports unmapped icons, installs the target package, and updates `iconLibrary` on unscoped runs. Supply a file or glob after `icons` to scope the rewrite, and choose from `lucide`, `tabler`, `hugeicons`, `phosphor`, `remixicon`, and legacy `radix`.
-
-```sh
-pnpm dlx shadcn@latest migrate icons --from lucide --to phosphor --yes
-```
-
-### Right-to-left migration
-
-`migrate rtl` sets `rtl: true` in `components.json` and converts physical classes such as `ml-4` to logical classes such as `ms-4`, adding `rtl:` variants where needed. It scans the configured UI directory by default and accepts a file or glob for a scoped run.
-
-```sh
-pnpm dlx shadcn@latest migrate rtl "src/components/ui/**"
-```
-
-### Unified Radix package migration
-
-`migrate radix` replaces imports from individual `@radix-ui/react-*` packages with imports from `radix-ui` and adds that package to `package.json`. It scans the configured UI directory by default and accepts a file or glob.
-
-```sh
-pnpm dlx shadcn@latest migrate radix src/components/ui/dialog.tsx
-```
-
-### Progressive migration from Radix to Base UI
-
-Ask the installed skill to migrate one component and its usages at a time while both libraries coexist, or request a whole-project migration. It updates APIs such as `asChild` to `render`, flags behavior changes for manual review, typechecks and builds, and leaves a report in `.migration/<component>.md` and a branch commit per component.
-
-```text
-migrate accordion to base-ui
-```
-
-### Inlining shared Tailwind utilities
-
-`eject` replaces `@import "shadcn/tailwind.css"` with the stylesheet contents in global CSS and removes the `shadcn` dependency. In a monorepo, target the workspace containing `components.json` and the global stylesheet.
-
-```sh
-pnpm dlx shadcn@latest eject -c packages/ui
-```
-
-## Tailwind and React transition
-
-### Component installs on Tailwind v3
-
-At this transition, new projects start on Tailwind v4 and React 19. Adding components to an existing Tailwind v3 and React 18 project installs versions for that stack until you upgrade the project.
-
-### Default style deprecation
-
-The transition deprecates the `default` style and switches new projects at that point to `new-york`.
-
-### Theme variables after the upgrade codemod
-
-Move `:root` and `.dark` out of `@layer base` and turn bare HSL channels into complete `hsl()` values there. Reference those values directly from `@theme inline` so the same tokens work in Tailwind utilities and in code that reads the CSS variables.
+The codemod puts color references such as `hsl(var(--background))` under `@theme`. Move `:root` and `.dark` outside `@layer base`, put the `hsl()` wrappers on the color values, and reference those variables directly under `@theme inline` so the same values work in utilities and elsewhere.
 
 ```css
 :root {
@@ -84,9 +28,12 @@ Move `:root` and `.dark` out of `@layer base` and turn bare HSL channels into co
 }
 ```
 
-### Chart colors after token migration
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-Once the chart tokens hold complete colors, use `var(--chart-1)` directly in `chartConfig`. Remove the old `hsl()` wrapper from each series color.
+### Chart colors after theme variable migration
+Version boundary: unversioned, documented as of 2026-12-20
+
+Once the chart variables hold complete `hsl()` colors, remove the outer `hsl()` wrapper from their references in `chartConfig`.
 
 ```ts
 const chartConfig = {
@@ -94,22 +41,103 @@ const chartConfig = {
 } satisfies ChartConfig
 ```
 
-### Component dependencies during the upgrade
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-For a project with the component dependencies from this transition, update the installed Radix packages and companion libraries alongside Tailwind and React.
+### Component dependencies during the upgrade
+Version boundary: unversioned, documented as of 2026-12-20
+
+The transition guide updates the existing component dependencies together with this command.
 
 ```sh
 pnpm up "@radix-ui/*" cmdk lucide-react recharts tailwind-merge clsx --latest
 ```
 
-### Button cursor
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-The updated buttons use the default cursor. Add `cursor-pointer` to the button classes if your UI needs the previous pointer behavior.
+### Dark palette refresh for projects created on Tailwind v4
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Dark palette refresh for projects created on v4
-
-To adopt the refreshed dark palette in a project created on Tailwind v4, commit local component edits, re-add the components with the command below, and update the `.dark` colors in `globals.css` to the new OKLCH base colors. The command overwrites component files, so review the diff and reapply customizations.
+Existing projects created on Tailwind v4 can adopt the refreshed palette by re-adding their components and updating dark-mode colors in `globals.css` to the new OKLCH values. Projects upgraded to Tailwind v4 can continue using their old colors.
 
 ```sh
 pnpm dlx shadcn@latest add --all --overwrite
 ```
+
+The command overwrites existing components, so the guide recommends committing component edits first and reviewing and reapplying them afterward.
+
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
+
+## `cn` migration
+
+### `cn` migration for Tailwind CSS v4 projects
+Version boundary: Added in 4.20.0
+
+Use the `cn` migration to replace `clsx`, `tailwind-merge`, and `cnfast` in Tailwind CSS v4 projects.
+
+```sh
+npx shadcn migrate cn
+```
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.20.0>
+
+### Leading comments during `cn` migration
+Version boundary: Changed in 4.20.1
+
+`shadcn migrate cn` preserves leading comments.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.20.1>
+
+### Direct `cn` imports and the utils re-export
+Version boundary: unversioned, documented as of 2026-12-20
+
+Registry components, blocks, and examples import `cn` directly from the `cn` package, and `shadcn add` installs the package when the registry item declares it. `shadcn init` installs the package and generates this re-export in `lib/utils.ts` so existing imports from that file still work.
+
+```ts
+export { cn } from "cn"
+```
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+## Component migrations
+
+### Progressive migration from Radix to Base UI
+Version boundary: unversioned, documented as of 2026-12-20
+
+Ask your coding agent with the shadcn skill to `migrate accordion to base-ui` to migrate a component and its usages while both libraries coexist, or request the whole project. The skill applies mechanical changes such as replacing `asChild` with `render` and flags behavior changes for review, then typechecks and builds the result, writes a report per component with manual checks in `.migration/` at the project root, and creates one commit per component on a branch.
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### Icon library migration
+Version boundary: unversioned, documented as of 2026-12-20
+
+`migrate icons` rewrites imports and JSX in the UI directory, installs the target library, and updates `iconLibrary` in `components.json` on project-wide runs. It supports `lucide`, `tabler`, `hugeicons`, `phosphor`, `remixicon`, and legacy `radix`, and reports any icons it leaves in place for lack of an equivalent.
+
+```sh
+pnpm dlx shadcn@latest migrate icons --from lucide --to phosphor --yes
+pnpm dlx shadcn@latest migrate icons "src/components/**" --from lucide --to tabler
+```
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+### Right-to-left migration
+Version boundary: unversioned, documented as of 2026-12-20
+
+`pnpm dlx shadcn@latest migrate rtl` sets `rtl: true` in `components.json`, converts physical utilities such as `ml-4` to logical ones such as `ms-4`, and adds `rtl:` variants where needed. It processes the configured UI directory by default and accepts a file or quoted glob after `rtl`.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+### Unified Radix package migration
+Version boundary: unversioned, documented as of 2026-12-20
+
+`pnpm dlx shadcn@latest migrate radix` rewrites individual `@radix-ui/react-*` imports to use `radix-ui` in the configured UI directory and adds that package to `package.json`. You can pass a file or quoted glob to scope the migration and remove unused individual Radix packages after it completes.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+## Shared Tailwind utilities
+
+### Inlining shared Tailwind utilities
+Version boundary: unversioned, documented as of 2026-12-20
+
+`eject` inlines `shadcn/tailwind.css` into the global stylesheet and removes the `shadcn` dependency, which irreversibly ends automatic updates to those utilities. In a monorepo, target the workspace containing `components.json` and the global stylesheet, as in `pnpm dlx shadcn@latest eject -c packages/ui`.
+
+Source: <https://ui.shadcn.com/docs/cli>

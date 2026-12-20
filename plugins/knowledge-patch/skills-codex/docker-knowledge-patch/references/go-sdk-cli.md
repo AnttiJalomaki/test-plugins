@@ -1,124 +1,148 @@
 # Go SDK and Docker CLI Integration
 
-## Public modules, release tags, and language requirements
+## Go SDK migration
 
-### Engine release tags and supported Go modules (engine-release-history)
+### Deprecated Go API type aliases
+Version boundary: Removed in 26.0.0
 
-Starting with Engine 29.0, release tags use the `docker-` prefix, as in `docker-v29.0.0`. Use the public `github.com/moby/moby/client` and `github.com/moby/moby/api` modules for integrations. The old `github.com/docker/docker` module is deprecated.
+The aliases removed from `api/types` after their deprecation in 25.0.0 are
+`Info`, `Commit`, `PluginsInfo`, `NetworkAddressPool`, `Runtime`, `SecurityOpt`,
+`KeyValue`, `DecodeSecurityOptions`, `CheckpointCreateOptions`, `CheckpointListOptions`,
+`CheckpointDeleteOptions`, `Checkpoint`, `ImageDeleteResponseItem`, `ImageSummary`,
+`ImageMetadata`, `ServiceUpdateResponse`, `ServiceCreateResponse`, `ResizeOptions`,
+`ContainerAttachOptions`, `ContainerCommitOptions`, `ContainerRemoveOptions`,
+`ContainerStartOptions`, `ContainerListOptions`, and `ContainerLogsOptions`.
 
-### Go SDK minimum version (2026-09-docker-release-notes)
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
-The minimum supported Go version for the 29.8.0 SDK is 1.26.
+### Context arguments for Go SDK callbacks
+Version boundary: Changed in 27.0.1
 
-## Go API types and package migrations
+`client.RequestPrivilegeFunc`, the image search `AcceptPermissionsFunc`, and `image.ImportOptions.PrivilegeFunc` now require a `context.Context` parameter.
 
-### Removed Engine Go type aliases (Engine 26.0.0)
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-The temporary aliases in `api/types` are removed, including `types.Info`, `types.ImageSummary`, `types.ContainerListOptions`, `types.ContainerLogsOptions`, and the checkpoint and Swarm response aliases. Use the types from their defining packages.
+### Deprecated Go image option aliases
+Version boundary: Removed in 27.0.1
 
-### Removed Go image option aliases (Engine 27.0.1)
+The Go SDK removes the deprecated aliases `ImageImportOptions`, `ImageCreateOptions`, `ImagePullOptions`, `ImagePushOptions`, `ImageListOptions`, and `ImageRemoveOptions`.
 
-Replace `ImageImportOptions`, `ImageCreateOptions`, `ImagePullOptions`, `ImagePushOptions`, `ImageListOptions`, and `ImageRemoveOptions` with `ImportOptions`, `CreateOptions`, `PullOptions`, `PushOptions`, `ListOptions`, and `RemoveOptions` from `api/types/image`.
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-### API `Ulimit` type alias (Engine 27.0.1)
+### Go SDK type moves
+Version boundary: Changed in 27.0.1
 
-Use the new API `Ulimit` alias for ulimits passed through API types. It currently aliases `units.Ulimit`.
+Update imports for the moved types. These lists use their names before the move.
 
-### Relocated Go SDK types (Engine 27.0.1)
-
-Update Go imports and references to use the destination packages.
-
-- `api/types/container` receives the types previously named `BlkioStatEntry`, `BlkioStats`, `CPUStats`, `CPUUsage`, `ContainerExecInspect`, `ContainerPathStat`, `ContainerStats`, `ContainersPruneReport`, `CopyToContainerOptions`, `ExecConfig`, `ExecStartCheck`, `MemoryStats`, `NetworkStats`, `PidsStats`, `StatsJSON`, `Stats`, `StorageStats`, and `ThrottlingData`.
+- `api/types/container` receives `BlkioStatEntry`, `BlkioStats`, `CPUStats`, `CPUUsage`, `ContainerExecInspect`, `ContainerPathStat`, `ContainerStats`, `ContainersPruneReport`, `CopyToContainerOptions`, `ExecConfig`, `ExecStartCheck`, `MemoryStats`, `NetworkStats`, `PidsStats`, `StatsJSON`, `Stats`, `StorageStats`, and `ThrottlingData`.
 - `api/types/image` receives `ImagesPruneReport`, `ImageImportSource`, and `ImageLoadResponse`.
-- `api/types/backend` receives `ExecStartOptions`, `api/types/volume` receives `VolumesPruneReport`, `api/types/events` receives `EventsOptions`, and `api/types/registry` receives `ImageSearchOptions`.
-- `api/types/network` receives the network create, connect, disconnect, inspect, list, and prune types, along with `EndpointResource` and `NetworkResource`. Update prefixed names on migration, for example `NetworkCreateOptions` becomes `network.CreateOptions`.
+- `ExecStartOptions` moves to `api/types/backend`, `VolumesPruneReport` to `api/types/volume`, `EventsOptions` to `api/types/events`, and `ImageSearchOptions` to `api/types/registry`.
+- `api/types/network` receives `EndpointResource` and `NetworkResource`. The `Network` prefix is dropped from `NetworkCreateResponse`, `NetworkConnect`, `NetworkDisconnect`, `NetworkInspectOptions`, `NetworkListOptions`, `NetworkCreateOptions`, `NetworkCreateRequest`, and `NetworksPruneReport`.
 
-### Go runconfig migrations (Engine 27.0.1)
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-`ContainerConfigWrapper` moves to `api/types/container` and `DefaultDaemonNetworkMode` moves to `daemon/network`. `SetDefaultNetModeIfBlank`, `IsPreDefinedNetwork`, and `opts.ConvertKVStringsToMap` are deprecated.
+### Go SDK image inspect replacement
+Version boundary: Deprecated in 28.0.0
 
-### Deprecated Go package utilities (Engine 27.0.1)
+Use `client.ImageInspect` in place of `client.ImageInspectWithRaw`. The `ImageInspect` and `RootFS` types move from `api/types` to `api/types/image`. The old types are deprecated and will be removed in the next release.
 
-`pkg/dmesg`, `pkg/archive.NewTempArchive`, `pkg/archive.TempArchive`, `pkg/archive.CanonicalTarNameForPath`, `pkg/stringid.ValidateID`, and `pkg/stringid.IsShortID` are deprecated.
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-### Go response types (Engine 28.0.0)
+### Go module migration
+Version boundary: Deprecated in 29.0.0
 
-Use `container.CommitResponse` and `container.ExecCreateResponse` in place of `IDResponse`, and `container.UpdateResponse` and `container.TopResponse` in place of `ContainerUpdateOKBody` and `ContainerTopOKBody`. The `Stats` and `StatsResponse` types in `api/types/container` have been merged.
+Replace `github.com/docker/docker` with the supported public modules `github.com/moby/moby/client` and `github.com/moby/moby/api`. Engine release tags now use the `docker-` prefix, as in `docker-v29.0.0`.
 
-### Go API type migrations (Engine 28.0.0)
+Source: <https://docs.docker.com/engine/release-notes/#2900>
 
-Use `api/types/storage` for `GraphDriverData`, `api/types/registry` for `RequestPrivilegeFunc`, and `api/types/image` for `ImageInspect` and `RootFS`. Container inspection, health, mount, port and network settings types move from `api/types` to `api/types/container`. Older aliases for network, exec, prune, image search and image import or load types are removed, as is `ContainerJSONBase.Node`.
+### Go image transfer responses
+Version boundary: Changed in 29.0.0
 
-### Go package migrations (Engine 28.0.0)
+The Go client's `ImagePull` and `ImagePush` return objects whose `JSONMessages` method yields an iterator over transfer messages. `ImageInspect`, `ImageHistory`, `ImageLoad`, and `ImageSave` wrap their return values in result structs.
 
-The image specification moves to the `github.com/moby/docker-image-spec` module and `pkg/reexec` moves to `github.com/moby/sys/reexec`. Use `pkg/atomicwriter` for the deprecated atomic file helpers in `pkg/ioutils` and `os.MkdirAll` for `pkg/system.MkdirAll`.
+Source: <https://docs.docker.com/engine/release-notes/#2900>
 
-## Go client calls, callbacks, and results
+### Go client filters
+Version boundary: Changed in 29.0.0
 
-### Concurrent Go clients (Engine 27.0.1)
+Use `client.Filters` for request filtering when migrating from `github.com/docker/docker/api/types/filters` to the v29 client.
 
-A `*client.Client` can be shared across goroutines even when it uses `WithAPIVersionNegotiation()`.
+Source: <https://docs.docker.com/engine/release-notes/#2900>
 
-### Context-aware SDK callbacks (Engine 27.0.1)
+### Go network address types
+Version boundary: Changed in 29.0.0
 
-Add a `context.Context` parameter to callbacks supplied as `client.RequestPrivilegeFunc`, `AcceptPermissionsFunc` for image search, or `image.ImportOptions.PrivilegeFunc`.
+Go API types represent IP addresses as `netip.Addr` and subnets as `netip.Prefix`. MAC address fields use byte slices compatible with `net.HardwareAddr`.
 
-### Go image client changes (Engine 28.0.0)
+Source: <https://docs.docker.com/engine/release-notes/#2900>
 
-`ImageHistory`, `ImageLoad`, and `ImageSave` now take variadic functional options. Update calls to `ImageLoad` that pass a positional quiet boolean. Use `client.ImageInspect` in place of `ImageInspectWithRaw`.
+### Minimum Go version for the SDK
+Version boundary: Changed in 29.8.0
 
-### Empty Go client object IDs (Engine 28.0.0)
+The Go SDK now requires Go 1.26 or later.
 
-An empty object ID or name now returns an invalid-parameter error, including from inspect calls that previously returned not-found.
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Go client call and result types (engine-release-history)
+## Go client behavior
 
-The v29 client uses option and result structs for config operations, `ImageBuild`, `BuildCancel`, `ImageList`, `ImageRemove`, `ImageTag`, `ImageSearch`, and the container, image, network, and volume prune methods. `ImageInspect`, `ImageHistory`, `ImageLoad`, and `ImageSave` now wrap results in structs. Rename `ContainerExec…` calls to `Exec…`.
+### Concurrent use of the Go client
+Version boundary: Changed in 27.0.1
 
-### Go image transfer streams (engine-release-history)
+Multiple goroutines can safely share a `*client.Client`, including one created with `WithAPIVersionNegotiation()`, which could previously trigger a data race.
 
-The v29 client's `ImagePull` and `ImagePush` results expose a `JSONMessages()` iterator over decoded JSON messages.
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-### Go network addresses and filters (engine-release-history)
+### Empty names and IDs in the Go client
+Version boundary: Changed in 28.0.0
 
-In the v29 SDK, update network addresses and prefixes to `netip.Addr` and `netip.Prefix` and handle MAC addresses as hardware address bytes. Use `client.Filters` for client requests in place of the old `api/types/filters` package.
+The Go client returns an invalid-parameter error for an empty name or ID. This changes some inspect calls that previously returned a not-found error for empty input.
 
-## CLI embedding and plugins
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-### Removed CLI Go symbols (Engine 26.0.0)
+## CLI commands and plugins
 
-Go programs that embed the CLI need to replace uses of `cli/command/container.NewStartOptions`, `cli/command.DockerCliOption`, and `cli/command.InitializeOpt`.
+### Skipping the pause during container commit
+Version boundary: Deprecated in Docker CLI v29.0
 
-### CLI plugin failure hooks (engine-release-history)
+Use `--no-pause` in place of `--pause=false` to commit without pausing the container. `--pause` still works with a warning in v29.0 and will be removed in v30.0.
 
-In CLI 29.3.0, plugin hooks also run when a command fails. Use `error-hooks` for hints that should appear only on failure.
+```sh
+docker commit --no-pause my-container my-image
+```
 
-### Windows CLI plugin directory (engine-release-history)
+Source: <https://docs.docker.com/engine/deprecated/>
 
-CLI 29.2.0 stops searching `%PROGRAMDATA%\Docker\cli-plugins`. Install system-wide plugins in `%ProgramFiles%\Docker\cli-plugins`.
+### CLI plugin hooks on command failure
+Version boundary: Changed in 29.3.0
 
-## CLI flag and output migrations
+CLI plugin hooks also fire when a command fails. Plugins can use `error-hooks` to limit their hints to command failures.
 
-### Commit without pausing (engine-api-and-deprecations)
+Source: <https://docs.docker.com/engine/release-notes/#2930>
 
-In CLI v29.0, use `docker commit --no-pause app app:snapshot` in place of `--pause=false`. The `--pause` flag emits a deprecation warning and is scheduled for removal in v30.0.
+### Windows CLI plugin directory
+Version boundary: Removed in 29.2.0
 
-### Stop and restart timeout flag (engine-api-and-deprecations)
+The Windows CLI drops the legacy `%PROGRAMDATA%\Docker\cli-plugins` search path. Its replacement is `%ProgramFiles%\Docker\cli-plugins`.
 
-From CLI v28.0, use `docker stop --timeout 30 app` or the same `--timeout` option with `docker restart`. The old `--time` spelling still works as a hidden alias.
+Source: <https://docs.docker.com/engine/release-notes/#2920>
 
-### Literal quotes in TLS flag values (engine-api-and-deprecations)
-
-CLI v28.4 deprecates stripping literal quote characters from values passed to `--tlscacert`, `--tlscert`, and `--tlskey`. Pass the unquoted path as the argument from a launcher, or use ordinary shell quoting, as in `docker --tlscert "$cert_path" version`.
-
-### Literal YAML merge keys (2026-11-docker-release-notes)
-
-CLI 29.9.3 quotes literal `<<` keys in YAML output, preserving them as ordinary mapping keys for readers that recognize YAML merge syntax.
-
-### Swarm filter completion (Engine 29.7.0)
+### Shell completion for Swarm filters
+Version boundary: Added in 29.7.0
 
 Shell completion suggests `--filter` names and known values for `docker service ls`, `docker service ps`, and `docker node ps`.
 
-### Duplicate GPU counts (2026-11-docker-release-notes)
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-CLI 29.10.0 rejects mixed shorthand and explicit counts in a single GPU request, such as `--gpus '2,count=2'`. Use `--gpus 2` or `--gpus count=2`.
+### Trailing separators when copying from Windows containers
+Version boundary: Changed in 29.7.0
+
+When copying from a Windows container, `docker cp` returns an error if the source path has a trailing separator and names a non-directory.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+### Forced removal of absent containers
+Version boundary: Changed in 29.7.0
+
+When `docker rm --force` succeeds for a nonexistent container, it suppresses the “No such container” error.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>

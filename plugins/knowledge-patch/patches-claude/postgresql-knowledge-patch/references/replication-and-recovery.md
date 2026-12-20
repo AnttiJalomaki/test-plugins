@@ -1,61 +1,70 @@
 # Replication and Recovery
 
-## WAL boundaries and standby replay
+See [PostgreSQL 19 Beta 3 release availability](migration-and-compatibility.md#august-2026-release-availability) for prerelease information.
+
+## Logical replication
+
+### Replica identity for `MERGE` and upserts
+Version boundary: Changed in 17.7
+
+`MERGE` requires a replica identity if it can update or delete and the target publishes updates or deletes. `INSERT ... ON CONFLICT DO UPDATE` requires one if the target publishes inserts or updates.
+
+Source: postgres-17.7.md
+
+### Logical replication without a server restart
+Version boundary: Changed in 19.0
+
+You can enable logical replication without restarting the server when `wal_level` is set to `replica`.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Logical replication of sequence values
+Version boundary: Added in 19.0
+
+Logical replication can replicate sequence values.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Binary transfer for the initial logical replication copy
+Version boundary: unversioned, documented as of 2026-12-20
+
+Set `binary = true` on a subscription to request binary transfer for the initial table copy.
+
+```sql
+CREATE SUBSCRIPTION inventory_sub
+  CONNECTION 'host=publisher dbname=inventory'
+  PUBLICATION inventory_pub
+  WITH (binary = true);
+```
+
+Source: <https://www.postgresql.org/about/featurematrix/>
+
+### Subscription synchronization statistics
+Version boundary: Changed in 19.0
+
+In `pg_stat_subscription_stats`, `sync_error_count` is now `sync_table_error_count`. Sequence synchronization errors are tracked separately.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+## WAL and standbys
 
 ### WAL names at segment boundaries
+Version boundary: Changed in 17.0
 
-*Source batch: `17.0`.*
+For an LSN exactly on a WAL segment boundary, `pg_walfile_name()` and `pg_walfile_name_offset()` now report the segment starting at that boundary. Earlier releases reported the preceding segment.
 
-At an LSN exactly on a segment boundary, `pg_walfile_name()` and `pg_walfile_name_offset()` now identify the segment that starts at that LSN. Update archive scripts that relied on getting the preceding segment.
+Source: postgres-17.0.md
 
 ### Standby WAL replay across minor versions
+Version boundary: Changed in 14.24
 
-*Source batch: `14.24`.*
+A regression in the previous minor release could leave a standby stuck replaying WAL from a primary on an older minor version. PostgreSQL 14.24 fixes that replay deadlock.
 
-14.24 fixes a regression in the previous minor release that could make a standby hang while replaying WAL from a primary on an older minor version.
+Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>
 
-### Read-your-writes on standbys
+### Read-your-writes consistency on standbys
+Version boundary: Added in 19.0
 
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
+The `WAIT` command supports read-your-writes consistency on standbys.
 
-Use `WAIT` on a standby to wait for replay to reach the primary's write before reading the result. [WAIT command](https://www.postgresql.org/docs/19/sql-wait.html)
-
-## Logical replication setup, failover, and upgrade
-
-### Logical replication without a restart
-
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
-
-A server already running with `wal_level = replica` can enable logical replication without restarting.
-
-### Logical slot synchronization
-
-*Source batch: `17.0`.*
-
-Mark a subscription with `WITH (failover = true)` at creation or pass `true` as the fifth argument to `pg_create_logical_replication_slot()`. Use `sync_replication_slots` on the standby for automatic synchronization or call `pg_sync_replication_slots()` there, and use `synchronized_standby_slots` on the publisher to hold logical delivery until the specified physical slots confirm WAL.
-
-### Preserving logical replication during upgrades
-
-*Source batch: `17.0`.*
-
-`pg_upgrade` can carry forward valid publisher slots and subscriber state when the source cluster is already on 17 or later. Starting in 17.6, the target can use a nondefault `max_slot_wal_keep_size` during the upgrade.
-
-### Replication origin capacity
-
-*Source batch: `18.0`.*
-
-Set `max_active_replication_origins` to size the replication origin limit independently of `max_replication_slots`. Check the origin limit on subscribers that need many origins and few slots.
-
-## Replicated values
-
-### Publishing stored generated columns
-
-*Source batch: `18.0`.*
-
-Include stored generated columns in a publication's explicit table column list or use `publish_generated_columns = 'stored'` for tables without a list. For example, `CREATE PUBLICATION order_pub FOR TABLE orders WITH (publish_generated_columns = 'stored');` includes the table's stored generated values.
-
-### Logical replication of sequences
-
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
-
-PostgreSQL 19 can replicate sequence values through logical replication.
+Source: <https://www.postgresql.org/docs/19/release-19.html>

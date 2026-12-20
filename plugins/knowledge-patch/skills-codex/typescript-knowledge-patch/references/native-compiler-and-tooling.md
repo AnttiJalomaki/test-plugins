@@ -1,10 +1,34 @@
 # Native Compiler and Tooling
 
-## Compiler installation and API consumers
+## Compiler API and emit
 
-### Side-by-side installation for compiler API consumers (7.0.0)
+### Compiler API compatibility
+Version boundary: Changed in 7.0
 
-Tools that use the programmatic compiler API, such as `typescript-eslint`, still need the 6.0 API. Use these `package.json` aliases to keep that API available at `typescript` and run the 7.0 compiler with `npx tsc` or the 6.0 compiler with `npx tsc6`.
+The native compiler does not support the 6.0 compiler API. You can install `typescript` 6.0 alongside `@typescript/native-preview`, using 6.0 for tools that need its API or language-service plugins and `tsgo` for type-checking.
+
+Source: typescript-7-progress.md
+
+### Downlevel emit in the December native preview
+Version boundary: unversioned, documented as of 2026-07-08
+
+In the December 2025 native preview, downlevel JavaScript emit realistically went back only to `es2021`, with no support for compiling decorators.
+
+Source: typescript-7-progress.md
+
+### Native AST positions
+Version boundary: Changed in 7.0
+
+AST node positions count UTF-8 bytes from the start of the file, so an offset after non-ASCII text can differ from its UTF-16 index in a JavaScript string.
+
+Source: <https://raw.githubusercontent.com/microsoft/typescript-go/main/CHANGES.md>
+
+## Installation and updates
+
+### Side-by-side installation with TypeScript 6.0
+Version boundary: Added in 7.0.0
+
+The `typescript` 7.0 package provides `tsc`, and `@typescript/typescript6` provides `tsc6` and re-exports the 6.0 compiler API. For tools that import `typescript` as a peer dependency, use these aliases to give them the 6.0 API while `npx tsc` runs 7.0.
 
 ```json
 {
@@ -15,73 +39,77 @@ Tools that use the programmatic compiler API, such as `typescript-eslint`, still
 }
 ```
 
-### Native preview and compiler API compatibility (7.0-native-port)
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-Install the native preview alongside TypeScript 6 to use `tsgo` for builds and keep the TypeScript 6 compiler API available to tools that depend on it. The preview supports `--incremental` and project-reference builds with `-b`.
+### Nightly builds on the `next` tag
+Version boundary: Changed in 7.0.0
 
-```sh
-npm install -D typescript@6 @typescript/native-preview
-npx tsgo --noEmit
-```
+The 7.0 announcement says nightly builds will soon resume on the standard package’s `next` tag, following their publication through `@typescript/native-preview`. Install from that tag with `npm install -D typescript@next`.
 
-### Nightly releases on `typescript@next` (7.0.0)
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-The 7.0 release announces a move from `@typescript/native-preview` to the `next` dist-tag on the standard `typescript` package for nightly builds. Once the move takes effect, install a nightly with `npm install -D typescript@next`.
+## Build and migration diagnostics
 
-## Build execution and emit
+### Stable type ordering for migration checks
+Version boundary: Added in 6.0
 
-### Type-checker workers (7.0.0)
+Use `tsc --stableTypeOrdering` to match 7.0’s type ordering when comparing outputs such as emitted declarations. The flag is only intended for migration diagnostics. An inference error it exposes may benefit from an explicit type argument or variable annotation.
 
-The experimental `--checkers` flag sets the number of type-checking workers. It defaults to four and accepts values as low as one. Pin the count across environments if you need to avoid differences in order-dependent type-checking results.
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/>
 
-```sh
-npx tsc --checkers 1
-```
+### Mandatory stable type ordering
+Version boundary: Changed in 7.0.0
 
-### Parallel project-reference builds (7.0.0)
+`stableTypeOrdering` defaults to `true` and cannot be disabled.
 
-With `--build`, the experimental `--builders` flag controls how many project-reference builds can run concurrently. Each active builder can use up to the number of workers set by `--checkers`, so this example can run up to 16 type-checking workers.
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-```sh
-npx tsc --build --builders 4 --checkers 4
-```
+### Type-checker worker count
+Version boundary: Added in 7.0.0
 
-### Single-threaded compiler mode (7.0.0)
+The experimental `--checkers` flag defaults to four workers. Use `npx tsc --checkers 1` for single-threaded type-checking, or pin the same count across environments because changing it may rarely change order-dependent results.
 
-Use `--singleThreaded` to run parsing, checking, and emit on one thread when debugging or running with constrained resources.
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-```sh
-npx tsc --singleThreaded
-```
+### Parallel project-reference builds
+Version boundary: Added in 7.0.0
 
-### JavaScript emit in the December 2025 preview (7.0-native-port)
+The experimental `--builders` flag controls how many project-reference builders can run at once in `--build` mode. The counts multiply, so `npx tsc --build --builders 4 --checkers 4` can run up to 16 type-checkers at once, and changing the builder count should preserve results.
 
-Use `es2021` or newer for JavaScript emit in that preview. Keep the existing `tsc` emitter or an external transpiler for older targets and decorator transforms.
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-## Editor integration and AST consumers
+### Compiler-wide single-threading
+Version boundary: Added in 7.0.0
 
-### Embedded language tooling (7.0.0)
+Run `npx tsc --singleThreaded` to disable parallelism across the compiler, including parsing, type-checking, and emit.
 
-Keep TypeScript 6.0 for tooling that embeds the compiler in Vue, MDX, Astro, and Svelte workflows. Angular projects can use the 7.0 `tsc` for project-wide checks and keep 6.0 for editor template checking.
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-### Language server activation (7.0.0)
+## Editor and framework tooling
 
-Installing the TypeScript 7 extension in VS Code makes its language server the default. Use **Disable TypeScript 7 Language Server** or **Enable TypeScript 7 Language Server** in the Command Palette to switch, while the latest Visual Studio enables TypeScript 7 based on the workspace.
+### Editor language server activation
+Version boundary: Changed in 7.0.0
 
-### Native editor integration (7.0-native-port)
+Installing the dedicated TypeScript 7 extension in VS Code makes its language server the default. Use **Disable TypeScript 7 Language Server** or **Enable TypeScript 7 Language Server** in the command palette to switch, while the latest Visual Studio enables TypeScript 7 based on the workspace.
 
-The TypeScript 7 language service uses LSP. In VS Code, the `TypeScriptTeam.native-preview` extension can toggle back to the built-in TypeScript service for workspaces that use legacy language-service plugins.
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
-### Configurable hover length (5.9)
+### Embedded-language tooling
+Version boundary: Changed in 7.0.0
 
-TypeScript 5.9 raises the default hover length. Set `js/ts.hover.maximumLength` in VS Code to control how much type information fits before a hover is truncated.
+Projects using Vue, MDX, Astro, or Svelte need to keep using TypeScript 6.0 for now. Angular projects can use 7.0’s `tsc` for project-wide error detection and 6.0 for editor support.
+
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
+
+### Configurable maximum hover length
+Version boundary: Added in 5.9
+
+Use `js/ts.hover.maximumLength` in VS Code to control when hover text is truncated. The default limit also increased in 5.9.
 
 ```json
 {
-  "js/ts.hover.maximumLength": 10000
+  "js/ts.hover.maximumLength": 1000
 }
 ```
 
-### Native AST positions (7.0-native-port)
-
-Native AST node positions count UTF-8 bytes from the start of the file. Convert the offsets for consumers that expect UTF-16 code units.
+Source: <https://devblogs.microsoft.com/typescript/announcing-typescript-5-9/>

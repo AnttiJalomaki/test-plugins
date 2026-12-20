@@ -1,203 +1,388 @@
 # Security and networking
 
-## Privilege escalation, identity, and SSH
+## Security support
 
-### LDAP-backed sudo before Forky (13-known-issues)
+### Browser-engine security coverage
+Version boundary: unversioned, documented as of 2025-08-09
 
-Migrate `sudo-ldap` setups to `libsss-sudo` while still on Trixie to retain LDAP-based privileges when `sudo-ldap` is removed in Forky.
+Debian provides security support for applications using `webkit2gtk` and excludes Qt WebEngine applications using `qtwebengine-opensource-src` or `qt6-webengine`. Debian recommends Firefox or Chromium for general browsing, and Chromium receives six months of security support once Trixie becomes oldstable.
 
-### OpenSSH GSS-API packages for Forky (13-known-issues)
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-If SSH uses `GSSAPI*` configuration options, install `openssh-client-gssapi` or `openssh-server-gssapi` as appropriate on Trixie. These depend on the main OpenSSH packages in Trixie and become separate builds in Forky, where the main packages drop GSS-API support.
+### Package security support classifications
+Version boundary: Changed in Debian 13.3
 
-### `run0` authentication (13-whats-new)
+`debian-security-support` marks `hdf5` and `zabbix` as receiving limited security support and `wpewebkit` as unsupported.
 
-Use `run0 apt update` to run a command with elevated privileges. With Debian’s default policy, members of the `sudo` group authenticate with their own password.
+Source: <https://www.debian.org/News/2026/20260110>
 
-### Colons in sudoers drop-in filenames (13.4)
+## SSH, sudo, and authentication
 
-`sudo` again handles filenames containing colons in `sudoers.d`.
+### run0 authentication
+Version boundary: Added in Debian 13 (trixie)
 
-### SSSD sudo search-base warning (2026-11-debian-release-notes)
+Systemd’s `run0` checks membership in the `sudo` group and authenticates with the calling user’s password.
 
-SSSD now warns when `ldap_sudo_search_base` falls back to the root DN.
+Source: debian-13-trixie-wiki.md
 
-### OpenSSH proxy-mode multiplexing (13.5)
+### SSH user environment files
+Version boundary: Changed in Debian 13 (trixie)
 
-Proxy-mode sessions now honor connection multiplexing confirmation. If the SSH master requires confirmation, connecting through it in proxy mode also requires approval.
+`openssh-server` now ignores `~/.pam_environment`, so variables defined only in that file are no longer set for SSH sessions.
 
-### OpenSSH ECDSA algorithm restrictions (13.5)
+Source: <https://www.debian.org/releases/trixie/release-notes/index.en.html>
 
-OpenSSH now fully applies `PubkeyAcceptedAlgorithms` and `HostbasedAcceptedAlgorithms` to ECDSA keys. Check those allowlists if ECDSA authentication stops working after the update.
+### LemonLDAP::NG Ajax responses
+Version boundary: Changed in Debian 13.2
 
-### OpenSSH jump-host arguments (13.5)
+LemonLDAP::NG now omits the session ID from Ajax responses.
 
-The SSH client now validates user and host names in jump-host arguments supplied on the command line with `-J` or `-o ProxyJump=…`.
+Source: <https://www.debian.org/News/2025/20251115>
 
-### SSHFS symlink containment (13.6-update-2)
+### Colons in sudoers drop-in filenames
+Version boundary: Changed in Debian 13.4
 
-Use `-o contain_symlinks` to prevent symlinks in an SSHFS mount from resolving outside that mount.
+`sudo` again handles colons in `sudoers.d` filenames, such as `20:operators`.
 
-```sh
-sshfs -o contain_symlinks user@example.org:/srv/share ~/mnt
-```
+Source: <https://www.debian.org/News/2026/20260314>
 
-### Firewalld desktop policy authentication (13.5)
+### LemonLDAP::NG OpenID Connect settings
+Version boundary: Changed in Debian 13.5
 
-When the desktop policy is active, local users must authenticate before changing the runtime firewall state.
+LemonLDAP::NG honors a configured non-default OIDC signature algorithm and registers the front-channel logout URL.
 
-### C-Kermit remote control default (13.6-update-2)
+Source: <https://www.debian.org/News/2026/20260516>
 
-The packaged C-Kermit now blocks remote control of the local Kermit process by default. Review automation that expects a remote peer to issue commands to it.
+### OpenSSH proxy-mode multiplexing
+Version boundary: Changed in Debian 13.5
 
-## Cryptography, certificates, and package trust
+OpenSSH applies connection multiplexing confirmation to proxy-mode multiplexing sessions.
 
-### OpenLDAP TLS uses OpenSSL (13-known-issues)
+Source: <https://www.debian.org/News/2026/20260516>
 
-The TLS settings for `libldap2` and `slapd` now use OpenSSL semantics. When no CA certificates are configured, OpenLDAP loads the system trust store, so configure trusted CAs explicitly if the deployment needs its own trust set and review `/usr/share/doc/libldap2/NEWS.Debian.gz` for option changes.
+### OpenSSH ECDSA algorithm restrictions
+Version boundary: Changed in Debian 13.5
 
-### strongSwan daemon selection (13-known-issues)
+OpenSSH fully applies `PubkeyAcceptedAlgorithms` and `HostbasedAcceptedAlgorithms` to ECDSA keys.
 
-The `strongswan` metapackage now pulls in `charon-systemd`, managed with `swanctl` and configured in `/etc/swanctl/conf.d`. Existing setups can keep using `ipsec` and `/etc/ipsec.conf` as long as `charon-daemon` stays installed.
+Source: <https://www.debian.org/News/2026/20260516>
 
-### OpenConnect XML forms and TLS channel binding (13.3)
+### OpenSSH jump-host arguments
+Version boundary: Changed in Debian 13.5
 
-OpenConnect honors the URL path when handling AnyConnect and OpenConnect XML forms. For Cisco STRAP over TLS 1.3, it uses `tls-exporter` channel binding as specified in RFC 9266.
+OpenSSH now validates user and host names supplied on the command line through `ProxyJump` or `-J`.
 
-### Kamailio OpenSSL compatibility check (13.1)
+Source: <https://www.debian.org/News/2026/20260516>
 
-Kamailio now checks only the OpenSSL major version. A difference in the minor or patch version alone no longer causes the check to fail.
+### SSSD warning for sudo LDAP searches
+Version boundary: Changed in Debian 13.8
 
-### TLS certificate purpose in ejabberd (13.5)
+SSSD warns when `ldap_sudo_search_base` falls back to the root DN.
 
-ejabberd skips the certificate-purpose check for incoming server-to-server connections. Separately, `erlang-p1-tls` now accepts client certificates that omit the `sslpurpose` flag.
+Source: <https://www.debian.org/News/2026/20261121>
 
-### Certbot renewal profiles (13.5)
+## Certificates, signing, and cryptographic libraries
 
-Certbot reuses the selected ACME certificate profile at renewal.
+### OpenLDAP TLS trust defaults
+Version boundary: Changed in Debian 13 (trixie)
 
-### Crypt::PK key generation after fork (13.5)
+With the switch to OpenSSL, `libldap2` and `slapd` automatically load the system trust store when no TLS CA certificates are specified. To exclude the default CAs, you must configure the trusted CAs explicitly.
 
-The updated `libcryptx-perl` makes `Crypt::PK` key generation safe to use in forked workers, where the previous implementation could generate identical keys.
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-### Crypt::PBKDF2 defaults (13.6-update-2)
+### Kamailio OpenSSL version check
+Version boundary: Changed in Debian 13.1
 
-`Crypt::PBKDF2` now defaults to HMAC-SHA256 with 600,000 iterations and generates salts using `Crypt::URandom`. Set the algorithm and iteration count explicitly for integrations that require fixed parameters.
+Kamailio now requires only the OpenSSL major version to match in its version check.
 
-### GnuPG output verification and prompts (13.3)
+Source: <https://www.debian.org/News/2025/20250906>
 
-GnuPG exits with an error when it cannot verify output from a non-detached signature. When it prompts for a different output filename, enter the name explicitly.
+### GnuPG output verification and filename prompts
+Version boundary: Changed in Debian 13.3
 
-### Debian Ports archive signing keys (13.4)
+GnuPG now treats unverified output from non-detached signatures as an error. When it prompts for another output filename, it no longer supplies a default.
 
-`debian-ports-archive-keyring` adds the 2027 Debian Ports Archive Automatic Signing Key and moves the 2025 key to the removed-keys keyring. Refresh the keyring in Debian Ports installations and bootstrap images.
+Source: <https://www.debian.org/News/2026/20260110>
 
-### dpkg OpenPGP keyrings (13.4)
+### Debian Ports archive signing keys
+Version boundary: Changed in Debian 13.4
 
-`Dpkg::OpenPGP` skips verification when its keyring list is empty. Supply a keyring when using the module to verify signatures.
+`debian-ports-archive-keyring` adds the 2027 Debian Ports Archive Automatic Signing Key and moves the 2025 key to the removed-keys keyring.
 
-## DHCP, routing, DNS, and network monitoring
+Source: <https://www.debian.org/News/2026/20260314>
 
-### ISC DHCP client replacement for ifupdown (13-known-issues)
+### dpkg OpenPGP verification keyrings
+Version boundary: Changed in Debian 13.4
 
-Use `dhcpcd-base` as a replacement for `isc-dhcp-client` on ifupdown systems. NetworkManager and systemd-networkd already provide their own DHCP clients.
+`Dpkg::OpenPGP` skips invoking signature verification when it has no keyrings.
 
-### dhcpcd startup without wpasupplicant (13.2)
+Source: <https://www.debian.org/News/2026/20260314>
 
-`dhcpcd` can now start on systems where `wpasupplicant` is absent.
+### TLS certificate-purpose checks in ejabberd
+Version boundary: Changed in Debian 13.5
 
-### dhcpcd requests NTP servers by default (13.3)
+`ejabberd` skips certificate-purpose checks on incoming server-to-server connections. `erlang-p1-tls` accepts client certificates without the `sslpurpose` flag.
 
-`dhcpcd` again requests the `ntp_servers` DHCP option by default.
+Source: <https://www.debian.org/News/2026/20260516>
 
-### BIRD service restart policy (13.4)
+### Exim hostname verification with GnuTLS
+Version boundary: Changed in Debian 13.5
 
-The packaged `bird2` service changes its restart policy from `Restart=on-abort` to `Restart=on-abnormal`.
+Exim's GnuTLS hostname verification now handles server certificates with a zero-length Subject.
 
-### clatd service and dispatcher installation (13.4)
+Source: <https://www.debian.org/News/2026/20260516>
 
-`clatd` fixes installation of its systemd unit and the path of its NetworkManager dispatcher. The upgrade removes the obsolete dispatcher script, and the package now ships an example configuration.
+### Crypt::PK key generation after fork
+Version boundary: Changed in Debian 13.5
 
-### StayRTR stale data and service restarts (13.5)
+`libcryptx-perl` makes `Crypt::PK` key generation safe to use in forked processes.
 
-StayRTR stops serving stale validated ROA payloads when its validator is stuck. The packaged systemd service changes from `Restart=on-abort` to `Restart=on-abnormal`.
+Source: <https://www.debian.org/News/2026/20260516>
 
-### Unbound transport to root nameservers (13.5)
+### Certbot renewal profiles
+Version boundary: Changed in Debian 13.5
 
-Unbound no longer attempts TLS when querying the DNS root nameservers.
+Certbot reuses the selected certificate profile at renewal.
 
-### nfdump dynamic flow source layout (13.2)
+Source: <https://www.debian.org/News/2026/20260516>
 
-The `nfdump` package now honors the `-S` subdirectory layout when using dynamic flow sources configured with `-M`.
+### Crypt::PBKDF2 defaults
+Version boundary: Changed in Debian 13.6
 
-### Empty OpenFlow OXM fields (13.4)
+In `libcrypt-pbkdf2-perl`, `Crypt::PBKDF2` now defaults to HMAC-SHA256 with 600,000 iterations.
+
+Source: <https://www.debian.org/News/2026/20260711>
+
+## Network configuration and protocols
+
+### Unprivileged ping after an upgrade
+Version boundary: Changed in Debian 13 (trixie)
+
+`iputils-ping` dropped `CAP_NET_RAW` and uses ICMP datagram sockets, whose access is controlled by `net.ipv4.ping_group_range`. The `linux-sysctl-defaults` package normally sets a broadly permissive range, but some upgrades may leave that package uninstalled.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### strongSwan daemon selection
+Version boundary: Changed in Debian 13 (trixie)
+
+The `strongswan` metapackage now pulls in `charon-systemd`, managed with `swanctl` and configured in `/etc/swanctl/conf.d`. Existing `/etc/ipsec.conf` installations are unaffected while `charon-daemon` remains installed.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### Replacement for isc-dhcp-client with ifupdown
+Version boundary: unversioned, documented as of 2025-08-09
+
+On systems that use `ifupdown`, `dhcpcd-base` can replace `isc-dhcp-client`. NetworkManager and systemd-networkd include their own DHCP clients, so systems using either can safely remove `isc-dhcp-client`.
+
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
+
+### ikvswitch setup defaults
+Version boundary: Changed in Debian 13.2
+
+`ikvswitch` defaults to Trixie during setup and writes its sysctl settings to a `sysctl.d` fragment.
+
+Source: <https://www.debian.org/News/2025/20251115>
+
+### nfdump dynamic flow source subdirectories
+Version boundary: Changed in Debian 13.2
+
+The `nfdump` package honors the subdirectory option (`-S`) when using dynamic `FlowSource` (`-M`).
+
+Source: <https://www.debian.org/News/2025/20251115>
+
+### dhcpcd requests NTP servers by default again
+Version boundary: Changed in Debian 13.3
+
+The `dhcpcd` package re-enables the `ntp_servers` option by default.
+
+Source: <https://www.debian.org/News/2026/20260110>
+
+### OpenConnect XML form paths
+Version boundary: Changed in Debian 13.3
+
+OpenConnect now respects the path when handling AnyConnect and OpenConnect XML forms.
+
+Source: <https://www.debian.org/News/2026/20260110>
+
+### OpenConnect channel binding with TLS 1.3
+Version boundary: Changed in Debian 13.3
+
+For Cisco STRAP over TLS 1.3, OpenConnect now uses the RFC 9266 `tls-exporter` channel binding.
+
+Source: <https://www.debian.org/News/2026/20260110>
+
+### BIRD systemd restart policy
+Version boundary: Changed in Debian 13.4
+
+The packaged `bird2` service changes `Restart=` from `on-abort` to `on-abnormal`.
+
+Source: <https://www.debian.org/News/2026/20260314>
+
+### Chrony reference-clock access
+Version boundary: Changed in Debian 13.4
+
+Chrony opens the reference clock for writing to stay compatible with newer kernels.
+
+Source: <https://www.debian.org/News/2026/20260314>
+
+### clatd service and dispatcher installation
+Version boundary: Changed in Debian 13.4
+
+The `clatd` package fixes installation of its systemd unit and corrects the NetworkManager dispatcher script's install path. It ships an example configuration and removes the obsolete dispatcher script on upgrade.
+
+Source: <https://www.debian.org/News/2026/20260314>
+
+### passt user namespaces under AppArmor
+Version boundary: Changed in Debian 13.4
+
+The packaged `passt` AppArmor profile uses ABI 4.0 to allow user namespace creation.
+
+Source: <https://www.debian.org/News/2026/20260314>
+
+### Empty OpenFlow OXM fields
+Version boundary: Changed in Debian 13.4
 
 `python-os-ken` now accepts empty OXM fields.
 
-## HTTP, proxies, and transfer validation
+Source: <https://www.debian.org/News/2026/20260314>
 
-### Explicit APT proxy precedence (13.1)
+### Firewalld desktop policy authentication
+Version boundary: Changed in Debian 13.5
 
-`auto-apt-proxy` now checks explicitly configured proxies before probing the network gateway.
+When the desktop policy is active, local users must authenticate before changing the runtime firewall state.
 
-### HTTP/3 in curl and libcurl (13-whats-new)
+Source: <https://www.debian.org/News/2026/20260516>
 
-Trixie’s packaged curl and libcurl support HTTP/3. Use `curl --http3 URL` to allow a fallback or `curl --http3-only URL` to require HTTP/3.
+### StayRTR stale data and service restarts
+Version boundary: Changed in Debian 13.5
 
-### GVfs passive FTP connections and paths (13.5)
+StayRTR stops serving stale VRPs when its validator is stuck. The packaged service changes `Restart=` from `on-abort` to `on-abnormal`.
 
-For passive FTP transfers, GVfs opens the data connection to the control connection’s address. It also rejects FTP paths containing carriage returns or line feeds.
+Source: <https://www.debian.org/News/2026/20260516>
 
-### Eventlet request trailers (13.2)
+### Unbound transport to root nameservers
+Version boundary: Changed in Debian 13.5
 
-`python-eventlet` discards trailers on chunked HTTP requests.
+Unbound never attempts TLS when contacting root nameservers.
 
-### R gh response objects and pagination (13.3)
+Source: <https://www.debian.org/News/2026/20260516>
 
-`r-cran-gh` omits outgoing request headers from returned response objects. Pagination passes the authentication context to subsequent requests.
+### Older IP allocation data in `geoip-database`
+Version boundary: Changed in Debian 12.15
 
-### Net::CIDR::Lite input validation (13.6-update-2)
+`geoip-database` reverted to a version from around December 2019, so applications that use it may rely on out-of-date IP allocation information.
 
-`Net::CIDR::Lite` rejects non-ASCII digits, trailing newlines, and zero-padded CIDR prefix lengths. Strip record delimiters before parsing CIDRs read from a file.
+Source: <https://www.debian.org/News/2026/2026071102.en.html>
 
-### Guzzle PSR-7 query encoding and host validation (13.6-update-2)
+### GeoIP data in Trixie
+Version boundary: Changed in Debian 13.6
 
-The Guzzle PSR-7 query helpers encode literal `+` as `%2B`. Host authority validation is stricter, and URI hosts containing control characters are rejected.
+Trixie now ships the older DFSG-compatible `geoip-database`. Debian strongly encourages consumers to obtain a GeoLite license directly and stop relying on the packaged database.
 
-### Python HTTP proxy tunnel validation (13.6-update-2)
+Source: <https://www.debian.org/News/2026/20260711>
 
-Python 3.13’s `http.client` rejects carriage returns and line feeds in HTTP proxy tunnel hosts and headers.
+### Net::CIDR::Lite input validation
+Version boundary: Changed in Debian 13.6
 
-### rsync HTTP proxy response limits (13.6-update-2)
+`Net::CIDR::Lite` rejects IP and CIDR inputs containing non-ASCII digits or trailing newlines, and rejects zero-padded CIDR masks.
 
-`rsync` rejects excessively long HTTP proxy response lines. Check the proxy’s response if a proxied transfer starts failing after the update.
+Source: <https://www.debian.org/News/2026/20260711>
 
-### Proton API response header timeout (2026-11-debian-release-notes)
+## HTTP clients and servers
 
-The packaged `go-proton-api` increases the `NetCtl` response header timeout to 10 seconds.
+### HTTP/3 in curl and libcurl
+Version boundary: Added in Debian 13 (trixie)
 
-### Perl LWP redirect policy (2026-11-debian-release-notes)
+Debian’s curl CLI and libcurl now support HTTP/3. Use `--http3` or `--http3-only` to request it from the CLI.
 
-`libwww-perl` strips `Authorization` on cross-origin redirects and refuses HTTPS-to-HTTP redirects by default.
+Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
 
-### ZMODEM receive path restrictions (2026-11-debian-release-notes)
+### Debian Edu web server rewrite rule
+Version boundary: Changed in Debian 13.2
 
-`rz` from `lrzsz` rejects sender-supplied absolute paths in restricted mode. It also rejects overlong received filenames.
+The packaged Apache `RewriteRule` in `debian-edu-config` now takes the server address from `SERVER_ADDRESS`.
 
-## Security coverage and local auditing
+Source: <https://www.debian.org/News/2025/20251115>
 
-### Browser engine security coverage (13-known-issues)
+### Eventlet HTTP request trailers
+Version boundary: Changed in Debian 13.2
 
-Debian’s security coverage excludes applications using `qtwebengine-opensource-src` or `qt6-webengine`. Chromium receives six months of security support once Trixie becomes oldstable.
+`python-eventlet` now discards trailers on chunked HTTP requests.
 
-### Package security support (13.3)
+Source: <https://www.debian.org/News/2025/20251115>
 
-Debian now classifies `hdf5` and `zabbix` as receiving limited security support and `wpewebkit` as unsupported.
+### Apache SSI query strings
+Version boundary: Changed in Debian 13.3
 
-### AIDE build cache timer (13.2)
+Apache’s server-side include `#exec` directives no longer receive the request query string.
 
-AIDE now runs its `bin/buildcache` helper from a timer with root privileges.
+Source: <https://www.debian.org/News/2026/20260110>
 
-### AIDE LVM check under dash (2026-11-debian-release-notes)
+### Guzzle PSR-7 query encoding and host validation
+Version boundary: Changed in Debian 13.6
 
-AIDE’s `31_aide_lvm_needsroot` check now works under `dash`.
+Guzzle PSR-7 query helpers now percent-encode literal `+` signs. The library validates `Host` header authority and rejects control characters in URI hosts.
+
+Source: <https://www.debian.org/News/2026/20260711>
+
+### Python HTTP proxy tunnel validation
+Version boundary: Changed in Debian 13.6
+
+The packaged Python 3.13 HTTP client rejects carriage returns and line feeds in proxy tunnel headers and host names.
+
+Source: <https://www.debian.org/News/2026/20260711>
+
+### rsync HTTP proxy response limits
+Version boundary: Changed in Debian 13.6
+
+`rsync` rejects excessively long response lines from an HTTP proxy.
+
+Source: <https://www.debian.org/News/2026/20260711>
+
+### libwww-perl redirect defaults
+Version boundary: Changed in Debian 13.8
+
+`libwww-perl` strips the `Authorization` header on cross-origin redirects and refuses insecure downgrades by default.
+
+Source: <https://www.debian.org/News/2026/20261121>
+
+## File transfer and remote access
+
+### GVfs passive FTP connections and paths
+Version boundary: Changed in Debian 13.5
+
+GVfs uses the FTP control connection's address for passive-mode data connections and rejects FTP paths containing carriage returns or line feeds.
+
+Source: <https://www.debian.org/News/2026/20260516>
+
+### Remmina phone-home functionality
+Version boundary: Changed in Debian 13.5
+
+Debian disables Remmina's phone-home functionality.
+
+Source: <https://www.debian.org/News/2026/20260516>
+
+### C-Kermit remote control default
+Version boundary: Changed in Debian 13.6
+
+`ckermit` blocks remote control of the local Kermit process by default.
+
+Source: <https://www.debian.org/News/2026/20260711>
+
+### SSHFS symlink containment
+Version boundary: Added in Debian 13.6
+
+Use `contain_symlinks` to prevent symlinks in an SSHFS mount from resolving outside that mount.
+
+```sh
+sshfs -o contain_symlinks user@example.com:/srv/data /mnt/data
+```
+
+Source: <https://www.debian.org/News/2026/20260711>
+
+### lrzsz received paths in restricted mode
+Version boundary: Changed in Debian 13.8
+
+`rz` rejects sender-supplied absolute paths in restricted mode. It also rejects received filenames that exceed the length limit.
+
+Source: <https://www.debian.org/News/2026/20261121>

@@ -1,68 +1,91 @@
 # Components and Primitive Bases
 
-## Primitive libraries and migration
+## Component bases
 
-### Registry installs adapt to the project's primitives
+### Component installs adapt to the project's primitives
+Version boundary: unversioned, documented as of 2026-12-20
 
-The CLI detects the project's primitive library when installing components and applies the matching transformations, including for components from remote registries. The built-in wrappers expose the same local imports for both bases, such as `Dialog`, `DialogContent`, and `DialogTrigger` from `@/components/ui/dialog`.
+When installing components, the CLI detects the project's primitive library and applies the matching transformations. The Base UI implementations keep the shared component abstraction and work with existing components, including those installed from remote registries.
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-12-shadcn-create>
+
+### Switch between Base UI and Radix examples
+Version boundary: unversioned, documented as of 2026-12-20
+
+Switch between Base UI and Radix in the component docs to compare the two implementations of each example.
+
+Source: <https://ui.shadcn.com/docs/changelog/2026-01-base-ui>
+
+### React Aria styles and presets
+Version boundary: unversioned, documented as of 2026-12-20
+
+React Aria is available in `shadcn/create` and presets with all eight styles (Vega, Nova, Maia, Lyra, Mira, Luma, Rhea, and Sera). Its state selectors and dependencies are scoped to the Aria registry.
+
+Source: <https://ui.shadcn.com/docs/changelog>
 
 ### Progressive migration from Radix to Base UI
+Version boundary: unversioned, documented as of 2026-12-20
 
-Ask the installed skill to migrate one component and its usages at a time while both libraries coexist, or request a whole-project migration. It updates APIs such as `asChild` to `render`, flags behavior changes for manual review, typechecks and builds, and leaves a report in `.migration/<component>.md` and a branch commit per component.
+Ask your coding agent with the shadcn skill to `migrate accordion to base-ui` to migrate a component and its usages while both libraries coexist, or request the whole project. The skill applies mechanical changes such as replacing `asChild` with `render` and flags behavior changes for review, then typechecks and builds the result, writes a report per component with manual checks in `.migration/` at the project root, and creates one commit per component on a branch.
 
-```text
-migrate accordion to base-ui
-```
+Source: <https://ui.shadcn.com/docs/changelog>
 
-## Interactive components
+## Components
 
 ### Base UI Toast
+Version boundary: unversioned, documented as of 2026-12-20
 
-Base UI projects can install `toast` for status variants, actions, promise notifications, stacking, and swipe dismissal.
+The `toast` registry component is available for Base UI projects and supports actions, status types, promises, stacking, and swipe dismissal.
 
 ```sh
 pnpm dlx shadcn@latest add toast
 ```
 
-### Questionnaire
+Source: <https://ui.shadcn.com/docs/changelog>
 
-Install `questionnaire` for a multi-step form with single or multiple selection, freeform answers, optional skips, and native form serialization. It supports Base UI, React Aria, and Radix and is also available as an unstyled primitive in `@shadcn/react`.
+### Questionnaire
+Version boundary: unversioned, documented as of 2026-12-20
+
+Questionnaire supports multi-step forms with single or multiple selection, freeform answers, explicit skips for optional questions, controlled navigation, conditional questions, and native form serialization. It is available for Base UI, React Aria, and Radix across all eight styles, and as an unstyled `<Questionnaire />` primitive in `@shadcn/react`.
 
 ```sh
 pnpm dlx shadcn@latest add questionnaire
 ```
 
-## Scripted conversations
+Source: <https://ui.shadcn.com/docs/changelog>
+
+## Scripted chats
 
 ### Deterministic chat playback
+Version boundary: unversioned, documented as of 2026-12-20
 
-`@shadcn/helpers/ai-sdk` can replay scripted conversations locally through the real `useChat` lifecycle. Seed `useChat` with `chat.get(0)` and pass `chat.transport()` to stream scripted turns, including delays, reasoning, and sources. For TanStack AI, `@shadcn/helpers/tanstack-ai` provides a `useChat` connection that streams AG-UI events.
+Play scripted conversations through the real `useChat` lifecycle with native messages and streaming events without a model, API route, network request, or API key. The AI SDK adapter supplies a transport, and `@shadcn/helpers/tanstack-ai` supplies a connection that streams AG-UI events.
 
-```tsx
+```ts
 import { useChat } from "@ai-sdk/react"
 import { createChat } from "@shadcn/helpers/ai-sdk"
 
 const chat = createChat()
-  .user("What changed?")
+  .user("Where is my order?")
   .sleep(500)
-  .assistant("This release adds keyboard shortcuts.")
+  .assistant("It shipped today.")
 
 const transport = chat.transport()
 
-export function usePreviewChat() {
+export function useDemoChat() {
   return useChat({ messages: chat.get(0), transport })
 }
 ```
 
-### User input and approvals in scripted chats
+Source: <https://ui.shadcn.com/docs/changelog>
 
-`createChat` from `@shadcn/helpers/ai-sdk` can pause a scripted `useChat` conversation. Call `writer.tool(name, { input })` to wait for a user-supplied tool result, then read `toolCall.output` in the next `.assistant()` callback.
+### User input and approvals in scripted AI SDK chats
+Version boundary: unversioned, documented as of 2026-12-20
 
-```js
-import { createChat } from "@shadcn/helpers/ai-sdk"
+A `createChat` script from `@shadcn/helpers/ai-sdk` can pause in the `useChat` lifecycle for user input requested with `writer.tool(name, { input })` and read the answer from `toolCall.output` in the next `.assistant()` callback. Set `needsApproval: true` to stream the scripted tool output only after approval and stream denial automatically, with `toolCall.approved` available to the next callback.
 
-const chat = createChat()
-  .user("Archive my drafts.")
+```ts
+chat
   .assistant(({ writer }) => {
     writer.tool("archiveDrafts", {
       input: { count: 3 },
@@ -71,26 +94,8 @@ const chat = createChat()
     })
   })
   .assistant(({ writer, toolCall }) => {
-    writer.text(toolCall?.approved ? "Archived 3 drafts." : "Kept the drafts.")
+    writer.text(toolCall?.approved ? "Archived 3 drafts." : "Archive declined.")
   })
 ```
 
-`needsApproval: true` waits for a decision. Approval streams the scripted tool output, and denial streams automatically.
-
-## Rendered and streaming content
-
-### Typeset
-
-Keep the Typeset stylesheet in the project and apply `typeset` to a container for HTML or rendered Markdown. It uses the project theme, adapts to the container size, and keeps earlier blocks stable as new content streams in. Set `--typeset-size`, `--typeset-leading`, and `--typeset-flow` on a container to tune type size, line height, and block spacing.
-
-```css
-.typeset-chat {
-  --typeset-size: 15px;
-  --typeset-leading: 1.6;
-  --typeset-flow: 1em;
-}
-```
-
-```tsx
-<div className="typeset typeset-chat">{content}</div>
-```
+Source: <https://ui.shadcn.com/docs/changelog>

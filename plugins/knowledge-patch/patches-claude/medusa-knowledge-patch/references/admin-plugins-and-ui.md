@@ -1,22 +1,32 @@
 # Admin, plugins, and UI
 
-## Plugin development and distribution
+## Plugin development and packaging
 
-### Backend capabilities in plugins (2.4.0)
+### Plugin development commands
+Version boundary: Added in 2.3.0
 
-An npm-distributed plugin can define HTTP routes and workflows, register subscribers, export custom modules, and define links between modules.
+The CLI supports plugin development, builds, database migration generation, and the `plugin:publish` and `plugin:add` commands. Use `create-medusa-app` to scaffold a plugin.
 
-### Plugin CLI tooling (2.3.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.3.0>
 
-`create-medusa-app` can scaffold a plugin. The CLI adds plugin development and database migration generation support, plus `plugin:publish` and `plugin:add`.
+### Admin extensions in plugins
+Version boundary: Added in 2.3.0
 
-### Admin extensions in plugins (2.3.0)
+Medusa can load Admin extensions from plugins and from source. Plugin builds include Admin extensions.
 
-`medusa build:plugin` includes a plugin's Admin extensions. The Admin can also load extensions directly from plugin source.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.3.0>
 
-### Packaged Admin extensions (2.7.0)
+### Backend capabilities in plugins
+Version boundary: Added in 2.4.0
 
-Publish a `./admin` export in a plugin's `package.json` so Admin can load its compiled extensions. The build emits ESM and CommonJS entry points. The root app and sources with `medusa-plugin-options.json` continue to load as local extensions.
+A plugin distributed as an npm package can define HTTP routes and workflows, register subscribers, export custom modules, and define links between modules.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.4.0>
+
+### Admin extensions in packaged plugins
+Version boundary: Changed in 2.7.0
+
+Authors of packaged Admin extensions must add the `./admin` export to the plugin's `package.json` so the dashboard can import the built extensions. The root app and sources containing `medusa-plugin-options.json` still load as local extensions through a virtual module.
 
 ```json
 {
@@ -30,126 +40,185 @@ Publish a `./admin` export in a plugin's `package.json` so Admin can load its co
 }
 ```
 
-### Plugin Admin environment variables (2.11.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-The Admin bundler now forwards environment variables to plugin Admin extensions. [Plugin build support](https://github.com/medusajs/medusa/pull/13634)
+### Enabled plugins API
+Version boundary: Added in 2.7.0
 
-### Server assets in plugin builds (2.14.0)
+An API route lists the enabled plugins.
 
-Plugin builds now include server assets in the compiled output. [Plugin build change](https://github.com/medusajs/medusa/pull/15110)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-### Enabled plugin discovery (2.7.0)
+### Environment variables in plugin Admin extensions
+Version boundary: Added in 2.11.0
 
-The API exposes a route that reports enabled plugins. [Enabled plugins route](https://github.com/medusajs/medusa/pull/11876)
+The Admin bundler forwards environment variables to Admin extensions supplied by plugins.
 
-## Admin routes and view extensions
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
-### Admin extension routes (2.12.0)
+### Server assets in plugin builds
+Version boundary: Changed in 2.14.0
 
-Custom Admin routes support React Router's splat and optional segments. Admin also supports custom route ranking. [Route segments](https://github.com/medusajs/medusa/pull/13547) · [Route ranking](https://github.com/medusajs/medusa/pull/13946)
+Plugin builds now include server assets in their output.
 
-### Admin route extension subpaths (2.7.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
-Admin route extensions now accept an empty subpath. [Route extension change](https://github.com/medusajs/medusa/pull/12030)
+## Admin routes and UI dependencies
 
-### View configuration APIs (2.10.0)
+### React 19 peer dependency support
+Version boundary: Changed in 2.2.0
 
-View configuration is feature-flagged and adds a Settings Module, API routes for view configuration, and an API for column introspection. [Feature flag](https://github.com/medusajs/medusa/pull/13171) · [View configuration routes](https://github.com/medusajs/medusa/pull/13177) · [Column introspection](https://github.com/medusajs/medusa/pull/13183)
+The UI and icon packages include React 19 and its release candidate in their React peer dependency ranges.
 
-### Additional columns in entity views (2.11.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.2.0>
 
-Admin entity views support configurable additional columns. [Entity view columns](https://github.com/medusajs/medusa/pull/13566)
+### DataTable component
+Version boundary: Added in 2.4.0
 
-### DataTable component (2.4.0)
+`@medusajs/ui` exports `DataTable`, an opinionated component built on `Table` and `@tanstack/react-table` that supports pagination, sorting, filtering, row selection, and commands.
 
-`@medusajs/ui` adds `DataTable` for tables with pagination, sorting, filtering, row selection, and commands.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.4.0>
 
-## Dashboard operations and access
+### Vite peer dependency
+Version boundary: Changed in 2.6.0
 
-### Admin role-based access control
+Either Vite 5 or Vite 6 can satisfy the Vite peer dependency.
 
-(2026-11-medusajs-medusa-release-notes)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.6.0>
 
-Starting in 2.22.3, create roles with granular permissions in the Admin dashboard and assign them to Admin users. The dedicated RBAC module supports enforcement across Admin and its API routes and requires an Enterprise license. [RBAC implementation](https://github.com/medusajs/medusa/pull/15620)
+### Admin route extension subpaths
+Version boundary: Changed in 2.7.0
 
-### Admin user deletion (2.12.0)
+Admin route extensions accept empty subpaths.
 
-Admin users can delete other users. [User deletion](https://github.com/medusajs/medusa/pull/13960)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-### Admin metadata forms (2.5.0)
+### Custom Admin route matching
+Version boundary: Added in 2.12.0
 
-Edit metadata from the Product Collection and Order pages in Admin.
+Custom Admin routes support React Router splat and optional segments. Admin also supports ranking custom routes.
 
-### Admin defaults for sales channels and stock locations (2.5.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
 
-Admins can change the default sales channel and the default stock location in the dashboard.
+### React Router dependency upgrade
+Version boundary: Changed in 2.13.0
 
-### Customer addresses in Admin (2.7.0)
+Medusa upgrades `react-router-dom` to `6.30.3` for a security fix. If your project installs `react-router-dom` directly, upgrade it to `6.30.3`.
 
-Manage customer addresses from Admin or use the JS SDK's customer-address operations. [Customer address support](https://github.com/medusajs/medusa/pull/11871)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
 
-### Product tag metadata (2.10.0)
+### React 19 for direct Icons consumers
+Version boundary: Changed in 2.14.0
 
-Add and edit metadata on product tags from Admin. [Product tag metadata](https://github.com/medusajs/medusa/pull/13272)
+If you install the Icons package directly and still use an earlier React version, you may need to upgrade React to 19 or pin Icons to an earlier release.
 
-### Locations and Shipping pagination (2.11.0)
-
-The Locations and Shipping settings can now display more than 20 locations. [Location listing](https://github.com/medusajs/medusa/pull/13571)
-
-## UI dependencies
-
-### React 19 peer dependencies (2.2.0)
-
-The UI and Icons packages now accept React 19 and React 19 release candidates as peer dependencies.
-
-### React 19 for direct Icons consumers (2.14.0)
-
-If your application installs `@medusajs/icons` directly and uses an earlier React version, upgrade to React 19 or pin the Icons package to an earlier release. [Icons upgrade](https://github.com/medusajs/medusa/pull/14791)
-
-### Vite peer compatibility (2.6.0)
-
-The Vite peer dependency now accepts either Vite 5 or Vite 6.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
 ### Tailwind CSS 4 support
+Version boundary: Added in 2.22.3
 
-(2026-11-medusajs-medusa-release-notes)
+Medusa UI and its UI preset support Tailwind CSS 4.
 
-`@medusajs/ui` and `@medusajs/ui-preset` support Tailwind CSS 4. [Tailwind compatibility](https://github.com/medusajs/medusa/pull/17631)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.3>
 
-### React Router dependency upgrade (2.13.0)
+## Dashboard views and settings
 
-If your project declares `react-router-dom` directly, update it to `6.30.3` when upgrading. [Security advisory](https://github.com/advisories/GHSA-2w69-qvjg-hvjx)
+### Admin metadata forms
+Version boundary: Added in 2.5.0
 
-## Localization and layouts
+Merchants can edit metadata on the Product Collection and Order pages in Admin.
 
-### Admin menu localization (2.12.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
 
-Admin menu item extensions support translated labels, and Admin registers a European Portuguese (`pt-PT`) locale. [Translated menu labels](https://github.com/medusajs/medusa/pull/13843) · [European Portuguese locale](https://github.com/medusajs/medusa/pull/13935)
+### Admin defaults for sales channels and stock locations
+Version boundary: Added in 2.5.0
 
-### Right-to-left Admin layouts (2.11.0)
+Admins can update the default sales channel and default stock location from the dashboard.
 
-The Admin dashboard supports right-to-left layouts. [Dashboard layout](https://github.com/medusajs/medusa/pull/11252)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
+
+### Customer addresses in Admin
+Version boundary: Added in 2.7.0
+
+Admins can add customer addresses from the dashboard, with JavaScript SDK support for customer addresses.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
+
+### View configuration APIs
+Version boundary: Added in 2.10.0
+
+Medusa adds feature-flagged view configuration routes and an API for column introspection.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
+
+### Additional columns in entity views
+Version boundary: Added in 2.11.0
+
+Admin entity views support configuring additional columns.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
+
+### Locations & Shipping pagination
+Version boundary: Changed in 2.11.0
+
+The Locations & Shipping settings page can browse beyond the first 20 locations.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
+
+### Admin user deletion
+Version boundary: Added in 2.12.0
+
+Admin users can delete other users as an interim capability ahead of a fuller permissions system.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
+
+## Admin locales and layout
 
 ### Additional Admin languages
+Version boundary: Added in 2.4.0
 
-(2.4.0)
+Medusa Admin adds Macedonian, Romanian, Simplified Chinese, Persian, Czech, Arabic, and Mongolian.
 
-Admin adds Macedonian, Romanian, Simplified Chinese, Persian, Czech, Arabic, and Mongolian.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.4.0>
 
-(2.7.0)
+### Greek Admin locale
+Version boundary: Added in 2.5.0
 
-Admin adds Lithuanian, Vietnamese, and Korean translations.
+Medusa Admin is available in Greek.
 
-### Greek Admin locale (2.5.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
 
-Admin adds a Greek translation.
+### Additional Admin languages
+Version boundary: Added in 2.7.0
 
-### Admin languages and date formatting (2.14.0)
+The dashboard adds Lithuanian, Vietnamese, and Korean translations.
 
-Admin adds British English for European-style date and time formatting, adds Croatian, and completes the Turkish translation. [British English](https://github.com/medusajs/medusa/pull/14902) · [Croatian](https://github.com/medusajs/medusa/pull/14919) · [Turkish](https://github.com/medusajs/medusa/pull/14991)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
+
+### Right-to-left Admin layouts
+Version boundary: Added in 2.11.0
+
+The Admin dashboard supports right-to-left layouts.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
+
+### Admin localization
+Version boundary: Added in 2.12.0
+
+Admin menu item extensions support translated labels. Admin also registers the Portuguese (Portugal) locale (`pt-PT`).
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
+
+### Admin languages and date formatting
+Version boundary: Added in 2.14.0
+
+Admin adds Croatian and a British English option for European-style date and time formatting. The Turkish translation is now complete.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
 ### Finnish and Swedish Admin locales
+Version boundary: Added in 2.21.1
 
-(2026-09-medusajs-medusa-release-notes)
+Admin is available in Finnish (`fi`) and Swedish (`sv`).
 
-Admin adds Finnish (`fi`) and Swedish (`sv`) in 2.21.1. [Finnish](https://github.com/medusajs/medusa/pull/16746) · [Swedish](https://github.com/medusajs/medusa/pull/16808)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.21.1>

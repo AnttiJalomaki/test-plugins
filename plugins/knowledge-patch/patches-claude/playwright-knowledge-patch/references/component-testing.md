@@ -1,29 +1,33 @@
 # Component Testing
 
-## Package removals and migration
+## Package support and migration
 
-### Svelte component testing package removed (1.59.1)
+### Svelte component testing package
+Version boundary: Removed in 1.59.0
 
-`@playwright/experimental-ct-svelte` is no longer available in this release.
+Playwright removed `@playwright/experimental-ct-svelte`.
 
-### Experimental component packages stop receiving updates (2026-09-playwright-test-release-notes)
+Source: <https://playwright.dev/docs/release-notes>
 
-`@playwright/experimental-ct-react`, `@playwright/experimental-ct-react17`, and `@playwright/experimental-ct-vue` will no longer receive updates. Migrate to story-based component tests for continued updates. [Migration guide](https://playwright.dev/docs/test-components#migration-from-the-experimental-packages)
+### Experimental component packages stop receiving updates
+Version boundary: Changed in 1.63.0
 
-## Stories, galleries and types
+The experimental `@playwright/experimental-ct-react`, `@playwright/experimental-ct-react17`, and `@playwright/experimental-ct-vue` packages will no longer receive updates. To move to the stories model, follow the [migration guide](https://playwright.dev/docs/test-components#migration-from-the-experimental-packages).
 
-### Component tests with stories and galleries (1.62.0)
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
 
-Serve a gallery page that renders component stories by ID, with each story defining a scenario with its own props, mock data, or providers. The `mount` fixture returns a locator scoped to the story root with `update(props)` and `unmount()` methods, and accepts a story type parameter for prop checking.
+## Stories and galleries
 
-```ts
-test('expands on click', async ({ mount }) => {
-  const component = await mount('components/Expandable/Stateful');
-  await component.getByRole('button').click();
-  await expect(component.getByTestId('expanded')).toHaveValue('true');
-});
-```
+### Component testing with stories and galleries
+Version boundary: Changed in 1.62.0
 
-### Typed component story IDs (2026-09-playwright-test-release-notes)
+Serve a gallery page that renders stories on demand, each wrapping a component in one scenario. The `mount` fixture navigates to the gallery and returns a locator scoped to the story root, as in `const component = await mount('components/Expandable/Stateful')`. Pass a story type as a type argument to check props and use the locator’s `update(props)` or `unmount()` to rerender or tear down the story.
 
-The generated `Stories` registry can type the story IDs passed to the `mount` fixture.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.0>
+
+### Typed component story IDs
+Version boundary: Added in 1.63.0
+
+The generated `Stories` registry can now type story IDs passed to the `mount()` fixture.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>

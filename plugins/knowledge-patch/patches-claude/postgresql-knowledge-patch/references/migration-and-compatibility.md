@@ -1,93 +1,107 @@
 # Migration and Compatibility
 
-## Index and foreign-key repairs
+## Upgrade and dump compatibility
 
-### Repairing partitioned foreign keys
+### Standard string syntax and old dumps
+Version boundary: Changed in 19.0
 
-*Source batch: `17.0`.*
+The server keeps `standard_conforming_strings` on and removes `escape_string_warning`, while clients still support servers with `standard_conforming_strings = off`. Dumps made with pre-19 `pg_dump` or `pg_dumpall` and `standard_conforming_strings = off` will fail to load correctly into 19 and later, so users should use 19 or later dump tools or set `standard_conforming_strings = on` when creating dumps.
 
-After updating, drop and recreate affected foreign keys on detached partitions that reference a partitioned table (17.1) and self-referencing foreign keys on partitioned tables that gained partitions after the constraint was created (17.5). Correct violating rows before recreating a constraint, and use the 17.1 diagnostic query to identify affected detached-table constraints.
-
-### Foreign-key collations on upgrade
-
-*Source batch: `18.0`.*
-
-Each pair of referencing and referenced columns must both use deterministic collations or share the same nondeterministic collation. Correct incompatible pairs before dump/restore or `pg_upgrade`, since recreating the foreign key fails.
-
-### Reindexing `btree_gist` indexes
-
-*Source batch: `14.24`.*
-
-After updating, run `REINDEX INDEX` on `btree_gist` indexes over `float4` or `float8` columns that might contain `NaN`, and on `btree_gist` indexes over `bit` or `bit varying` columns.
-
-### Reindexing B-tree indexes on `ltree`
-
-*Source batch: `14.24`.*
-
-After updating, run `REINDEX INDEX` on B-tree indexes over `ltree` values with more than about 14,653 labels. Older comparisons could misorder those values and leave the index corrupt.
-
-### GiST indexes on network addresses
-
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
-
-`pg_upgrade` rejects indexes that use the `btree_gist` operator classes for `inet` or `cidr`. Drop affected indexes before the upgrade and recreate them with the built-in GiST operator classes, which are now the defaults for both types.
-
-## Locale, text classification, and encoding
-
-### Full-text search collation after upgrade
-
-*Source batch: `18.0`.*
-
-Full-text search reads configuration and dictionaries using the cluster's default collation provider. After `pg_upgrade`, rebuild full-text search and `pg_trgm` indexes on clusters whose non-libc provider differs from libc for `LC_CTYPE` character handling.
-
-### Full-text and trigram character classification
-
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
-
-Full-text search and `pg_trgm` now classify characters during parsing with each database's locale provider. After `pg_upgrade`, recompute stored `tsvector` values where the database's non-libc provider classifies characters differently from its `LC_CTYPE`.
-
-### Non-ASCII characters in fuzzystrmatch
-
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
-
-`dmetaphone()` and `dmetaphone_alt()` uppercase input using the database's default collation, and `soundex()`, `metaphone()`, and `difference()` recognize only ASCII letters. After `pg_upgrade`, rebuild indexes that use any of these five functions.
-
-### MULE_INTERNAL encoding removal
-
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
-
-To migrate a database using `MULE_INTERNAL`, dump and restore it with a supported encoding.
-
-## Upgrade identifiers and lock capacity
+Source: <https://www.postgresql.org/docs/19/release-19.html>
 
 ### Database, role, and tablespace names
+Version boundary: Changed in 19.0
 
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
+Database, role, and tablespace names cannot contain carriage returns or line feeds, and `pg_upgrade` rejects clusters with such names.
 
-Before `pg_upgrade`, rename any database, role, or tablespace with a carriage return or line feed in its name. PostgreSQL 19 rejects those names.
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### GiST operator classes for network addresses
+Version boundary: Changed in 19.0
+
+The built-in GiST operator classes are now the defaults for `inet` and `cidr`. `pg_upgrade` rejects clusters with indexes that use the `btree_gist` operator classes for those types because they can omit matching rows.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### MULE_INTERNAL encoding
+Version boundary: Removed in 19.0
+
+Databases using `MULE_INTERNAL` must be dumped and restored with a different encoding.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+## Upgrade settings and statistics
 
 ### Lock capacity after upgrade
+Version boundary: Changed in 19.0
 
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
+`max_locks_per_transaction` now defaults to 128, up from 64. To match the effective capacity of a previous setting, you must double its value.
 
-`max_locks_per_transaction` now defaults to 128. Double an explicit value carried over from an older release to keep equivalent lock capacity under the new allocation scheme.
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Optimizer statistics during pg_upgrade
+Version boundary: Changed in 18.0
+
+`pg_upgrade` now preserves optimizer statistics by default, except for extended statistics. Use `--no-statistics` to skip preservation.
+
+Source: <https://www.postgresql.org/docs/18/release-18.html>
+
+## Reindexing and stored values
+
+### Full-text search and trigram indexes after upgrade
+Version boundary: Changed in 18.0
+
+Full-text search reads configuration files and dictionaries using the cluster's default collation provider. After `pg_upgrade`, reindexing all full-text search and `pg_trgm` indexes is recommended for clusters whose non-libc provider handles characters differently from libc under `LC_CTYPE`.
+
+Source: <https://www.postgresql.org/docs/18/release-18.html>
+
+### Character classification for full-text search and trigrams
+Version boundary: Changed in 19.0
+
+Full-text search and `pg_trgm` now use the database's locale provider to classify characters during parsing. If a database uses a non-libc provider whose locale behaves differently from its `LC_CTYPE`, some results can change and after `pg_upgrade` users should reindex all indexes that use full-text search or `pg_trgm` and recompute any stored `tsvector` values.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Non-ASCII characters in fuzzystrmatch
+Version boundary: Changed in 19.0
+
+`dmetaphone()` and `dmetaphone_alt()` uppercase input using the database's default collation, while `soundex()`, `metaphone()`, and `difference()` treat only ASCII letters as letters. After `pg_upgrade`, users should reindex any indexes that use these functions.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Reindexing ltree columns
+Version boundary: Changed in 18.2
+
+After updating, rebuild indexes on `ltree` columns, regardless of access method, unless the database uses both the libc collation provider and a single-byte encoding. Otherwise, index searches can miss matching entries.
+
+Source: <https://www.postgresql.org/docs/18/release-18-2.html>
+
+### Reindexing float and bit-string btree_gist indexes
+Version boundary: Changed in 14.24
+
+After updating, you should reindex `btree_gist` indexes on `float4` or `float8` columns that might contain `NaN`, as well as indexes using `btree_gist` on `bit` or `bit varying` columns.
+
+Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>
+
+### Reindexing B-tree indexes on long ltree values
+Version boundary: Changed in 14.24
+
+After updating, you should reindex B-tree indexes on `ltree` values with more than about 14,653 labels. Incorrect comparisons of these values could have left the indexes corrupt.
+
+Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>
 
 ## Release availability and support
 
-### August 2026 maintenance releases
+### August 2026 release availability
+Version boundary: unversioned, documented as of 2026-12-20
 
-*Source batch: `release-catalog`.*
+The August 13, 2026 announcement includes maintenance releases 18.6, 17.11, 16.15, and 15.19. PostgreSQL 19 Beta 3 was released alongside them as a prerelease.
 
-The August 13, 2026 announcement lists 18.6, 17.11, 16.15, 15.19, and 14.24 as the maintenance updates for their respective major versions. [Release announcement](https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/)
-
-### PostgreSQL 19 Beta 3
-
-*Source batch: `release-catalog`.*
-
-The same August 13 announcement made PostgreSQL 19 Beta 3 available for prerelease testing. [Release announcement](https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/)
+Source: <https://www.postgresql.org/docs/release/>
 
 ### PostgreSQL 14 end of support
+Version boundary: unversioned, documented as of 2026-12-20
 
-*Source batch: `14.24`.*
+November 12, 2026 was the scheduled end of fixes for PostgreSQL 14. The release announcement recommends planning an upgrade to a newer, supported version for production deployments.
 
-PostgreSQL 14 stops receiving fixes on November 12, 2026. Move to a supported major version to continue receiving fixes.
+Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>

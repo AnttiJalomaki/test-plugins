@@ -1,35 +1,47 @@
 # WebSockets and streaming
 
-## WebSocket upgrades and lifecycle
+## WebSockets
 
-### HTTP/1.1 and HTTP/2 upgrade routing (axum 0.8.0)
+### WebSocket close frames are sent explicitly
+Version boundary: Removed in 0.8.0
 
-Register a `WebSocketUpgrade` handler with `.route("/ws", axum::routing::any(ws_endpoint))` to accept HTTP/1.1 GET upgrades and HTTP/2 extended CONNECT on the same path.
+`WebSocket::close` was removed. Send the close frame explicitly with `socket.send(Message::Close(None)).await`.
 
-### Explicit WebSocket close frames (axum 0.8.0)
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
 
-The inherent `WebSocket::close` method was removed. Send a close frame with `socket.send(Message::Close(None)).await?`, or pass a `CloseFrame` with a code and reason in `Some`.
+### HTTP/2 WebSocket routes can use `any`
+Version boundary: Added in 0.8.0
 
-### WebSocket stream termination in axum
+HTTP/2 WebSocket upgrades use CONNECT. Register the upgrade handler with `any(ws_endpoint)` to accept upgrades over both HTTP/1.1 and HTTP/2.
 
-From 0.8.5, `WebSocket` implements `FusedStream`. Use `is_terminated()` to check whether the stream has ended in a loop that polls several streams.
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
 
-### Dynamic WebSocket subprotocol selection in axum
+### WebSocket streams expose termination
+Version boundary: Added in 0.8.5
 
-From 0.8.9, inspect the client's offers with `WebSocketUpgrade::requested_protocols()` and select one with `set_selected_protocol` before calling `on_upgrade`.
+`WebSocket` implements `FusedStream`, so callers can use `is_terminated()` to check whether the stream can yield more items.
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.5>
+
+### WebSocket subprotocols can be selected dynamically
+Version boundary: Added in 0.8.9
+
+Use `WebSocketUpgrade::requested_protocols()` to inspect the protocols offered by the client and `set_selected_protocol` to set the chosen protocol.
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.9>
 
 ## Server-sent events
 
-### Byte data in axum SSE
+### Server-sent events can carry binary data
+Version boundary: Added in 0.8.5
 
-From 0.8.5, the server can write arbitrary bytes into SSE data fields, including bytes that cannot be represented in a Rust string.
+Server-sent events support writing arbitrary binary data.
 
-### Axum SSE without the tokio feature
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.5>
 
-From 0.8.5, disabling axum's `tokio` feature leaves the `sse` module and `Sse` type available.
+### SSE is available without the `tokio` feature
+Version boundary: Changed in 0.8.5
 
-## Streaming request bodies
+`axum::response::sse` and `Sse` are available with axum’s `tokio` Cargo feature disabled.
 
-### Default body limits for axum-extra JsonLines
-
-Starting in 0.12.5, `JsonLines` enforces axum's default request body limit. Configure `DefaultBodyLimit` for routes that accept larger newline-delimited JSON streams.
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.5>

@@ -1,42 +1,55 @@
 # Networking
 
-## Configure encrypted DNS and token-backed network authentication
+## Firewalls and legacy network services
 
-### Encrypted DNS on hosts and during installation (10.0; 10.1)
+### Legacy firewall packages
+Version boundary: Deprecated in 10.0
 
-**10.0:** DNS over TLS is a Technology Preview. On installed hosts, NetworkManager can use the `dnsconfd` DNS plugin to configure the local Unbound resolver, and early boot requires kernel arguments for the DoT server. For Anaconda, specify the DoT server on the kernel command line and pass any custom CA as Base64 ASCII in a Kickstart `%certificate` section with `--dir` and `--filename`. Put the installation source in Kickstart when the stage2 hostname requires that CA, because `inst.repo=` or `inst.stage2=` can trigger resolution before Kickstart is read.
+`iptables-nft-services`, `ipset`, `ipset-devel`, `ipset-libs`, and `ipset-service` are deprecated. The `ipset` utility receives only critical bug fixes during the RHEL 10 lifecycle, and nftables sets are the documented alternative.
 
-**10.1:** System-wide DNS over TLS is generally available on installed hosts and during installation. IdM-integrated DoT has its own Technology Preview support status.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Resolver and traceroute support (10.0)
+### firewalld destination NAT
+Version boundary: Added in 10.0
 
-`systemd-resolved` is fully supported, with its DNSSEC validation still a Technology Preview. `traceroute` now prefers IPv6 when available.
+`StrictForwardPorts` defaults to `no`. With `StrictForwardPorts=yes`, firewalld permits only the forward ports explicitly configured in firewalld, so ports published solely by a container runtime are blocked.
 
-### BIND and Wi-Fi with PKCS #11 providers (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-`named` and the `dnssec` utilities can access hardware or software token keys for DNSSEC through OpenSSL providers. `wpa_supplicant` now uses `pkcs11-provider` to restore EAP-TLS with certificates and keys referenced by PKCS #11 URIs.
+### Dynamic nftables interface hooks
+Version boundary: Changed in 10.2
 
-## Configure interfaces, routing, and early boot
+Flowtable and netdev chain hooks can bind to names or suffix wildcards even if no matching interface exists at rule load time, then activate when one appears. Run `nft list hooks` to inspect active hooks.
 
-### Per-profile IPv4 forwarding (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Set `ipv4.forwarding` in a NetworkManager connection profile to control forwarding on that interface, or configure per-interface forwarding with Nmstate. The NetworkManager default `auto` enables it when a shared connection is active and uses the kernel default otherwise.
+### FTP packages
+Version boundary: Deprecated in 10.0
 
-### Nmstate device matching and routes (10.1)
+`ftp`, `lftp`, and `vsftpd` are deprecated and will be removed in a future major release. The documented migration options are OpenSSH `sftp` and WebDAV served by Apache httpd.
 
-Nmstate can match interface settings by PCI address and use the profile name in `next-hop-interface` for a connection bound by MAC address. Routes accept `mtu` and `quickack`, and Nmstate can also manage interface FEC modes and VLAN ingress and egress priority maps.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Nmstate bonding options (10.1)
+## Interfaces, link settings, and routes
 
-Use `lacp_active` for periodic LACPDU transmission in 802.3ad bonds. Use `ns_ip6_target` to list IPv6 monitoring peers when `arp_interval` is greater than zero.
+### IPv4 forwarding in connection profiles
+Version boundary: Added in 10.1
 
-### NetworkManager boot, delegation, and VPN settings (10.1)
+NetworkManager connection profiles can control IPv4 forwarding per interface through `ipv4.forwarding`. The default `auto` enables forwarding when a shared connection is active and uses the kernel default otherwise. Nmstate also supports per-interface IPv4 forwarding.
 
-`nm-initrd-generator` now applies NVMe Boot Firmware Table network configuration in place of dracut's `95nvmf` module. Downstream interfaces can use fixed IPv6 delegated subnet IDs, and setting `no-nm-default=true` on a Libreswan VPN profile selects Libreswan's native defaults.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Nmstate interface alternative names (10.2)
+### Nmstate routes through MAC-bound profiles
+Version boundary: Added in 10.1
 
-Use `alt-names` under a Nmstate interface to add or remove alternative names that management tools can use to identify it.
+For a connection bound to an interface by MAC address, set a route's `next-hop-interface` to the connection profile name. The route can then be configured without knowing the kernel interface name.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Alternative interface names in Nmstate
+Version boundary: Added in 10.2
+
+Specify `alt-names` on an interface to manage its alternative names. For example:
 
 ```yaml
 interfaces:
@@ -47,50 +60,105 @@ interfaces:
         state: absent
 ```
 
-### Early-boot DHCP client ID (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Set `rd.net.dhcp.client-id` on the kernel command line when the DHCP server requires a client ID during initramfs networking.
+### Nmstate bond monitoring options
+Version boundary: Added in 10.1
 
-### HSR and PRP support (10.2)
+In an Nmstate bond, `lacp_active` controls periodic transmission of LACP frames and is available only in `802.3ad` mode. Set `ns_ip6_target` to a list of IPv6 monitoring peers when `arp_interval` is greater than zero.
 
-The `hsr` kernel module is fully supported for HSR and PRP. Set NetworkManager's `hsr.interlink` to configure an HSR RedBox, and account for untagged supervision frames when adding VLANs over HSR or PRP links.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### iproute2 configuration and selectors (10.1)
+### HSR and PRP support
+Version boundary: Changed in 10.2
 
-The package restores `.rpmsave` custom settings in `/etc/iproute2/` on update while keeping defaults in `/usr/share/iproute2/`. The rebase adds `ip monitor maddress`, DSCP and flow-label selectors in `ip rule`, and 16-bit multipath weights in `ip nexthop`.
+The `hsr` kernel module is fully supported for HSR and PRP, and NetworkManager uses `hsr.interlink` for the interlink interface name on an HSR RedBox. You can create VLANs on HSR and PRP interfaces, and supervision frames remain untagged.
 
-### Automatic reset of Intel i40e virtual functions (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-For an interface named `eth0`, run `ethtool --set-priv-flags eth0 mdd-auto-reset-vf on` to let the PF driver reset a VF after a malicious-driver detection event.
+## IPsec and EAP-TLS
 
-## Migrate packet filtering and virtual socket namespaces
+### Libreswan defaults in NetworkManager profiles
+Version boundary: Added in 10.1
 
-### Networking package deprecations (10.0-update-2)
+Set `no-nm-default=true` in a NetworkManager Libreswan VPN profile to use native Libreswan defaults. This supports configurations such as subnet-to-subnet tunnels that need those defaults.
 
-RHEL 10 deprecates `iptables-nft-services`, `ipset`, `ipset-devel`, `ipset-libs`, and `ipset-service`. Migrate IP sets to native nftables sets because `ipset` receives only critical fixes during the RHEL 10 lifecycle.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Strict forwarding in firewalld (10.0)
+### Nmstate defaults for Libreswan
+Version boundary: Added in 10.2
 
-Set `StrictForwardPorts=yes` in `firewalld.conf` to require that forwarded ports be authorized in firewalld. The default is `no`. With strict mode, container-published ports require explicit firewalld forwarding.
+Set `nm-auto-defaults: false` in Nmstate's Libreswan configuration to let Libreswan supply its own defaults. The default `true` keeps NetworkManager's injected settings.
 
-### Dynamic nftables interface hooks (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Flowtables and `netdev` chains accept interface names before devices exist and bind when matching interfaces appear. Use suffix wildcards such as `"veth*"` to match groups of interface names and `nft list hooks` to see active hooks.
+### On-demand NetworkManager IPsec
+Version boundary: Added in 10.2
 
-### AF_VSOCK network namespaces (10.2)
+Set `nm-connect-mode` to `ondemand` in a NetworkManager Libreswan connection profile to keep the tunnel listening for incoming connections after an initial attempt fails.
 
-`net.vsock.ns_mode` reports whether a namespace shares system-wide CID allocation (`global`) or uses private CIDs and namespace-local communication (`local`). Set `net.vsock.child_ns_mode=local` in the parent before creating children that need isolation, since the first write locks the setting and local namespaces can create only local descendants.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Configure IPsec and kernel TLS
+### PKCS #11 credentials for wpa_supplicant
+Version boundary: Changed in 10.1
 
-### Libreswan connection settings (10.0)
+`wpa_supplicant` now depends on `pkcs11-provider` to load X.509 certificates and keys identified by PKCS #11 URIs. This restores EAP-TLS and its variants with credentials stored on PKCS #11 tokens.
 
-Libreswan 5.2 ignores `keyingtries` and `dpd*` and accepts `ipsec-interface-managed=no` for network namespaces. Legacy IKE peer authentication with `authby=rsa-sha1`, or a peer lacking RFC 7427 support that negotiates RSA/SHA-1, requires an NSS crypto-policy exception for SHA-1 signatures.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### IPsec defaults and on-demand profiles (10.2)
+## Name resolution and time synchronization
 
-Set `nm-auto-defaults: false` in the Nmstate VPN configuration to use Libreswan defaults. The NetworkManager Libreswan plugin's `nm-connect-mode=ondemand` setting leaves a profile listening for incoming connections if the initial attempt to reach the peer fails.
+### systemd-resolved support
+Version boundary: Changed in 10.0
 
-### Kernel TLS 1.3 rekeying (10.1)
+`systemd-resolved` is fully supported for local name resolution. DNSSEC validation in `systemd-resolved` remains a Technology Preview.
 
-The kTLS Technology Preview supports TLS 1.3 rekeying with a compatible userspace TLS library. TLS 1.2 renegotiation remains unsupported in kTLS, and NIC offload remains limited to TLS 1.2.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### Encrypted DNS on existing hosts
+Version boundary: Changed in 10.1
+
+System-wide DNS over TLS is generally available. To enable it on an existing installation, configure NetworkManager to use its `dnsconfd` DNS plugin, which manages the local Unbound resolver, and use kernel arguments to configure encrypted DNS during early boot. An existing installation can also use a custom CA bundle.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Default chrony source on IBM Z
+Version boundary: Changed in 10.2
+
+On `s390x` the default chrony configuration uses the platform's Server Time Protocol reference clock.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### Running ptp4l with reduced privileges
+Version boundary: Added in 10.2
+
+After updating the udev rules, reboot or retrigger udev for `/dev/ptp*` so the devices acquire the `clock` group, then add `user linuxptp` to `[global]` in `/etc/ptp4l.conf`. If you set `uds_address` or `uds_ro_address` explicitly, move those sockets under `/run/ptp`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Early-boot networking, TCP, and socket namespaces
+
+### Early-boot DHCP client ID
+Version boundary: Added in 10.2
+
+Set `rd.net.dhcp.client-id=<client-id>` on the kernel command line to supply the client ID during early boot.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### TCP maximum retransmission timeout
+Version boundary: Added in 10.2
+
+Use the `tcp_rto_max_ms` sysctl to lower the default maximum TCP retransmission timeout of 120,000 ms. Use the `TCP_RTO_MAX_MS` socket option for a per-socket value, which takes precedence over the sysctl.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### AF_VSOCK network namespace modes
+Version boundary: Added in 10.2
+
+The read-only `net.vsock.ns_mode` reports a namespace's mode. `global` shares CID allocation and connectivity with other global namespaces, and `local` confines both to the namespace. Set `net.vsock.child_ns_mode=local` before creating children to isolate them. The first successful write locks the setting, changes then fail with `EBUSY`, and selecting `global` from a local namespace fails with `EPERM`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## Related tasks
+
+- [In-place upgrade and legacy cloud network profiles](installation-and-image-mode.md#in-place-upgrade-and-legacy-cloud-network-profiles), [Network team migration before upgrade](installation-and-image-mode.md#network-team-migration-before-upgrade)

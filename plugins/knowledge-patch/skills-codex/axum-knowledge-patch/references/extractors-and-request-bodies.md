@@ -1,111 +1,187 @@
 # Extractors and request bodies
 
-## Optional extraction
+## Optional extraction in Axum
 
-### Optional extractors must opt in (`0.8-guide`)
+### Optional extractors must opt in
+Version boundary: Changed in 0.8.0
 
-In axum 0.8, `Option<T>` is an extractor only if `T` implements `OptionalFromRequestParts` or `OptionalFromRequest`. For optional authentication, the implementation can return `Ok(None)` when credentials are absent and return a rejection for invalid credentials or a database error, which axum propagates to the client.
+To use `Option<T>` as a handler extractor, `T` must implement `OptionalFromRequestParts` or `OptionalFromRequest`. For example, `Option<AuthenticatedUser>` can yield `None` when a token is absent and still return an error response when the token is invalid or the database connection fails.
 
-### Optional built-in extractors vary by axum patch release
+Source: <https://tokio.rs/blog/2025-01-01-announcing-axum-0-8-0>
 
-Stable 0.8.0 only supports `Query<T>` as a required extractor, and `Option<Path<T>>` can reject malformed captures. `Option<Json<T>>` and `Option<Extension<T>>` are supported starting in 0.8.3, and `Option<Multipart>` starts in 0.8.5.
+### Optional paths can reject the request
+Version boundary: Changed in 0.8.0
 
-## Host, scheme, and optional-path compatibility
+A handler with `Option<Path<T>>` can reject requests on path extraction errors that previously yielded `None`.
 
-### `Host` moved to axum-extra (axum 0.8.0)
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
 
-Add the `axum-extra` dependency and import `axum_extra::extract::Host` to keep using the `Host` extractor.
+### `Query` no longer supports optional extraction
+Version boundary: Removed in 0.8.0
 
-### Removed deprecated axum-extra extractors (unreleased)
+`Query<T>` loses its `OptionalFromRequestParts` implementation, so `Option<Query<T>>` is unavailable as a handler argument.
 
-Unreleased. The next release removes `Host`, `Scheme`, and `OptionalPath`, along with `HostRejection` and its `FailedToResolveHost` variant. `Host` and `Scheme` were deprecated in 0.12.4, and `OptionalPath` was deprecated in 0.10.0.
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
 
-### Optional Host extraction in axum-extra
+### `Json` and `Extension` support optional extraction
+Version boundary: Added in 0.8.3
 
-Starting in 0.10.2, handlers can use `Option<axum_extra::extract::Host>` to accept requests where host resolution fails.
+Handlers can use `Option<Json<T>>` and `Option<Extension<T>>`.
 
-### Host authority ports in axum-extra
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.3>
 
-Starting in 0.10.0, a `Host` value resolved from an authority includes its explicit port, for example `example.com:8443`.
+### `Multipart` supports optional extraction
+Version boundary: Added in 0.8.5
 
-## Path, query, form, and JSON parsing
+Handlers can use `Option<Multipart>`.
 
-### Exact tuple path capture counts (axum 0.8.0)
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.5>
 
-`Path<(A, B)>` and tuple-struct extractors require the number of captured parameters to equal the tuple length. A route with three captures rejects `Path<(A, B)>` even if both of its first two values deserialize successfully.
+## Optional extraction and deprecations in `axum-extra`
 
-### Query and form field errors (axum 0.8.0)
+### `Host` supports optional extraction
+Version boundary: Added in 0.10.2
 
-`Query` and `Form` now use `serde_path_to_error` when deserializing. Parse rejections can include the path of the field that failed.
+`axum-extra` added optional extraction for `Host`, allowing `Option<axum_extra::extract::Host>` in a handler on versions that still provide the extractor.
 
-### Named path parameter errors (axum 0.8.0)
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
 
-Match `ErrorKind::DeserializeError { key, value, message }` on `FailedToDeserializePathParams::kind()` to obtain the parameter name, input value, and deserializer message for a named path parameter.
+### `Host` and `Scheme` deprecation
+Version boundary: Deprecated in 0.12.4
 
-### Trailing JSON data in axum requests
+The `Host` and `Scheme` extractors are deprecated starting in 0.12.4.
 
-From 0.8.5, the `Json<T>` extractor rejects non-whitespace bytes after a valid JSON document. Send a single document per request body.
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
 
-## Buffering and body limits
+### `OptionalPath<T>` deprecation
+Version boundary: Deprecated in 0.10.0
 
-### BytesMut and trailers in axum-core (unreleased)
+The standalone `OptionalPath<T>` extractor is deprecated starting in 0.10.0.
 
-Unreleased. The `BytesMut` extractor now skips non-data frames such as trailers in custom request bodies, matching how the `Bytes` extractor handles those frames.
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
 
-### Custom default body limits in axum-core
+### Deprecated extractors removed (unreleased)
+Version boundary: unversioned, documented as of 2026-12-20
 
-Starting in axum-core 0.5.3, call `DefaultBodyLimit::apply` on the mutable request before passing it to a buffering extractor.
+The deprecated `Host`, `Scheme`, and `OptionalPath` extractors have been removed from the unreleased code. This also removes `HostRejection`, whose sole variant was `FailedToResolveHost`.
 
-```rust
-use axum_core::extract::{DefaultBodyLimit, FromRequest, Request};
-use bytes::Bytes;
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
 
-struct Upload(Bytes);
+### axum-extra’s `Query` loses optional extraction
+Version boundary: Removed in 0.10.0
 
-impl<S: Send + Sync> FromRequest<S> for Upload {
-    type Rejection = <Bytes as FromRequest<S>>::Rejection;
+The multi-value `axum_extra::extract::Query<T>` loses its `OptionalFromRequestParts` implementation. Handlers can no longer take it as `Option<axum_extra::extract::Query<T>>`.
 
-    async fn from_request(mut req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        DefaultBodyLimit::max(8 * 1024 * 1024).apply(&mut req);
-        Bytes::from_request(req, state).await.map(Self)
-    }
-}
-```
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
 
-### Constant body limits in axum-core
+## Path, query, and form deserialization
 
-Starting in axum-core 0.4.4, both `DefaultBodyLimit::max` and `DefaultBodyLimit::disable` can be called in a const context.
+### Tuple path extraction checks the capture count
+Version boundary: Changed in 0.8.0
+
+When `Path<T>` deserializes a tuple or tuple struct, the number of route captures must match its arity exactly. A route with two captures rejects `Path<(u64,)>`.
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
+
+### Named path errors expose the offending value
+Version boundary: Added in 0.8.0
+
+For a named path parameter parse error, `FailedToDeserializePathParams::kind()` can report `ErrorKind::DeserializeError` with the `key`, `value`, and `message`.
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
+
+### Query and form errors identify failing fields
+Version boundary: Changed in 0.8.0
+
+`Query` and `Form` use `serde_path_to_error` to report which field failed to deserialize.
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
+
+## Request body formats and multipart fields
+
+### JSON bodies reject trailing data
+Version boundary: Changed in 0.8.5
+
+The `Json` extractor rejects bodies with trailing data after the JSON document, such as two concatenated JSON objects.
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.5>
+
+### `BytesMut` ignores non-data frames (unreleased)
+Version boundary: unversioned, documented as of 2026-12-20
+
+When extracting from a custom request body, `BytesMut` skips non-data frames such as trailers, matching the `Bytes` extractor.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
+
+### axum-extra’s `Multipart` checks field exclusivity at runtime
+Version boundary: Added in 0.7.0
+
+Only one field can be active at a time. The `axum-extra` extractor enforces that rule at runtime, so the caller must drop the current field before advancing.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
+
+### Multipart field names and filenames reject newlines (unreleased)
+Version boundary: unversioned, documented as of 2026-12-20
+
+Multipart handling escapes `Content-Disposition` parameters and rejects newlines in field names and filenames.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
+
+## Request body limits
+
+### Custom extractors can change the default body limit
+Version boundary: Added in 0.5.3
+
+Use `DefaultBodyLimit::apply` inside a custom extractor to change the request’s default body limit before calling an extractor that observes it.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
+
+### Body limits can be defined in constants
+Version boundary: Changed in 0.4.4
+
+Both `DefaultBodyLimit::max` and `DefaultBodyLimit::disable` can be called in a `const` context.
 
 ```rust
 use axum_core::extract::DefaultBodyLimit;
 
-const UPLOAD_LIMIT: DefaultBodyLimit = DefaultBodyLimit::max(8 * 1024 * 1024);
+const LIMIT: DefaultBodyLimit = DefaultBodyLimit::max(64 * 1024);
 ```
 
-## axum-extra multipart fields
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
 
-### Runtime field exclusivity
+### `JsonLines` respects the default body limit
+Version boundary: Changed in 0.12.5
 
-With axum-extra's `Multipart`, finish processing or drop the current field before calling `next_field()` again. The exclusivity check happens at runtime.
+The default request body limit now applies when `JsonLines` extracts newline-delimited JSON.
 
-### Multipart body-limit errors
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
 
-Starting in 0.12.6, multipart extraction returns a specific error message when the request exceeds the multipart body limit.
+### Multipart body limit errors are specific
+Version boundary: Changed in 0.12.6
 
-### Disposition parameters and newlines (unreleased)
+Exceeding the multipart body limit returns an error message specific to that condition.
 
-Unreleased. Multipart `Content-Disposition` parameters are escaped, and field names and filenames containing newlines are rejected.
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.6>
 
-## Rejection diagnostics
+## Extractor rejections and tracing
 
-### Underlying error display in axum-core rejections
+### Rejection display includes the underlying error
+Version boundary: Changed in 0.5.0
 
-Starting in axum-core 0.5.0, rejections generated by `define_rejection!` include the underlying error's display text in their own `Display` output when an inner error exists. That output now matches `body_text()`.
+The `Display` implementation for rejections generated by `define_rejection!` includes the inner error’s display text when present, matching `body_text()`.
 
-### Missing typed headers in axum-extra
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
 
-Starting in 0.9.2, use `is_missing()` on `TypedHeaderRejection` or `TypedHeaderRejectionReason` to distinguish an absent header from an invalid value.
+### Trace built-in extractor rejections
+Version boundary: Added in 0.9.3
 
-### Tracing axum-extra built-in extractor rejections
+Enable the `axum-extra` Cargo feature `tracing` and set the log filter to `axum::rejection=trace` to log built-in extractor rejections.
 
-Starting in 0.9.3, enable axum-extra's `tracing` Cargo feature to log built-in extractor rejections at trace level. With an environment-based tracing filter, set `RUST_LOG=axum::rejection=trace`.
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
+
+### `Cached` uses the wrapped extractor’s rejection
+Version boundary: Changed in 0.2.0
+
+`<Cached<T> as FromRequest>::Rejection` is `T::Rejection`. With `CachedRejection` removed, match the wrapped extractor’s rejection directly.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>

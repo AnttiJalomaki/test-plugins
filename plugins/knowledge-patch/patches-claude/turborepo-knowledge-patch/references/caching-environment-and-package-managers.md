@@ -1,95 +1,289 @@
 # Caching, environment, and package managers
 
-## Control local and remote caches
+## Local cache and task outputs
 
-### Cache precedence, worktrees, and eviction
+### Cache setting precedence
+Version boundary: Changed in 2.4.0
 
-`--force` takes precedence over cache settings, including the setting that enables Remote Cache. (2.4.0)
+Force mode takes precedence over cache settings, including the Remote Cache enablement setting.
 
-Turborepo automatically shares the local task cache across Git worktrees of the same repository. Tasks in a newly added worktree can reuse existing entries when their task hashes match. (2.8.0)
+Source: <https://turborepo.dev/blog/turbo-2-4>
 
-Set either or both limits in the root `turbo.json` to opt in. `cacheMaxAge` removes artifacts older than the limit, and `cacheMaxSize` removes the oldest artifacts when the cache exceeds the cap. Eviction starts in the background on `turbo run`. (2.10.0)
+### Shared local cache for Git worktrees
+Version boundary: Changed in 2.8.0
 
-```json
-{ "cacheMaxAge": "7d", "cacheMaxSize": "10GB" }
-```
+Turborepo automatically shares the local task cache across Git worktrees of the same repository. A matching build in a new worktree can reuse an existing local cache entry without configuration.
 
-### Restoring symlink outputs
+Source: <https://turborepo.dev/blog/2-8>
 
-Cache restoration restores cached symlinks even when task outputs are already on disk. [#14807](https://github.com/vercel/turborepo/pull/14807) (2026-10-turbo-release-notes)
+### Deprecated cache options
+Version boundary: Deprecated in 2.9.0
 
-### Remote Cache linking and API
+Use these `--cache` options when migrating existing invocations or environment settings.
 
-Use `--scope` to select the Remote Cache scope and `--yes` to accept the confirmation when linking a repository. (2.4.0)
+- `--no-cache` → `--cache=local:r,remote:r`
+- `--remote-only` or `TURBO_REMOTE_ONLY` → `--cache=remote:rw`
+- `--remote-cache-read-only` or `TURBO_REMOTE_CACHE_READ_ONLY` → `--cache=local:rw,remote:r`
 
-```bash
-turbo link --scope=my-team --yes
-```
+Source: <https://turborepo.dev/blog/2-9>
 
-For self-hosted Remote Cache implementations, browse the endpoints and schemas in the [Remote Cache OpenAPI reference](https://turborepo.dev/docs/openapi). (2.5.0)
+### Automatic local cache eviction
+Version boundary: Added in 2.10.0
 
-### Signing keys and OIDC authentication
-
-Set `futureFlags.longerSignatureKey` to `true` to require at least 32 bytes in `TURBO_REMOTE_CACHE_SIGNATURE_KEY`. (2.9.0)
-
-The hosted Remote Cache supports authentication through OpenID Connect (OIDC) policies. (2.10.8)
-
-### Authorization failures and outage backoff
-
-In 2.11.4, an unrecoverable HTTP 403 response disables Remote Cache access for the run. [#14218](https://github.com/vercel/turborepo/pull/14218) (2026-09-turbo-release-notes-2)
-
-Starting in 2.11.11, Remote Cache reads remain available when an upload is forbidden or the token is read-only. [#14797](https://github.com/vercel/turborepo/pull/14797) (2026-11-turbo-release-notes)
-
-Turborepo backs off requests for remote cache artifacts during outages. [#14222](https://github.com/vercel/turborepo/pull/14222) (2026-09-turbo-release-notes-3)
-
-### Credential files and hosted endpoints
-
-Turborepo now rejects empty tokens when reading credentials from token files. [#14293](https://github.com/vercel/turborepo/pull/14293) (2026-09-turbo-release-notes-3)
-
-In 2.11.11, credentials saved for the hosted service are sent only to that service's endpoints. [#14878](https://github.com/vercel/turborepo/pull/14878) (2026-11-turbo-release-notes)
-
-### OIDC token rotation in file inputs
-
-The deployment platform's OIDC token can rotate in `.env.local` without invalidating the cache through that file input. [#14356](https://github.com/vercel/turborepo/pull/14356) (2026-10-turbo-release-notes)
-
-## Configure task environments
-
-### Passthrough variables and exclusions
-
-`DISPLAY` is passed through by default. A task's `passThroughEnv` can use `!` patterns to exclude built-in variables or variables inherited from `globalPassThroughEnv`. (2.4.0)
+Set either top-level option in `turbo.json` to opt in to eviction, which starts in the background on each `turbo run`. `cacheMaxAge` removes artifacts older than the limit, and `cacheMaxSize` removes the oldest artifacts first when the cache exceeds the size limit.
 
 ```json
 {
-  "globalPassThroughEnv": ["CI_TOKEN"],
-  "tasks": {
-    "build": {
-      "passThroughEnv": ["!DISPLAY", "!CI_TOKEN"]
-    }
-  }
+  "cacheMaxAge": "7d",
+  "cacheMaxSize": "10GB"
 }
 ```
 
-Child processes receive `TURBO_*` variables in Strict Mode. `FORCE_COLOR` and `NO_COLOR` are also built-in passthrough variables. (2.9.0)
+Source: <https://turborepo.dev/blog/2-10>
 
-On Windows, tasks receive `LOCALAPPDATA` by default, including in Strict Mode. [#14056](https://github.com/vercel/turborepo/pull/14056) (2026-09-turbo-release-notes-1)
+### Incremental task caching
+Version boundary: Removed in 2.10.12
 
-Variables matching `XDG_DATA_*` pass through to tasks by default, including in Strict Mode. [#13145](https://github.com/vercel/turborepo/pull/13145) (2026-09-turbo-release-notes-2)
+Turborepo no longer uses incremental task caching.
 
-In 2.11.11, `TMPDIR` passes through to tasks in Strict Mode. [#14970](https://github.com/vercel/turborepo/pull/14970) (2026-11-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.12>
 
-### Framework inference and explicit task variables
+### Cached symlink outputs
+Version boundary: Changed in 2.11.10
 
-Turborepo now recognizes Remix for framework inference. Nuxt tasks infer `NUXT_ENV_*`, and Next.js tasks infer `NEXT_DEPLOYMENT_ID`. [#14060](https://github.com/vercel/turborepo/pull/14060) · [#14065](https://github.com/vercel/turborepo/pull/14065) (2026-09-turbo-release-notes-1)
+Cache hits restore cached symlinks even when outputs are already on disk.
 
-Repository tasks receive `SDKROOT` automatically. An environment variable declared for a task still contributes to its cache hash when a `globalEnv` exclusion removes the inferred variable, and `@react-router/dev` alone no longer triggers Remix environment inference. [#14353](https://github.com/vercel/turborepo/pull/14353) · [#14805](https://github.com/vercel/turborepo/pull/14805) · [#14800](https://github.com/vercel/turborepo/pull/14800) (2026-10-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
 
-## Resolve package managers and lockfiles
+## Remote Cache and credentials
 
-### Package manager declarations and aliases
+### Remote Cache link flags
+Version boundary: Added in 2.4.0
 
-Turborepo accepts a custom URL as the version in the `packageManager` field of `package.json`, in the form `<manager>@<url>`. (2.4.0)
+`turbo link` accepts `--yes` and `--scope`.
 
-Turborepo reads `devEngines.packageManager` in root and workspace `package.json` files and honors semver ranges in its `version` field. The top-level `packageManager` field also accepts Corepack integrity hashes. [#12388](https://github.com/vercel/turborepo/pull/12388) · [#13150](https://github.com/vercel/turborepo/pull/13150) · [#13623](https://github.com/vercel/turborepo/pull/13623) · [#13123](https://github.com/vercel/turborepo/pull/13123) (2026-09-turbo-release-notes-2)
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Remote Cache API reference
+Version boundary: Added in 2.5.0
+
+A human-readable OpenAPI reference is available for self-hosted Remote Cache implementations at <https://turborepo.dev/docs/openapi>.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
+
+### Remote Cache signing key length
+Version boundary: Added in 2.9.0
+
+Set `futureFlags.longerSignatureKey` to `true` to enforce a minimum length of 32 bytes for `TURBO_REMOTE_CACHE_SIGNATURE_KEY`.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### OIDC policies for Vercel Remote Cache
+Version boundary: unversioned, documented as of 2026-08-19
+
+Vercel Remote Cache supports authentication with OpenID Connect (OIDC) policies.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
+
+### Remote Cache authorization failures
+Version boundary: Changed in 2.11.4
+
+Turborepo disables Remote Cache after an unrecoverable forbidden response.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
+
+### Remote Cache outage backoff
+Version boundary: Changed in 2.11.5
+
+Turborepo backs off requests for Remote Cache artifacts during an outage.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
+
+### Non-empty token files
+Version boundary: Changed in 2.11.5
+
+When Turborepo reads a token from a file, it rejects an empty token.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
+
+### Remote Cache reads with restricted tokens
+Version boundary: Changed in 2.11.11
+
+Remote Cache reads continue when uploads are forbidden or the token is read-only.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### Endpoint scope for saved credentials
+Version boundary: Changed in 2.11.11
+
+Turborepo sends saved credentials from its first-party provider only to that provider's endpoints.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Task environment and cache hashes
+
+### Task environment passthrough
+Version boundary: Changed in 2.4.0
+
+`DISPLAY` is passed through to tasks by default. A task's `passThroughEnv` can negate built-in passthrough entries and entries from `globalPassThroughEnv`.
+
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Wildcard exclusions for inferred environment variables
+Version boundary: Changed in 2.8.0
+
+Wildcard exclusions can exclude framework-inferred environment variables.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Built-in task environment passthrough
+Version boundary: Changed in 2.9.0
+
+Strict Mode passes `TURBO_*` environment variables through to child processes. `FORCE_COLOR` and `NO_COLOR` are also built-in passthrough variables.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Windows environment passthrough
+Version boundary: Changed in 2.10.13
+
+On Windows, Turborepo passes `LOCALAPPDATA` through to tasks by default.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Framework environment inference
+Version boundary: Added in 2.10.13
+
+Framework environment inference now supports Remix and includes `NUXT_ENV_*` for Nuxt and `NEXT_DEPLOYMENT_ID` for Next.js.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### XDG environment passthrough
+Version boundary: Changed in 2.11.0
+
+Turborepo passes `XDG_DATA_*` environment variables through to tasks by default.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### SDK selection in tasks
+Version boundary: Changed in 2.11.7
+
+Turborepo passes `SDKROOT` through to repository tasks.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.7>
+
+### OIDC token rotation in cache inputs
+Version boundary: Changed in 2.11.7
+
+Turborepo ignores Vercel OIDC token rotation when hashing `.env.local` as a cache input.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.7>
+
+### Environment inference and task hashes
+Version boundary: Changed in 2.11.10
+
+Explicit task environment variables stay in the task hash when `globalEnv` excludes inferred variables. `@react-router/dev` no longer serves as a package match for Remix environment inference.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
+
+### Temporary directories in Strict Mode
+Version boundary: Changed in 2.11.11
+
+Strict Mode preserves `TMPDIR` in the task environment.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Native task caching
+
+### Native uv tool task caching
+Version boundary: Added in 2.10.11
+
+Turborepo can cache native uv tool tasks.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.11>
+
+### Cargo tasks without compiler identity
+Version boundary: Changed in 2.10.13
+
+Cargo tasks can still run when Turborepo cannot identify the compiler. Turborepo explains why Cargo task caching is disabled or why a Cargo library build is uncached.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Native uv task diagnostics
+Version boundary: Changed in 2.10.13
+
+Turborepo reports why uv task caching is disabled or why its uv identity probe failed.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Native Cargo task caching
+Version boundary: Changed in 2.11.0
+
+Cargo `run` tasks are excluded from caching. Cacheable Cargo tasks require a current Cargo lockfile, and their cache entries are isolated by host platform.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Experimental Cargo compile cache
+Version boundary: Removed in 2.11.3
+
+Turborepo removed the experimental sccache-backed compile cache for Cargo.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.3>
+
+### Linux host versions in Python caching
+Version boundary: Changed in 2.11.11
+
+Python cache fingerprints omit the Linux host version.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Package-manager declarations and resolution
+
+### Custom package-manager version URLs
+Version boundary: Changed in 2.4.0
+
+The version portion of `packageManager` can be a custom URL.
+
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Yarn Berry workspace resolution
+Version boundary: Changed in 2.4.0
+
+Turborepo honors `handleTransparentWorkspaces` when resolving Yarn Berry workspace dependencies.
+
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### pnpm workspace linking
+Version boundary: Changed in 2.6.0
+
+Turborepo reads `linkWorkspacePackages` from `pnpm-workspace.yaml` and honors its `deep` value.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### pnpm execution on Windows
+Version boundary: Changed in 2.10.12
+
+Turborepo invokes `pnpm` directly on Windows.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.12>
+
+### Yarn resolution order
+Version boundary: Changed in 2.10.13
+
+Turborepo preserves the declaration order of Yarn `resolutions`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Package alias resolution
+Version boundary: Changed in 2.10.13
+
+Resolving a package alias returns the resolved package's name.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Package-manager declarations
+Version boundary: Added in 2.11.0
+
+Use `devEngines.packageManager` in `package.json`, including in workspace packages. Its `version` field accepts semver ranges, and the top-level `packageManager` field accepts Corepack integrity hashes.
 
 ```json
 {
@@ -99,48 +293,104 @@ Turborepo reads `devEngines.packageManager` in root and workspace `package.json`
 }
 ```
 
-Resolving a package alias now returns the underlying package name. [#14061](https://github.com/vercel/turborepo/pull/14061) (2026-09-turbo-release-notes-1)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-### nub and aube
+### nub and aube support
+Version boundary: Added in 2.11.0
 
-Turborepo now recognizes `nub.lock` files. (2.10.10)
+Turborepo recognizes nub and aube as JavaScript package managers. `create-turbo` offers nub as a scaffolding option.
 
-Turborepo supports nub and aube as JavaScript package managers. You can also select nub when scaffolding a repository with `create-turbo`. [#13169](https://github.com/vercel/turborepo/pull/13169) · [#13183](https://github.com/vercel/turborepo/pull/13183) · [#13173](https://github.com/vercel/turborepo/pull/13173) (2026-09-turbo-release-notes-2)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-### Bun support, lockfiles, and patch hashes
+### Package-manager error paths
+Version boundary: Changed in 2.11.5
 
-Bun package-manager support graduated from experimental to stable in Turborepo 2.6. (blog)
+Package-manager errors report the source path so you can locate the file associated with the error.
 
-Turborepo reads Bun's text-based `bun.lock` version 1 and invalidates task caches based on each package's dependency changes. Updating a dependency of one app can leave another app's cached tasks valid. (2.6.0)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
 
-Turborepo accepts Bun lockfiles with `lockfileVersion` set to `2`. [#13119](https://github.com/vercel/turborepo/pull/13119) (2026-09-turbo-release-notes-2)
+## Lockfiles, catalogs, and patches
 
-Turborepo accepts Bun lockfiles with `lockfileVersion` set to `3`. `turbo prune` preserves `overrides` objects, `trustedDependencies`, workspace binary entries, and integrity metadata for Git dependencies. (2.10.10)
+### Stable Bun package manager support
+Version boundary: Changed in 2.6.0
 
-Turborepo recognizes Git and GitHub dependencies in Bun workspaces. (2.8.0)
+Turborepo understands Bun's text `bun.lock` format at `v1`. It can invalidate cached tasks by package when dependencies change, so tasks in packages with unchanged dependencies can still hit the cache.
 
-Turborepo preserves nested package keys in Bun lockfiles. [#14050](https://github.com/vercel/turborepo/pull/14050) (2026-09-turbo-release-notes-1)
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-In 2.11.11, editing the contents of a Bun patch can invalidate the task cache. [#14853](https://github.com/vercel/turborepo/pull/14853) (2026-11-turbo-release-notes)
+### Cache invalidation for Yarn catalogs
+Version boundary: Changed in 2.7.0
 
-### pnpm workspace settings and lockfiles
+Turborepo understands catalogs from Yarn 4.10.0. A catalog change invalidates the cache only for affected packages and tasks.
 
-Turborepo reads `linkWorkspacePackages` from `pnpm-workspace.yaml` and honors the `deep` setting. (2.6.0)
+Source: <https://turborepo.dev/blog/turbo-2-7>
 
-Turborepo supports pnpm 11's multi-document lockfiles and flat patch format. (2.10.0)
+### Git dependencies with Bun
+Version boundary: Changed in 2.8.0
 
-Turborepo supports pnpm 6 lockfiles in single-package repositories. [#13928](https://github.com/vercel/turborepo/pull/13928) (2026-09-turbo-release-notes-1)
+Turborepo supports GitHub and Git dependencies when using Bun.
 
-Turborepo 2.11.10 reads pnpm 8 lockfiles for single-project repositories. [#14806](https://github.com/vercel/turborepo/pull/14806) (2026-10-turbo-release-notes)
+Source: <https://turborepo.dev/blog/2-8>
 
-Turborepo hashes pnpm per-workspace lockfiles consistently, preventing cache misses caused by unstable lockfile hashes. [#14253](https://github.com/vercel/turborepo/pull/14253) (2026-09-turbo-release-notes-3)
+### pnpm 11 lockfiles
+Version boundary: Added in 2.10.0
 
-Turborepo 2.11.12 supports pnpm v13 lockfiles. Starting in 2.11.11, changes to pnpm overrides and to `patchedDependencies` in pnpm v9 lockfiles are scoped to affected packages. [#15042](https://github.com/vercel/turborepo/pull/15042) · [#14959](https://github.com/vercel/turborepo/pull/14959) · [#14899](https://github.com/vercel/turborepo/pull/14899) (2026-11-turbo-release-notes)
+Turborepo supports pnpm 11 multi-document lockfiles and flat patch lockfiles.
 
-### Yarn workspaces, catalogs, and resolutions
+Source: <https://turborepo.dev/blog/2-10>
 
-Turborepo honors Yarn Berry's `handleTransparentWorkspaces` setting when resolving workspace dependencies. (2.4.0)
+### `nub.lock` support
+Version boundary: Added in 2.10.10
 
-Turborepo supports catalogs introduced in Yarn 4.10.0. Changing a version in the `catalog` mapping in `.yarnrc.yml` invalidates cache entries only for affected packages and tasks. (2.7.0)
+Turborepo supports repositories that use a `nub.lock` lockfile.
 
-Turborepo preserves the declaration order of Yarn `resolutions`. [#14045](https://github.com/vercel/turborepo/pull/14045) (2026-09-turbo-release-notes-1)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
+
+### pnpm 6 single-package lockfiles
+Version boundary: Changed in 2.10.13
+
+Turborepo accepts pnpm 6 lockfiles from single-package projects.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Nested Bun package keys
+Version boundary: Changed in 2.10.13
+
+Turborepo preserves nested package keys when processing Bun lockfiles.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Bun lockfile version 2
+Version boundary: Added in 2.11.0
+
+Turborepo accepts Bun lockfiles with `lockfileVersion: 2`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Stable per-workspace pnpm lockfile hashes
+Version boundary: Changed in 2.11.5
+
+Per-workspace pnpm lockfiles are hashed consistently, so unchanged lockfile inputs can reuse cached task results.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
+
+### pnpm 8 single-project lockfiles
+Version boundary: Changed in 2.11.10
+
+Turborepo accepts pnpm 8 lockfiles from single-project repositories.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
+
+### Bun patch cache invalidation
+Version boundary: Changed in 2.11.11
+
+Turborepo hashes the contents of Bun patches for cache invalidation.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### pnpm v13 lockfiles
+Version boundary: Added in 2.11.12
+
+Turborepo accepts pnpm v13 lockfiles.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>

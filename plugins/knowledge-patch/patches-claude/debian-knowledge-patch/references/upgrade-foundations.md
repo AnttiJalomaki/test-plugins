@@ -1,120 +1,126 @@
 # Upgrade foundations
 
-## Remote upgrade and boot prerequisites
+## APT and package maintenance
 
-### OpenSSH prerequisite for remote upgrades (13-known-issues)
+### Removable merged-/usr packages
+Version boundary: Changed in Debian 13 (trixie)
 
-Before upgrading Bookworm over SSH, update its OpenSSH packages to `1:9.2p1-2+deb12u7` or later via `bookworm-updates`. Earlier versions can leave the host unreachable over SSH if the upgrade session is interrupted.
+On systems with a merged `/usr`, `usrmerge` and `usr-is-merged` are now dummy packages that can be removed.
 
-### Space for a separate `/boot` (13-known-issues)
+Source: debian-13-trixie-wiki.md
 
-Before upgrading, check that a separate `/boot` is at least 768 MB in size and has about 300 MB free for the larger kernel and firmware packages.
+### Explicit APT proxy precedence
+Version boundary: Changed in Debian 13.1
 
-### Encrypted volumes need `systemd-cryptsetup` (13-known-issues)
+`auto-apt-proxy` checks explicitly configured proxies before checking the network gateway.
 
-Automatic discovery and mounting of encrypted filesystems moved to `systemd-cryptsetup`. Verify it is installed before rebooting, especially on hosts configured to skip APT recommendations.
+Source: <https://www.debian.org/News/2025/20250906>
 
-### Plain-mode dm-crypt defaults (13-known-issues)
+### 7zip upgrades from Bookworm
+Version boundary: Changed in Debian 13.5
 
-Plain mode now defaults to `aes-xts-plain64` and `sha256`, so reopening an older volume depends on recording its original `cipher`, `size` and `hash` in `/etc/crypttab`. For volumes created with Bookworm’s defaults, use `cipher=aes-cbc-essiv:sha256,size=256,hash=ripemd160` in the options field.
+The `7zip` package relaxes the version constraints in `Breaks` and `Replaces` to ease upgrades from Bookworm.
 
-## Temporary files and filesystem layout
+Source: <https://www.debian.org/News/2026/20260516>
 
-### tmpfs for `/tmp` after the first reboot (13-known-issues)
+### debmirror HTTP user agent
+Version boundary: Added in Debian 13.5
 
-The default `/tmp` tmpfs mounts on the first reboot after upgrading and can use up to 50% of memory. If you need to recover files hidden by the mount, run `mount --bind / /mnt`, recover them from `/mnt/tmp` and run `umount /mnt` when done.
+`debmirror` now sends a `debmirror`-specific `User-Agent` header, so HTTP mirrors can identify its requests.
 
-Use `/etc/fstab` to select a different filesystem or mask `tmp.mount` and reboot to keep `/tmp` on the root filesystem. To set a different maximum, run `systemctl edit tmp.mount` and add a mount override.
+Source: <https://www.debian.org/News/2026/20260516>
 
-```ini
-[Mount]
-Options=mode=1777,nosuid,nodev,size=2G
-```
+## Filesystems, devices, and initramfs
 
-### Local /tmp mounts take precedence (13.5)
+### Missing SCSI device properties
+Version boundary: Changed in Debian 13 (trixie)
 
-The systemd upgrade workaround for `/tmp` now defers to a local `tmp.mount` unit or an `/etc/fstab` entry for `/tmp`.
+Because of bug 1109923, some SCSI devices lack properties normally added by `sg3-utils-udev`. If your setup relies on those properties, migrate away from them or prepare to troubleshoot after rebooting into Trixie.
 
-### Temporary-file cleanup on upgrades (13-known-issues)
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-New installations reap files in `/tmp` after 10 days of disuse and in `/var/tmp` after 30 days. Upgrades create `/etc/tmpfiles.d/tmp.conf` to preserve the previous cleanup policy. Review that file before removing it to opt in or editing it to set a custom policy.
+### exFAT formatting sector size
+Version boundary: Changed in Debian 13.3
 
-For example, a local `/etc/tmpfiles.d/local-tmp-files.conf` can exempt a path from age-based cleanup.
+`mkfs.exfat` now defaults to 512-byte sectors for compatibility with Windows.
 
-```text
-x /var/tmp/keep-this-file
-```
+Source: <https://www.debian.org/News/2026/20260110>
 
-### systemd `unmerged-bin` message (13-known-issues)
+### Lowercase cpio headers in unmkinitramfs
+Version boundary: Changed in Debian 13.5
 
-`System is tainted: unmerged-bin` reports that `/usr/bin` and `/usr/sbin` are separate. Keep the directories separate for future Debian upgrades.
+`unmkinitramfs` accepts lowercase hexadecimal digits in cpio headers, allowing it to unpack initramfs images produced by tools that write those headers.
 
-### Removable merged-`/usr` packages (13-whats-new)
+Source: <https://www.debian.org/News/2026/20260516>
 
-On Trixie systems with a merged `/usr`, `usrmerge` and `usr-is-merged` are removable dummy packages.
+## Init services, temporary files, and login accounting
 
-### exFAT formatting sector size (13.3)
+### Temporary-file cleanup on upgraded systems
+Version boundary: Changed in Debian 13 (trixie)
 
-`mkfs.exfat` defaults to 512-byte sectors for Windows compatibility.
+On new installations, `systemd-tmpfiles` deletes files in `/tmp` 10 days after their last use and in `/var/tmp` 30 days after their last use. Upgrades create `/etc/tmpfiles.d/tmp.conf` to preserve the old behavior, so delete that file to opt in to the new defaults or edit it to set custom rules.
 
-## Kernel settings and device identity
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-### Boot-time sysctls and unprivileged ping (13-known-issues)
+### systemd unmerged-bin message
+Version boundary: Changed in Debian 13 (trixie)
 
-Move local settings from `/etc/sysctl.conf` to `/etc/sysctl.d/*.conf` for `systemd-sysctl`. Check that `linux-sysctl-defaults` is installed or set `net.ipv4.ping_group_range` locally for the groups that need ping, since `iputils-ping` now uses that setting for access to ICMP datagram sockets.
+Systemd logs `System is tainted: unmerged-bin` when `/usr/bin` and `/usr/sbin` are separate. Debian recommends ignoring the message because merging the directories manually is unsupported and will break future upgrades.
 
-### Network interface names can change on reboot (13-known-issues)
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-Interfaces using `i40e` or firmware exposing ACPI `_SUN` can receive new names. Pin names that must stay fixed with `systemd.link` files before the upgrade. To check the name proposed by systemd, run `udevadm test-builtin net_setup_link /sys/class/net/enp1s0` after `apt full-upgrade` and inspect `ID_NET_NAME` before rebooting.
+### DKMS systemd service
+Version boundary: Removed in Debian 13.2
 
-### Missing SCSI device properties (13-known-issues)
+The `dkms` package stops shipping `dkms.service`, resolving a dependency cycle with `cloud-init-network.service`.
 
-Some udev database properties from `sg3-utils-udev` can be missing on SCSI devices after reboot into Trixie. Audit any rules or scripts that rely on those properties. [Bug 1109923](https://bugs.debian.org/1109923)
+Source: <https://www.debian.org/News/2025/20251115>
 
-### DKMS service removal (13.2)
+### irqbalance service permissions
+Version boundary: Changed in Debian 13.2
 
-`dkms` drops `dkms.service`, resolving a dependency cycle with `cloud-init-network.service`. Update any local units that depend on the removed service. DKMS now warns when it finds no kernel headers.
+The packaged `irqbalance` service allows writes to `/proc/irq`.
 
-### ikvswitch setup defaults (13.2)
+Source: <https://www.debian.org/News/2025/20251115>
 
-`ikvswitch` defaults to Trixie when setting up a system and writes its sysctl settings to a `sysctl.d` fragment.
+### haveged under SysVinit
+Version boundary: Added in Debian 13.2
 
-### irqbalance service permissions (13.2)
+The `orphan-sysvinit-scripts` package now provides the SysVinit script for `haveged`.
 
-The packaged `irqbalance` service now has write access to `/proc/irq`.
+Source: <https://www.debian.org/News/2025/20251115>
 
-## Sessions and login accounting
+### syslog-ng statistics default
+Version boundary: Changed in Debian 13.2
 
-### SSH user environment files (13-known-issues)
+`syslog-ng` disables writing log statistics by default.
 
-`openssh-server` now skips `~/.pam_environment` by default for new sessions. Move dependent environment settings into the appropriate shell startup file or another session setup mechanism.
+Source: <https://www.debian.org/News/2025/20251115>
 
-### Login accounting packages (13-known-issues)
+### wtmpdb log location and rotation
+Version boundary: Changed in Debian 13.2
 
-Install `wtmpdb` with `libpam-wtmpdb` for login history and `lastlog2` with `libpam-lastlog2` for last-login records. Use `lslogins --failed` for information like that formerly shown by `lastb`.
+`wtmpdb` stores its logs in the system log directory and uses `logrotate` to rotate and prune them.
 
-### wtmpdb log location and rotation (13.2)
+Source: <https://www.debian.org/News/2025/20251115>
 
-`wtmpdb` stores its login logs in the system log directory and uses `logrotate` to rotate and prune them.
+### SLiM foreground mode under runit
+Version boundary: Changed in Debian 13.4
 
-## Timezone names, rules, and lookup
+The `runit-services` package starts SLiM in the foreground with `slim -n`.
 
-### Legacy timezone names (13-known-issues)
+Source: <https://www.debian.org/News/2026/20260314>
 
-Aliases such as `US/*` moved to `tzdata-legacy`. The system timezone is migrated to an equivalent name, but services such as PostgreSQL can retain an alias in their own configuration or data and may need the legacy package.
+### D-Bus service startup under runit
+Version boundary: Changed in Debian 13.4
 
-### Moldova time zone transitions (13.4)
+In `runit-services`, `dbus-dep.fixer` now checks for existing service definitions correctly and starts only D-Bus services, even with the SysV override.
 
-The updated `tzdata` applies EU transition times to Moldova from 2022 onward, which can affect historical local-time conversions.
+Source: <https://www.debian.org/News/2026/20260314>
 
-### British Columbia timezone data (13.5)
+### Local /tmp mounts take precedence
+Version boundary: Changed in Debian 13.5
 
-The `tzdata` update changes timezone rules for British Columbia. Perl applications that use `DateTime::TimeZone` get timezone database 2026a from the updated `libdatetime-timezone-perl` package.
+Systemd's `/tmp` workaround now defers to a local mount unit or an `/etc/fstab` entry for `/tmp`.
 
-### Timezone database changes (2026-11-debian-release-notes)
-
-`tzdata` updates Manitoba and the Northwest Territories, applies permanent daylight saving time to Cuba, and corrects historical timestamps for Brazil, Colombia, Iran, Ireland, and Ukraine. `libdatetime-timezone-perl` updates its Olson database to `2026f`, including the Manitoba changes.
-
-### GLib timezone symlinks (13.5)
-
-The updated `glib2.0` handles the timezone symlinks used by Debian and Ubuntu when resolving the system timezone.
+Source: <https://www.debian.org/News/2026/20260516>

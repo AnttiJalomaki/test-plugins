@@ -1,96 +1,127 @@
 # Access control and TLS
 
-## Database and key permissions
+## Database permissions
 
 ### Database-level ACLs
+Version boundary: Added in 9.1.0
 
-Source: `9.1.0`.
-
-Add `db=0,1` to an ACL user to restrict its command and key permissions to databases 0 and 1. Once authenticated as that user, `SELECT 2` returns `NOPERM`.
+Use `db=` in `ACL SETUSER` to scope a user's permissions to numbered databases. This user can use databases 0 and 1 and receives `NOPERM` on `SELECT 2`.
 
 ```text
-ACL SETUSER app-user on >example-password +select +get ~app:* db=0,1
+ACL SETUSER app-user on >example-password +@all ~* db=0,1
 ```
 
-### Database ACL enforcement and output in 9.1.1
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
 
-Source: `9.1.0`.
+### Database ACL enforcement and logging
+Version boundary: Changed in 9.1.1
 
-Version 9.1.1 enforces database permissions on each `DB` clause of `COPY` and on `CLUSTER FLUSHSLOT`, which spans all databases. `ACL LOG` records the denied database ID for `COPY`. `ACL LIST`, `ACL SAVE`, and `CONFIG REWRITE` omit the implicit `alldbs` rule so older releases can parse their output.
+Valkey checks `db=` permissions for every database clause of `COPY` and enforces database ACLs for `CLUSTER FLUSHSLOT`, which removes keys in the slot across all databases. When `COPY` is denied database access, `ACL LOG` reports the denied database ID.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
+
+### Implicit database permissions in ACL output
+Version boundary: Changed in 9.1.1
+
+`ACL LIST`, `ACL SAVE`, and `CONFIG REWRITE` omit the implicit `alldbs` rule so older versions can parse their output.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
 
 ### Source database permissions for MOVE and COPY
+Version boundary: Changed in 9.1.2
 
-Source: `2026-09-valkey-io-valkey-release-notes`.
+`MOVE` and `COPY` check the user's ACL access to the currently selected database, where the source key resides.
 
-In 9.1.2, `MOVE` and `COPY` check ACL access to the currently selected database when they read a source key for a transfer.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-### Write permission for HGETEX
-
-Source: `2026-09-valkey-io-valkey-release-notes`.
-
-In 9.0.6 and 9.1.2, `HGETEX` requires ACL write permission on the hash key itself.
-
-### Destination key permissions for radius queries
-
-Source: `2026-09-valkey-io-valkey-release-notes`.
-
-The security fixes enforce destination-key ACLs for `GEORADIUS` and `GEORADIUSBYMEMBER` when `STORE` is repeated. The 9.1.2 notes also cover repeated `STOREDIST` in `GEORADIUS`.
+## Command permissions
 
 ### Sentinel failover permissions
+Version boundary: Changed in 9.0.1
 
-Source: `9.0.0`.
+Sentinel removes the extra `+failover` ACL requirement from its failover path.
 
-Version 9.0.1 removes the unintended `+failover` ACL requirement from Sentinel's failover path.
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
 
-## Roles and ACL reloads
+### Write permission for HGETEX
+Version boundary: Changed in 9.0.6 and 9.1.2
 
-### ACL roles in 9.2
+`HGETEX` requires ACL write permission on the hash key itself. That check applies because the command can change field TTLs or delete fields.
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-Manage named sets of ACL selectors with `ACL SETROLE`, `ACL GETROLE`, `ACL ROLES`, and `ACL DELROLE`. Assign an existing role with `ACL SETUSER reader role:profile-read`. The same `role:<name>` rule is available in ACL files and `valkey.conf`.
+### Destination key permissions for radius queries
+Version boundary: Changed in 9.0.6 and 9.1.2
 
-### Verifying loaded ACLs in 9.2
+`GEORADIUS` and `GEORADIUSBYMEMBER` enforce write permissions on the destination key even when `STORE` is repeated. The 9.1.2 notes also specify this behavior for `STOREDIST` in `GEORADIUS`.
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-Run `ACL DIGEST` after `ACL LOAD` to fingerprint the rules currently in effect. The digest includes role definitions, so editing the rules in a role changes it.
+## ACL roles, verification, and reloads
 
-### ACL reloads and Pub/Sub subscriptions
+### ACL roles
+Version boundary: Added in 9.2.0
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+Roles are named, reusable sets of ACL selectors. Manage them with `ACL SETROLE`, `ACL DELROLE`, `ACL GETROLE`, and `ACL ROLES`, and assign them with `role:<name>` in ACL commands, the ACL file, or `valkey.conf`. For example, assign an existing `reader` role to `app` with this command.
 
-The November maintenance releases and 9.2.0 disconnect default-user clients subscribed to channels that a new `ACL LOAD` disallows.
+```text
+ACL SETUSER app role:reader
+```
 
-## Certificates, authentication, and randomness
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Verifying loaded ACLs
+Version boundary: Added in 9.2.0
+
+`ACL DIGEST` returns a fingerprint of the ACL rules in effect, including role definitions. Use it to verify which rules `ACL LOAD` applied.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### ACL reloads and default-user subscriptions
+Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
+
+`ACL LOAD` disconnects clients authenticated as the default user if their Pub/Sub subscriptions are disallowed by the reloaded rules.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## TLS certificates and OpenSSL
 
 ### TLS certificate rotation and authentication
+Version boundary: Added in 9.1.0
 
-Source: `9.1.0`.
+`INFO` reports TLS certificate expiration dates, and background reloading lets operators rotate certificates without downtime. TLS authentication supports certificate Subject Alternative Name (SAN) URIs.
 
-Use `INFO` to inspect TLS certificate expiration dates. The server supports automatic background certificate reloading for live rotation and TLS authentication using a certificate’s Subject Alternative Name URI.
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
 
 ### TLS certificate common-name matching
+Version boundary: Changed in 9.0.6 and 9.1.2
 
-Source: `2026-09-valkey-io-valkey-release-notes`.
+When TLS certificate authentication uses the common name, Valkey compares the full name against the ACL username.
 
-When authenticating with a TLS certificate common name, 9.0.6 and 9.1.2 compare the full CN against the ACL username.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-### Alternate TLS server certificate in 9.2
+### OpenSSL randomness provider
+Version boundary: Changed in 9.2.0
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+In builds with TLS, `ACL GENPASS` and the hash function seed draw randomness from the configured OpenSSL 3 provider. This supports deployments that require a validated cryptographic module.
 
-Configure a second server certificate using `tls-alt-cert-file` and `tls-alt-key-file`, with `tls-alt-key-file-pass` for a password-protected key. Automatic reload detects alternate key changes, and `tls_server_cert_serial` and the primary expiry fields report the certificate loaded from `tls-cert-file`.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Alternate TLS server certificate
+Version boundary: Added in 9.2.0
+
+Configure a second server certificate with `tls-alt-cert-file`, `tls-alt-key-file`, and, for the key passphrase, `tls-alt-key-file-pass`. TLS `INFO` fields cover the alternate certificate, and certificate auto-reload detects changes to `tls-alt-key-file`.
+
+```conf
+tls-alt-cert-file /etc/valkey/alternate.crt
+tls-alt-key-file /etc/valkey/alternate.key
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### TLS configuration validation
+Version boundary: Changed in 9.2.0 and 9.2.1
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+9.2.0 rejects an empty `tls-ca-cert-dir` at startup and through `CONFIG SET`. 9.2.1 restores pre-9.2 startup and configuration loading behavior for certificates outside their validity period, such as expired roots in a `tls-ca-cert-file` bundle.
 
-Version 9.2 rejects an empty `tls-ca-cert-dir` at startup and through `CONFIG SET`. Version 9.2.1 restores loading CA bundles containing certificates outside their validity period, such as an expired root in `tls-ca-cert-file`, at startup and when applying TLS configuration.
-
-### OpenSSL randomness provider in 9.2
-
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-On TLS builds, `ACL GENPASS` and hash seed generation use randomness from the configured OpenSSL 3 provider. Deployments that require a validated cryptographic module can select their provider there.
-
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>, <https://github.com/valkey-io/valkey/releases/tag/9.2.1>

@@ -1,36 +1,84 @@
 # Docker Compose 5
 
-## Upgrade behavior and workload reconciliation
+## Configuration, environments, and remote resources
 
-### Bake handles Compose builds (Compose 5.0.0 notes)
+### Remote Compose resources
+Version boundary: unversioned, documented as of 2025-12-02
 
-Compose 5.0.0 removes its internal BuildKit builder and delegates all image builds to Bake. Build workflows that depended on the internal builder must work with Bake when upgrading.
+Compose can load remote Compose resources from OCI registries and Git repositories.
 
-### Workload reconciliation (Compose 5.2.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
 
-Compose uses a new algorithm to reconcile a workload’s observed state with its declared configuration. Existing workloads can behave differently after upgrading.
+### Compatibility environment variable restored
+Version boundary: Changed in 5.0.1
 
-### Image digest reconciliation on upgrade (Compose 5.5.0 notes)
+Compose honors `COMPOSE_COMPATIBILITY` again.
 
-Compose uses new image digest reconciliation to reduce unnecessary container recreation. Existing containers may be recreated on the first `docker compose up` after upgrading while Compose re-evaluates their image digests.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.1>
 
-### Volume and network reconciliation (Compose 5.4.0 notes)
+### Home directory expansion in environment file paths
+Version boundary: Changed in 5.0.2
 
-Compose now includes volume recreation and network lifecycle operations in the plan it uses to apply project changes.
+Compose expands a leading `~` in `--env-file` paths to the user's home directory, including when quoting passes the tilde through the shell.
 
-### Recreation when a mounted image changes (Compose 5.1.0 notes)
+```sh
+docker compose --env-file '~/.config/myapp.env' config
+```
 
-Compose recreates a service container when the digest of an image it mounts changes, even when the service's own image and configuration are unchanged.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.2>
 
-### Missing container image records (Compose 5.5.0 notes)
+### Environment files during `extends` resolution
+Version boundary: Changed in 5.1.2
 
-Compose can continue processing existing containers whose image records are missing.
+Environment-file information is available while Compose resolves `extends`.
 
-## Builds, image selection, and pull policies
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.2>
 
-### Cache bypass by build stage (Compose 5.0.0 notes)
+### Configuration variable extraction
+Version boundary: Changed in 5.2.0
 
-List named Dockerfile stages in `build.no_cache_filter` to bypass the cache for those stages. This example assumes the project's Dockerfile has a stage named `install`.
+`docker compose config --variables` skips configuration validation when extracting variables.
+
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.2.0>
+
+### Hashing services scaled to zero
+Version boundary: Changed in 5.4.0
+
+Compose keeps services with zero replicas when computing hashes.
+
+Source: <https://github.com/docker/compose/releases/tag/v5.4.0>
+
+### Missing environment files at runtime
+Version boundary: Changed in 5.4.0
+
+More Compose runtime commands tolerate missing environment files.
+
+Source: <https://github.com/docker/compose/releases/tag/v5.4.0>
+
+### Configuration flags in config listings and hashes
+Version boundary: Changed in 5.4.0
+
+`docker compose config` applies configuration flags when used with `--services`, `--volumes`, `--networks`, `--models`, or `--hash`.
+
+Source: <https://github.com/docker/compose/releases/tag/v5.4.0>
+
+### Service environments in configuration hashes
+Version boundary: Changed in 5.5.0
+
+`docker compose config --hash` resolves service environments when computing hashes.
+
+Source: <https://github.com/docker/compose/releases/tag/v5.5.0>
+
+## Builds, image pinning, and pull policy
+
+Related rules in the skill
+
+- [Internal builder removal](../SKILL.md#internal-builder-removal)
+
+### Cache bypass for named build stages
+Version boundary: Added in 5.0.0
+
+List Dockerfile stage names in `build.no_cache_filter` to bypass the cache for those stages. This example assumes the Dockerfile defines a stage named `install`.
 
 ```yaml
 services:
@@ -41,266 +89,348 @@ services:
         - install
 ```
 
-### Build plan output (Compose 5.0.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
 
-`docker compose build --print` suppresses the progress UI, so its Bake definition can be consumed without progress output.
+### Build progress environment variable restored
+Version boundary: Changed in 5.0.1
 
-### Build progress selection restored in 5.0.1 (Compose 5.0.0 notes)
+Compose honors `BUILDKIT_PROGRESS` again.
 
-Compose 5.0.1 reads `BUILDKIT_PROGRESS` again when selecting the build progress format.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.1>
 
-### Remote build contexts in the Bake filesystem allowlist (Compose 5.2.0 notes)
+### SSH URLs in Dockerfile path resolution
+Version boundary: Changed in 5.1.2
 
-Compose excludes remote URL build contexts when generating Bake’s `fs.read` filesystem allowlist.
+Compose preserves the `ssh://` scheme when resolving a Dockerfile path.
 
-### SSH Dockerfile URLs (Compose 5.1.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.2>
 
-Compose 5.1.2 preserves the `ssh://` scheme when resolving a Dockerfile path supplied as an SSH URL.
+### Remote build contexts in Bake's filesystem allowlist
+Version boundary: Changed in 5.2.0
 
-### Build digests for the selected platform (Compose 5.4.0 notes)
+Compose excludes remote URL build contexts when populating Bake's `fs.read` allowlist.
 
-When an attested image index is present, Compose uses the selected platform’s image manifest digest for builds.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.2.0>
 
-### Image pinning for mounts and pre-start hooks (Compose 5.4.0 notes)
+### Platform-specific build digests
+Version boundary: Changed in 5.4.0
 
-Image pinning now covers `type: image` volume sources and `pre_start` hook images. Compose resolves hook images alongside service images.
+Compose uses the platform-specific image manifest digest for builds, including when an attested index is available.
 
-### Refresh windows for `compose pull` (Compose 5.5.0 notes)
+Source: <https://github.com/docker/compose/releases/tag/v5.4.0>
 
-`docker compose pull` now honors service `pull_policy` refresh windows, including `daily`, `weekly`, and `every_N`.
+### Image pinning and pre-start image resolution
+Version boundary: Changed in 5.4.0
+
+Image pinning covers `type: image` volume sources and `pre_start` hook images. Compose resolves `pre_start` hook images alongside service images.
+
+Source: <https://github.com/docker/compose/releases/tag/v5.4.0>
+
+### Pull policy refresh windows
+Version boundary: Changed in 5.5.0
+
+`docker compose pull` honors the `pull_policy` refresh windows `daily`, `weekly`, and `every_N`.
 
 ```yaml
 services:
   app:
-    image: alpine:latest
+    image: alpine
     pull_policy: daily
 ```
 
-### Build-only services in bridge mode (Compose 5.5.0 notes)
+Source: <https://github.com/docker/compose/releases/tag/v5.5.0>
 
-In bridge mode, Compose skips pulling the default image reference for a build-only service.
+## Service lifecycle and one-off runs
 
-### Image preparation for one-off runs (Compose 5.0.0 notes)
+Related rules in the skill
 
-The image-preparation step of `docker compose run SERVICE` now targets only the selected service.
+- [Wait for services during start](../SKILL.md#wait-for-services-during-start)
 
-## Lifecycle hooks, startup, and one-off runs
+### Lifecycle hooks on restart
+Version boundary: Changed in 5.0.0
 
-### Waiting for existing services to start (Compose 5.0.0 notes)
+`docker compose restart` runs service lifecycle hooks.
 
-Use `docker compose start --wait` to start existing containers and wait until services are running or healthy.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
 
-### Lifecycle hooks on restart (Compose 5.0.0 notes)
+### Image preparation for one-off runs
+Version boundary: Changed in 5.0.0
 
-`docker compose restart` now runs the service's configured lifecycle hooks.
+`docker compose run` ensures images exist only for the target service.
 
-### Startup hooks for one-off containers (Compose 5.1.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
 
-`docker compose run` executes the service's `post_start` hooks in the one-off container.
+### Quiet mode for one-off runs restored
+Version boundary: Changed in 5.0.1
 
-### Native pre-start init containers (Compose 5.3.0 notes)
+The `--quiet` flag on `docker compose run` works again.
 
-Use a service’s `pre_start` hooks to run initialization containers before the service starts. A hook can use its own image for startup tasks.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.1>
 
-### Stop hooks for external providers (Compose 5.1.0 notes)
+### Container status events after reconnection
+Version boundary: Changed in 5.1.0
 
-Starting in 5.1.4, `docker compose stop` invokes the stop lifecycle hook for services managed by external providers.
+Compose emits container status events after a network reconnection.
 
-### Lowercase `--no-tty` for one-off runs (Compose 5.3.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.0>
 
-Use `--no-tty` to disable pseudo-TTY allocation when scripting `docker compose run`.
+### Post-start hooks for one-off runs
+Version boundary: Changed in 5.1.0
 
-```sh
+`docker compose run` executes the service's `post_start` hooks for the one-off container.
+
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.0>
+
+### Terminal detection for progress output
+Version boundary: Changed in 5.2.0
+
+In automatic progress mode, Compose checks whether standard error is a TTY.
+
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.2.0>
+
+### Pre-start init containers
+Version boundary: Added in 5.3.0
+
+Compose supports running init containers before a service starts.
+
+Source: <https://docs.docker.com/compose/releases/release-notes/>
+
+### Running events for one-off runs
+Version boundary: Changed in 5.3.0
+
+`docker compose run` emits `Running` events only for services in `project.Services`.
+
+Source: <https://docs.docker.com/compose/releases/release-notes/>
+
+### Lowercase no-TTY flag for one-off runs
+Version boundary: Changed in 5.3.0
+
+Use lowercase `--no-tty` with `docker compose run` to disable pseudo-TTY allocation.
+
+```console
 docker compose run --no-tty app
 ```
 
-### Running events from one-off runs (Compose 5.3.0 notes)
+Source: <https://docs.docker.com/compose/releases/release-notes/>
 
-`docker compose run` reports `Running` events only for services in `project.Services`.
+### One-off container events in the up monitor
+Version boundary: Changed in 5.5.0
 
-### Quiet runs restored in 5.0.1 (Compose 5.0.0 notes)
+The `docker compose up` monitor ignores events from one-off containers.
 
-Compose 5.0.1 restores the behavior of `docker compose run --quiet`.
+Source: <https://github.com/docker/compose/releases/tag/v5.5.0>
 
-### Disabling service health checks (Compose 5.0.0 notes)
+## Reconciliation and network attachments
 
-Compose 5.0.2 fixes handling of `healthcheck.disable: true`.
+### Container recreation when a mounted image changes
+Version boundary: Changed in 5.1.0
 
-## Configuration, environments, and hashes
+Compose recreates a container when the digest of an image mounted into it changes.
 
-### Compatibility mode restored in 5.0.1 (Compose 5.0.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.0>
 
-Compose 5.0.1 restores support for the `COMPOSE_COMPATIBILITY` environment variable.
+### Multiple networks on older Engine APIs
+Version boundary: Changed in 5.1.2
 
-### Model runtime flags restored in 5.0.2 (Compose 5.0.0 notes)
+For Engine API versions below 1.44, Compose again connects containers to additional networks after creation.
 
-Compose 5.0.0 ignores `runtime_flags` during model configuration. Upgrade to 5.0.2 to use `runtime_flags` in `models` again.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.2>
 
-### Home-relative environment files (Compose 5.0.0 notes)
+### Workload reconciliation
+Version boundary: Changed in 5.2.0
 
-Starting in 5.0.2, Compose expands `~` in `--env-file` paths to the user's home directory, including when the argument is quoted.
+Compose uses a new algorithm to reconcile a workload's observed state with its expected state. The release notes ask users to report issues with workloads that previously worked.
 
-```sh
-docker compose --env-file '~/.config/myapp.env' config
-```
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.2.0>
 
-### Environment files and `extends` (Compose 5.1.0 notes)
+### Volume and network reconciliation
+Version boundary: Changed in 5.4.0
 
-Compose 5.1.2 carries environment-file information through `extends` resolution so it remains available when loading extended services.
+Compose includes volume recreation and network lifecycle operations in its reconciliation plan.
 
-### Config variable extraction (Compose 5.2.0 notes)
+Source: <https://github.com/docker/compose/releases/tag/v5.4.0>
 
-`docker compose config --variables` now lists interpolation variables and their defaults without validating the Compose model.
+### Warnings for ignored service selections
+Version boundary: Changed in 5.4.0
 
-### Hashes for zero-replica services (Compose 5.4.0 notes)
+Compose warns when it ignores a service selection.
 
-`docker compose config --hash` includes services whose desired replica count is zero.
+Source: <https://github.com/docker/compose/releases/tag/v5.4.0>
 
-### Resolved service environments in configuration hashes (Compose 5.5.0 notes)
+### Image digest reconciliation on upgrade
+Version boundary: Changed in 5.5.0
 
-`docker compose config --hash` now resolves service environments before computing their hashes.
+Compose reevaluates image digests using new reconciliation logic to avoid unnecessary container recreation. This may recreate existing containers on the first `docker compose up` after upgrading.
 
-### Configuration flags for query output (Compose 5.4.0 notes)
+Source: <https://github.com/docker/compose/releases/tag/v5.5.0>
 
-The `--services`, `--volumes`, `--networks`, `--models`, and `--hash` output modes of `docker compose config` now honor configuration flags.
+### Containers with missing image records
+Version boundary: Changed in 5.5.0
 
-### Missing environment files at runtime (Compose 5.4.0 notes)
+Compose tolerates containers whose image record is gone.
 
-More Compose runtime commands can proceed when an environment file is missing.
+Source: <https://github.com/docker/compose/releases/tag/v5.5.0>
 
-## OCI resources, publishing, and registry transport
+## Watch
 
-### Compose overrides from OCI resources (Compose 5.0.0 notes)
+### Watch rebuilds and service dependencies
+Version boundary: Changed in 5.2.0
 
-Compose 5.0.0 fixes override handling for OCI-backed Compose configurations.
+When a file change triggers a rebuild of a service, Compose Watch skips that service's `depends_on` dependencies.
 
-### Includes during publish preparation (Compose 5.0.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.2.0>
+
+### Dangling image pruning in watch mode
+Version boundary: Changed in 5.5.0
+
+Compose watch stops pruning every dangling image in the project.
+
+Source: <https://github.com/docker/compose/releases/tag/v5.5.0>
+
+### Unreadable directories in watch mode
+Version boundary: Changed in 5.5.0
+
+Watch mode skips unreadable directories and continues running.
+
+Source: <https://github.com/docker/compose/releases/tag/v5.5.0>
+
+## Publishing and OCI artifacts
+
+### Testing flag for insecure registries
+Version boundary: Added in 5.0.0
+
+Compose reserves the `--insecure-registry` flag for testing.
+
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
+
+### Includes during publish preparation
+Version boundary: Changed in 5.0.0
 
 Compose skips `include` entries while preparing a project for `docker compose publish`.
 
-### Insecure registries for testing (Compose 5.0.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
 
-Compose adds `--insecure-registry` for testing against insecure registries.
+### OCI artifact paths on Windows
+Version boundary: Changed in 5.1.0
 
-### OCI artifacts on Windows (Compose 5.1.0 notes)
+Compose resolves paths for OCI artifacts on Windows without the previous invalid-path error.
 
-Compose resolves OCI artifacts on Windows without the invalid-path error in earlier releases.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.0>
 
-### OCI pulls through the Desktop proxy (Compose 5.1.0 notes)
+### Docker Desktop proxy for OCI artifact pulls
+Version boundary: Changed in 5.1.4
 
-Compose 5.1.4 routes OCI artifact pulls through the configured Docker Desktop HTTP proxy.
+Compose routes OCI artifact pulls through the Docker Desktop HTTP proxy.
 
-### Inline environment values in publish checks (Compose 5.1.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.4>
 
-Compose 5.1.4 flags literal values in a service's inline `environment` entries during the `docker compose publish` sensitive-data check.
+### Literal inline environment values during publish
+Version boundary: Changed in 5.1.4
 
-### Optional environment files during publish (Compose 5.2.0 notes)
+`docker compose publish` flags literal values set inline in service environment configuration.
 
-`docker compose publish` skips missing service `env_file` entries marked `required: false`, so a machine-specific file may be absent from the publishing environment.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.4>
 
-```yaml
-services:
-  app:
-    image: alpine:3.22
-    env_file:
-      - path: ./local.env
-        required: false
-```
+### Missing optional environment files during publish
+Version boundary: Changed in 5.2.0
 
-### Publishing to loopback registries (Compose 5.2.0 notes)
+`docker compose publish` skips missing `env_file` entries marked `required: false`.
 
-`docker compose publish` bypasses the Docker Desktop proxy for loopback registries such as `localhost:5000`.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.2.0>
 
-### Transport for OCI registry authentication (Compose 5.3.0 notes)
+### Publishing to loopback registries
+Version boundary: Changed in 5.2.0
 
-Compose uses the configured OCI transport for registry authorization token requests. Proxy settings on that transport apply to authentication as well as artifact requests.
+`docker compose publish` bypasses the Docker Desktop proxy for loopback registries.
 
-### Insecure registries during model reloads (Compose 5.4.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.2.0>
 
-`docker compose up` now honors `--insecure-registry` when it reloads the project model.
+### Transport for OCI authorization tokens
+Version boundary: Changed in 5.3.0
 
-## Watch and rebuild scope
+Compose uses the HTTP transport supplied for the OCI operation when it fetches authorization tokens.
 
-### Watch rebuilds without `up` (Compose 5.1.0 notes)
+Source: <https://docs.docker.com/compose/releases/release-notes/>
 
-Compose watch can rebuild a service without panicking when watch runs without `up`.
+## Model settings and model reload
 
-### Watch rebuild scope (Compose 5.2.0 notes)
+### Model runtime flags ignored
+Version boundary: Changed in 5.0.0
 
-When a file change triggers a Watch rebuild, Compose rebuilds the watched service and skips rebuilding its `depends_on` services for that change.
+Compose ignores `runtime_flags` in model configuration in this release.
 
-### Watch image cleanup (Compose 5.5.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
 
-Watch limits its image cleanup, so dangling images can remain in the project.
+### Model configuration event
+Version boundary: Added in 5.0.1
 
-### Unreadable directories in Watch (Compose 5.5.0 notes)
+Compose emits a `configured` event when model configuration finishes.
 
-Watch skips unreadable directories and continues watching accessible paths.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.1>
 
-## Output, events, and terminal behavior
+### Model runtime flags restored
+Version boundary: Changed in 5.0.2
 
-### Detach key sequences (Compose 5.0.0 notes)
+Compose honors `runtime_flags` in `models` again.
 
-Compose honors configured detach keys again for attached sessions.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.2>
 
-### Image creation time in listings (Compose 5.0.0 notes)
+### Insecure-registry flag during model reload
+Version boundary: Changed in 5.4.0
 
-`docker compose images` displays each image's creation timestamp, or `N/A` when the timestamp is unavailable.
+`docker compose up` honors `--insecure-registry` when it reloads the project model.
 
-### Model configuration completion event (Compose 5.0.0 notes)
+Source: <https://github.com/docker/compose/releases/tag/v5.4.0>
 
-Starting in 5.0.1, Compose emits a `configured` event when model configuration finishes.
+## Bridge mode and subcommands
 
-### Container status events after reconnection (Compose 5.1.0 notes)
+### Build-only services in bridge mode
+Version boundary: Changed in 5.5.0
 
-Compose resumes emitting container status events after a network reconnection.
+In bridge mode, Compose skips pulling default image references for build-only services.
 
-### Console size for non-TTY exec sessions (Compose 5.1.0 notes)
+Source: <https://github.com/docker/compose/releases/tag/v5.5.0>
 
-Starting in 5.1.1, Compose sends `ConsoleSize` in the Engine's `ExecAttach` request only when the exec session has a TTY. Non-TTY sessions such as `docker compose exec -T` omit it.
+### Bridge subcommand argument validation
+Version boundary: Changed in 5.5.0
 
-### Service output filtering in `up` (Compose 5.1.0 notes)
+Compose validates arguments to bridge subcommands.
 
-Compose 5.1.2 restores service attachment filtering for `docker compose up`.
+Source: <https://github.com/docker/compose/releases/tag/v5.5.0>
 
-### Automatic progress and stderr (Compose 5.2.0 notes)
+## SDK, provider plugins, and release artifacts
 
-Compose checks stderr for a terminal when selecting the progress mode automatically. Redirecting stdout alone still allows interactive progress if stderr remains attached to a terminal.
+### Compose Go SDK
+Version boundary: Added in 5.0.0
 
-### JSON Lines output from `ps` (Compose 5.2.0 notes)
+Third-party Go applications can embed Compose independently of the Docker CLI. The service takes functional options, accepts `io.Reader` and `io.Writer` for I/O, and exposes project loading through its API.
 
-Parse `docker compose ps --format json` as JSON Lines, with one JSON object per container.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
 
-### Warnings for ignored service selection (Compose 5.4.0 notes)
+### Signed Compose release artifacts
+Version boundary: Added in 5.1.0
 
-Compose now warns when a command ignores the requested service selection.
+Compose release binaries and the `bin` image built with Docker GitHub Builder are signed.
 
-### One-off containers in the `up` monitor (Compose 5.5.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.0>
 
-`docker compose up` ignores events from one-off containers when monitoring project services.
+### Publish cancellation in the Compose SDK
+Version boundary: Changed in 5.1.2
 
-## SDK, provider plugins, and Engine integration
+The Publish API returns `api.ErrCanceled` when the user declines an interactive prompt.
 
-### Embedding Compose in Go (Compose 5.0.0 notes)
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.2>
 
-Compose now provides an official Go SDK that can load a project and run Compose operations without a CLI instance. Configure the Compose service with functional options, including `io.Reader` and `io.Writer` streams supplied by the embedding application.
+### Stop lifecycle hook for external providers
+Version boundary: Added in 5.1.4
 
-### Moby modules for Go integrations (Compose 5.1.0 notes)
+Compose supports a stop lifecycle hook for services managed by external providers.
 
-Compose 5.1.0 migrates to the separate `github.com/moby/moby/api` and `github.com/moby/moby/client` modules. Match those import paths for Moby types used with the Compose SDK.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.1.4>
 
-### Signed release artifacts (Compose 5.1.0 notes)
+### `rawsetenv` provider messages
+Version boundary: Added in 5.2.0
 
-Compose 5.1.0 signs its release binaries and binary image.
+Compose provider plugins can emit messages of type `rawsetenv`.
 
-### Multiple networks with older Engine APIs (Compose 5.1.0 notes)
-
-With negotiated Engine API versions below 1.44, Compose 5.1.2 again attaches additional networks after container creation. Services declaring multiple networks can use them on those APIs.
-
-### Publish cancellation in the Go SDK (Compose 5.1.0 notes)
-
-In 5.1.2, `Publish` returns `api.ErrCanceled` when the user declines an interactive prompt. SDK callers can check for this sentinel to handle a declined prompt separately from a publish failure.
-
-### Provider-plugin `rawsetenv` messages (Compose 5.2.0 notes)
-
-Compose now accepts `rawsetenv` messages in provider-plugin output.
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.2.0>

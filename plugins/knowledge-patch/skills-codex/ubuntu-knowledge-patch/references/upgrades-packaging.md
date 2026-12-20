@@ -1,67 +1,137 @@
 # Upgrades, Packages, and Release Lifecycle
 
-## Seeded snap channel changes
+## Release upgrades and maintenance
 
-### Release upgrades reset seeded snap channels (Ubuntu 24.10)
+See [Direct upgrade starting points](../SKILL.md#direct-upgrade-starting-points) and [Release upgrades with TPM-backed encryption](../SKILL.md#release-upgrades-with-tpm-backed-encryption).
 
-Upgrading refreshes seeded snaps to the 24.10 channels even if another channel was selected manually, and installs newly seeded snaps. For example, `firefox` and `thunderbird` move to `stable/ubuntu-24.10`, and `core24` tracks `latest/stable`.
+### Livepatch on Arm
+Version boundary: Added in 26.04
 
-## APT dependency solving, keyrings, and repository filters
+Livepatch extends to Arm systems, where it can reduce downtime for security updates.
 
-### APT 3.0 solver and key management (Ubuntu 25.04)
+Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
 
-APT invokes the new solver if the classic solver fails to resolve dependencies, and commands such as `apt show` and `apt list` now page output. Replace uses of the removed `apt-key` in provisioning scripts with repository-specific keyrings as documented in `apt-secure(8)`.
+### Automatic upgrade rollout
+Version boundary: Added in 26.04
 
-### APT solver and diagnostic commands (Ubuntu 25.10)
+Ubuntu 25.10 users will be offered an automatic upgrade to 26.04. Ubuntu 24.04 LTS users will be offered it when 26.04.1 is released, which the release announcement scheduled for August 4, 2026.
 
-APT 3.1 defaults to the new dependency solver. Use `apt why PACKAGE` to see why it installed a package and `apt why-not PACKAGE` to see why it could not install one.
+Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
 
-### APT repository package filters (Ubuntu 25.10)
+### Maintenance coverage by edition
+Version boundary: Added in 26.04
 
-`Include` allows only the listed packages from a repository, and `Exclude` prevents the listed packages from being sourced there. For example, add `Include: example-agent` to an existing deb822 `.sources` stanza to restrict that source to `example-agent`.
+Ubuntu Desktop, Server, Cloud, WSL, and Core receive five years of maintenance updates for 26.04. The other official flavors receive three years of support.
 
-## Older package versions
+Source: <https://discourse.ubuntu.com/t/ubuntu-26-04-resolute-raccoon-lts-released/80833>
 
-### Retrieve older package versions from snapshots
+## APT and package signing tools
 
-Use the Ubuntu package snapshot service to retrieve a package version that is no longer available from the current archive. [Package snapshot guide](https://documentation.ubuntu.com/server/how-to/software/snapshot-service/#snapshot-service)
+See [APT dependency resolution](../SKILL.md#apt-dependency-resolution).
 
-## Server image package dependencies
+### APT solver and key management
+Version boundary: Changed in Ubuntu 25.04 with APT 3.0
 
-### Ubuntu Server seed removals (Ubuntu 25.10)
+APT automatically tries the new dependency solver when the classic solver finds no solution, to solve the request or give more context about the failure. APT removes `apt-key` and verifies signatures directly with `gpgv`. Packages and scripts that manage keys may need changes described in `apt-secure(8)`.
 
-`wget`, `screen`, `byobu`, `cloud-guest-utils`, and `dirmngr` leave the default server seed. Declare these dependencies explicitly in image builds and provisioning scripts that need them, including `byobu`, which moved to Universe. For simple downloads, the included `curl` package supplies `wcurl`, as in `wcurl "$URL"`.
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-## Kernel packages, build information, and Livepatch
+### APT repository package filters
+Version boundary: Added in Ubuntu 25.10 with APT 3.1.6
 
-### Low-latency kernel packaging (Ubuntu 25.04)
+An `Include` directive limits a repository to the named packages, and an `Exclude` directive omits the named packages from that repository.
 
-Replace `linux-lowlatency` with `linux-generic` and `lowlatency-kernel`. The latter configures the GRUB kernel command line for low-latency operation.
+```deb822
+Include: example-package
+```
 
-### Kernel module packaging (Ubuntu 25.10)
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-All kernel modules now ship in `linux-modules-<version>-<flavor>`. Update image builds and provisioning scripts that explicitly install the deprecated `linux-modules-extra-*` packages.
+### Sequoia OpenPGP in Main
+Version boundary: Added in Ubuntu 26.10
 
-### Kernel SBOMs
+Ubuntu Main includes Sequoia PGP. Its `sq` and `sqv` tools are intended to become the default counterparts to `gpg` and `gpgv`, both of which remain in Main in 26.10.
 
-On amd64 and arm64, the matching `linux-buildinfo-*` package installs the source, build, and output SPDX SBOMs as `sbom-{source,build,output}.spdx.json.zst` under `/usr/lib/linux/<version>-<flavour>/`.
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-### Livepatch on Arm (Ubuntu 26.04)
+## Package defaults and snap channels
 
-Ubuntu 26.04 LTS supports Livepatch on Arm systems, so supported kernel security fixes can be applied without an immediate reboot.
+### Seeded snap channels on release upgrade
+Version boundary: Changed in Ubuntu 24.10
 
-## Login accounting and core utilities
+The release upgrader installs newly seeded snaps and switches existing seeded snaps to the release’s designated channels regardless of what they previously tracked. For example, Firefox is moved to `stable/ubuntu-24.10` and `desktop-security-center` is installed or refreshed on `1/stable/ubuntu-24.10`.
 
-### Login accounting and FreeRADIUS (Ubuntu 25.04)
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-Ubuntu builds systemd without utmp support, so its tmpfiles configuration no longer creates `/run/utmp` and `who` is affected on the release build. Update scripts that depend on the removed `last` or FreeRADIUS `radlast` commands.
+### `unminimize` package split
+Version boundary: Changed in Ubuntu 24.10
 
-### Rust implementations of cp, mv, and rm
+The `unminimize` command is no longer present by default in every minimal image. Install its dedicated package with `apt-get install -y unminimize` when needed.
 
-The default `cp`, `mv`, and `rm` are now provided by Rust `uutils`, completing the coreutils transition. [Switching coreutils implementations](https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/#resolute-rust-coreutils)
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-## Maintenance by edition
+### Ubuntu Server package defaults
+Version boundary: Changed in Ubuntu 25.10
 
-### Maintenance coverage by edition (Ubuntu 26.04)
+The Server seed drops `screen`, `byobu`, `cloud-guest-utils`, and `dirmngr`, with `screen` staying in Main and `byobu` moving to Universe. The release upgrader still depends on `screen`, and `cloud-guest-utils` and `dirmngr` are expected to be pulled in by other packages such as `cloud-init-base` and `gpg`, respectively.
 
-Ubuntu Desktop, Server, Cloud, WSL, and Core have five years of standard maintenance through April 2031. The other official flavors have three years of maintenance.
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### wget removed from the Server seed
+Version boundary: Changed in Ubuntu 25.10
+
+`wget` remains in Main and can be installed for scripts that need its specialized behavior. For simple downloads, use `wcurl` from the included `curl` package.
+
+```sh
+wcurl "$URL"
+```
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### Default Rust core utilities
+Version boundary: Changed in Ubuntu 26.10
+
+`cp`, `mv`, and `rm` join the other default utilities in the Rust-based `uutils` implementation.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Kernel packages and build information
+
+See [Kernel module packaging](../SKILL.md#kernel-module-packaging).
+
+### Kernel package changes
+Version boundary: Changed in Ubuntu 25.04
+
+The `linux-lowlatency` binary package is retired. Its replacement combines `linux-generic` with `lowlatency-kernel`, which sets the GRUB kernel command line for low-latency operation. The BPF tooling and `linux-perf` also ship in separate packages that are independent of the kernel version.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Kernel software bills of materials
+Version boundary: Added in Ubuntu 26.10
+
+For amd64 and arm64 kernels, each `linux-buildinfo-*` package installs `sbom-source.spdx.json.zst`, `sbom-build.spdx.json.zst`, and `sbom-output.spdx.json.zst` under `/usr/lib/linux/<version>-<flavour>/`.
+
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
+
+## Language toolchains and runtimes
+
+### Ruby 3.3 compatibility
+Version boundary: Changed in Ubuntu 24.10
+
+The new default Ruby 3.3 accepts at most two arguments to `Regexp.new` and deprecates calls to `it` without arguments in blocks with no ordinary parameters. `RUBY_GC_HEAP_INIT_SLOTS` is deprecated and has no effect, so use `RUBY_GC_HEAP_{0,1,2,3,4}_INIT_SLOTS` instead.
+
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
+
+### Zig and alternate toolchains
+Version boundary: Added in Ubuntu 25.10
+
+Zig is packaged in Ubuntu for the first time and defaults to 0.14.1. LLVM 21 and Rust 1.88 are available alongside the respective defaults, LLVM 20 and Rust 1.85.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
+
+### .NET 10 availability
+Version boundary: Added in Ubuntu 25.10
+
+The release includes the .NET 10 RC1 SDK and runtimes, with the final release planned as a package update. At release, the .NET snap provides .NET 10 on `latest/beta`, with promotion to `latest/stable` planned upon general availability.
+
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>

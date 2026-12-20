@@ -1,213 +1,249 @@
 # Model Syntax and Estimation
 
-## Installation and interface spelling
+## Argument and option names
 
-### Installation requirements
+### snake_case argument and option names
+Version boundary: Deprecated in 0.7-2
 
-The CRAN package requires R 3.4 or newer and does not require compilation.
-(0.7-2)
-
-### Snake-case arguments and options
-
-Almost all user-facing formal arguments now use snake case, including
-`sampling_weights`, `sample_cov`, and `int_ov_free`. Dotted argument names
-still work and are deprecated. Option names also accept snake-case and
-uppercase forms. (0.7-2)
+The formal arguments of (almost) all user-facing functions are renamed to snake_case, for example `sampling.weights` → `sampling_weights`, `sample.cov` → `sample_cov`, and `int.ov.free` → `int_ov_free`. The old dotted names still work, but they are deprecated and may be removed in a future release. The same holds for lavaan option names, which may now also be written in snake_case or with capital letters. The maintainers hope to finalize the transition in 0.7-3.
 
 ```r
-fit <- lavaan::cfa(model, data = dat, sampling_weights = "weight")
+# sampling.weights = "w" still works but is deprecated
+fit <- cfa(model, data = d, sampling_weights = "w")
 ```
 
-### Option elements and selectors
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-Elements of list-valued options such as `estimator_args`, `rotation_args`,
-and `fm_args` now use snake case, with dotted aliases accepted. Selectors
-such as `lavInspect()`'s `what` argument, fit-measure names, `type`, and
-`method` accept dots or underscores and either case.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
+### snake_case transition (almost) complete
+Version boundary: Changed in 0.7-3
 
-### List-valued configuration
+This release extends the snake_case renaming:
+- The documentation and all messages now use the snake_case option names.
+- The elements of list-valued options (`estimator_args`, `rotation_args`, `fm_args`, …) are now also snake_case.
+- Selector keywords can be written with dots or underscores, in lower or upper case. This covers the `what=` argument of `lavInspect()`, fit measure names, `type=`, `method=`, and similar.
 
-Pass a list directly as `estimator`, `rotation`, or `bootstrap` in place
-of its separate `*.args` argument. (0.7-2)
-
-## Constructing models
-
-### Default model parser
-
-The `open` syntax parser is now the default. (0.7-2)
-
-### Composing model syntax from character vectors
-
-`cfa()` accepts a character vector as `model`. Pass separate model
-fragments together with `c()` to reuse a measurement model across
-specifications. (cfa-modeling)
+The old (dotted) names still work.
 
 ```r
-measurement <- '
-  visual =~ x1 + x2 + x3
-  textual =~ x4 + x5 + x6
-'
-restriction <- 'visual ~~ 0*textual'
-fit <- lavaan::cfa(model = c(measurement, restriction),
-                   data = lavaan::HolzingerSwineford1939)
+fitMeasures(fit, c("cfi_robust", "RMSEA.ROBUST"))
 ```
 
-### Composite models
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-Models using `<~` can drop the old `optim_gradient = "numerical"`
-workaround. Composites now support a robust mean structure, higher-order
-factors, and multilevel models, and have a new `composites_cov` option.
-(0.7-2)
+### List-valued estimator=, rotation=, bootstrap=
+Version boundary: Changed in 0.7-2
+
+The `estimator=`, `rotation=` and `bootstrap=` arguments can now be given as a list. This replaces the separate `*.args` arguments.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+## Model syntax and markers
+
+### 'open' syntax parser is the default
+Version boundary: Changed in 0.7-2
+
+The 'open' model-syntax parser is now the default parser.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Poor first-indicator marker: warning only
+Version boundary: Changed in 0.7-3
+
+If the first indicator of a latent variable is a poor marker, lavaan now only produces a warning. It no longer switches to another marker automatically. To switch the marker, use `bad_marker_switch = TRUE`.
+
+```r
+fit <- cfa(model, data = d, bad_marker_switch = TRUE)
+```
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Composites (`<~`)
+Version boundary: Changed in 0.7-2
+
+Composites now use an analytic gradient, so the `optim.gradient = "numerical"` workaround is no longer needed. They also gain:
+- a robust mean structure
+- higher-order factors
+- multilevel support
+- a new `composites_cov` option
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### `:~` operator for data-defined parameters
+Version boundary: Added in 0.7-3
+
+The new `:~` operator specifies data-defined (moderated) parameters. Such a parameter is a function of observed variables, which are wrapped in `data()`. lavaan only handles the syntax and the housekeeping; the estimation is left to external backends.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+## Missing data and input checks
+
+### Missing data: aux= and conditional.x support
+Version boundary: Added in 0.7-2
+
+- The new `aux=` argument specifies auxiliary variables under missing data.
+- `missing = "ml"` (FIML), `missing = "two.stage"` and `missing = "robust.two.stage"` now support `conditional.x = TRUE`, including the standard errors and a correct Gamma (NACOV). This applies to single-level, continuous data.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Missing data and input checks
+Version boundary: Changed in 0.7-3
+
+- `missing = "two.stage"` and `missing = "robust.two.stage"` now support sampling weights.
+- Combining continuous data, `missing = "pairwise"`, and robust standard errors or test statistics now results in an informative error. This applies to the ML and GLS estimators when the data contain missing values.
+- A warning is given if the `sample_cov=` matrix is not symmetric.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+## Exogenous variables and correlation structures
+
+### auto.cov.x option
+Version boundary: Added in 0.7-2
+
+The new `auto.cov.x` option freely estimates the covariances between latent and observed exogenous variables. It is currently set to FALSE by default.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### mimic = "EQS"/"LISREL" set fixed_x = FALSE
+Version boundary: Changed in 0.7-3
+
+`mimic = "EQS"` and `mimic = "LISREL"` now set `fixed_x = FALSE`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
 ### Partial correlation structures
+Version boundary: Added in 0.7-2
 
-Pass a vector of variable names to `correlation` to specify a partial
-correlation structure. This also works with `fixed_x = TRUE`. (0.7-2)
+Passing a vector of variable names to `correlation=` fits a partial correlation structure. This also works with `fixed.x = TRUE`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Correlation structures: ML default and wider support
+Version boundary: Changed in 0.7-3
+
+With `correlation = TRUE`, the default estimator is now ML (instead of GLS). Correlation structures now support:
+- `conditional_x = TRUE`
+- a mean structure
+- `missing = "ml"`
+- composites
+- partial correlation structures
+
+`lavPredict()` now works in the correct metric for these models.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+## Estimators
+
+### MIIV-2SLS: estimator = "IV" and the `|~` operator
+Version boundary: Added in 0.7-2
+
+`estimator = "IV"` gives model-implied instrumental variables (MIIV-2SLS) estimation. It supports:
+- multiple groups and categorical data
+- (simple) equality constraints and two-stage missing data
+- user-specified/external instruments
+- Sargan/Hansen overidentification tests
+
+The new model-syntax operator `|~` specifies (external) instruments. See `?estimator_iv` for more information and examples.
 
 ```r
-fit <- lavaan::sem(model, data = dat, correlation = c("x1", "x2"), fixed_x = TRUE)
+fit <- cfa(model, data = d, estimator = "IV")
 ```
 
-### Correlation-model defaults and support
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-With `correlation = TRUE`, ML replaces GLS as the default estimator.
-Correlation models now support `conditional_x = TRUE`, mean structures,
-`missing = "ml"`, and composites, and `lavPredict()` uses the fitted
-model's metric.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
+### estimator = "IV": iv_method
+Version boundary: Added in 0.7-3
 
-### Latent–observed exogenous covariances
+With `estimator = "IV"`, the new `iv_method = "LIML"` and `iv_method = "FULLER"` are available, next to the default `"2SLS"`.
 
-Set `auto_cov_x = TRUE` to freely estimate covariances between latent and
-observed exogenous variables. It defaults to `FALSE`. (0.7-2)
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Exogenous covariates under EQS and LISREL emulation
+### Noniterative estimators JS/JSA/MGM rewritten
+Version boundary: Changed in 0.7-3
 
-`mimic = "EQS"` and `mimic = "LISREL"` now set `fixed_x = FALSE`, treating
-observed exogenous covariates as random.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
+The noniterative estimators `"JS"`/`"JSA"` (James-Stein) and `"MGM"` (multiple group method) have been rewritten. They now offer:
+- (delta method) standard errors
+- Browne's residual-based test
+- fit measures
+- multiple groups
+- equality constraints
+- two-stage missing data
 
-### Data-defined moderated parameters
+`"MGM"` also handles cross-loadings and correlated residuals, and can be used for the measurement blocks in `sam()`. See `?estimator_js`.
 
-Use `:~` to define a model parameter as a function of observed variables
-wrapped in `data()`. lavaan parses the specification and an external
-backend estimates the model.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-```text
-y ~ b*x
-b :~ data(z)
+### Reduced-bias M-estimation (RBM)
+Version boundary: Added in 0.7-2
+
+Initial support is added for the reduced-bias M-estimation framework, which aims to improve finite-sample bias. See <https://doi.org/10.1080/10705511.2025.2610462>.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+## Optimizers and data scaling
+
+### Gauss-Newton optimizer rewritten
+Version boundary: Changed in 0.7-2
+
+`optim.method = "gn"` is now a Levenberg-Marquardt damped Fisher-scoring optimizer. Its options now live in the `gn_args=` list.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Runaway solutions are detected
+Version boundary: Changed in 0.7-3
+
+The optimizer now detects 'runaway' solutions, where a parameter drifts to infinity. Previously it reported convergence in such cases.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### rescale_data option
+Version boundary: Added in 0.7-3
+
+The new `rescale_data` option handles observed variables whose variances are very different. By default, lavaan rescales such variables internally and transforms the solution back to the original metric.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+## Rotation
+
+### ESEM: per-block rotation targets
+Version boundary: Added in 0.7-2
+
+A separate rotation target matrix can be specified for each EFA block. Pass them as a named list in `rotation_args$target`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### GPA rotation: gpa_algorithm
+Version boundary: Changed in 0.7-3
+
+The gradient projection rotation algorithm now uses a Barzilai-Borwein step size. The new `gpa_algorithm` element of `rotation_args` selects the algorithm; use `"legacy"` for the old behavior.
+
+```r
+fit <- efa(data = d, nfactors = 2, rotation = "geomin",
+           rotation_args = list(gpa_algorithm = "legacy"))
 ```
 
-## Estimator selection
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Model-implied instrumental variables
+## Estimation with sam()
 
-Use `lavaan::sem(model, data = dat, estimator = "IV")` for MIIV-2SLS.
-It supports multiple groups, categorical data, simple equality constraints,
-two-stage missing-data handling, and Sargan and Hansen overidentification
-tests. The `|~` model operator declares external instruments. See
-`?estimator_iv` for model specifications. (0.7-2)
+### sam() extensions
+Version boundary: Added in 0.7-2
 
-With `estimator = "IV"`, choose `iv_method = "LIML"` or
-`iv_method = "FULLER"`. The default remains `"2SLS"`.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
+- Cluster-robust standard errors for single-level clustered data.
+- For two-level models: local standard errors and a corrected structural test.
+- The Yuan-Chan rescaled test for `sam.method = "global"`.
+- `conditional.x = TRUE` is supported for continuous and categorical data (ordinal indicators and ordered outcomes), including a corrected structural test and robust standard errors.
+- New, experimental `se = "twostep.huber.white"`.
+- `se = "local"` now also works for `estimator = "PML"`.
+- `fitMeasures()`, `lavResiduals()`, `modindices()` and friends now work on sam objects.
 
-### Mean- and variance-adjusted ML tests
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-With complete data, `estimator = "MLMVS"` uses the Satterthwaite adjustment
-and `estimator = "MLMV"` uses a scaled and shifted test statistic. Both
-return robust standard errors. (cfa-modeling)
+### sam() changes
+Version boundary: Changed in 0.7-3
 
-### First-order derivative standard errors
+- Local sam with latent interactions now supports `missing = "ml"`.
+- New local options `lambda1_floor` and `lambda2_floor` give a (debiased) truncation of the lambda correction in small-sample or low-reliability settings. The standard errors take the truncation into account.
+- The corrected (Hayakawa) adjusted test statistics are now available for the structural part of a local sam model.
+- `se = "local"` now uses the observed information for the bread of the structural sandwich.
 
-`estimator = "MLF"` uses first-order derivatives for standard errors and
-reports the conventional ML test statistic. It supports both complete and
-incomplete data. (cfa-modeling)
-
-### Additional robust least-squares estimators
-
-Use `estimator = "WLSMVS"` for a robust DWLS variant, or
-`estimator = "ULSM"` or `"ULSMVS"` for robust ULS variants. Robust WLS
-variants use the diagonal weight matrix for estimation and the full
-weight matrix for standard-error and test-statistic corrections.
-(cfa-modeling)
-
-### Noniterative James–Stein and multiple group estimators
-
-The `"JS"`, `"JSA"`, and `"MGM"` estimators now support delta-method standard
-errors, Browne's residual-based test, fit measures, multiple groups,
-equality constraints, and two-stage missing-data handling. `"MGM"` also
-supports cross-loadings and correlated residuals and can estimate
-measurement blocks in `sam()`.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
-
-## Missing-data estimation
-
-### Auxiliary variables
-
-The new `aux` argument supplies auxiliary variables for missing-data
-estimation. (0.7-2)
-
-### Conditional covariates
-
-Single-level continuous models fitted with `conditional_x = TRUE` now
-support `missing = "ml"`, `"two.stage"`, and `"robust.two.stage"`, including
-standard errors and the appropriate Gamma (NACOV) matrix. (0.7-2)
-
-### Pairwise missing data with robust ML or GLS
-
-With continuous data containing missing values, ML and GLS now raise an
-error when `missing = "pairwise"` is combined with robust standard errors
-or robust test statistics.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
-
-## Data handling and fitting behavior
-
-### Automatic data rescaling
-
-When observed variances differ substantially, lavaan now rescales the
-variables internally by default and transforms the fitted solution back
-to the original metric. The `rescale_data` option controls this behavior.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
-
-### Poor marker indicators
-
-If the first indicator is a poor marker, lavaan now issues a warning and
-retains it by default. Set `bad_marker_switch = TRUE` to let lavaan switch
-to another marker automatically.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
-
-### Symmetry checks for a supplied covariance matrix
-
-An asymmetric covariance matrix supplied through `sample_cov` now
-triggers a warning.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
-
-### Runaway solutions
-
-The optimizer now flags parameters that drift toward infinity as a
-convergence failure.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
-
-## Optimizer and rotation controls
-
-### Gauss–Newton optimizer controls
-
-With `optim_method = "gn"`, pass optimizer controls in the `gn_args` list.
-(0.7-2)
-
-### ESEM rotation targets by block
-
-Pass a named list of target matrices in `rotation_args$target` to use a
-different target for each EFA block. Match the names to the blocks, for
-example `rotation_args = list(target = list(block1 = target1, block2 = target2))`.
-(0.7-2)
-
-### Gradient projection for rotation
-
-The gradient projection algorithm now uses a Barzilai–Borwein step size
-by default. Set `rotation_args = list(gpa_algorithm = "legacy")` to use
-the previous algorithm.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
+Source: <https://lavaan.ugent.be/history/dot7.html>

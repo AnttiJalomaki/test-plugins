@@ -1,51 +1,77 @@
 # Security, Upgrades, and Access Control
 
-## Upgrade paths and security fixes
+## Upgrade paths
 
-### Full-component startup and upgrades (batch `8.0-8.6`)
+### Full-component startup and upgrade paths
+Version boundary: Changed in 8.0.0
 
-Start Redis 8 with `redis-server redis-full.conf` to load all integrated components and use their configuration settings. Upgrades by replication or persistence are supported from earlier Redis with or without the standalone Search, JSON, Time Series, and Bloom modules, and from Redis Stack 7.2 or 7.4.
+Start with `redis-server redis-full.conf` to load all components and use the configuration options for Search and the added data structures. Replication and persistence upgrades are supported from earlier Redis with or without the standalone modules, and from Redis Stack 7.2 or 7.4.
 
-### Redis 8.8 security upgrade (batch `2026-12-redis-open-source-documentation`)
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes>
 
-Upgrade Redis 8.8 deployments to 8.8.2 for fixes to ACL key permissions, TLS client certificate authentication, and RDB loading, including CVE-2026-62356. The ACL fix covers `SORT`, `GEORADIUS`, `GEORADIUSBYMEMBER`, `XREAD`, and `XREADGROUP`.
+## Access control and authentication
 
-### Bloom and t-digest security update (batch `8.8.1`)
+### ACL categories for integrated commands
+Version boundary: Changed in 8.0.0
 
-Redis 8.8.1 fixes the Bloom and t-digest `RESTORE` remote code execution risk.
+Existing categories such as `@read` and `@write` now cover Search and the integrated data structures, so existing ACLs can grant or deny more commands. For example, `+@read` grants `FT.SEARCH` and `+@all -@write` denies `JSON.SET`. The new categories are `@search`, `@json`, `@timeseries`, `@bloom`, `@cuckoo`, `@cms`, `@topk`, and `@tdigest`.
 
-### Redis 8.10 security upgrade (batch `8.10.0`)
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes>
 
-Upgrade 8.10 deployments to 8.10.1 for fixes to a TLS certificate authentication bypass, potential remote code execution during RDB loading, and other memory-safety issues including CVE-2026-62356 in Count-Min Sketch loading.
+### Key permissions for Search and time series
+Version boundary: Changed in 8.0.0
 
-### Early security updates (batch `8.0-8.6`)
+Creating, modifying, or reading a Search index requires ACL key access that covers all the index prefixes. `TS.MGET`, `TS.MRANGE`, and `TS.MREVRANGE` return an error if any matching key is unreadable, while the metadata-only `TS.QUERYINDEX` can return names without read access to the matching keys.
 
-Redis 8.0.2 fixes the `redis-check-aof` RCE risk, 8.0.3 fixes HyperLogLog memory corruption, and 8.0.4 and 8.2.2 fix Lua memory and user-isolation issues. Redis 8.2.3 fixes the `XACKDEL` RCE risk, and 8.0.6, 8.2.5, 8.4.2, and 8.6.1 fix response injection through error replies.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes>
 
-### 2026 remote-code-execution fixes (batch `8.0-8.6`)
+### TLS client certificate authentication
+Version boundary: Added in 8.6.0
 
-Redis 8.2.6, 8.4.3, and 8.6.3 fix RCE risks in client unblocking, Lua, and `RESTORE`, including Time Series and probabilistic types. Redis 8.2.8, 8.4.5, and 8.6.5 fix additional `RESTORE` RCE risks involving stream consumer groups, Bloom, and t-digest.
+`tls-auth-clients-user` enables automatic authentication based on the client's TLS certificate. The `acl_access_denied_tls_cert` metric counts failed certificate-based authentication attempts.
 
-## Permissions and authentication
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
 
-### Expanded ACL categories (batch `8.0-8.6`)
-
-Redis 8 includes Search, JSON, time-series, and probabilistic commands in existing ACL categories, so `+@read` now grants `FT.SEARCH` and `+@all -@write` excludes `JSON.SET`. Custom rules can target `@search`, `@json`, `@timeseries`, `@bloom`, `@cuckoo`, `@cms`, `@topk`, and `@tdigest`.
-
-### Search index and time-series key permissions (batch `8.0-8.6`)
-
-A user's ACL key patterns must cover every key that matches the index prefixes to create, modify, or read a Search index. `TS.MGET`, `TS.MRANGE`, and `TS.MREVRANGE` fail if any matching key is unreadable, while `TS.QUERYINDEX` can read matching metadata without sample read permission.
-
-### TLS client certificate authentication (batch `8.0-8.6`)
-
-Redis 8.6 adds `tls-auth-clients-user` for automatic client authentication from TLS certificates. Monitor the `acl_access_denied_tls_cert` counter for failed certificate-based authentication attempts.
-
-### Server-to-server TLS authentication (batch `8.10.0`)
+### Server-to-server TLS authentication
+Version boundary: Added in 8.10.0
 
 Redis servers can authenticate one another using TLS peer certificates.
 
-## Log privacy and configuration integrity
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-### Log privacy and Sentinel configuration (batch `8.0-8.6`)
+## Security updates
 
-Redis 8.2.4 and 8.4.1 redact personally identifiable information from JSON and Time Series server logs. Redis 8.6.4 fixes configuration injection through `SENTINEL SET`.
+### Error reply security updates
+Version boundary: Changed in 8.0.6, 8.2.5, 8.4.2, and 8.6.1
+
+These releases fix an error-reply injection issue that can let a user manipulate data read by a connection.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
+
+### RESTORE security updates
+Version boundary: Changed in 8.2.8, 8.4.5, and 8.6.5
+
+These releases fix potential remote code execution when restoring affected stream, Bloom, or t-digest data.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
+
+### `RESTORE` security update
+Version boundary: Changed in 8.8.1
+
+This release fixes a `RESTORE` vulnerability in RedisBloom and t-digest that could lead to remote code execution.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
+
+### Redis 8.8 security update
+Version boundary: Changed in 8.8.2
+
+Redis Open Source 8.8.2 is a `SECURITY` update for the 8.8 series. It fixes a TLS client certificate authentication bypass, an ACL key permission bypass affecting `SORT`, `GEORADIUS`, `GEORADIUSBYMEMBER`, `XREAD`, and `XREADGROUP`, and memory-safety issues including CVE-2026-62356 in `CMSketch` RDB loading and a separate RDB loading issue that may lead to remote code execution.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
+
+### Redis 8.10 security update
+Version boundary: Changed in 8.10.1
+
+Redis 8.10.1 fixes a TLS client certificate authentication bypass and memory corruption during RDB loading, including an issue that may lead to remote code execution.
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.1>

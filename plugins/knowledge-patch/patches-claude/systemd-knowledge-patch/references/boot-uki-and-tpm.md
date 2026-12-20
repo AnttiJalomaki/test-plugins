@@ -1,303 +1,342 @@
 # Boot, UKIs, and TPM Policy
 
-## EFI option migration
+## Boot loader, entries, and Secure Boot
 
-### EFI SystemdOptions is deprecated (256-release-notes)
+### Explicit boot mounts suppress GPT automounts
+Version boundary: Changed in v256
 
-`bootctl systemd-efi-options` now warns when used to read or set the deprecated `SystemdOptions` EFI variable. Use system credentials or configuration extensions for new deployments.
+An `/etc/fstab` mount at or below `/boot/` or `/efi/` suppresses ESP and XBOOTLDR mount unit generation by `systemd-gpt-auto-generator`. An explicit `/boot/efi` mount therefore prevents a competing generated mount.
 
-### EFI SystemdOptions is no longer read (258-release-notes)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-V258 removes support for the `SystemdOptions` EFI variable. Boot settings still supplied through that variable must move to a supported configuration channel before upgrading.
+### SMBIOS kernel arguments for Type 1 boot entries
+Version boundary: Added in v256
 
-## Boot entry location and filesystem discovery
+`systemd-boot` accepts additional kernel arguments via the SMBIOS Type 11 string `io.systemd.boot.kernel-cmdline-extra`, including for Type 1 Boot Loader Specification entries. `systemd-stub` already supported this mechanism.
 
-### Legacy boot entry directory slated for removal (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-V263 is expected to drop `/run/boot-loader-entries/` and its related interfaces. For logind integration such as `systemctl reboot --boot-loader-entry=`, use Boot Loader Specification entries on the ESP or XBOOTLDR partition.
+### UEFI Secure Boot database enrollment from bootctl
+Version boundary: Added in v257
 
-### Explicit boot mounts take precedence over GPT auto-discovery (256)
+With `--secure-boot-auto-enroll=yes`, `bootctl` can install Secure Boot databases for systemd-boot to enroll when the machine boots in UEFI Setup Mode. The databases use EFI Signature List format, and `bootctl` can convert a supplied DER certificate when needed.
 
-An `/etc/fstab` mount at or below `/boot` or `/efi`, including `/boot/efi`, suppresses ESP and XBOOTLDR mount unit generation by `systemd-gpt-auto-generator`.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-### Automatic XBOOTLDR dissection requires VFAT (259)
+### SystemdOptions EFI variable is deprecated
+Version boundary: Deprecated in v257
 
-The image dissector now requires a VFAT filesystem on XBOOTLDR, as it does for the ESP. An existing XBOOTLDR using another filesystem can be mounted through an explicit `/etc/fstab` entry.
+`bootctl systemd-efi-options` now warns about the deprecation. The release points to credentials and configuration extensions as alternatives.
 
-## Filesystem checks and initrd protection
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-### Boot-time filesystem checks take explicit settings (258)
+### Bootctl can control EFI variable writes explicitly
+Version boundary: Changed in v258
 
-Replace `/forcefsck` and `/fastboot` with `fsck.mode=force` and `fsck.mode=skip` on the kernel command line or pass the corresponding value in the `fsck.mode` credential. Replace `/forcequotacheck` with `quotacheck.mode=force` or the `quotacheck.mode` credential.
+Replace `--no-variables` with `--variables=no`. Use `--variables=yes` to force EFI variable updates where bootctl would automatically suppress them, such as a chroot. Bootctl also enables `--graceful` automatically in chroots.
 
-### The initrd protects the system filesystem (256)
+Source: systemd-v258-news.md
 
-The system manager now has a system-wide `ProtectSystem=` setting, enabled by default in the initrd. Initrd scripts that write under `/usr` need a writable location for runtime state.
+### Type 1 boot entries can load network-hosted UKIs
+Version boundary: Added in v258
 
-### Initrd has a separate preset policy (258-release-notes)
+Systemd-boot accepts `uki /EFI/Linux/example.efi` for a local UKI and `uki-url https://boot.example.org/example.efi` for a remote UKI in a Type 1 entry. For a network-booted UKI, the stub records the source URL in the `LoaderDeviceURL` EFI variable.
 
-Initrd system units use their own presets and default to disabled when no preset rule matches. Image builders should supply explicit initrd presets for units that should be enabled there.
+Source: systemd-v258-news.md
 
-## Root discovery, downloads, and root mount control
+### Boot components drop TPM 1.2 support
+Version boundary: Removed in v259
 
-### Boot can discover root and usr with the full image dissector (258)
+`systemd-boot` and `systemd-stub` support only TPM 2.0 for their TPM operations.
 
-Pass `root=dissect mount.usr=dissect` for discovery that includes Verity metadata, partition versioning, and image policy. Use `systemd.image_filter=` to select partitions by matching labels against per-designator globs when multiple installations share a disk.
+Source: systemd-v259-news.md
 
-### Boot-time downloads can supply the root disk (258)
+### Type 1 boot entries can select a UKI profile
+Version boundary: Added in v259
 
-Add `blockdev` to `rd.systemd.pull=` to attach the downloaded raw image as a loop device, and add `bootorigin` to resolve its URL relative to the network-booted UKI. Initrd pulls default to runtime storage under `/run/`, and `root=` can select an attached partition via `/dev/disk/by-loop-ref/`.
-
-### The initrd can bind-mount an existing directory as root (258-release-notes)
-
-Pass `root=bind:/run/machines/demo` to use that directory as the root filesystem. For example, this can be the destination of a machine tarball imported in the initrd with `rd.systemd.pull=`.
-
-### The initrd can suppress the root mount (258-release-notes)
-
-Pass `root=off` to suppress root mount generation in the fstab and GPT generators when the system is intended to stay in the initrd.
-
-## Boot breakpoints and factory resets
-
-### Boot can stop at an interactive breakpoint (258)
-
-Use `rd.systemd.break=pre-switch-root` for an initrd shell before switching root. The breakpoint names are `pre-udev`, `pre-basic`, `pre-mount`, and `pre-switch-root`, with `systemd.break=` available for the host boot phase.
-
-### Factory resets have a common request mechanism (258)
-
-Use `systemd-factory-reset request` to schedule a reset through `FactoryResetRequest`, or use `factory-reset-now.target` for immediate execution. Reset workflows can use `systemd-tpm2-clear.service` to request TPM clearing on reboot, controlled by the `systemd.tpm2_allow_clear=` kernel parameter.
-
-### Legacy factory-reset EFI variable removed (2026-09-systemd-systemd-release-notes)
-
-Request an initrd factory reset through `FactoryResetRequest`. Repart no longer reads the legacy `FactoryReset` EFI variable there.
-
-## TPM requirements, readiness, and identification
-
-### Boot and stub TPM support requires TPM 2.0 (259)
-
-Systemd-boot and systemd-stub drop TPM 1.2 support. Use TPM 2.0 for measurements performed by those components.
-
-### TPM readiness target (256-release-notes)
-
-Use `tpm2.target` as a synchronization point for units that need the TPM. The TPM generator pulls in the target when firmware has initialized a TPM and Linux has yet to load its driver.
-
-### TPM checks moved to systemd-analyze (257-release-notes)
-
-Use `systemd-analyze has-tpm2` in availability checks that used `systemd-creds has-tpm2`. If the TPM has a PIN set, `systemd-tpm2-setup` skips automatic Storage Root Key provisioning.
-
-### TPM device identification (260-release-notes)
-
-Run `systemd-analyze identify-tpm2` to inspect the TPM's vendor and model information. Udev's `tpm2_id` builtin extracts that information during device probing so the device can be matched against hardware database entries.
-
-## PCR-lock upgrades, PINs, defaults, and strict policies
-
-### PCR-lock policies require regeneration on upgrade (256)
-
-V256 changes the TPM NV index access policy. Run `systemd-pcrlock remove-policy` and then `systemd-pcrlock make-policy` to replace the old policy. The UKI stub can pass `/loader/credentials/pcrlock.<entry-token>.cred` from the boot partition to the initrd for root unlock.
-
-### PCR-lock recovery PIN handling (256-release-notes)
-
-Set `systemd-pcrlock --recovery-pin=show make-policy` to display the generated recovery PIN. Use `--recovery-pin=query` to supply a PIN interactively or `--recovery-pin=hide` to keep the generated PIN hidden.
-
-### PCR lock excludes PCR 12 from its default policy (259)
-
-The default `systemd-pcrlock` policy now omits PCR 12 because the policy can itself be delivered as a UKI credential measured into that PCR.
-
-### PCR lock can require every requested PCR (2026-09-systemd-systemd-release-notes)
-
-Use `systemd-pcrlock predict --strict=yes` or `systemd-pcrlock make-policy --strict=yes` to fail when any requested PCR cannot be included.
-
-## NvPCR initialization, measurements, and event logs
-
-### TPM measurements can use NvPCRs (259)
-
-NvPCRs are TPM 2.0 extend indexes initialized by `systemd-tpm2-setup.service` in the initrd with a host-specific anchor, so they are available from initrd userspace onward. Use `systemd-analyze nvpcrs` to list their names and values. `systemd-pcrextend` can extend them, and `systemd-pcrproduct.service` measures the firmware-reported product ID into `hardware`.
-
-### NvPCR initialization is measured into PCR 9 (259-release-notes)
-
-PCR 9 records NvPCR initialization and a final separator measurement. The Meson `tpm2-nvpcr-base` option selects the base TPM NV index handle at build time.
-
-### PCR lock includes NvPCRs in CEL output (259-release-notes)
-
-`systemd-pcrlock` now generates CEL event log data for NvPCRs, so consumers of those logs can account for their measurements.
-
-### NvPCR availability at boot (258.10-261.2)
-
-In v259.8 and v260.4, `systemd-pcrnvdone` runs in the initrd. V260.4 and v261.2 skip NvPCR operations if TPM NV storage is exhausted, and v261.2 initializes NvPCRs when they are first extended.
-
-### NvPCR initialization requires signed initrd policy (2026-09-systemd-systemd-release-notes)
-
-Ship every `/usr/lib/nvpcr/*.nvpcr` definition in the UKI and build it with `ukify --sign-initrd-pcrs` to embed a signed PCR policy for the `initrd` phase with that policy reference. The initial extend must take place in the initrd, so runtime lazy initialization can fail. Existing NvPCRs are upgraded automatically and their old anchor secrets are removed.
-
-### Verity measurements have an NvPCR (260)
-
-Verity setup and disk image dissection can measure loaded dm-verity images into the TPM NvPCR named `verity`. Control veritysetup's measurement with the `tpm2-measure-nvpcr=` option in `/etc/veritytab`.
-
-## UKI tooling compatibility and payloads
-
-### Ukify must support the new stub format (258)
-
-When building a UKI with the v258 stub, use ukify v257.9, v258, or later. Older ukify builds cannot use the new stub.
-
-### UKIs can carry early microcode (256)
-
-Put CPU microcode in the UKI's `.ucode` PE section to have systemd-stub prepend it to the initrds passed to the kernel.
-
-### EFI add-ons can supply microcode and initrds (257-release-notes)
-
-Systemd-stub now loads `.ucode` and `.initrd` sections from PE add-on files, allowing these payloads to be supplied alongside the UKI.
-
-### The UKI stub loads global extensions from the ESP (258-release-notes)
-
-Place global system and configuration extensions in the ESP's `/loader/extensions/` directory, using names ending in `.sysext.raw` and `.confext.raw` respectively.
-
-## UKI profiles and inspection
-
-### One UKI can expose multiple boot profiles (257)
-
-Use `.profile` sections to group profile-specific UKI sections such as `.cmdline` or `.initrd` around a shared kernel. Systemd-boot can expose the profiles as separate menu entries, and ukify can extend an existing UKI with `--extend`.
-
-### Type 1 boot entries can select a UKI profile (259)
-
-Use `profile` with `uki` in a Type 1 entry to select a profile from a multi-profile UKI.
+Set the `profile` field alongside `uki` in a Boot Loader Specification Type 1 entry to select a profile from a multi-profile UKI.
 
 ```text
-title Recovery
+title Example
 uki /EFI/Linux/example.efi
 profile 1
 ```
 
-### Complete UKI inspection output (258.10-261.2)
+Source: systemd-v259-news.md
 
-Ukify's JSON output from `inspect` includes all UKI sections and profiles. Consumers inspecting a multi-profile image can use that output to see each profile's sections.
+### Systemd-boot accepts a log level
+Version boundary: Added in v259
 
-### UKI inspection changes its JSON structure (2026-09-systemd-systemd-release-notes)
+Set the `log-level` key in `loader.conf`, for example `log-level debug`, or supply it through the SMBIOS Type 11 field `io.systemd.boot.loglevel=`.
 
-With `ukify inspect --json=`, parse repeated PE sections as arrays and look for per-profile sections in the `_profiles` array.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-## Hardware-selected device trees and firmware
+### Secure Boot key enrollment has a configurable timeout
+Version boundary: Added in v259
 
-### A UKI can select a device tree for the current hardware (257)
+Set `secure-boot-enroll-timeout-sec` in systemd-boot's `loader.conf` to control the enrollment timeout, for example `secure-boot-enroll-timeout-sec 10`.
 
-Put multiple device trees in `.dtbauto` sections. The stub matches their `compatible` strings against the firmware device tree, or uses SMBIOS-derived hardware IDs and the `.hwids` section to find a fallback match.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-### Ukify picks up hardware IDs at build time (260)
+### Preferred boot entries respect boot counting
+Version boundary: Added in v260
 
-Ukify automatically reads hardware ID definitions from `/usr/lib/systemd/boot/hwids/<efi-arch>/` when present. This lets a single UKI select the appropriate device tree on supported hardware.
+Use the `LoaderEntryPreferred` setting to select an entry while honoring boot assessment. It skips entries with zero tries left.
 
-### A UKI can carry matched UEFI firmware (258-release-notes)
+Source: systemd-v260-news.md
 
-Embed a firmware image in a UKI's `.efifw` PE section and associate it with the VM's Computer Hardware IDs. If a matching image differs from the running firmware version, the stub applies the update and reboots.
+### Boot menu timeout via SMBIOS
+Version boundary: Added in v260
 
-## Network UKIs and SMBIOS boot entries
+Systemd-boot accepts the menu timeout through a Type 11 SMBIOS string, for example `io.systemd.boot.timeout=5`.
 
-### Boot entries can fetch UKIs over the network (258)
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-Systemd-boot accepts `uki` for a local UKI and `uki-url` for a remote UKI in Type 1 entries. When systemd-stub uses a network-provided UKI, it sets the `LoaderDeviceURL` EFI variable for userspace to locate related images.
+### EFI boot option descriptions can identify the disk
+Version boundary: Added in v260
 
-```text
-title Recovery
-uki-url https://boot.example.org/recovery.efi
-```
+Run `bootctl --efi-boot-option-description-with-device=yes install` to include disk information in the EFI boot option description. This helps distinguish installations on separate disks.
 
-### Type 1 boot entries accept extra SMBIOS kernel arguments (256-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-Systemd-boot can append kernel arguments from the SMBIOS type 11 string `io.systemd.boot.kernel-cmdline-extra=`. This also works for Type 1 Boot Loader Specification entries. For example, supply `io.systemd.boot.kernel-cmdline-extra=console=ttyS0` as an SMBIOS string.
+### Read-only boot entries skip boot counting
+Version boundary: Changed in v261.2, v260.4, v259.8, v258.10
 
-### A VM can supply boot entries through SMBIOS (258-release-notes)
+Systemd-boot skips boot counting for entries marked read-only.
 
-Pass a Type 11 SMBIOS string with `--smbios11=` to add an entry to the guest's systemd-boot menu for that launch.
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
 
-```bash
-systemd-vmspawn --image=guest.raw \
-  --smbios11=$'io.systemd.boot.entries-extra:recovery.conf=title Recovery\nuki-url https://boot.example.org/recovery.efi'
-```
+### Legacy boot-loader entry directory is scheduled for removal
+Version boundary: Removed in v263
 
-## Secure Boot enrollment
+The v262 notes announce plans to remove `/run/boot-loader-entries/` and its related interfaces in v263. This is the compatibility path for `systemctl reboot --boot-loader-entry=` entries stored outside the ESP or XBOOTLDR.
 
-### Secure Boot enrollment can include dbx (256-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-Automatic Secure Boot enrollment supports the `dbx` revocation database alongside `db`, `KEK`, and `PK`. Systemd-boot also supports firmware Custom and Audit modes for enrollment.
+### Read-only boot random seeds are skipped
+Version boundary: Changed in v262
 
-### Bootctl can stage Secure Boot enrollment (257)
+When the backing volume or `/loader/random-seed` is marked read-only, systemd-boot neither rotates the seed nor credits it to the kernel entropy pool. This can disable random-seed handling in replicated images.
 
-With `--secure-boot-auto-enroll=yes`, `bootctl` stages EFI signature lists for systemd-boot to enroll when the firmware boots in Setup Mode. It can convert a DER certificate into the required signature list.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-### Secure Boot enrollment has a configurable timeout (259)
+### Bootctl discovers UKIs to link
+Version boundary: Added in v262
 
-Set `secure-boot-enroll-timeout-sec 10` in `loader.conf` to choose a ten-second timeout for Secure Boot key enrollment.
+Run `bootctl link-auto` to discover and link the UKI and related resources in `/usr/lib/systemd/uki/` and similar directories under `/run/` and `/var/`. Enable `systemd-sysupdate-notify-bootctl.socket` to run discovery after a completed sysupdate.
 
-## Secure Boot and PCR policy signing
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-### Secure Boot signing can use provider-held certificates (257-release-notes)
+### Kexec can reuse the running kernel command line
+Version boundary: Added in v262
 
-Use `systemd-sbsign` to sign PE binaries, with OpenSSL engine or provider support and PIN caching for PKCS#11. To load the X.509 certificate via an OpenSSL provider, use `--certificate-provider=` in ukify or `--certificate-source=` in `bootctl`, `systemd-keyutil`, `systemd-measure`, `systemd-repart`, or `systemd-sbsign`.
+`systemctl kexec --kernel-cmdline-reuse` appends the running kernel command line after the boot loader entry's arguments. Repeatable `--kernel-cmdline=` additions come last. For byte-identical duplicates the last argument wins. Both options are rejected once a kexec kernel is already loaded.
 
-### UKI PCR policies can be signed offline (258-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-Generate the unsigned policy digest with `systemd-measure policy-digest` or ukify's `--policy-digest`. After signing externally, use ukify's `--pcrsig=` and `--join-pcrsig=` support to incorporate the prepared PCR signature data into the UKI.
+## UKI construction and the initrd
 
-### Secure Boot PE signatures can be produced offline (258-release-notes)
+### Manager-wide filesystem protection in the initrd
+Version boundary: Added in v256
 
-Use `systemd-sbsign --prepare-offline-signing` to prepare data for an external signer. Supply the prepared data and its signature through `--signed-data=` and `--signed-data-signature=` when assembling the signed binary.
+The system manager's `ProtectSystem=` applies to the whole system and defaults to enabled in the initrd. Initrd code can encounter a read-only `/usr`, which affects dracut 101 and older when they write hooks under `/lib/dracut/hooks/`.
 
-### Signed PCR policies can require a policy reference (2026-09-systemd-systemd-release-notes)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-Use `systemd-measure --policyref=` when signing and `--tpm2-public-key-policyref=` in `systemd-cryptenroll` or `systemd-repart` to require the matching reference during unlock. This lets a signature be scoped to an initrd-only policy.
+### Automatic device tree selection in UKIs
+Version boundary: Added in v257
 
-## Bootloader installation, resource linking, and entry names
+A UKI can embed multiple `.dtbauto` sections. The stub matches their `compatible` strings against the firmware device tree when present, or uses hardware IDs derived from SMBIOS and looked up in `.hwids` to find a fallback `compatible` string when the firmware device tree is absent.
 
-### Bootable image templates can skip ESP seed provisioning (257)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-Use `bootctl --random-seed=no install` to skip creating a random seed on the ESP of an image intended for multiple instances.
+### A UKI can offer several boot profiles
+Version boundary: Added in v257
 
-### Bootctl can force EFI variable updates in a chroot (258)
+`.profile` PE sections group profile-specific sections such as `.cmdline` or `.initrd` alongside shared sections, so one UKI can offer several boot menu entries. `ukify --extend` imports a UKI to extend, and `--measure-base=` supports measuring multi-profile UKIs.
 
-Use `bootctl --variables=no` where scripts previously used `--no-variables`. In a chroot bootctl now implies `--graceful`, and `--variables=yes` explicitly enables EFI variable updates there.
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-### Bootloader installation over Varlink (260-release-notes)
+### Boot-time filesystem check sentinel files are gone
+Version boundary: Removed in v258
 
-Call `Install()` on bootctl's Varlink interface to install or upgrade systemd-boot.
+`/forcefsck` and `/fastboot` no longer control fsck, and `/forcequotacheck` no longer controls quotacheck. Use the kernel options `fsck.mode=` and `quotacheck.mode=` or the same-named credentials.
 
-### EFI boot labels can identify their disks (260-release-notes)
+Source: systemd-v258-news.md
 
-Run `bootctl --efi-boot-option-description-with-device=yes install` to include disk information in the firmware boot option description. This helps distinguish installations on separate drives.
+### Systemd-stub requires a newer ukify for UKI builds
+Version boundary: Changed in v258
 
-### Bootctl can discover UKIs to link (2026-09-systemd-systemd-release-notes)
+Building a UKI with `systemd-stub` v258 requires `ukify` v257.9 or later. The compatibility break comes from a change to embedding `.sbat` sections larger than 512 bytes.
 
-Run `bootctl link-auto` to link UKIs and resources discovered in `/usr/lib/systemd/uki/` and the corresponding locations under `/run/` and `/var/`.
+Source: systemd-v258-news.md
 
-### Kernel-install can set the boot entry basename (2026-09-systemd-systemd-release-notes)
+### The initrd has its own preset policy
+Version boundary: Added in v258
 
-Set `entry_name_format=` in `install.conf` or supply `$KERNEL_INSTALL_ENTRY_NAME_FORMAT`. Plugins receive the resolved `$KERNEL_INSTALL_ENTRY_NAME`, which becomes the basename of generated UKIs and loader entry files.
+System units in the initrd now have separate enablement presets and default to disabled when no preset matches. Host system units retain their default-enabled policy.
 
-## Boot menu policy, recovery, and read-only files
+Source: systemd-v258-news.md
 
-### Systemd-boot accepts a log level (259)
+### A UKI can carry UEFI firmware for a confidential VM
+Version boundary: Added in v258
 
-Set `log-level debug` in `loader.conf` or supply the SMBIOS Type 11 string `io.systemd.boot.loglevel=debug` to adjust systemd-boot verbosity.
+Embed UEFI firmware in a UKI's `.efifw` PE section for bring-your-own-firmware setups. At boot, systemd-stub matches the image to the VM using CHIDs and applies it and reboots if the firmware version differs.
 
-### Firmware can supply the boot menu timeout (260)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Pass a type 11 SMBIOS string such as `io.systemd.boot.timeout=5` to configure the systemd-boot menu timeout.
+### The stub loads global extensions from the ESP
+Version boundary: Added in v258
 
-### Boot preference can honor boot assessment (260)
+Place global system extensions in `/loader/extensions/*.sysext.raw` on the EFI System Partition and global configuration extensions in `/loader/extensions/*.confext.raw` there. Systemd-stub loads both types from that directory.
 
-Use `LoaderEntryPreferred` for a preferred systemd-boot entry that is skipped when its tries-left counter reaches zero.
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-### Firmware failures can select a recovery boot entry (258-release-notes)
+### Kernel arguments can pause boot at an interactive shell
+Version boundary: Added in v258
 
-Use `bootctl set-sysfail recovery.conf` to set the `LoaderSysFail` EFI variable. Systemd-boot selects that entry when the firmware reports a system failure, such as a failed firmware update.
+Pass `rd.systemd.break=pre-mount` for an interactive shell before mounts in the initrd. Use `systemd.break=` for the host boot phase. The defined breakpoint names are `pre-udev`, `pre-basic`, `pre-mount`, and `pre-switch-root`.
 
-### Read-only EFI files (258.10-261.2)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Systemd-boot skips boot counting for entries marked read-only. V261.2 also skips random seed handling when the seed file is marked read-only and skips initialization of a read-only secret mixin file.
+### Ukify uses shipped hardware IDs for device tree selection
+Version boundary: Added in v260
 
-## Kexec arguments and soft reboot detection
+Systemd ships hardware ID definitions under `/usr/lib/systemd/boot/hwids/<efi-arch>/`, initially including arm64 Snapdragon devices. Ukify automatically uses these definitions when present at UKI build time so the stub can select the appropriate DTB during boot.
 
-### Kexec can reuse the current kernel arguments (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-`systemctl kexec --kernel-cmdline-reuse` appends the running kernel command line after arguments from the boot loader entry, followed by any repeated `--kernel-cmdline=` additions. Byte-identical duplicates keep their last occurrence, and the switches are rejected if a kexec kernel is already loaded.
+### Ukify JSON inspection includes every profile
+Version boundary: Changed in v261.2, v260.4, v259.8, v258.10
 
-### Generators can identify a soft reboot (257-release-notes)
+`ukify inspect` includes all UKI sections and profiles in its JSON output.
 
-Read `SYSTEMD_SOFT_REBOOTS_COUNT` in a generator to determine how many soft reboots have occurred since the kernel started.
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
+
+### Ukify JSON represents repeated sections as arrays
+Version boundary: Changed in v262
+
+Scripts consuming `ukify inspect --json=` must handle repeated PE sections as arrays and look for per-profile sections under the `_profiles` array.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Kernel-install controls generated boot entry names
+Version boundary: Added in v262
+
+Set `entry_name_format=` in `install.conf` or pass `KERNEL_INSTALL_ENTRY_NAME_FORMAT` to kernel-install. Plugins receive the resolved `KERNEL_INSTALL_ENTRY_NAME`, which is the base name for generated UKIs and loader entry snippets.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+## TPM policy and measurements
+
+### Existing PCR lock policies must be recreated
+Version boundary: Changed in v256
+
+The experimental `systemd-pcrlock` changes its TPM NV index access policy, invalidating older policies stored in NV indexes. Remove them with `systemd-pcrlock remove-policy` and recreate them with `systemd-pcrlock make-policy`. The policy is also saved as the unencrypted boot credential `/loader/credentials/pcrlock.<entry-token>.cred` on XBOOTLDR or the ESP for `systemd-stub` to pass to the initrd. `--entry-token=` controls the token in the filename.
+
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
+
+### Signed PCR and local PCR lock policies together
+Version boundary: Added in v257
+
+`systemd-cryptenroll` and `systemd-cryptsetup` can combine a signed PCR policy with a local `systemd-pcrlock` policy for disk unlock. This lets unlock depend on both the OS vendor’s signed policy and the measurements managed locally.
+
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
+
+### TPM setup skips automatic SRK creation on PIN-protected TPMs
+Version boundary: Changed in v257
+
+When the TPM has a PIN set, `systemd-tpm2-setup` skips automatic creation of the Storage Root Key.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
+
+### PCR lock omits PCR 12 by default
+Version boundary: Changed in v259
+
+`systemd-pcrlock` excludes PCR 12 from its default policy because the policy can itself be passed into a UKI as a credential measured into PCR 12.
+
+Source: systemd-v259-news.md
+
+### TPM-backed NvPCRs support userspace measurements
+Version boundary: Added in v259
+
+NvPCRs require a per-system secret anchor and are initialized by `systemd-tpm2-setup.service` in the initrd, so they are available only from userspace. Run `systemd-analyze nvpcrs` to list their names and values.
+
+Source: systemd-v259-news.md
+
+### Product identity is measured into the hardware NvPCR
+Version boundary: Added in v259
+
+`systemd-pcrproduct.service` measures the product ID reported by SMBIOS or Device Tree into the `hardware` NvPCR.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
+
+### Cryptsetup can measure the LUKS keyslot into an NvPCR
+Version boundary: Added in v259
+
+The `tpm2-measure-keyslot-nvpcr=` option takes the name of the NvPCR that receives information about the LUKS keyslot used. `systemd-gpt-auto-generator` uses the `cryptsetup` NvPCR for this.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
+
+### Verity image loads can be measured into an NvPCR
+Version boundary: Added in v260
+
+`systemd-veritysetup` and Discoverable Disk Image dissection measure dm-verity images into the `verity` TPM NvPCR when the images are loaded. For `systemd-veritysetup`, control this with `tpm2-measure-nvpcr=` in `/etc/veritytab`.
+
+Source: systemd-v260-news.md
+
+### TPM2 vendor and model identification
+Version boundary: Added in v260
+
+Run `systemd-analyze identify-tpm2` to see the TPM's vendor and model information. Udev's new `tpm2_id` builtin extracts that information when probing TPM2 devices and uses it to look up device-specific hwdb data such as quirks.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
+
+### PCR measurement completion runs in the initrd
+Version boundary: Changed in v260.4, v259.8
+
+`systemd-pcrnvdone` now runs in the initrd.
+
+Source: <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>
+
+### NvPCRs are skipped when TPM NV space runs out
+Version boundary: Changed in v261.2, v260.4
+
+TPM setup and PCR extension skip the NvPCR when the TPM runs out of nonvolatile storage.
+
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>
+
+### Volume key measurement uses all suitable PCR banks
+Version boundary: Deprecated in v262
+
+The `tpm2-measure-bank=` option in `crypttab` has no effect. `systemd-pcrextend` now selects all suitable TPM2 PCR banks for volume key measurements, so a volume can no longer restrict the selection.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### NvPCR definitions and signed policy must ship in the UKI
+Version boundary: Changed in v262
+
+The initial NvPCR extend is now restricted to the initrd. Ship all `/usr/lib/nvpcr/*.nvpcr` definitions in the UKI and use ukify's `--sign-initrd-pcrs` to embed the signed policy for the initrd boot phase with policy reference `initrd`. NvPCRs missing definition or initialization there cannot be initialized lazily by `systemd-pcrextend` after boot. Existing NvPCRs are upgraded automatically and their old stored anchor secret is removed.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### TPM PCR bank preference includes SHA-384 and SHA-512
+Version boundary: Changed in v262
+
+The selection order is SHA-256, SHA-384, SHA-512, then SHA-1. SHA-384 and SHA-512 are considered only when SHA-256 is unavailable.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Pcrlock can require every requested PCR
+Version boundary: Added in v262
+
+Use `systemd-pcrlock predict --strict=yes` or `systemd-pcrlock make-policy --strict=yes` to fail if any requested PCR cannot be included.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Signed TPM policies can be scoped by a policy reference
+Version boundary: Added in v262
+
+`systemd-measure --policyref=` scopes a signed PCR policy to an opaque reference. Use the same reference with `--tpm2-public-key-policyref=` in `systemd-cryptenroll` or `systemd-repart` to require it at unlock. For an initrd-only policy, ukify provides `--sign-initrd-pcrs`.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>

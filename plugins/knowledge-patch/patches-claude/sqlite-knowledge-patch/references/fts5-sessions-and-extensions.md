@@ -1,184 +1,163 @@
 # FTS5, Sessions, and Extensions
 
-## FTS tokenizers, storage, and auxiliary functions
+## FTS5 tokenizers and table configuration
 
 ### Locale-aware FTS5 tokenizers
+Version boundary: Added in 3.47.0
 
-*Source batch: 3.47.0.*
+Use the `fts5_tokenizer_v2` API to implement a custom locale-aware tokenizer. FTS5 tables with `locale=1` may take advantage of these tokenizers.
 
-Use the `fts5_tokenizer_v2` API to implement a locale-aware tokenizer and set `locale=1` on FTS5 tables that need locale support.
 ```sql
-CREATE VIRTUAL TABLE documents USING fts5(body, locale=1);
+CREATE VIRTUAL TABLE localized_docs USING fts5(body, locale=1);
 ```
 
-### Stored unindexed columns in contentless FTS5
+Source: <https://www.sqlite.org/changes.html>
 
-*Source batch: 3.47.0.*
+### Persistent unindexed columns in contentless FTS5 tables
+Version boundary: Added in 3.47.0
 
-Set `contentless_unindexed=1` to persist the values of `UNINDEXED` columns in a contentless FTS5 table.
+With `contentless_unindexed=1`, a contentless FTS5 table stores the values of its `UNINDEXED` columns persistently in the database.
+
 ```sql
-CREATE VIRTUAL TABLE documents_with_ids USING fts5(
-  body, external_id UNINDEXED, content='', contentless_unindexed=1
+CREATE VIRTUAL TABLE docs USING fts5(
+  body, source_id UNINDEXED, content='', contentless_unindexed=1
 );
 ```
 
-### FTS5 prefix tokens in auxiliary functions
-
-*Source batch: 3.48.0.*
-
-FTS5 auxiliary functions can use `xInstToken()` with prefix queries when token collection is enabled. Set `insttoken` for the table or wrap the search expression in `fts5_insttoken()` for one query.
-
-```sql
-INSERT INTO documents(documents, rank) VALUES('insttoken', 1);
-SELECT * FROM documents WHERE documents MATCH fts5_insttoken('pref*');
-```
+Source: <https://www.sqlite.org/changes.html>
 
 ### Dropping FTS5 tables with unavailable tokenizers
+Version boundary: Changed in 3.47.0
 
-*Source batch: 3.47.0.*
+`DROP TABLE` can remove an FTS5 table even if its custom tokenizer is unavailable or has not been registered.
 
-`DROP TABLE` can remove an FTS5 table even when its custom tokenizer is unavailable or unregistered.
+Source: <https://www.sqlite.org/changes.html>
 
-### Enabling registration through `fts3_tokenizer()`
+### FTS5 token lookup for prefix queries
+Version boundary: Changed in 3.48.0
 
-SQLite 3.11.0 disabled the two-argument SQL form of `fts3_tokenizer()` by default, with `SQLITE_ENABLE_FTS3_TOKENIZER` as a build-time opt-in. From 3.12.0, enable it per connection with `sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_FTS3_TOKENIZER, 1, NULL)`. [Build option](https://www.sqlite.org/compile.html#enable_fts3_tokenizer) · [Connection option](https://www.sqlite.org/c3ref/c_dbconfig_defensive.html#sqlitedbconfigenablefts3tokenizer)
+FTS5 auxiliary functions can use `xInstToken()` with prefix queries. Enable this using the `insttoken` configuration option or the `fts5_insttoken()` SQL function.
 
-### Anchoring a term in an FTS4 field
+Source: <https://www.sqlite.org/changes.html>
 
-From 3.7.9, prefix an FTS4 search term with `^` in a `MATCH` query to require it to be the first token of its field. [FTS4 reference](https://www.sqlite.org/fts3.html#fts4)
-
-```sql
-CREATE VIRTUAL TABLE docs USING fts4(body);
-INSERT INTO docs VALUES ('SQLite reference'), ('Using SQLite');
-SELECT body FROM docs WHERE docs MATCH '^sqlite'; -- SQLite reference
-```
-
-## FTS correctness and integrity
+## FTS5 queries and index maintenance
 
 ### FTS5 integrity checks with secure-delete
+Version boundary: Changed in 3.46.1
 
-*Source batch: 3.46.0.*
+FTS5 integrity checks could falsely report index corruption in secure-delete mode. SQLite fixed those false positives in 3.46.1.
 
-SQLite 3.46.1 fixes false corruption reports from integrity checks on FTS5 indexes with `secure-delete` enabled.
+Source: <https://www.sqlite.org/changes.html>
 
-### Updating FTS5 tables containing BLOBs
+### Updates to FTS5 tables containing BLOBs
+Version boundary: Changed in 3.50.2
 
-*Source batch: 3.50.2.*
+SQLite fixes an issue with `UPDATE` on FTS5 tables that contain BLOB values.
 
-SQLite fixes `UPDATE` operations on FTS5 tables that contain `BLOB` values.
+Source: <https://sqlite.org/releaselog/3_50_2.html>
 
-### Queries against corrupted FTS5 indexes
+### Queries against a corrupted FTS5 index
+Version boundary: Changed in 3.50.3
 
-*Source batch: 3.50.3.*
+SQLite fixes a possible memory error when querying an FTS5 index that has been deliberately corrupted in a specific way.
 
-SQLite 3.50.3 fixes a possible memory error when querying an FTS5 index that has been deliberately corrupted in a specific way.
+Source: <https://sqlite.org/releaselog/3_50_3.html>
 
 ### `fts5vocab` virtual table
+Version boundary: Changed in 3.51.1
 
-*Source batch: 3.51.1.*
+SQLite fixes a latent bug in the `fts5vocab` virtual table that new optimizations in 3.51.0 exposed.
 
-SQLite 3.51.1 fixes a latent bug in `fts5vocab` that the query optimizations in 3.51.0 exposed. [FTS5 vocabulary table reference](https://www.sqlite.org/fts5.html#the_fts5vocab_virtual_table_module)
+Source: <https://sqlite.org/releaselog/3_51_1.html>
 
-## Sessions and changegroups
+## FTS3 and FTS4
 
-### Session extension support for generated columns
+### Runtime control of two-argument `fts3_tokenizer()`
+Version boundary: Added in 3.12.0
 
-*Source batch: 3.49.0.*
+Use `SQLITE_DBCONFIG_ENABLE_FTS3_TOKENIZER` with `sqlite3_db_config()` to enable or disable the two-argument SQL function at runtime. In 3.11.0, that form was disabled unless SQLite was built with `SQLITE_ENABLE_FTS3_TOKENIZER`.
 
-The session extension can track changes in databases whose tables use generated columns.
+Source: <https://www.sqlite.org/changes.html>
 
-### Sessions on `WITHOUT ROWID` tables
+### Anchoring a term in an FTS4 field
+Version boundary: Added in 3.7.9
 
-From 3.17.0, the session extension can capture changes to `WITHOUT ROWID` tables as well as rowid tables. [Session extension](https://www.sqlite.org/sessionintro.html)
+A leading `^` in an FTS4 `MATCH` term requires the term to be the first token in its field. For an FTS4 table `docs`, `SELECT * FROM docs WHERE docs MATCH '^hello';` matches fields that begin with `hello`. This can change the meaning of older queries using a leading caret.
 
-### Applying session changesets with `sqlite3changeset_apply_v3()`
+Source: <https://www.sqlite.org/changes.html>
 
-*Source batch: 3.51.0-update-2.*
+## Virtual table interfaces and inspection
 
-The session extension adds the C interface `sqlite3changeset_apply_v3()` for applying a changeset to a database. [Changeset apply reference](https://www.sqlite.org/session/sqlite3changeset_apply.html)
+### `DISTINCT` in virtual tables
+Version boundary: Changed in 3.53.0
 
-### Adding individual changes to a changegroup
+Virtual tables can now optimize `DISTINCT` in some queries whose result set differs from the `ORDER BY` clause.
 
-*Source batch: 3.53.0.*
+Source: <https://sqlite.org/releaselog/3_53_0.html>
 
-Call `sqlite3changegroup_change_begin()`, supply column values with the `sqlite3changegroup_change_*` setters for blob, double, int64, null, and text, then call `sqlite3changegroup_change_finish()` to add one change. [Changegroup API](https://www.sqlite.org/session/sqlite3changegroup_change_begin.html)
+### Invalid arguments to virtual-table IN iterators
+Version boundary: Changed in 3.41.0
 
-### Configuring a session changegroup
+`sqlite3_vtab_in_first()` and `sqlite3_vtab_in_next()` return `SQLITE_ERROR` when their argument was never selected for multi-value `IN` processing via `sqlite3_vtab_in()`.
 
-*Source batch: 3.53.0-update-2.*
+Source: <https://www.sqlite.org/changes.html>
 
-The session extension exposes `sqlite3changegroup_config()` to configure a `sqlite3_changegroup` object. [Changegroup configuration reference](https://sqlite.org/session/sqlite3changegroup_config.html)
+### Integrity checks for virtual tables
+Version boundary: Changed in 3.44.0
 
-## Virtual-table implementations
+`PRAGMA integrity_check` uses the new `xIntegrity` method to check the contents of FTS3, FTS4, FTS5, R-Tree, and Geopoly virtual tables.
 
-### Virtual-table integrity checks
-
-From 3.44.0, `PRAGMA integrity_check` can verify virtual-table content through the module's `xIntegrity` method. FTS3, FTS4, FTS5, R-Tree, and Geopoly implement the method. [Virtual-table API](https://www.sqlite.org/vtab.html#xintegrity)
-
-### Built-in virtual tables with an untrusted schema
-
-From 3.44.0, SQLite marks FTS3, FTS4, FTS5, R-Tree, and Geopoly `SQLITE_VTAB_INNOCUOUS`, allowing triggers to use them with `trusted_schema` disabled. [Virtual-table flags](https://www.sqlite.org/c3ref/c_vtab_constraint_support.html#sqlitevtabinnocuous) · [Trusted schema](https://www.sqlite.org/pragma.html#pragma_trusted_schema)
-
-### Declining a virtual-table query plan
-
-From 3.26.0, `xBestIndex()` can return `SQLITE_CONSTRAINT` to tell SQLite to discard the proposed plan and consider other candidates. [Virtual-table API](https://www.sqlite.org/vtab.html#xbestindex)
-
-### Writable `WITHOUT ROWID` virtual tables
-
-From 3.21.0, a `WITHOUT ROWID` virtual table can support writes if its declared primary key contains exactly one column. [Virtual-table declarations](https://www.sqlite.org/vtab.html#worid)
-
-## C arrays, percentiles, and generated series
-
-### Building carray and percentile into SQLite
-
-*Source batch: 3.51.0.*
-
-The amalgamation includes both extensions and leaves them disabled by default. Compile `sqlite3.c` with `-DSQLITE_ENABLE_CARRAY` or `-DSQLITE_ENABLE_PERCENTILE` to enable the corresponding extension. [carray build option](https://www.sqlite.org/compile.html#enable_carray) · [Percentile build option](https://www.sqlite.org/compile.html#enable_percentile)
-
-### Binding C arrays with `sqlite3_carray_bind_v2()`
-
-*Source batch: 3.53.0-update-2.*
-
-SQLite adds `sqlite3_carray_bind_v2()` for binding a C array to the statement parameter passed to `carray()`. [Array binding reference](https://sqlite.org/c3ref/carray_bind.html)
-
-### Percentile functions in the CLI
-
-*Source batch: 3.47.0.*
-
-The SQLite CLI includes the `median()`, `percentile()`, `percentile_cont()`, and `percentile_disc()` extension functions.
-```sql
-WITH samples(x) AS (VALUES (1), (3), (9))
-SELECT median(x) FROM samples; -- 3.0
-```
-
-### Required start value for `generate_series()`
-
-From 3.37.0, `generate_series()` requires `START`. Pass it explicitly in existing zero-argument calls, or build with `-DZERO_ARGUMENT_GENERATE_SERIES` to preserve the legacy default. [Series extension](https://www.sqlite.org/series.html)
-
-### Output bounds in `generate_series()`
-
-*Source batch: 3.47.0-update-2.*
-
-`generate_series()` can use predicates on its `value` column to bound the generated rows. An upper bound in `WHERE` can limit the series even when the call omits `stop`.
-
-```sql
-SELECT value FROM generate_series(1) WHERE value BETWEEN 10 AND 12;
-```
-
-## Database page inspection and resizing
+Source: <https://www.sqlite.org/changes.html>
 
 ### Inspecting an attached schema with `dbstat`
+Version boundary: Changed in 3.9.0
 
-Build with `SQLITE_ENABLE_DBSTAT_VTAB` to include `dbstat`. From 3.9.0, pass a schema name as the table-valued function’s argument to inspect that schema’s pages. [Build option](https://www.sqlite.org/compile.html#enable_dbstat_vtab) · [DBSTAT reference](https://www.sqlite.org/dbstat.html)
+Pass the schema name as the table-valued function argument. For an attached schema named `aux`, use `SELECT * FROM dbstat('aux');`. Build with `SQLITE_ENABLE_DBSTAT_VTAB` to include `dbstat` in a standard build.
 
-```sql
-ATTACH ':memory:' AS aux;
-CREATE TABLE aux.events(id INTEGER PRIMARY KEY);
-SELECT name, pageno FROM dbstat('aux');
-```
+Source: <https://www.sqlite.org/changes.html>
 
-### Resizing database files through `sqlite_dbpage`
+## Session changesets and changegroups
 
-*Source batch: 3.47.0.*
+### Session extension support for generated columns
+Version boundary: Changed in 3.49.0
 
-An `INSERT` into `sqlite_dbpage` can grow or shrink the database file.
+The session extension can track changes in databases that use generated columns.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Session changeset application API
+Version boundary: Added in 3.51.0
+
+The session extension provides `sqlite3changeset_apply_v3()` for applying changesets.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Building session changegroups one change at a time
+Version boundary: Added in 3.53.0
+
+To add an individual change to a `sqlite3_changegroup`, start it with `sqlite3changegroup_change_begin()`, supply values with `sqlite3changegroup_change_blob()`, `sqlite3changegroup_change_double()`, `sqlite3changegroup_change_int64()`, `sqlite3changegroup_change_null()`, or `sqlite3changegroup_change_text()`, and finish it with `sqlite3changegroup_change_finish()`.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Changegroup configuration
+Version boundary: Added in 3.53.0
+
+The session extension adds `sqlite3changegroup_config()` as a C entry point for configuring changegroups.
+
+Source: <https://sqlite.org/releaselog/3_53_0.html>
+
+## Array and percentile extensions
+
+### `carray` and `percentile` in the amalgamation
+Version boundary: Changed in 3.51.0
+
+Both extensions now ship in the amalgamation and are disabled by default. To use them from the amalgamation, enable them at compile time with `-DSQLITE_ENABLE_CARRAY` and `-DSQLITE_ENABLE_PERCENTILE`, respectively.
+
+Source: <https://www.sqlite.org/changes.html>
+
+### Array binding in C
+Version boundary: Added in 3.53.0
+
+C callers can bind arrays for `carray()` through the new `sqlite3_carray_bind_v2()` entry point.
+
+Source: <https://sqlite.org/releaselog/3_53_0.html>

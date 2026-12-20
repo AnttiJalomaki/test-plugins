@@ -1,144 +1,181 @@
 # Documentation, Tests, and Formatting
 
-[Skill index](../SKILL.md)
+## Rustdoc output and configuration
 
-## Doctest compilation and target execution
+### Crate attribute for documenting private items
+Version boundary: Removed in 1.93.0
 
-### Cross-compiled doctests (1.89.0)
+Rustdoc removed support for `#![doc(document_private_items)]`.
 
-`cargo test --doc --target <triple>` now runs doctests for the target. Set `target.<triple>.runner` in Cargo configuration to run the test binaries through an emulator or another target runner.
+Source: <https://releases.rs/docs/1.93.0/>
 
-### Doctest attributes outside the crate root (1.89.0)
+### Validation of crate-level rustdoc attributes
+Version boundary: Changed in 1.93.0
 
-Inner `#![doc(test(attr(...)))]` attributes are now accepted outside the crate root.
+Rustdoc now emits the deny-by-default `rustdoc::invalid_doc_attributes` lint for missing, unexpected, or wrongly typed values on crate-level `html_favicon_url`, `html_logo_url`, `html_playground_url`, `issue_tracker_base_url`, and `html_no_source` attributes.
 
-### Doctest compilation flags (cargo-changelog-part-003)
+Source: <https://releases.rs/docs/1.93.0/>
 
-`cargo test --doc --no-run` is an error. Use `cargo test --doc` to compile and run the doctests.
+### Conditional Cargo flags for rustdoc
+Version boundary: Added in 1.96.0
 
-### Edition 2024 doctests compile separately in 1.85.0 (1.85.0)
+In `.cargo/config.toml`, `target.'cfg(...)'.rustdocflags` supplies flags to rustdoc for targets that match the predicate.
 
-Rustdoc falls back to compiling doctests individually in 1.85.0. Combined compilation for Edition 2024 takes effect in 1.85.1.
+```toml
+[target.'cfg(unix)']
+rustdocflags = ["--cfg", "docs_unix"]
+```
 
-### External doctest runners (1.88.0)
+Source: <https://releases.rs/docs/1.96.0/>
 
-Pass `--test-runtool` to rustdoc to run doctest binaries through a program such as an emulator. Pass each runner argument with `--test-runtool-arg`.
+### Markdown rendering for rustdoc deprecation notes
+Version boundary: Changed in 1.96.0
+
+Rustdoc renders deprecation notes like other documentation, so a plain newline can render as a space. End a line with two spaces before the newline to force a Markdown line break.
+
+Source: <https://releases.rs/docs/1.96.0/>
+
+### Stable rustdoc output selection
+Version boundary: Added in 1.97.0
+
+Rustdoc’s `--emit` option for selecting generated output is now available on stable.
+
+Source: <https://releases.rs/docs/1.97.0/>
+
+### Stable path remapping in rustdoc
+Version boundary: Added in 1.97.0
+
+Rustdoc now accepts `--remap-path-prefix` on stable, so documentation builds can use path remapping without a nightly toolchain.
+
+Source: <https://releases.rs/docs/1.97.0/>
+
+### JSON output from `cargo doc`
+Version boundary: unversioned, documented as of 2026-12-20
+
+The captured development version adds the unstable `--output-format=json` option to `cargo doc` for generating rustdoc JSON.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Private items in binary documentation
+Version boundary: Changed in 1.41.0
+
+`cargo doc` includes private items by default when generating documentation for binaries.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Doctests
+
+### Running doctests through another program
+Version boundary: Added in 1.88.0
+
+Rustdoc accepts `--test-runtool` to run a doctest through a program and `--test-runtool-arg` to pass an argument to that program.
 
 ```sh
 rustdoc --test --test-runtool env --test-runtool-arg RUST_BACKTRACE=1 lib.rs
 ```
 
-### Target-specific doctest ignores (1.88.0)
+Source: <https://releases.rs/docs/1.88.0/>
 
-Use a fence attribute such as `ignore-windows` to skip a doctest on targets whose names contain `windows`.
+### Cross-compiled doctests
+Version boundary: Changed in 1.89.0
 
-````markdown
-```rust,ignore-windows
-assert!(!cfg!(windows));
-```
-````
+`cargo test --doc --target <triple>` now tests doctests when cross-compiling, using Cargo's configured runner for the target. A doctest can be skipped for matching targets with a code fence tag such as `ignore-x86_64`.
 
-## Test attributes, harnesses, and output
+Source: <https://releases.rs/docs/1.89.0/> and <https://blog.rust-lang.org/2025/08/07/Rust-1.89.0/>
 
-### Example targets when filtering tests (cargo-changelog-part-003)
+## Tests, benchmarks, and assertions
 
-A name filter such as `cargo test parser` skips building example targets unless they opt in with `test = true` in their `[[example]]` entry.
+### Checking the test cfg
+Version boundary: Changed in 1.85.0
 
-### Inner test and formatting attributes are checked more strictly (1.86.0)
+With check-cfg enabled, rustc now requires callers to declare `test` explicitly using `--check-cfg=cfg(test)` to make it a known cfg. Cargo still declares it unconditionally in this release.
 
-When `#![test]` or `#![rustfmt::skip]` is rejected in an inner position, use the outer form on the function or item it applies to.
+Source: <https://releases.rs/docs/1.85.0/#compatibility-notes>
 
-### Invalid test attributes (1.93.0)
+### Ungated bench attributes
+Version boundary: Changed in 1.88.0
 
-`#[test]` on a trait method or type is now an error, including when generating docs. Put it on a free test function.
+Uses of `#[bench]` without `#![feature(custom_test_frameworks)]` that previously triggered a deny-by-default future-incompatibility lint now produce a hard error.
 
-### Test harness entry point reexport (1.96.0)
+Source: <https://releases.rs/docs/1.88.0/>
 
-The crate attribute `#![reexport_test_harness_main = "..."]` now requires nightly.
+### Test output capture flag
+Version boundary: Deprecated in 1.88.0
 
-### Test log-file option is deprecated (1.86.0)
+Libtest deprecates `--nocapture` in favor of `--no-capture`, as in `cargo test -- --no-capture`.
 
-The `--logfile` option on libtest test binaries is deprecated.
+Source: <https://releases.rs/docs/1.88.0/>
 
-### Test output capture flag spelling (1.88.0)
+### Invalid test attribute placement
+Version boundary: Changed in 1.93.0
 
-Use `cargo test -- --no-capture` to stream test output. Libtest deprecates the previous spelling `--nocapture`.
+Applying `#[test]` where it was previously ignored, such as on trait methods or types, is now an error. This can also cause rustdoc to fail.
 
-### The benchmark attribute is gated (1.88.0)
+Source: <https://releases.rs/docs/1.93.0/>
 
-On stable Rust, using `#[bench]` now produces a hard error.
+### Cargo binary paths at runtime
+Version boundary: Changed in 1.94.0
 
-## Documentation generation and configuration
+Cargo makes `CARGO_BIN_EXE_<crate>` available at runtime, so a test can look up the path to a binary named `my_app` with `std::env::var("CARGO_BIN_EXE_my_app")`.
 
-### Crate-level rustdoc attributes are validated (1.93.0)
+Source: <https://releases.rs/docs/1.94.0/>
 
-The deny-by-default `rustdoc::invalid_doc_attributes` lint now checks crate-level HTML settings. Give `html_favicon_url`, `html_logo_url`, `html_playground_url`, and `issue_tracker_base_url` string values, and write `#![doc(html_no_source)]` as a bare flag.
+### Standard pattern assertions require an import
+Version boundary: Added in 1.96.0
 
-### Documentation output across toolchains (cargo-changelog-part-002)
+Import `assert_matches!` and `debug_assert_matches!` explicitly, for example with `use std::{assert_matches, debug_assert_matches};`. Both are also available from `core` and show the value's `Debug` representation when a check fails.
 
-Since Cargo 1.53, `cargo doc` clears the documentation directory when switching toolchain versions because files such as the search index are shared across crates. Use separate target directories if you need to keep output from multiple toolchains.
+Source: <https://blog.rust-lang.org/2026/05/28/Rust-1.96.0/>
 
-### JSON output from `cargo doc` (cargo-changelog)
+### Temporary scope in equality assertions
+Version boundary: Changed in 1.98.0
 
-The unreleased Cargo changelog adds `cargo doc --output-format=json` on nightly, so tooling can request JSON through `cargo doc`.
+`assert_eq!` and `assert_ne!` now give operand temporaries a scope inside the assertion, which can change when those temporaries are dropped.
 
-### Markdown in deprecation notes (1.96.0)
+Source: <https://releases.rs/docs/1.98.0/>
 
-Rustdoc now renders deprecation notes as ordinary Markdown. End a line with two spaces to preserve a hard line break.
+### Scratch directory for integration tests and benchmarks
+Version boundary: Added in 1.54.0
 
-### Merging documentation across output directories (cargo-changelog)
+Cargo sets `CARGO_TARGET_TMPDIR` for integration tests and benchmarks to a directory under `target` that they can use for temporary files.
 
-Nightly `-Zrustdoc-mergeable-info` lets `cargo doc` merge cross-crate information such as the search index and source file index from separate output directories.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Private items in generated documentation (1.93.0)
+### Example builds when filtering tests
+Version boundary: unversioned, documented as of 2026-12-20
 
-Replace the removed `#![doc(document_private_items)]` attribute with `cargo doc --document-private-items` or pass `--document-private-items` directly to rustdoc.
+A test-name filter such as `cargo test foo` skips building examples unless they set `test = true` in their `[[example]]` entries.
 
-### Rustdoc output selection (1.97.0)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Stable rustdoc accepts `--emit` to select which documentation artifacts to generate. For example, `rustdoc --emit=invocation-specific lib.rs` selects the output specific to that invocation.
+### Profile for debug builds of benchmarks
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Rustdoc path remapping (1.97.0)
+Building benchmarks with `cargo build --benches` without `--release` uses the `test` profile.
 
-Stable rustdoc now accepts `--remap-path-prefix`. Use `rustdoc --remap-path-prefix /checkout=/src lib.rs` to remap the checkout prefix in paths emitted by rustdoc.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Scraping examples for generated documentation (cargo-changelog-part-002)
+## Rustdoc search
 
-Run `cargo +nightly doc -Zrustdoc-scrape-examples` to include scraped usage examples in generated documentation. Configure participation per target in `Cargo.toml`, for example with `doc-scrape-examples = false` under the relevant `[[example]]` table.
+### Raw pointers in rustdoc search
+Version boundary: Added in 1.91.0
 
-### Target-specific rustdoc flags (1.96.0)
+Rustdoc accepts raw pointers in type queries such as `*const u8 ->`. Search results also show raw pointer parameter and return types in signatures.
 
-Set `rustdocflags` in a Cargo target configuration table selected by a `cfg` predicate.
+Source: <https://releases.rs/docs/1.91.0/>
 
-```toml
-[target.'cfg(unix)']
-rustdocflags = ["--document-private-items"]
-```
+### Identifier fragments in rustdoc search
+Version boundary: Changed in 1.92.0
 
-## Browsing and searching generated documentation
+Rustdoc accepts queries that are valid fragments of a Rust identifier, including queries that start with a digit.
 
-### Collapsing implementation blocks in rustdoc (1.90.0)
+Source: <https://releases.rs/docs/1.92.0/>
 
-Hold Shift while clicking Summary or pressing `-` to collapse `impl` blocks as well.
+## Rustfmt
 
-### Filtering deprecated rustdoc items (1.95.0)
+### Formatting modules declared in `cfg_select!`
+Version boundary: Changed in 1.98.0
 
-Generated documentation has a “hide deprecated items” setting.
+Rustfmt now discovers module files declared inside `cfg_select!`, so it may format files it previously skipped.
 
-### Partial identifiers in rustdoc search (1.92.0)
-
-Rustdoc search now accepts fragments of identifiers, including queries that start with a digit, such as `128`.
-
-### Raw pointer types in rustdoc search (1.91.0)
-
-Search for functions by raw pointer parameter or result type. For example, `*const u8 ->` searches for a raw pointer parameter.
-
-### Rustdoc macro and import searches (1.93.0)
-
-The `macro:` search filter now includes attribute and derive macros. The `import:` filter now includes external crate imports.
-
-## Formatting module discovery
-
-### Rustfmt discovers modules declared in `cfg_select!` (1.98.0)
-
-Rustfmt now follows module declarations inside `cfg_select!`, so it can format files it previously skipped.
+Source: <https://releases.rs/docs/1.98.0/>

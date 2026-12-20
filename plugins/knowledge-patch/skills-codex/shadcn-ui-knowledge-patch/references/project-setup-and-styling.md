@@ -1,110 +1,90 @@
 # Project Setup and Styling
 
-## Project templates and component primitives
+## Project initialization and presets
 
-### Full project templates
+### Scaffold a full project with `init`
+Version boundary: Changed in 4
 
-`init` can scaffold Next.js, Vite, TanStack Start, React Router, Astro, and Laravel projects. Next.js and Vite include dark mode. Pass `--monorepo` to scaffold a monorepo. (Source: `4`.)
-
-```sh
-pnpm dlx shadcn@latest init --template next --monorepo
-```
-
-### Default project template and preset
-
-`init --defaults` selects the `next` template and the `nova` preset. Supply `--name` to scaffold a named project.
+`init` can scaffold Next.js, Vite, TanStack Start, React Router, Astro, and Laravel projects. Next.js and Vite templates include dark mode. Pass `--monorepo` to scaffold a monorepo.
 
 ```sh
-pnpm dlx shadcn@latest init --name my-app --defaults
+pnpm dlx shadcn@latest init -t next --monorepo
 ```
 
-### Primitive defaults and selection
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-New projects initialize with Base UI by default, including registry-based setup when a `registry:base` item does not pin the library. Pass `-b radix` in non-interactive `init` scripts that expect Radix.
+### Default configuration for new projects
+Version boundary: unversioned, documented as of 2026-12-20
 
-Use `init --base` when starting a project to choose between Radix and Base UI primitives. (Source: `4`.)
+`init --defaults` selects the `next` template and `nova` preset. The `create` alias accepts the same options, as in `pnpm dlx shadcn@latest create --name my-app --defaults`.
 
-```sh
-pnpm dlx shadcn@latest init --base radix
-```
+Source: <https://ui.shadcn.com/docs/cli>
 
-Pass `aria` to `init --base` to select React Aria primitives.
+### Choosing a component base
+Version boundary: unversioned, documented as of 2026-12-20
 
-```sh
-pnpm dlx shadcn@latest init --base aria
-```
+Start a React Aria project with `pnpm dlx shadcn@latest init --base aria`. Use `base` for Base UI or `radix` for Radix.
 
-## Design presets and styles
+Source: <https://ui.shadcn.com/docs/cli>
 
-### Portable design presets
+### Apply and switch design presets
+Version boundary: Added in 4
 
-A preset code bundles the theme, colors, icon library, fonts, and radius. Pass it to `init --preset` when scaffolding, or run the same command in an existing app to reconfigure its design system and installed components. Generate and preview codes in [shadcn/create](https://ui.shadcn.com/create). (Source: `4`.)
+Create a preset code in `shadcn/create` to carry colors, theme, icon library, fonts, and radius into a new project. Running `init --preset` inside an existing app reconfigures the app, including its components.
 
 ```sh
 pnpm dlx shadcn@latest init --preset a1Dg5eFl
 ```
 
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
+
 ### Component reinstallation during init
+Version boundary: unversioned, documented as of 2026-12-20
 
-Pass `--no-reinstall` when switching presets through `init` to skip reinstalling existing UI components.
+Use `pnpm dlx shadcn@latest init --preset a2r6bw --no-reinstall` to skip reinstalling existing UI components, or pass `--reinstall` to reinstall them.
 
-```sh
-pnpm dlx shadcn@latest init --preset a2r6bw --no-reinstall
-```
+Source: <https://ui.shadcn.com/docs/cli>
 
 ### Applying part of a preset
+Version boundary: unversioned, documented as of 2026-12-20
 
-Use `apply --only theme` or `apply --only font` to limit a preset change in an existing project to that part.
+Use `pnpm dlx shadcn@latest apply a2r6bw --only theme` to apply the theme and skip component reinstallation. Use `--only font` to apply just the fonts.
 
-```sh
-pnpm dlx shadcn@latest apply a2r6bw --only theme
-```
+Source: <https://ui.shadcn.com/docs/cli>
 
-### Inspecting preset codes and project settings
+### Inspecting presets
+Version boundary: unversioned, documented as of 2026-12-20
 
-`preset decode` reads a supplied preset code, and `preset resolve` derives a preset from the current project. Both support `--json`.
+Use `shadcn preset decode a2r6bw` to inspect a code and `shadcn preset resolve` (alias `preset info`) to resolve the current project's preset. Both accept `--json`, and `preset url <code>` prints the create URL that `preset open <code>` opens in a browser.
 
-```sh
-pnpm dlx shadcn@latest preset decode a2r6bw --json
-pnpm dlx shadcn@latest preset resolve --json
-```
+Source: <https://ui.shadcn.com/docs/cli>
 
 ### Visual styles in `create`
+Version boundary: unversioned, documented as of 2026-12-20
 
-Choose Vega for the classic layout, Nova for reduced padding and margins, Maia for rounded components with generous spacing, Lyra for sharp corners, or Mira for dense interfaces. The selected style changes the generated component code, including spacing and structure.
+The initial styles in `create` change the generated component code, including spacing and structure.
 
-```sh
-npx shadcn create
-```
+- Vega keeps the classic shadcn/ui look.
+- Nova reduces padding and margins for compact layouts.
+- Maia uses rounded shapes and generous spacing.
+- Lyra uses sharp, boxy shapes and pairs well with monospace fonts.
+- Mira is compact for dense interfaces.
 
-### React Aria styles and presets
+Source: <https://ui.shadcn.com/docs/changelog/2025-12-shadcn-create>
 
-React Aria is selectable in presets and `create` and supports Vega, Nova, Maia, Lyra, Mira, Luma, Rhea, and Sera. React Aria components get their state selectors and dependencies from the Aria registry.
+## Tailwind v4 upgrade
 
-### Programmatic preset codes
+### Component installs in existing Tailwind v3 projects
+Version boundary: unversioned, documented as of 2026-12-20
 
-Import `encodePreset` and `decodePreset` from `shadcn/preset`. Encoding fills omitted `PresetConfig` fields from `DEFAULT_PRESET_CONFIG`, and decoding returns a full config or `null` for a missing or invalid code.
+During the rollout, `shadcn add` continues to install Tailwind v3 and React 18 component versions in existing apps on that stack until they upgrade.
 
-```ts
-import { decodePreset, encodePreset } from "shadcn/preset"
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-const code = encodePreset({ style: "vega", baseColor: "stone", theme: "blue" })
-const preset = decodePreset(code)
-```
+### Theme variables after the Tailwind upgrade codemod
+Version boundary: unversioned, documented as of 2026-12-20
 
-## Tailwind transition and theme maintenance
-
-### Default style deprecation
-
-The transition deprecates the `default` style and switches new projects at that point to `new-york`.
-
-### Component installs on Tailwind v3
-
-At this transition, new projects start on Tailwind v4 and React 19. Adding components to an existing Tailwind v3 and React 18 project installs versions for that stack until you upgrade the project.
-
-### Theme variables after the upgrade codemod
-
-Move `:root` and `.dark` out of `@layer base` and turn bare HSL channels into complete `hsl()` values there. Reference those values directly from `@theme inline` so the same tokens work in Tailwind utilities and in code that reads the CSS variables.
+The codemod puts color references such as `hsl(var(--background))` under `@theme`. Move `:root` and `.dark` outside `@layer base`, put the `hsl()` wrappers on the color values, and reference those variables directly under `@theme inline` so the same values work in utilities and elsewhere.
 
 ```css
 :root {
@@ -120,9 +100,12 @@ Move `:root` and `.dark` out of `@layer base` and turn bare HSL channels into co
 }
 ```
 
-### Chart colors after token migration
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-Once the chart tokens hold complete colors, use `var(--chart-1)` directly in `chartConfig`. Remove the old `hsl()` wrapper from each series color.
+### Chart colors after theme variable migration
+Version boundary: unversioned, documented as of 2026-12-20
+
+Once the chart variables hold complete `hsl()` colors, remove the outer `hsl()` wrapper from their references in `chartConfig`.
 
 ```ts
 const chartConfig = {
@@ -130,22 +113,49 @@ const chartConfig = {
 } satisfies ChartConfig
 ```
 
-### Component dependencies during the upgrade
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-For a project with the component dependencies from this transition, update the installed Radix packages and companion libraries alongside Tailwind and React.
+### Component dependencies during the upgrade
+Version boundary: unversioned, documented as of 2026-12-20
+
+The transition guide updates the existing component dependencies together with this command.
 
 ```sh
 pnpm up "@radix-ui/*" cmdk lucide-react recharts tailwind-merge clsx --latest
 ```
 
-### Button cursor
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
 
-The updated buttons use the default cursor. Add `cursor-pointer` to the button classes if your UI needs the previous pointer behavior.
+### Dark palette refresh for projects created on Tailwind v4
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Dark palette refresh for projects created on v4
-
-To adopt the refreshed dark palette in a project created on Tailwind v4, commit local component edits, re-add the components with the command below, and update the `.dark` colors in `globals.css` to the new OKLCH base colors. The command overwrites component files, so review the diff and reapply customizations.
+Existing projects created on Tailwind v4 can adopt the refreshed palette by re-adding their components and updating dark-mode colors in `globals.css` to the new OKLCH values. Projects upgraded to Tailwind v4 can continue using their old colors.
 
 ```sh
 pnpm dlx shadcn@latest add --all --overwrite
 ```
+
+The command overwrites existing components, so the guide recommends committing component edits first and reviewing and reapplying them afterward.
+
+Source: <https://ui.shadcn.com/docs/tailwind-v4>
+
+## Typography
+
+### Typeset
+Version boundary: unversioned, documented as of 2026-12-20
+
+Generate a CSS file in the Typeset builder and wrap HTML or rendered Markdown in `.typeset` to style it using your theme and the container size. Adjust text size, line height, and block spacing per context, and append streamed blocks without restyling earlier blocks.
+
+```css
+.typeset-docs {
+  --typeset-size: 15px;
+  --typeset-leading: 1.75;
+  --typeset-flow: 1.5em;
+}
+```
+
+```tsx
+<article className="typeset typeset-docs">{page}</article>
+```
+
+Source: <https://ui.shadcn.com/docs/changelog>

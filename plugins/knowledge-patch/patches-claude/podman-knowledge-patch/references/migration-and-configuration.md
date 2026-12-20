@@ -1,159 +1,225 @@
 # Migration and configuration
 
-Attributions identify the source batch; explicit patch-release and design qualifiers in the guidance apply.
+## BoltDB migration
 
-## Platform and build requirements
+### BoltDB deprecation warning
+Version boundary: Added in 5.6.0
 
-### Removed platforms and networking backends (6.0.0)
+Podman adds a warning for installations still using BoltDB ahead of its planned removal in 6.0. The warning is hidden by default in 5.6.0, with default visibility planned for 5.7.
 
-Podman 6 drops Intel Macs, Windows 10, cgroups v1, iptables, CNI, and slirp4netns. Use cgroups v2, nftables, Netavark, and Pasta on supported hosts. Remove the slirp4netns-specific global `--network-cmd-path` option from scripts.
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
-### Linux kernel requirement (5.2.0)
+### BoltDB warning visibility
+Version boundary: Changed in 5.7.0
 
-Podman requires Linux 5.2 or later for the kernel mount API.
+The warning for installations using BoltDB is now visible by default. Set `SUPPRESS_BOLTDB_WARNING=true` to suppress it.
 
-### Build requirements and companion tools
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
 
-(5.3.0)
+### BoltDB migration on reboot
+Version boundary: Changed in 5.8.0
 
-Building Podman requires Go 1.22 or later.
+Podman automatically attempts to migrate legacy BoltDB databases to SQLite on reboot. If automatic migration is unavailable, use `podman system migrate --migrate-db` to force the migration.
 
-(5.5.0)
+Source: <https://github.com/containers/podman/releases/tag/v5.8.0>
 
-Building Podman now requires Go 1.23 or later.
+### Recovery from partial BoltDB migration
+Version boundary: Changed in 5.8.1
 
-(5.7.0)
+This release fixes a reboot migration bug that could leave some containers in BoltDB and others in SQLite when Quadlets were in use. Automatic recovery is unavailable for affected 5.8.0 installations. If all containers use Quadlets and there are no persistent containers, pods, or volumes, rename `db.sql` in Podman's storage directory to `db.sql.bak`, then reboot with 5.8.1 to retry migration.
 
-Building Podman now requires Go 1.24 or later.
+Source: <https://github.com/containers/podman/releases/tag/v5.8.1>
 
-(6.0.0)
+### BoltDB state backend
+Version boundary: Removed in 6.0.0
 
-Use Buildah 1.44.0, Skopeo 1.23, Netavark and Aardvark 2.0.0, and configuration files from `container-libs` `common/v0.68.0` with Podman 6.0.0. Building Podman requires Go 1.25 or later.
+Podman drops BoltDB as a state backend. Starting Podman 6 with BoltDB in use triggers an automatic attempt to migrate its state to SQLite.
 
-[^november-notes]
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-Building Podman 6.2.0 requires Go 1.26 or later.
+### Preparing for manual BoltDB migration
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Package build origin (5.4.0)
+A reboot is generally preferred for BoltDB migration because it reduces the chance of races with other Podman processes. Before running `podman system migrate --migrate-db`, all other Podman commands should be shut down, including manually stopping systemd-activated services such as `podman system service` and Quadlets.
 
-Packagers can set `BUILD_ORIGIN` when building Podman with the Makefile. The value appears in `podman version` and `podman info`.
+Source: <https://docs.podman.io/en/latest/markdown/podman-system-migrate.1.html>
 
-### SQLite linking for packagers (5.6.0)
+### Required BoltDB migration and database retention
+Version boundary: unversioned, documented as of 2026-12-20
 
-The Makefile tries to link SQLite dynamically when the `sqlite3` library and header are installed. For builds outside the Makefile, use the `libsqlite3` build tag to select dynamic linking.
+If database migration is required, Podman fails to run and tells you to use `podman system migrate --migrate-db` or reboot. Migration leaves the legacy BoltDB database in place, so no data loss should occur even if migration fails.
 
-## Database migration and service coordination
+Source: <https://docs.podman.io/en/latest/markdown/podman-system-migrate.1.html>
 
-### BoltDB notices and SQLite migration
+## Podman 6.0 configuration design
 
-(5.6.0)
+### Shared configuration locations
+Version boundary: Changed in 6.0 (design target)
 
-Installations that still use BoltDB get a warning that is hidden at the default log level in 5.6. BoltDB support is scheduled for removal in 6.0.
+On Linux and macOS, the design puts `containers.conf`, `storage.conf`, and `registries.conf` under `/usr/share/containers`, `/etc/containers`, and `$XDG_CONFIG_HOME/containers`. The user lookup also applies to UID 0 and falls back to `$HOME/.config/containers` when `XDG_CONFIG_HOME` is empty. FreeBSD uses `/usr/local/share/containers` and `/usr/local/etc/containers` for the system paths. Windows uses `%ProgramData%/containers` and `%APPDATA%/containers` for the system and user paths, respectively.
 
-(5.7.0)
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-The BoltDB warning now appears at the default log level. Set `SUPPRESS_BOLTDB_WARNING=true` to suppress it.
+### Main-file and drop-in precedence
+Version boundary: Changed in 6.0 (design target)
 
-(5.8.0)
+The design reads only the first existing main file in user, administrator, then vendor order. An empty user main file therefore masks both system main files. Drop-ins are still read and use vendor, administrator, then user directory precedence. Within each vendor or administrator location, `<name>.conf.d/` comes first, then `<name>.rootful.conf.d/` for UID 0 or `<name>.rootless.conf.d/` followed by the matching `<name>.rootless.conf.d/<UID>/` for nonzero UIDs. The user location supplies `<name>.conf.d/`.
 
-Podman now attempts to migrate legacy BoltDB state to SQLite after a reboot. If automatic migration is unavailable, run `podman system migrate --migrate-db` to migrate manually before upgrading to 6.0.
+For each `.conf` basename, only the file from the last matching directory is read. The loader then reads the surviving files in lexicographic filename order, with later files overriding earlier settings. An empty user `10-vendor.conf` masks the vendor file of the same name, while a distinct vendor `99-important.conf` sorts after a user `33-local.conf`.
 
-(6.0.0)
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-Podman 6 requires SQLite and attempts to migrate an in-use BoltDB database to SQLite at startup.
+### Configuration environment overrides
+Version boundary: Changed in 6.0 (design target)
 
-### BoltDB migration with active services (system-migration)
+The design uses `CONTAINERS_STORAGE_CONF` and `CONTAINERS_REGISTRIES_CONF` to select the only file to read. Their `_OVERRIDE` counterparts load the specified file last after the normal search. For `containers.conf`, the names are `CONTAINERS_CONF` and `CONTAINERS_CONF_OVERRIDE`. The registry variables would also be available to other users of the image library.
 
-If Podman refuses to run and reports that the database needs migration, prefer rebooting to reduce races with other Podman processes, or stop all other Podman commands and manually stop the systemd-activated Podman API service (`podman system service`) and any Quadlets before migrating manually. The migration retains the legacy BoltDB database even if it fails.
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-### Partial database migration with Quadlets (5.8.0)
+### Appending TOML string arrays
+Version boundary: Added in 6.0 (design target)
 
-Podman 5.8.1 fixes a 5.8.0 reboot migration bug that could leave some Quadlet-managed containers in BoltDB and others in SQLite. If that happened and you have no persistent containers, pods, or volumes, rename `db.sql` in Podman's storage directory to `db.sql.bak` and reboot with 5.8.1 to retry migration.
-
-## Configuration discovery and overrides
-
-### Main configuration file precedence (6.0-guide)
-
-The Podman 6.0 design selects the first existing main file for each of `containers.conf`, `storage.conf`, and `registries.conf` on Linux and macOS, checking `${XDG_CONFIG_HOME:-$HOME/.config}/containers`, `/etc/containers`, then `/usr/share/containers`. This applies to root as well, so even an empty user main file suppresses the system and vendor main files while drop-ins still load.
-
-### Drop-in search and precedence (6.0-guide)
-
-The design searches `<name>.conf.d/` at each location in vendor, system, then user order. At each vendor and system location it follows that directory with `<name>.rootful.conf.d/` for UID 0, or with `<name>.rootless.conf.d/` and then `<name>.rootless.conf.d/<UID>/` for the matching nonzero UID.
-
-A later directory wins for identical `.conf` filenames, so an empty user drop-in can mask a vendor drop-in of the same name. The surviving files load in a single lexicographic order, so a vendor `99-defaults.conf` can override values from a user `33-local.conf`.
-
-### FreeBSD and Windows configuration paths (6.0-guide)
-
-The design substitutes `/usr/local/share/containers` and `/usr/local/etc/containers` on FreeBSD. On Windows, it uses `%ProgramData%\containers` for system configuration and `%APPDATA%\containers` for user configuration.
-
-### Rootless configuration migration (6.0-guide)
-
-The design drops `/etc/containers/containers.rootless.conf`, so move those settings into a `.conf` drop-in under `/etc/containers/containers.rootless.conf.d/`. It deprecates `rootless_storage_path` in favor of `graphroot` in a `storage.rootless.conf.d/` drop-in.
-
-### Configuration file environment variables (6.0-guide)
-
-The design uses `CONTAINERS_CONF`, `CONTAINERS_STORAGE_CONF`, and `CONTAINERS_REGISTRIES_CONF` to select a single file in place of normal discovery. Use the corresponding name ending in `_OVERRIDE` to load a final file after normal discovery and override individual settings.
-
-```sh
-CONTAINERS_STORAGE_CONF_OVERRIDE=/tmp/storage-test.conf podman info
-```
-
-### Appending string arrays (6.0-guide)
-
-The design extends the `containers.conf` append syntax to string arrays in `storage.conf` and `registries.conf`. Arrays replace earlier values by default, so use the inline table to append to the existing array.
+The design extends the existing `containers.conf` append syntax to the other TOML configuration files. Use the inline `append` attribute on a string array to extend the previously loaded values. An array assignment normally replaces them.
 
 ```toml
 field = ["val", {append = true}]
 ```
 
-### Podman service configuration and storage reporting (6.0-guide)
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-The design removes live configuration reload, so restart `podman system service` to apply configuration changes while containers are running. It also removes the single storage configuration path from `podman info` output.
+### Rootless containers configuration
+Version boundary: Removed in 6.0 (design target)
 
-## Registries, certificates, and signature policy
+The design drops the standalone `/etc/containers/containers.rootless.conf` introduced in 5.7. Put administrator defaults for rootless users in `/etc/containers/containers.rootless.conf.d/`, or in its numeric UID subdirectory for a single user.
 
-### Registry configuration migration (6.0-guide)
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-The design requires V2 syntax in the main `registries.conf` and replaces `REGISTRIES_CONFIG_PATH` with `CONTAINERS_REGISTRIES_CONF`. The latter moves into the image library so its callers can use the variable directly.
+### Rootless storage path
+Version boundary: Deprecated in 6.0 (design target)
 
-### Image library registry lookup (6.0-guide)
+The design deprecates `rootless_storage_path`. Administrators can set `graphroot` in a rootless storage drop-in such as `/etc/containers/storage.rootless.conf.d/50-graphroot.conf`.
 
-The design has `SystemContext.SystemRegistriesConfPath` and `SystemContext.SystemRegistriesConfDirPath` load the specified file or directory directly, bypassing default discovery and registry environment variables. It also checks both vendor and system paths under `RootForImplicitAbsolutePaths` and deprecates the public `V2RegistriesConf` type.
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-### Registry configuration and certificate directories (6.0-guide)
+### Storage library configuration API
+Version boundary: Changed in 6.0 (design target)
 
-The design extends directory lookup for the separate `registries.d` configuration and the per-registry certificate directories under `certs.d` across vendor, system, and user locations. User certificate lookup honors `$XDG_CONFIG_HOME`.
+Storage library callers should use only `DefaultStoreOptions()` to parse the configuration and get the cached `StoreOptions`. The design calls for removing public APIs including `ReloadConfigurationFile()`, `UpdateStoreOptions()`, and `Save()`.
 
-### Signature policy lookup (6.0-guide)
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-The design resolves a single `policy.json`, with XDG user configuration and `/usr/share/containers/policy.json` as the vendor fallback when the system file is absent.
+### Legacy registry configuration
+Version boundary: Removed in 6.0 (design target)
 
-## Storage library configuration
+The design drops the V1 layout from the main `registries.conf`, so migrate V1 files to V2. It also proposes removing `REGISTRIES_CONFIG_PATH` in favor of `CONTAINERS_REGISTRIES_CONF`.
 
-### Storage library configuration API (6.0-guide)
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-For Go callers, the design uses `storage.DefaultStoreOptions()` to load the combined configuration and proposes removing `ReloadConfigurationFile()`, `UpdateStoreOptions()`, and `Save()`.
+### Registry library path overrides
+Version boundary: Changed in 6.0 (design target)
 
-## Container defaults in configuration
+In the image library's `SystemContext`, the design extends `RootForImplicitAbsolutePaths` to cover both `/usr` and `/etc` locations. Setting `SystemRegistriesConfPath` or `SystemRegistriesConfDirPath` would read the specified file or directory and bypass normal discovery and the registry environment overrides.
 
-### Default container log location (5.7.0)
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-Set `log_path = "/var/log/podman"` under `[containers]` in `containers.conf` to choose the default location for `k8s-file` logs.
+### Registry library configuration type
+Version boundary: Deprecated in 6.0 (design target)
 
-### Default OCI runtime flags (5.7.0)
+The design proposes deprecating `V2RegistriesConf` while keeping compatibility for existing consumers. A separate type would carry the string-array append attributes.
 
-Set `runtimes_flags` in `containers.conf` to pass default flags to the OCI runtime.
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-## Security fixes across operations
+### Registry trust directories
+Version boundary: Changed in 6.0 (design target)
 
-### Security updates in 5.8.10 and 6.2.0 [^november-notes]
+The design proposes using the shared drop-in search locations for `registries.d` and extending the search locations for `certs.d`, including `XDG_CONFIG_HOME` support for certificates. Entries in `certs.d` are directories named for each registry.
 
-Upgrade to 5.8.10 or 6.2.0 on the corresponding release line for fixes to automatic systemd restarts (CVE-2026-121885), image digest and signature verification (CVE-2026-111361), and enforcement of the default seccomp socket rule (CVE-2026-123876).
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-### Tar extraction boundaries [^september-notes]
+### Image policy lookup
+Version boundary: Changed in 6.0 (design target)
 
-Podman 6.1.1 fixes CVE-2026-17106, which could let tar extraction write files outside the destination directory.
+The design calls for `XDG_CONFIG_HOME` support for `policy.json` and a fallback to `/usr/share/containers/policy.json` when `/etc/containers/policy.json` is absent. The 6.0 proposal limits policy lookup to a main file.
 
-[^september-notes]: Source batch: 2026-09-podman-container-tools-podman-release-notes.
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
 
-[^november-notes]: Source batch: 2026-11-podman-container-tools-podman-release-notes.
+### System service configuration reload
+Version boundary: Removed in 6.0 (design target)
+
+The design removes configuration reloading from `podman system service`. To reread configuration, stop and start the service. Running containers can continue while the service restarts.
+
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
+
+### Storage configuration path in podman info
+Version boundary: Removed in 6.0 (design target)
+
+The design drops the single `storage.conf` path from `podman info` output because storage configuration can come from several files.
+
+Source: <https://github.com/podman-container-tools/podman/blob/main/contrib/design-docs/config-file-parsing.md>
+
+## Build and component requirements
+
+### Go build requirement
+Version boundary: Changed in 5.3.0
+
+Building Podman requires Go 1.22 or newer.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
+### Build origin in version and info output
+Version boundary: Added in 5.4.0
+
+Packagers can set `BUILD_ORIGIN` when building Podman with the Makefile, for example `BUILD_ORIGIN='Example distribution' make`. `podman version` and `podman info` report that value.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Go build requirement
+Version boundary: Changed in 5.5.0
+
+Building Podman requires Go 1.23 or later.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
+
+### Dynamic SQLite linking for builds
+Version boundary: Changed in 5.6.0
+
+The Makefile attempts to link SQLite dynamically when the local library and header are installed. Packagers building without the Makefile can force dynamic linking with the `libsqlite3` build tag.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
+
+### Go build requirement
+Version boundary: Changed in 5.7.0
+
+Building Podman requires Go 1.24.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### Component and build requirements
+Version boundary: Changed in 6.0.0
+
+Podman 6.0.0 must be used with Buildah 1.44.0, Skopeo 1.23, Netavark and Aardvark 2.0.0, and the configuration files from the container-libs `common/v0.68.0` release. Building Podman requires Go 1.25 or newer.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Go build requirement
+Version boundary: Changed in 6.2.0
+
+Building Podman requires Go 1.26 or later.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+## System defaults and cleanup
+
+### Temporary directory cleanup on reboot
+Version boundary: Changed in 5.6.1
+
+The systemd tmpfiles script recursively removes Podman's temporary directories in `/tmp` so Podman works after reboot on hosts where `/tmp` is not a tmpfs.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.1>
+
+### Log path and OCI runtime defaults
+Version boundary: Added in 5.7.0
+
+In `containers.conf`, `log_path` sets the default location of container logs for the `k8s-file` driver. Use `runtimes_flags` to set default flags for the OCI runtime.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>

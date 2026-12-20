@@ -1,87 +1,107 @@
 # Virtualization and Cloud
 
-## Cloud network preparation for upgrades
+## Guest boot and shutdown
 
-### Cloud networking before a Leapp upgrade (10.0)
+### IBM Z guest boot order
+Version boundary: Added in 10.0
 
-`cloud-init` now defaults to NetworkManager. On RHEL 9.6, convert legacy `ifcfg` profiles created by `cloud-init` to keyfiles before upgrading. For an interface named `enp1s0` with the default old connection name, use the following as root.
+KVM guests on IBM Z can try up to eight boot devices. Set `order` in each device’s `<boot>` element for `virtio-net`, `virtio-blk`, or `virtio-scsi/cdrom`. The same element can set `loadparm` to choose the device’s boot entry.
 
-```sh
-nmcli connection modify "System enp1s0" connection.id "cloud-init enp1s0"
-nmcli connection migrate /etc/sysconfig/network-scripts/ifcfg-enp1s0
-cd /etc/NetworkManager/system-connections
-mv "cloud-init enp1s0.nmconnection" cloud-init-enp1s0.nmconnection
-nmcli connection reload
-```
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Preserving network configuration on ESXi upgrades (10.0)
+### VM actions when the host shuts down
+Version boundary: Added in 10.1
 
-Before rebooting an ESXi guest during the 9.6 to 10.0 upgrade, remove `disable_vmware_customization` from `/etc/cloud/cloud.cfg`. This works around `cloud-init` falling back to the `None` data source and rewriting the network configuration.
+Use the `auto_shutdown` options in `/etc/libvirt/virtqemud.conf` to control how VMs are handled when the host shuts down, including saving their memory and restoring it on boot. These options cannot be used together with `libvirt-guests.service`. For new deployments the release notes recommend the `auto_shutdown` options.
 
-## Guest boot devices, firmware, and kernel images
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Virtual machine boot order on s390x (10.0)
+### Direct kernel boot for Secure Boot guests
+Version boundary: Added in 10.1
 
-KVM guests can try up to eight `virtio-net`, `virtio-blk`, and `virtio-scsi/cdrom` boot devices. Set device order in the domain XML using `<boot order='2'/>` and use `loadparm` on the same element to select a boot entry.
+For a VM configured to boot a kernel directly with Secure Boot enabled, specify the shim under the EFI guest's OS configuration, for example `<shim>/var/lib/libvirt/images/BOOTX64.EFI</shim>` inside `<os firmware="efi">`.
 
-### Unified Kernel Image for guests (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-`kernel-uki-virt` supplies the supported Unified Kernel Image. A conventional-kernel system can lose its conventional kernel if `kernel-uki-virt` is uninstalled through a package manager in 10.0.
+## Live snapshots, migration, and dumps
 
-### VM firmware and storage (10.1)
+### Live snapshots and migration on 64-bit ARM hosts
+Version boundary: Added in 10.1
 
-For direct kernel boot of a Secure Boot guest, configure `<shim>/var/lib/libvirt/images/BOOTX64.EFI</shim>` under the guest's `<os firmware="efi">` element. Use an `<iothreads>` element to assign multiple I/O threads to one `virtio-scsi` device, and enable SCSI passthrough as needed. SCSI-3 Persistent Reservations work with single-path and multipathed disks on supported hosts.
+On `aarch64` hosts, RHEL supports live VM snapshots and live migration with `virtiofs`. Pre-copy, multi-FD, and post-copy migration can all use TLS encryption and XBZRLE compression on these hosts.
 
-## Migration, shutdown, and supported image formats
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Virtualization migration boundaries (10.0)
+### Live VM dumps
+Version boundary: Removed in 10.1
 
-Support for migrating guests between aarch64 hosts requires matching CPU types and page sizes. RDMA-based VM migration is unsupported. `virt-v2v` removed the `-o rhv-upload`, `-o rhv`, and `-o vdsm` export modes.
+`virsh dump` fails if invoked with `--live`, which is no longer supported.
 
-### VM migration and shutdown controls (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-For live pre-copy migration, use `virsh migrate --live --available-switchover-bandwidth …` to specify the bandwidth when automatic measurement is unreliable. Multi-FD pre-copy can transition to post-copy, and the `auto_shutdown` options in `/etc/libvirt/virtqemud.conf` can save and restore guests if `libvirt-guests.service` is disabled.
+### i440fx machine type and live migration
+Version boundary: Deprecated in 10
 
-### VM support boundaries (10.1)
+`i440fx` machine types are scheduled for removal in a future major release. `i440fx-rhel10.0` replaces `i440fx-rhel7.6`. Restart a VM using `i440fx-rhel7.6` after live migration to a RHEL 10 host to work around the boot issue.
 
-`virsh dump --live` now fails, and Image Builder can no longer build qcow2-v2 images. Use `qemu-img amend` to migrate deprecated qcow2-v2 images to qcow2-v3.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### QEMU migration TLS priority (10.1-update-2)
+## Guest networking, storage, and secrets
 
-Set `migrate_tls_priority` in `/etc/libvirt/qemu.conf` if the default TLS priority causes live migration compatibility problems.
+### DHCP hostnames with libvirt passt
+Version boundary: Added in 10.2
 
-### SCSI persistent reservations during live migration (Technology Preview) (10.2)
+For a VM NIC using `passt`, specify either or both optional attributes on the backend, for example `<backend type="passt" hostname="vm1" fqdn="vm1.example.com."/>`. These options integrate with passt's DHCP and DHCPv6 support.
 
-Use `<reservations managed="no" migration="yes"/>` for the guest disk to preserve SCSI-3 Persistent Reservation state during live migration. The destination must use a QEMU version that supports the feature.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Architecture-specific and confidential virtualization
+### Encryption of libvirt secrets
+Version boundary: Added in 10.2
 
-### ARM KVM boot modes (10.1)
+The `virt-secrets-init-encryption` service defaults to systemd credential sealing for libvirt secrets such as vTPM keys. Set a custom encryption key or disable automatic encryption through `/etc/libvirt/secret.conf`.
 
-`kvm-arm.mode=protected` enables guests whose state is private from the host and disables host kexec and hibernation. The experimental `kvm-arm.mode=nested` requires VHE and Armv8.4 with FEAT_NV2.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### ARM and s390x virtualization (10.1)
+### SCSI passthrough and reservations for guests
+Version boundary: Added in 10.1
 
-On `aarch64`, RHEL now supports live snapshots, live migration with `virtiofs`, and pre-copy, Multi-FD, and post-copy migration with additional options such as TLS and XBZRLE. On `s390x`, `virtio-mem` supports dynamic guest memory changes and `virsh hypervisor-cpu-models` lists recognized CPU models.
+VMs can use SCSI passthrough to access host devices such as tape drives and SAN LUNs, and they can use SCSI-3 persistent reservations to coordinate shared storage. Both capabilities cover single-path and multipathed virtual disks and require a supported host release and kernel.
 
-### Confidential virtualization previews (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-TDX and SEV-SNP host enablement are Technology Previews, with `snphost` required for SEV-SNP host configuration. Arm CCA is a guest-only Technology Preview, and `trustee-guest-components` adds a preview of guest attestation and retrieval of confidential resources from a Trustee server.
+### SCSI persistent reservations during VM migration
+Version boundary: Added in 10.2
 
-## Guest secrets, DHCP identity, and Hyper-V features
+As a Technology Preview, `<reservations managed="no" migration="yes"/>` preserves SCSI-3 persistent reservations across live migration. Migration with this setting fails when the destination runs a previous QEMU version.
 
-### Libvirt secrets encryption (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-The `virt-secrets-init-encryption` service encrypts libvirt secrets, including vTPM keys, using systemd credential sealing by default. Set the encryption mode or custom key in `/etc/libvirt/secret.conf`.
+### SEV-SNP on RHEL virtualization hosts
+Version boundary: Added in 10.2
 
-### Passt guest hostname and domain (10.2)
+As a Technology Preview, RHEL hosts with AMD CPUs can use SEV-SNP to protect guest memory. You must use the `snphost` package to configure it on the host.
 
-Use the optional `hostname` and `fqdn` attributes on the passt backend to set the guest's DHCP identity in libvirt domain XML.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-```xml
-<backend type="passt" hostname="vm1" fqdn="vm1.example.com."/>
-```
+## Virtual machine images and cloud repositories
 
-### Host-model Hyper-V enlightenments (10.2)
+### qcow2-v2 image compatibility
+Version boundary: Deprecated in 10.1
 
-Use `<hyperv mode="host-model"/>` under the libvirt domain's `<features>` element to enable the set of Hyper-V enlightenments supported by the host.
+Image Builder can no longer create qcow2-v2 disk images, and support for the format is deprecated. Use `qemu-img amend` to convert existing images to qcow2-v3.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Vagrant boxes for libvirt
+Version boundary: Added in 10.1
+
+Choose the `vagrant-libvirt` image type in Image Builder to run RHEL virtual machines through Vagrant with libvirt. The preconfigured `vagrant` user has sudo privileges.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Cloud image repository selection
+Version boundary: Changed in 10.1
+
+Instances launched from eligible marketplace images automatically receive content and updates from the Red Hat CDN. RHUI repositories are disabled by default for these instances.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>

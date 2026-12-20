@@ -1,332 +1,314 @@
 # SQLite
 
-Use the version-specific guidance below. Source batch labels identify attribution; titles and prose retain any more specific release scope.
+## Database connections and configuration
 
-## Contents
+### SQLite connection defaults
+Version boundary: Changed in 23.0.0
 
-- [Connection defaults, permissions, limits, and state](#connection-defaults-permissions-limits-and-state)
-- [Statement preparation, binding, results, and lifetime](#statement-preparation-binding-results-and-lifetime)
-- [Cached SQL tagged templates](#cached-sql-tagged-templates)
-- [SQL functions, aggregates, and extensions](#sql-functions-aggregates-and-extensions)
-- [Session changesets and conflict handling](#session-changesets-and-conflict-handling)
-- [Backups, database images, and instrumentation](#backups-database-images-and-instrumentation)
+`node:sqlite` enables foreign key constraints and disables double-quoted string literals by default. Statements that relied on double-quoted text literals now need single quotes under the default configuration.
 
-## Connection defaults, permissions, limits, and state
-
-### SQLite availability and connection defaults
-
-**Source batch: 23.0.0.** SQLite connection defaults.
-
-`DatabaseSync` now enables foreign-key enforcement and disables double-quoted string literals by default. Use single quotes for SQL string literals. If migrating a database that relies on the old behavior, the constructor options are `enableForeignKeyConstraints: false` and `enableDoubleQuotedStringLiterals: true`.
-
-**Source batch: 23.4.0.** SQLite available by default.
-
-Import `node:sqlite` directly. The module remains experimental and no longer requires `--experimental-sqlite`.
-
-**Source batch: nodejs-24.20.0-changelog-part-002.** SQLite runtime limits in 24.15.0.
-
-A `DatabaseSync` connection exposes its SQLite runtime limits through `db.limits`. The `node:sqlite` module is now a release candidate. [Connection limits](https://github.com/nodejs/node/pull/61298) · [SQLite stability](https://github.com/nodejs/node/pull/61262)
+Source: <https://nodejs.org/en/blog/release/v23.0.0#semver-patch-commits>
 
 ### Read-only SQLite connections
+Version boundary: Added in 23.2.0
 
-**Source batch: 23.2.0.**
+Open an existing SQLite database in read-only mode with `new DatabaseSync('app.db', { readOnly: true })`.
 
-Set `readOnly: true` on `DatabaseSync` to open an existing database for queries while rejecting writes. In 23.2.0, enable `node:sqlite` with `--experimental-sqlite`.
+Source: nodejs-23.2.0-changelog-v23.md
+
+### SQLite available without an opt-in flag
+Version boundary: Changed in 23.4.0
+
+The experimental `node:sqlite` module can now be imported without an opt-in flag.
+
+Source: nodejs-23.4.0-changelog-v23.md
+
+### SQLite constants
+Version boundary: Changed in 23.5.0
+
+The experimental `node:sqlite` module groups its constants under a single property.
+
+Source: nodejs-23.5.0-changelog-v23.md
+
+### SQLite math functions
+Version boundary: Added in 23.7.0
+
+The SQLite bundled with the experimental `node:sqlite` module enables SQL math functions such as `sqrt()`.
+
+Source: <https://nodejs.org/en/blog/release/v23.7.0#commits>
+
+### Buffer and URL database locations
+Version boundary: Added in 23.10.0
+
+`DatabaseSync` in the experimental `node:sqlite` module accepts a `Buffer` or a file `URL` as its database location.
 
 ```js
 import { DatabaseSync } from 'node:sqlite';
 
-const db = new DatabaseSync('app.db', { readOnly: true });
-db.close();
+const db = new DatabaseSync(new URL('./app.db', import.meta.url));
 ```
 
-### SQLite busy timeout
+Source: <https://nodejs.org/en/blog/release/v23.10.0#commits>
 
-**Source batch: 24.0.0.**
+### Connection-wide SQLite integer results as `BigInt`
+Version boundary: Added in 24.4.0
 
-Set a lock wait in milliseconds when opening a connection, as in `new DatabaseSync('app.db', { timeout: 5000 })`. SQLite can wait for a lock to clear before reporting that the database is busy.
+In experimental `node:sqlite`, `new DatabaseSync(':memory:', { readBigInts: true })` sets the default for statements on that connection to return SQL integers as JavaScript `bigint` values.
 
-### SQLite database paths as buffers and URLs
+Source: <https://nodejs.org/en/blog/release/v24.4.0#notable-changes>
 
-**Source batch: 23.10.0.**
+### SQLite authorization API
+Version boundary: Added in 24.10.0
 
-`DatabaseSync` accepts a path as a `Buffer` or a file `URL`. Use `new DatabaseSync(new URL('./app.db', import.meta.url))` to open a database relative to an ES module.
+The authorization API in `node:sqlite` lets applications control which SQLite operations are allowed.
 
-### SQLite defensive mode
+Source: <https://nodejs.org/en/blog/release/v24.10.0#notable-changes>
 
-**Source batch: 25.1.0.**
+### Configurable SQLite defensive mode
+Version boundary: Added in 25.1.0
 
-Set `defensive: true` when opening a `DatabaseSync` connection to disable SQL features that can deliberately corrupt the database file. [SQLite defensive flag](https://github.com/nodejs/node/pull/60217)
+Applications using `node:sqlite` can now set the defensive flag on a database connection.
 
-```js
-import { DatabaseSync } from 'node:sqlite';
+Source: <https://nodejs.org/en/blog/release/v25.1.0#notable-changes>
 
-const db = new DatabaseSync(':memory:', { defensive: true });
-db.close();
-```
+### SQLite defensive mode defaults to on
+Version boundary: Changed in 25.5.0
 
-**Source batch: 25.5.0.** SQLite defensive mode by default.
+New `node:sqlite` connections enable defensive mode by default.
 
-`DatabaseSync` now enables defensive mode by default. If a connection needs SQL features that defensive mode blocks, open it with `{ defensive: false }`. [Default change](https://github.com/nodejs/node/pull/61266)
+Source: <https://nodejs.org/en/blog/release/v25.5.0#other-notable-changes>
 
-### SQLite authorization and callbacks
+### SQLite Percentile extension
+Version boundary: Added in 26.0.0
 
-**Source batch: 24.10.0.** SQLite connection authorization.
+The bundled SQLite enables the Percentile extension, making its aggregate functions available in `node:sqlite`.
 
-The `node:sqlite` authorization API lets a database connection allow or deny SQL operations before they execute. Use it to restrict what SQL can do on that connection. [SQLite change](https://github.com/nodejs/node/pull/59928)
+Source: <https://nodejs.org/en/blog/release/v26.0.0#semver-patch-commits>
 
-**Source batch: 26.8.0.** SQLite connection access from callbacks.
+### SQLite extension entry point
+Version boundary: unversioned, documented as of 2026-06-23
 
-The SQLite connection rejects reentrant access from an authorizer callback. Defer operations such as closing the database or deserializing into it until the SQLite callback returns. [Authorizer callbacks](https://github.com/nodejs/node/pull/65156) · [Database close](https://github.com/nodejs/node/pull/64743) · [Deserialization](https://github.com/nodejs/node/pull/64796)
+`DatabaseSync.loadExtension()` accepts an `entryPoint` argument to name the extension's initialization function.
 
-### SQLite connection state in 24.0.0
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
 
-**Source batch: nodejs-24.20.0-changelog-part-004.**
+### Bundled SQLite version
+Version boundary: Changed in 24.19.0
 
-On a `DatabaseSync` connection, use `db.location()` to find the backing database file and read `db.isTransaction` to check whether a transaction is active. [Database location](https://github.com/nodejs/node/pull/57860) · [Transaction state](https://github.com/nodejs/node/pull/57925)
+Node.js now bundles SQLite 3.53.3.
 
-## Statement preparation, binding, results, and lifetime
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
 
-### SQLite statement metadata and schema changes
+### Bundled SQLite version
+Version boundary: Changed in 26.7.0
 
-**Source batch: 23.0.0.** SQLite statement SQL properties.
+Node.js bundles SQLite 3.53.4.
 
-Read `statement.sourceSQL` and `statement.expandedSQL` as string properties. The latter shows the SQL with bound parameter values substituted.
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
 
-**Source batch: 23.11.0.** SQLite result-column metadata.
+### SQLite database images
+Version boundary: Added in 24.16.0
 
-`StatementSync.columns()` returns metadata for each result column in query order. You can inspect the column names before reading any rows.
+In `node:sqlite`, `DatabaseSync.serialize()` produces a database image, and `DatabaseSync.deserialize()` loads an image into a connection.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### SQLite connection limits
+Version boundary: Added in 24.15.0
+
+The `limits` property on `DatabaseSync` exposes SQLite's runtime limits for that connection.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### SQLite release candidate
+Version boundary: Changed in 24.15.0
+
+`node:sqlite` is now a release candidate.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### SQLite database location
+Version boundary: Added in 24.0.0
+
+Call `db.location()` on a `DatabaseSync` connection to read the database file location.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### SQLite transaction state
+Version boundary: Added in 24.0.0
+
+Read `db.isTransaction` on a `DatabaseSync` connection to check whether a transaction is active.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+## Statements, bindings, and query results
+
+### SQLite statement SQL properties
+Version boundary: Changed in 23.0.0
+
+`StatementSync.sourceSQL` and `StatementSync.expandedSQL` are string-valued properties. Read them as `statement.sourceSQL` and `statement.expandedSQL`.
+
+Source: <https://nodejs.org/en/blog/release/v23.0.0#semver-patch-commits>
+
+### SQLite bindings for typed arrays and data views
+Version boundary: Added in 23.7.0
+
+In the experimental `node:sqlite` module, `StatementSync` can bind a `TypedArray` or `DataView` as a BLOB parameter.
 
 ```js
 import { DatabaseSync } from 'node:sqlite';
 
 const db = new DatabaseSync(':memory:');
-const statement = db.prepare('SELECT 42 AS answer');
-console.log(statement.columns().map((column) => column.name)); // ['answer']
-db.close();
+const bytes = new DataView(new Uint8Array([1, 2]).buffer);
+console.log(db.prepare('SELECT hex(?) AS value').get(bytes).value); // 0102
 ```
 
-**Source batch: nodejs-24.20.0-changelog-part-001.** SQLite result columns after schema changes.
+Source: <https://nodejs.org/en/blog/release/v23.7.0#notable-changes>
 
-`StatementSync.all()` uses the column count after execution begins, so it picks up the new result shape when SQLite automatically recompiles a statement such as `SELECT *` after a schema change. [Result column count](https://github.com/nodejs/node/pull/64219)
+### Binary results from SQLite functions
+Version boundary: Added in 23.8.0
 
-### SQLite statement preparation options
+User-defined functions in the experimental `node:sqlite` module can return an `ArrayBufferView`, such as a `Uint8Array` or `DataView`, as a SQL BLOB.
 
-**Source batch: 25.5.0.**
+Source: <https://nodejs.org/en/blog/release/v23.8.0#other-notable-changes>
 
-Pass an options object as the second argument to `db.prepare(sql, options)` to configure the individual statement when it is created. [Statement options](https://github.com/nodejs/node/pull/61311)
+### SQLite result column metadata
+Version boundary: Added in 23.11.0
 
-### Empty SQL in prepared statements in 26.8.0
-
-**Source batch: nodejs-26.6.0-changelog-part-001.**
-
-`DatabaseSync.prepare()` and `SQLTagStore` now reject SQL with no statement, including empty and comment-only input. Check generated SQL before preparing it if all clauses can be omitted. [Statement validation](https://github.com/nodejs/node/pull/65157)
-
-### SQLite statement bindings
-
-**Source batch: 23.7.0.** SQLite binary parameter binding.
-
-`StatementSync` accepts typed arrays and `DataView` instances as BLOB parameters. A view binds the bytes in its own range.
-
-```js
-import { DatabaseSync } from 'node:sqlite';
-const db = new DatabaseSync(':memory:');
-const bytes = Uint8Array.of(0, 0xca, 0xfe, 0);
-const view = new DataView(bytes.buffer, 1, 2);
-console.log(db.prepare('SELECT hex(?) AS value').get(view).value); // CAFE
-```
-
-**Source batch: 26.8.0.** Boolean and ArrayBuffer SQLite parameters.
-
-Bind JavaScript booleans and `ArrayBuffer` objects directly as SQL parameters. SQLite stores booleans as integers and buffer data as BLOBs. [Boolean binding](https://github.com/nodejs/node/pull/62001) · [ArrayBuffer binding](https://github.com/nodejs/node/pull/62061)
-
-**Source batch: 24.7.0.** Numbered SQLite parameters.
-
-Bind `?NNN` placeholders with positional arguments in `node:sqlite`. With a `DatabaseSync` connection, `db.prepare('SELECT ?2 AS second, ?1 AS first').get('a', 'b')` returns `second: 'b'` and `first: 'a'`.
-
-**Source batch: 23.11.0.** Unknown SQLite named parameters.
-
-Statements reject unknown named bindings by default. Call `statement.setAllowUnknownNamedParameters(true)` to reuse a parameter object that contains keys the statement does not reference.
-
-### Iterating SQLite statement rows
-
-**Source batch: 23.4.0.**
-
-Use `StatementSync.iterate()` with `for...of` to consume query results one row at a time. Pass bound parameters directly to `iterate()`.
+In the experimental `node:sqlite` module, call `StatementSync.columns()` to inspect the result columns of a prepared statement.
 
 ```js
 import { DatabaseSync } from 'node:sqlite';
 
 const db = new DatabaseSync(':memory:');
-for (const row of db.prepare('SELECT ? AS value').iterate('ready')) {
-  console.log(row.value);
-}
+console.log(db.prepare('SELECT 1 AS answer').columns());
 ```
 
-### SQLite array rows
+Source: <https://nodejs.org/en/blog/release/v23.11.0#notable-changes>
 
-**Source batch: 24.0.0.**
+### Unknown named SQLite bindings
+Version boundary: Added in 23.11.0
 
-Call `statement.setReturnArrays(true)` before `get()`, `all()`, or `iterate()` to receive values in column order. This preserves both values when two result columns have the same name.
+With the experimental `node:sqlite` module, call `statement.setAllowUnknownNamedParameters(true)` to let a prepared statement ignore named bindings that are absent from its SQL.
 
-### Connection-wide SQLite bigint reads
+Source: <https://nodejs.org/en/blog/release/v23.11.0#commits>
 
-**Source batch: 24.4.0.**
+### SQLite aggregate functions
+Version boundary: Added in 24.0.0
 
-Pass `readBigInts: true` to `DatabaseSync` to make its statements return SQLite `INTEGER` values as JavaScript `bigint` values by default. This preserves integers outside JavaScript's safe `number` range.
+Use `DatabaseSync.aggregate()` in the experimental `node:sqlite` module to register an SQL aggregate. Supply an initial state and a callback that returns the updated state for each row.
 
 ```js
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite'
 
-const db = new DatabaseSync(':memory:', { readBigInts: true });
-console.log(db.prepare('SELECT 9007199254740993 AS id').get().id); // 9007199254740993n
+const db = new DatabaseSync(':memory:')
+db.aggregate('row_count', { start: 0, step: count => count + 1 })
+console.log(db.prepare('SELECT row_count() AS count FROM (SELECT 1 UNION ALL SELECT 2)').get().count)
 ```
 
-### SQLite statement reset after execution
+Source: <https://nodejs.org/en/blog/release/v24.0.0#semver-patch-commits>
 
-**Source batch: 23.10.0.**
+### Numbered SQLite parameters
+Version boundary: Changed in 24.7.0
 
-`StatementSync.run()` now resets the prepared statement before returning, leaving the statement idle between calls.
+Bind `?NNN` placeholders through the statement's positional arguments, as in `db.prepare('SELECT ?1').get(42)`.
 
-### Finalizing SQLite prepared statements
+Source: <https://nodejs.org/en/blog/release/v24.7.0#commits>
 
-**Source batch: 26.8.0.**
+### Tagged SQL templates
+Version boundary: Added in 24.9.0
 
-Call `StatementSync.close()` to finalize a prepared statement explicitly, or declare the statement with `using` to finalize it at scope exit. [Statement finalization](https://github.com/nodejs/node/pull/64232)
+`node:sqlite` supports tagged template literals for SQL statements.
+
+Source: <https://nodejs.org/en/blog/release/v24.9.0#notable-changes>
+
+### SQLite tag store size
+Version boundary: Changed in 25.4.0
+
+`SQLTagStore.prototype.size` is now a getter. Read `store.size` to get the number of cached statements.
+
+Source: <https://nodejs.org/en/blog/release/v25.4.0#commits>
+
+### Per-statement SQLite options
+Version boundary: Added in 25.5.0
+
+`DatabaseSync.prepare()` accepts an options argument after the SQL so callers can configure an individual prepared statement.
+
+Source: <https://nodejs.org/en/blog/release/v25.5.0#other-notable-changes>
+
+### SQLite tag store iterator invalidation
+Version boundary: Changed in 24.18.1
+
+Resetting a statement invalidates its SQLite tag store iterators.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
+
+### Explicit SQLite statement finalization
+Version boundary: Added in 26.8.0
+
+Call `StatementSync.close()` to finalize a prepared statement explicitly. `StatementSync[Symbol.dispose]()` also lets a `using` declaration finalize the statement at scope exit.
 
 ```js
 import { DatabaseSync } from 'node:sqlite';
 
 const db = new DatabaseSync(':memory:');
 {
-  using stmt = db.prepare('SELECT 1 AS value');
-  console.log(stmt.get().value);
+  using statement = db.prepare('SELECT 1 AS value');
+  console.log(statement.get().value);
 }
 db.close();
 ```
 
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### SQLite bindings for booleans and ArrayBuffers
+Version boundary: Added in 26.8.0
+
+SQLite statement parameters can bind JavaScript booleans and `ArrayBuffer` values directly.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### SQLite callback restrictions
+Version boundary: Changed in 26.8.0
+
+SQLite rejects attempts to close a database from one of its callbacks. Authorizer callbacks also face restrictions on accessing the connection.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### SQLite diagnostics channel
+Version boundary: Added in 26.8.0
+
+`node:sqlite` exposes a diagnostics channel for instrumentation.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
 ### SQLite prepared statement statistics
+Version boundary: Added in 26.8.0
 
-**Source batch: 26.8.0.**
+`node:sqlite` exposes statistics for prepared statements.
 
-Prepared statements now expose SQLite execution statistics for inspecting individual statements. [Prepared statement statistics](https://github.com/nodejs/node/pull/64541)
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
 
-## Cached SQL tagged templates
+### SQLite rows as arrays
+Version boundary: Added in 24.0.0
 
-### SQLite tagged template cache
+Call `statement.setReturnArrays(true)` on a `StatementSync` to get rows as arrays in result-column order.
 
-**Source batch: 24.9.0.** Cached SQLite tagged templates.
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
-Use `db.createTagStore()` to reuse prepared statements. The tag store binds substitutions as SQL parameters and can reuse the same statement with different values.
+### SQLite input without a statement
+Version boundary: Changed in 26.8.0
 
-```js
-import { DatabaseSync } from 'node:sqlite';
+`DatabaseSync.prepare()` and `SQLTagStore` reject SQL that contains no statement, such as an empty string or a comment by itself.
 
-const db = new DatabaseSync(':memory:');
-const sql = db.createTagStore();
-const rowFor = name => sql.get`SELECT ${name} AS name`;
-console.log(rowFor('Ada'), rowFor('Grace'));
-db.close();
-```
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
 
-**Source batch: 24.13.0.** SQLite tag store size in 24.13.1.
-
-Read `size` as a property to get the number of cached statements in a `SQLTagStore`.
-
-```js
-import { DatabaseSync } from 'node:sqlite';
-
-const db = new DatabaseSync(':memory:');
-const sql = db.createTagStore();
-sql.get`SELECT 1`;
-console.log(sql.size); // 1
-db.close();
-```
-
-[Size getter](https://github.com/nodejs/node/pull/60246)
-
-**Source batch: 24.19.0.** SQLite tag store iterators in 24.18.1.
-
-Resetting a cached statement now invalidates outstanding iterators from the SQLite tag store. Finish consuming a query's iterator before reusing its cached statement. [Tag store iterator fix](https://github.com/nodejs/node/commit/af9ff0490c)
-
-## SQL functions, aggregates, and extensions
-
-### JavaScript functions in SQLite
-
-**Source batch: 23.5.0.** JavaScript functions in SQLite queries.
-
-Register a JavaScript function with `DatabaseSync.function()` to call it from SQL on that connection.
-
-```js
-import { DatabaseSync } from 'node:sqlite';
-
-const db = new DatabaseSync(':memory:');
-db.function('twice', (value) => value * 2);
-console.log(db.prepare('SELECT twice(21) AS result').get().result); // 42
-```
-
-**Source batch: 23.8.0.** SQLite BLOB results from JavaScript functions.
-
-Functions registered with `DatabaseSync.function()` can return typed arrays or `DataView` instances. SQLite receives the bytes in the view as a BLOB.
-
-```js
-import { DatabaseSync } from 'node:sqlite';
-
-const db = new DatabaseSync(':memory:');
-const bytes = Uint8Array.of(0, 0xca, 0xfe, 0);
-db.function('payload', () => new DataView(bytes.buffer, 1, 2));
-console.log(db.prepare('SELECT hex(payload()) AS value').get().value); // CAFE
-```
-
-### SQLite math functions
-
-**Source batch: 23.7.0.**
-
-Bundled SQLite builds enable SQL math functions. For example, `SELECT sqrt(81)` returns `9`.
-
-### SQLite user-defined aggregates
-
-**Source batch: 24.0.0.**
-
-Register an aggregate on a connection with `db.aggregate(name, options)`. Set `start` to the initial state and return the updated state from `step` for each input row.
-
-```js
-import { DatabaseSync } from 'node:sqlite';
-
-const db = new DatabaseSync(':memory:');
-db.aggregate('sum_js', { start: 0, step: (sum, value) => sum + value });
-console.log(db.prepare('SELECT sum_js(column1) AS total FROM (VALUES (2), (3))').get().total);
-db.close();
-```
-
-### SQLite percentile aggregates
-
-**Source batch: 26.0.0.**
-
-The bundled SQLite enables the Percentile extension, so `node:sqlite` queries can use `median()`, `percentile()`, `percentile_cont()`, and `percentile_disc()` directly. `percentile_cont()` and `percentile_disc()` take a fraction from 0 to 1. [Percentile extension](https://github.com/nodejs/node/pull/61295)
-
-```sql
-WITH samples(value) AS (VALUES (10), (20), (30))
-SELECT median(value), percentile_cont(value, 0.95) FROM samples;
-```
-
-### SQLite extensions
-
-**Source batch: 23.5.0.** Loading SQLite extensions.
-
-Open `DatabaseSync` with `{ allowExtension: true }` to opt in to extension loading, then pass the extension's shared-library path to `db.loadExtension(path)`.
-
-**Source batch: 24.18.0.** SQLite extension entry points.
-
-`DatabaseSync.loadExtension()` takes an optional second argument naming the initialization symbol. For example, `db.loadExtension('./extension.so', 'sqlite3_custom_init')` selects that symbol in the library. [Extension entry point](https://github.com/nodejs/node/pull/63152)
-
-## Session changesets and conflict handling
+## Backups, sessions, and changesets
 
 ### SQLite sessions and changesets
+Version boundary: Added in 23.3.0
 
-**Source batch: 23.3.0.** SQLite session changesets.
-
-Use `db.createSession()` in `node:sqlite` to track changes. Export them with `session.changeset()` and apply them to a database with matching tables using `applyChangeset()`.
+The experimental `node:sqlite` module can record changes with `createSession()` and replay the resulting changeset with `applyChangeset()`. Distributors building with `--shared-sqlite` must compile SQLite with both `SQLITE_ENABLE_SESSION` and `SQLITE_ENABLE_PREUPDATE_HOOK`.
 
 ```js
 import { DatabaseSync } from 'node:sqlite';
@@ -336,79 +318,37 @@ const target = new DatabaseSync(':memory:');
 const schema = 'CREATE TABLE data (id INTEGER PRIMARY KEY, value TEXT)';
 source.exec(schema);
 target.exec(schema);
-
 const session = source.createSession();
 source.prepare('INSERT INTO data VALUES (?, ?)').run(1, 'hello');
 target.applyChangeset(session.changeset());
 ```
 
-**Source batch: 23.5.0.** SQLite constants.
+Source: nodejs-23.3.0-changelog-v23.md
 
-Import `constants` from `node:sqlite` and access constants as properties such as `constants.SQLITE_CHANGESET_OMIT`.
+### SQLite changeset conflict types
+Version boundary: Changed in 23.6.0
 
-**Source batch: 23.6.0.** SQLite changeset conflict codes.
+The `node:sqlite` changeset conflict handler receives the conflict type when `applyChangeset()` encounters a conflict.
 
-The `onConflict` handler passed to `db.applyChangeset()` receives a numeric SQLite conflict code. A handler can skip a conflicting insert and abort for other conflicts.
+Source: <https://nodejs.org/en/blog/release/v23.6.0#commits>
 
-```js
-import { constants } from 'node:sqlite';
+### SQLite online backups
+Version boundary: Added in 23.8.0
 
-db.applyChangeset(changeset, {
-  onConflict(type) {
-    return type === constants.SQLITE_CHANGESET_CONFLICT
-      ? constants.SQLITE_CHANGESET_OMIT
-      : constants.SQLITE_CHANGESET_ABORT;
-  },
-});
-```
+The experimental `node:sqlite` module exposes `backup()` for backing up a live database.
 
-**Source batch: 24.9.0.** Disposable SQLite sessions.
+Source: <https://nodejs.org/en/blog/release/v23.8.0#commits>
 
-`node:sqlite` now exports `Session`. A session returned by `db.createSession()` implements `Symbol.dispose`, so `using` releases it when the scope exits.
+### SQLite session export and disposal
+Version boundary: Changed in 24.9.0
 
-```js
-import { DatabaseSync, Session } from 'node:sqlite';
+`node:sqlite` exports the `Session` class. A session returned by `DatabaseSync.createSession()` can be closed at the end of a `using` scope.
 
-const db = new DatabaseSync(':memory:');
-{
-  using session = db.createSession();
-  console.log(session instanceof Session); // true
-}
-db.close();
-```
+Source: <https://nodejs.org/en/blog/release/v24.9.0#notable-changes>
 
-**Source batch: 26.7.0.** SQLite session lifetime.
+### SQLite sessions when a database closes
+Version boundary: Changed in 26.7.0
 
-Closing a `node:sqlite` database now invalidates its sessions. Export any needed changesets before closing the database. [SQLite session invalidation](https://github.com/nodejs/node/pull/64783)
+Closing a SQLite database invalidates its sessions.
 
-## Backups, database images, and instrumentation
-
-### SQLite backups
-
-**Source batch: 23.8.0.** SQLite online backups.
-
-Import `backup()` from `node:sqlite` to copy an open `DatabaseSync` database to a file asynchronously.
-
-```js
-import { backup, DatabaseSync } from 'node:sqlite';
-
-const db = new DatabaseSync('app.db');
-await backup(db, 'app-backup.db');
-db.close();
-```
-
-**Source batch: nodejs-26.6.0-changelog-part-001.** SQLite backup rate in 26.8.0.
-
-In `node:sqlite`, `backup()` now requires a positive `rate` when you supply that option. For example, `{ rate: 100 }` copies up to 100 pages per batch. [Backup rate validation](https://github.com/nodejs/node/pull/64893)
-
-### SQLite database images in 24.16.0
-
-**Source batch: nodejs-24.20.0-changelog-part-002.**
-
-`DatabaseSync` can round-trip a database through an in-memory image. Use `target.deserialize(source.serialize())` to load a serialized snapshot into another connection. [Database serialization](https://github.com/nodejs/node/pull/62579)
-
-### SQLite diagnostics channel
-
-**Source batch: 26.8.0.**
-
-SQLite now exposes a diagnostics channel that applications can use for instrumentation. [SQLite diagnostics](https://github.com/nodejs/node/pull/62241)
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>

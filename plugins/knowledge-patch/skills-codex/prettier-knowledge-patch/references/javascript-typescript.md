@@ -1,89 +1,119 @@
 # JavaScript, JSX, and TypeScript
 
-## Removed and proposed JavaScript syntax
+## JavaScript and JSX
 
-### Legacy import assertions (3.9.0)
+### Parentheses after JSDoc `@satisfies`
+Version boundary: Added in 2.8.4
 
-Prettier drops support for legacy import assertions using `assert`. Use import attributes with `with`.
-
-```js
-import data from "./data.json" with { type: "json" };
-```
-
-### JavaScript Records and Tuples removed (3.6.0)
-
-Prettier drops support for syntax from the withdrawn JavaScript Records and Tuples proposal.
-
-### Babel discard bindings (3.7.0)
-
-The `babel` parser formats destructuring with `void` in a binding position, as proposed by JavaScript's Discard Bindings proposal.
+Prettier recognizes `@satisfies` in Closure-style type casts and keeps the parentheses around the annotated expression.
 
 ```js
-const [void, second] = [1, 2];
-const { x: void, y } = { x: 1, y: 2 };
+const labels = /** @satisfies {Record<string, string>} */ ({ hello: "world" });
 ```
 
-## Comments, computed methods, and JSX
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-### JSDoc type casts with Acorn and Meriyah (3.6.0)
+### JSDoc type casts with Acorn and Meriyah
+Version boundary: Added in 3.6.0
 
-The `acorn` and `meriyah` parsers preserve the parentheses that delimit a JSDoc cast operand, as in `/** @type {MyType} */ (x).foo`.
+The `acorn` and `meriyah` parsers preserve the parentheses in `/** @type {MyType} */ (x).foo`, keeping the cast on `x`. Previously, only the Babel parser supported these comments.
 
-### JSDoc `@satisfies` expressions
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-Since 2.8.4, Prettier recognizes Closure-style `@satisfies` comments and preserves the parentheses around their operands, as in `const config = /** @satisfies {Record<string, string>} */ ({ mode: "dev" });`.
+### JavaScript inference for `.frag` files
+Version boundary: Changed in 3.6.0
 
-### Optional chaining in computed method names (3.6.0)
+Prettier no longer infers JavaScript for `.frag` files except `*.start.frag`, `*.end.frag`, `start.frag`, and `end.frag`. Use an `overrides` entry with `parser: "babel"` for other `.frag` files that contain JavaScript.
 
-Prettier keeps computed method definitions such as `{ [obj?.key]() {} }` valid. Earlier versions could insert a stray `?` after the computed name in both objects and classes.
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-### JSX attribute spacing (3.9.0)
+### JavaScript Discard Bindings
+Version boundary: Added in 3.7.0
 
-Prettier preserves one blank line between JSX attributes. Consecutive blank lines collapse to one.
+Prettier supports the Stage 2 Discard Bindings proposal via Babel. Prettier’s policy on non-standardized syntax applies.
 
-## TypeScript imports
+```js
+const [void] = [1];
+const { x: void } = { x: 1 };
+```
 
-### TypeScript import type attributes (3.6.0)
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-Prettier preserves the `with` clause in import types such as `type Data = import("./data.json", { with: { type: "json" } });`. Prettier 3.5 could drop the second argument.
+### Blank lines between JSX attributes
+Version boundary: Changed in 3.9.0
 
-### TypeScript import type trailing commas (3.7.0)
+Prettier preserves one existing blank line between JSX attributes and collapses multiple consecutive blank lines to one.
 
-Prettier can add a trailing comma after the `with` property in multiline import type options. TypeScript versions before 5.9 can reject that comma.
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
-### TypeScript deferred imports in 3.9.6
+## TypeScript
 
-Prettier preserves `defer` on namespace imports such as `import defer * as foo from "foo";`. Prettier 3.9.5 could silently turn it into an ordinary import.
+### TypeScript import type attributes
+Version boundary: Added in 3.6.0
 
-## TypeScript declarations and signatures
+Prettier retains the attributes argument in a TypeScript import type, as in `type A = import("foo", { with: { type: "json" } });`. Prettier 3.5 dropped the argument when formatting.
 
-### TypeScript declaration files in 3.6.1
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-Prettier 3.6.1 lets `babel-ts` and `oxc-ts` format declarations such as `export const version: string;` in a `.d.ts` file. Both parsers rejected the uninitialized declaration in 3.6.0.
+### TypeScript declarations without initializers
+Version boundary: Changed in 3.6.1
 
-### TypeScript decorated declare fields in 3.9.3
+The `babel-ts` and `oxc-ts` parsers accept declarations such as `export const version: string;` in a TypeScript declaration file. Both parsers rejected this form in 3.6.0.
 
-The Babel TypeScript parser accepts a decorator on a `declare` class field, such as `@service declare server: ServerService;`.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-### TypeScript generic call signatures with `semi: false` (3.7.0)
+### TypeScript and Flow declaration headers
+Version boundary: Changed in 3.7.0
 
-Prettier keeps the semicolon before a generic call signature when removing it would turn the preceding member into a generic method.
+Multiline class type parameters lose their extra indentation, and interface heritage lists wrap like class heritage lists. A single interface `extends` or class `implements` entry now wraps like a class superclass.
+
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
+
+### TypeScript import type option commas
+Version boundary: Changed in 3.7.0
+
+Prettier can print a trailing comma after the last property of a multiline `import()` type options object. TypeScript accepts this comma starting in 5.9.
+
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
+
+### TypeScript semicolons before generic call signatures
+Version boundary: Changed in 3.7.0
+
+With `--no-semi`, Prettier keeps the semicolon after a property immediately before a generic call signature in an interface or type literal. This keeps the property and call signature separate on subsequent formatting runs.
 
 ```ts
-interface Example {
-  property;
+interface A {
+  foo;
   <T>(): T
 }
 ```
 
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
+
+### TypeScript property quoting
+Version boundary: Changed in 3.9.0
+
+`quoteProps` applies to enum member names and method signatures. For example, `"as-needed"` can remove the quotes from `"method2"()`, and `"consistent"` quotes the other member names when a name such as `"method-3"` requires quotes.
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
+### TypeScript decorated declare fields
+Version boundary: Changed in 3.9.3
+
+Prettier can format decorated `declare` class fields such as `@service declare server: ServerService;`, a pattern used in Ember, without surfacing Babel's parser error for the combination.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
 ### TypeScript methods named `new`
+Version boundary: Changed in 3.9.6
 
-Prettier 3.9.6 preserves the quotes in `interface Factory { "new"(id: string): number; }`. The quotes distinguish a method named `new` from a construct signature.
+Prettier keeps quotes around a method named `"new"` in an interface so it remains a method signature. For example, `interface Container { "new"(id: string): number; }` retains the quotes.
 
-### TypeScript `quoteProps` coverage (3.9.0)
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-`quoteProps` now applies to enum members and method signatures. `as-needed` removes optional quotes, while `consistent` quotes all keys in the group when a key such as `"needs-quotes"` requires them.
+### TypeScript deferred imports
+Version boundary: Added in 3.9.6
 
-### TypeScript arrow function instantiation (3.7.0)
+Prettier preserves `defer` when formatting a deferred namespace import such as `import defer * as foo from "foo";`.
 
-Prettier preserves the parentheses needed to apply type arguments to an arrow function, as in `const identity = (<T,>(value: T) => value)<string>;`.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>

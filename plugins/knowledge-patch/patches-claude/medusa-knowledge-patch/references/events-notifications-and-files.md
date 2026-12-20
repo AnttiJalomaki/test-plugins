@@ -1,75 +1,126 @@
 # Events, notifications, and files
 
-## Event dispatch and workflow timing
+## Event emission and processing
 
-### Event emission requires subscribers (2.12.0)
+### Password reset event actor type
+Version boundary: Removed in 2.6.0
 
-The event bus only emits or queues an event when at least one subscriber is registered for it. [Event emission change](https://github.com/medusajs/medusa/pull/14084)
+The password reset event drops the deprecated `actorType` property. Use `actor_type` in event subscribers.
 
-### Event processing priorities (2.13.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.6.0>
 
-Lower numbers give queued events higher priority. Order placement uses priority `10`, ordinary events default to `100`, and internal system events run at the lowest priority. Set priority on the message, in the emit options, or in the event bus module configuration. [Event queue priorities](https://github.com/medusajs/medusa/pull/14476)
+### Order edit events
+Version boundary: Added in 2.8.0
 
-### Nested workflow event timing (2.6.0)
+Core flows emit order edit events that custom subscribers can listen for.
 
-Events emitted by a sub-workflow stay pending while the parent workflow runs.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
 
-### Queued events on workflow compensation (2.10.0)
+### Cart customer transfer event
+Version boundary: Added in 2.8.0
 
-When a workflow is compensated, `emitEventsStep` clears the workflow's queued events. If subscribers need to receive those events on rollback, use a custom emit step that omits compensation.
+The cart transfer workflow emits an event when a cart is transferred to a customer.
 
-## Commerce events
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
 
-### Order edit events (2.8.0)
+### Queued events during workflow compensation
+Version boundary: Changed in 2.10.0
 
-Order edit workflows emit events that subscribers can use to react to order edits. [Order edit events](https://github.com/medusajs/medusa/pull/12320)
+Compensating a workflow clears all events queued by its event steps. To retain the previous behavior of emitting a queued event during compensation, you can implement your own event step without a compensation handler.
 
-### Cart customer transfer event (2.8.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
 
-Subscribe to the cart customer transfer event to react after a cart is transferred to a customer. [Transfer event](https://github.com/medusajs/medusa/pull/12425)
+### Event emission requires subscribers
+Version boundary: Changed in 2.12.0
 
-### Cart updates on line-item deletion (2.13.0)
+Medusa emits an event and adds it to event queues only when the event has subscribers.
 
-`deleteLineItemsWorkflow` emits the cart-updated event, so subscribers can react to removals. [Workflow event](https://github.com/medusajs/medusa/pull/14466)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
 
-### Shipment-created event payload (2.7.0)
+### Event processing priorities
+Version boundary: Changed in 2.13.0
 
-The shipment-created event now includes `no_notification`. Subscribers can use it to respect notification preferences for the shipment. [Event payload change](https://github.com/medusajs/medusa/pull/11836)
+Lower numbers have higher priority. Critical business events such as order placement use priority `10`, internal events receive the lowest priority, and other events default to `100`. You can set priority at the message, emit, or module level.
 
-## Notification content and delivery
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
 
-### Admin notification channel (2.13.0)
+### Cart updates on line-item deletion
+Version boundary: Changed in 2.13.0
 
-The Admin notification drawer fetches notifications with `channel=feed`. Custom notifications intended for the drawer must use the `feed` channel and supply content in the format it expects. [Drawer filter](https://github.com/medusajs/medusa/pull/14549)
+`deleteLineItemsWorkflow` emits the cart updated event.
 
-### Notification sender and provider data (2.12.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
 
-Notifications can store a `from` value and provider-specific data. [Sender field](https://github.com/medusajs/medusa/pull/14102) · [Provider data](https://github.com/medusajs/medusa/pull/14104)
+### Selective clearing of grouped Redis events
+Version boundary: Changed in 2.22.3
 
-### SendGrid custom arguments (2.14.0)
+The Redis event bus preserves the events selected to keep when `clearGroupedEvents` clears a group.
 
-The SendGrid notification provider supports attaching custom arguments to outgoing email notifications. [Provider support](https://github.com/medusajs/medusa/pull/14879)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.3>
 
-### Delivery notification suppression (2.14.0)
+## Notification delivery
 
-Pass `no_notification: true` to `markOrderFulfillmentAsDeliveredWorkflow` to suppress the delivery notification. [Delivery workflow input](https://github.com/medusajs/medusa/pull/15106)
+### Shipment notification flag
+Version boundary: Changed in 2.7.0
 
-## Uploads and file providers
+The shipment-created event includes `no_notification`.
 
-### Direct file uploads (2.8.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-The File Module and its provider interface now support direct client uploads to storage. [Provider methods](https://github.com/medusajs/medusa/pull/12325) · [Direct upload](https://github.com/medusajs/medusa/pull/12328)
+### Notification sender and provider data
+Version boundary: Added in 2.12.0
 
-### Base64 payloads for Admin uploads (2.11.0)
+The notification model can store a `from` value and provider-specific data.
 
-`/admin/uploads` now passes base64-encoded content to file providers. Decode it in custom providers and retain binary handling if the provider also receives binary uploads. The built-in Local Storage and S3 providers already handle the new encoding. [Provider example](https://github.com/medusajs/medusa/blob/febf3c173342ac8e1e5b81101176dbc32f64cf56/packages/modules/providers/file-s3/src/services/s3-file.ts#L124-L134)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
 
-### File size in S3 presigned uploads
+### Admin notification channel
+Version boundary: Changed in 2.13.0
 
-(2026-11-medusajs-medusa-release-notes)
+The Admin notification drawer fetches notifications with a fixed `channel=feed` filter. Use the `feed` channel for notifications intended for the drawer.
 
-Request the presigned upload URL with the actual file size and upload exactly that many bytes. The S3 provider signs the size into the URL, and S3 rejects uploads with a different content length. [Presigned upload size](https://github.com/medusajs/medusa/pull/17923)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
 
-### Admin upload size limit (2.12.0)
+### Delivery notification suppression
+Version boundary: Added in 2.14.0
 
-The Admin dashboard limits file uploads to 1 MB per file. [Dashboard upload limit](https://github.com/medusajs/medusa/pull/13981)
+Pass `no_notification: true` to `markOrderFulfillmentAsDeliveredWorkflow` to suppress the delivery notification.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
+
+### SendGrid notification arguments
+Version boundary: Added in 2.14.0
+
+The SendGrid notification provider supports custom arguments on email notifications.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
+
+## File uploads and providers
+
+### Direct file uploads
+Version boundary: Added in 2.8.0
+
+The File Module and its providers add methods for direct uploads, allowing clients to upload directly to a supported file provider.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
+
+### Base64 payloads for Admin uploads
+Version boundary: Changed in 2.11.0
+
+`/admin/uploads` now passes base64-encoded file contents to file providers. The bundled local and S3 providers handle the change. Custom providers must accept base64, and the release recommends supporting both base64 and the previous binary encoding.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
+
+### Admin upload size limit
+Version boundary: Changed in 2.12.0
+
+The Admin dashboard limits file uploads to 1 MB.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
+
+### File size in S3 presigned upload URLs
+Version boundary: Changed in 2.23.1
+
+The S3 file provider signs the file size into the presigned upload URL. S3 rejects uploads whose content length differs from the signed size.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.23.1>

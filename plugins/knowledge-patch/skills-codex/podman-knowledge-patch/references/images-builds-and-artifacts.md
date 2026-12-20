@@ -1,223 +1,205 @@
 # Images, builds, and artifacts
 
-Source-batch labels attribute the guidance below; explicit patch versions in the text retain their specific scope.
+## Image builds
 
-## Artifact availability and remote operations
+### Squashing builds with layers disabled
+Version boundary: Changed in 5.2.0
 
-### Artifact CLI availability and remote client support
+`podman build --squash --layers=false .` is now a valid combination.
 
-*Source batch: 5.4.0.*
+Source: <https://github.com/containers/podman/releases/tag/v5.2.0>
 
-The preview `podman artifact` CLI provides `add`, `inspect`, `ls`, `pull`, `push`, and `rm`, with syntax still subject to change. In 5.4.1, `podman artifact pull` honors `--retry-delay`.
+### Base image and stage label inheritance
+Version boundary: Added in 5.5.0
 
-*Source batch: 5.6.0.*
+`podman build` inherits labels from base images and base stages by default. Use `podman build --inherit-labels=false .` to disable that inheritance.
 
-Remote clients can now use the `podman artifact` commands, `podman volume import`, `podman volume export`, and `podman build --build-context`. The artifact CLI is stable and has REST bindings.
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
 
-## Artifact creation, inspection, and removal
+### Remote build contexts
+Version boundary: Added in 5.6.0
 
-### Appending files to OCI artifacts
+`podman build --build-context` is available through the remote client.
 
-*Source batch: 5.5.0.*
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
-Run `podman artifact add --append --file-type application/json localhost/config:v1 settings.json` to add a file to an existing artifact with an explicit MIME type.
+### Cache mounts in non-root builds
+Version boundary: Changed in 5.6.2
 
-### Replacing OCI artifacts
+`podman build` fixes a permissions failure in Containerfiles that use a non-root user and cache mounts.
 
-*Source batch: 5.7.0.*
+Source: <https://github.com/containers/podman/releases/tag/v5.6.2>
 
-Run `podman artifact add --replace localhost/config:v1 settings.json` to replace an existing artifact with the same name. Artifact creation can also override the `org.opencontainers.image.title` annotation.
+### Environment-backed secrets in remote builds
+Version boundary: Changed in 5.8.0
 
-### Removing OCI artifacts
+In remote builds, `podman build` now reads the variable specified by `env=VAR` in a `--secret` argument from the client environment.
 
-*Source batch: 5.7.0.*
+Source: <https://github.com/containers/podman/releases/tag/v5.8.0>
 
-Run `podman artifact rm --ignore artifact1 artifact2` to remove multiple artifacts and tolerate missing names. Remote clients can also use `podman artifact rm --all`.
+### Build context isolation
+Version boundary: Changed in 5.8.3
 
-### Scriptable artifact metadata
+This release fixes CVE-2026-44517, which could expose files outside the build context when a Dockerfile used `ADD` or `COPY` with a malicious Git repository or tar archive.
 
-*Source batch: 5.7.0.*
-
-New artifacts store their creation time in `org.opencontainers.image.created`. Use `podman artifact list --format '{{.VirtualSize}} {{.CreatedAt}}'` to get size in integer bytes and creation time as an RFC3339 timestamp.
-
-### Artifact inspection
-
-*Source batch: 5.7.0.*
-
-`podman artifact inspect --format FORMAT ARTIFACT` accepts a template for selecting output. The top-level `podman inspect` command now accepts artifacts too.
-
-### Artifact listing for scripts
-
-*Source batch: 2026-11-podman-container-tools-podman-release-notes.*
-
-`podman artifact ls --quiet` emits artifact digests, and `podman artifact ls --format=json` emits JSON.
-
-### Registry credentials for OCI artifacts
-
-*Source batch: 5.8.0.*
-
-Both `podman artifact pull` and `podman artifact push` now honor credentials supplied with `--authfile`.
-
-## Artifact mounts
-
-### OCI artifact mounts
-
-*Source batch: 5.5.0.*
-
-Use `--mount type=artifact` with `podman run`, `podman create`, or `podman pod create`. For example, `podman run --mount type=artifact,source=localhost/config:v1,target=/config IMAGE` exposes the artifact at `/config`.
-
-### Artifact mount paths
-
-*Source batch: 5.6.0.*
-
-Use `name=settings.json` in `--mount type=artifact` to set the mounted filename. When the artifact has one blob and the target path is absent from the image, Podman mounts the blob as a file at that path. For example, `podman run --mount type=artifact,source=localhost/config:v1,target=/config.json IMAGE` can mount the blob directly at `/config.json`.
-
-## Image builds, contexts, and cache
-
-### Squashed builds with layers disabled
-
-*Source batch: 5.2.0.*
-
-`podman build --squash --layers=false -t localhost/app .` is now a valid combination.
-
-### Pivot root during image builds
-
-*Source batch: 5.4.0.*
-
-`podman build` honors `no_pivot_root` in `containers.conf`.
-
-### Base image label inheritance
-
-*Source batch: 5.5.0.*
-
-Use `podman build --inherit-labels=false .` to disable label inheritance from the base image or base stages. The default is `true`.
-
-### Build cache mounts in 5.6.2
-
-*Source batch: 5.6.0.*
-
-Podman 5.6.2 fixes build permission errors when a Containerfile uses cache mounts with a non-root user.
-
-### Build SBOM options
-
-*Source batch: 5.7.0.*
-
-`podman build` now honors SBOM options that earlier versions ignored.
-
-### Environment-backed remote build secrets
-
-*Source batch: 5.8.0.*
-
-With `podman --remote build --secret id=api-key,env=API_KEY .`, set `API_KEY` in the client environment. The remote build now reads that value from the client.
+Source: <https://github.com/containers/podman/releases/tag/v5.8.3>
 
 ### Process-substitution build context
+Version boundary: Changed in 6.0.0
 
-*Source batch: 6.0.0.*
+Passing a Containerfile by process substitution uses an empty temporary build context, as in `podman build -f <(printf 'FROM scratch\n')`.
 
-When the Containerfile comes from process substitution and no context is supplied, `podman build` uses an empty temporary context. For example, `podman build -f <(printf 'FROM scratch\n')` reads only the supplied Containerfile. Pass an explicit context if `COPY` needs local files.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
 ### Empty build ignore files
+Version boundary: Changed in 6.2.0
 
-*Source batch: 2026-11-podman-container-tools-podman-release-notes.*
+Passing an empty file explicitly, as in `podman build --ignorefile ./empty.ignore .`, disables ignore rules for the build even when the context contains a `.dockerignore` or `.containerignore`.
 
-An explicitly empty file passed to `podman build --ignorefile` disables ignore rules for that build, even if the context contains `.containerignore` or `.dockerignore`.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-### Build context security in 5.8.3
+### Remote image build temporary directory
+Version boundary: Changed in 6.2.1
 
-*Source batch: 5.8.0.*
+For remote image builds, the Podman service uses the server-configured temporary directory.
 
-Podman 5.8.3 fixes CVE-2026-44517, which could expose files outside the build context when a build used an untrusted Git repository or tar archive.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.1>
 
-### Pruning the build cache
-
-*Source batch: 5.3.0.*
-
-Add `--build-cache` to `podman image prune` or `podman buildx prune` to clear the build cache as part of pruning.
-
-## Image pulls, pushes, signing, and trust
-
-### Image pull policy
-
-*Source batch: 5.6.0.*
-
-Use `podman pull --policy=newer IMAGE` to pull only if the remote image is newer or there is no local copy.
+## Image pulls, pushes, and transfers
 
 ### Partial pulls of chunked images
+Version boundary: Changed in 5.4.0
 
-*Source batch: 5.4.0.*
+Partial pulls of `zstd:chunked` images require the layer's DiffID in the image's OCI configuration, and the layer contents must match it.
 
-Partial pulls of `zstd:chunked` images require the corresponding root filesystem layer DiffID in the OCI image config. The layer contents must match that DiffID.
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
 
-### Registry authentication on container creation
+### Image imports with compression other than gzip
+Version boundary: Changed in 5.4.2
 
-*Source batch: 5.7.0.*
+`podman import` can import images using compression formats beyond gzip.
 
-`podman run` and `podman create` now accept `--creds` and `--cert-dir` for registry authentication and certificates when pulling an image. For example, use `podman create --creds alice --cert-dir ./registry-certs registry.example.com/app:1`.
+Source: <https://github.com/containers/podman/releases/tag/v5.4.2>
 
-### Sequoia-PGP image signing
+### Saving images to directories from a Linux remote client
+Version boundary: Changed in 5.8.4
 
-*Source batch: 5.7.0.*
+The remote Podman client on Linux can save images using either `podman save -f oci-dir` or `podman save -f docker-dir`.
 
-On builds with Sequoia-PGP support, pass `--sign-by-sq-fingerprint FINGERPRINT` to sign an image with a Sequoia-PGP key.
-
-### TLS profiles and image trust
-
-*Source batch: 6.0.0.*
-
-Commands that expose `--tls-details` accept a TLS settings file in the format documented by `containers-tls-details.yaml(5)`. The `podman image trust` commands accept `--signature-policy`, and `podman image trust set` requires it.
-
-### Remote push signing
-
-*Source batch: 2026-11-podman-container-tools-podman-release-notes.*
-
-Remote image, artifact, and manifest pushes now fail when given `--sign-by` or `--sign-by-sigstore-private-key`, preventing an unsigned push when signing was requested.
-
-### Manifest push retries
-
-*Source batch: 5.8.6-6.1.0.*
-
-Set `--retry` and `--retry-delay` on `podman manifest push` to retry failed pushes. For example, run `podman manifest push --retry=3 --retry-delay=5s localhost/app:1 docker://registry.example.com/app:1`.
-
-### Single-platform image pushes
-
-*Source batch: 2026-11-podman-container-tools-podman-release-notes.*
-
-To publish just one manifest from a multi-platform image, use `podman push --platform linux/arm64 localhost/app:1 docker://registry.example.com/app:1`. The Docker-compatible Image Push endpoint accepts the same selection through the `platform` query parameter.
-
-## Image listings, imports, and transfers
-
-### Repository sort order
-
-*Source batch: 5.3.0.*
-
-`podman images --sort=repository` uses the image tag to order entries with the same repository.
+Source: <https://github.com/containers/podman/releases/tag/v5.8.4>
 
 ### Image listing and transfer
+Version boundary: Added in 6.0.0
 
-*Source batch: 6.0.0.*
+`podman image list --format json` includes `Repository` and `Tag` fields for each image. `podman image scp --format` selects the archive format used for the transfer.
 
-In `podman image list --format json`, read `Repository` and `Tag` from each image entry. Use `podman image scp --format` to select the archive format for a transfer.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-### Image transfers with usernames containing @
+### Manifest push retries
+Version boundary: Added in 6.1.0
 
-*Source batch: 5.8.6-6.1.0.*
+Set `--retry` and `--retry-delay` on `podman manifest push` to retry failed pushes automatically. For example, `podman manifest push --retry=3 --retry-delay=2s app docker://quay.io/example/app:latest`.
 
-`podman image scp` accepts remote usernames containing an `@` character.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
 
-### Compression during image transfers
+### Image copies with @ in usernames
+Version boundary: Changed in 6.1.0
 
-*Source batch: 2026-11-podman-container-tools-podman-release-notes.*
+`podman image scp` accepts usernames containing `@`.
 
-Use `podman image scp --compression-format FORMAT --compression-level LEVEL` with the source and destination to choose transfer compression.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
 
-### Remote directory image exports in 5.8.4
+### Single-platform image pushes
+Version boundary: Added in 6.2.0
 
-*Source batch: 5.8.0.*
+Use `podman push --platform=linux/arm64 registry.example.com/team/app:latest` to push only the selected platform's manifest from a manifest list. The Compat image push endpoint supports the same selection through the `platform` query parameter.
 
-The remote client on Linux can again save images with `podman save -f oci-dir` or `podman save -f docker-dir`.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
 
-### Compressed imports beyond gzip
+### Compression for image transfers
+Version boundary: Added in 6.2.0
 
-*Source batch: 5.4.0.*
+Set `--compression-format` and `--compression-level` on `podman image scp` to control compression during the transfer.
 
-In 5.4.2, `podman import` again accepts archives compressed with supported algorithms beyond gzip.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+## Registry access, trust, and image signing
+
+### Registry credentials and certificate settings
+Version boundary: Added in 5.7.0
+
+`podman run` and `podman create` accept `--creds` and `--cert-dir` for registry image pulls. For VM image pulls, `podman machine init --tls-verify` controls whether the registry must present a trusted TLS certificate and defaults to `true`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### Optional Sequoia-PGP image signing
+Version boundary: Added in 5.7.0
+
+Podman builds with optional Sequoia-PGP support can use `--sign-by-sq-fingerprint FINGERPRINT` to sign images with a Sequoia-PGP key.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### TLS details and image trust policy
+Version boundary: Added in 6.0.0
+
+Where supported, pass `--tls-details=./tls-details.yaml` to customize TLS settings with a file in the `containers-tls-details.yaml(5)` format. The `podman image trust` commands accept `--signature-policy`, which is mandatory for `podman image trust set`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Image digest and signature validation
+Version boundary: Changed in 5.8.10 and 6.2.0
+
+Podman fixes CVE-2026-111361 in container image digest and signature validation.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.10>, <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Signing options on remote pushes
+Version boundary: Changed in 6.2.0
+
+The remote client now fails `podman push`, `podman artifact push`, and `podman manifest push` when passed `--sign-by` or `--sign-by-sigstore-private-key`. Earlier versions could complete the push unsigned.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+## OCI artifacts
+
+### OCI artifact preview
+Version boundary: Added in 5.4.0
+
+The early `podman artifact` preview provides `add`, `inspect`, `ls`, `pull`, `push`, and `rm` for OCI artifacts. The CLI is provisional and support is incomplete.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Accessing OCI artifact contents
+Version boundary: Added in 5.5.0
+
+`podman run`, `podman create`, and `podman pod create` accept `--mount type=artifact` to mount an OCI artifact into a container. Use `podman artifact extract` to copy some or all of an artifact's contents to disk.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
+
+### Files added to OCI artifacts
+Version boundary: Added in 5.5.0
+
+Use `podman artifact add --append` to add files to an existing artifact. The `--file-type` option sets the MIME type of the file being added.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
+
+### Stable OCI artifact commands and remote access
+Version boundary: Changed in 5.6.0
+
+The `podman artifact` command suite is considered stable and is available through the remote client and REST API bindings.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
+
+### Artifact mount filenames
+Version boundary: Changed in 5.6.0
+
+For `podman create`, `podman run`, and `podman pod create`, an artifact mount accepts `name=` to set the filename inside the container, for example `--mount type=artifact,source=localhost/settings,destination=/mnt,name=config.json` when `/mnt` already exists as a directory in the image. If an artifact contains a single blob and the destination path does not exist in the image, Podman mounts the blob as a file at that path.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
+
+### Artifact timestamps and scriptable output
+Version boundary: Added in 5.7.0
+
+Podman sets the `org.opencontainers.image.created` annotation by default on new artifacts, and `podman artifact list` shows their creation time. Use `podman artifact list --format '{{.VirtualSize}} {{.CreatedAt}}'` to get sizes in integer bytes and creation times as RFC3339 timestamps.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>

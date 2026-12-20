@@ -1,111 +1,138 @@
 # Tooling and Platforms
 
-## Performance and development diagnostics
+## Server Components bundlers
 
-### React Performance track markers
+### Unbundled Webpack entry points
+Version boundary: Removed in 19.3.0
 
-*Source batch: `19.2.0`.*
+The `react-server-dom-webpack/*.unbundled` entry points moved to the private `react-server-dom-unbundled` package.
 
-In Chrome DevTools' Performance panel, the Scheduler track distinguishes an update waiting on work of another priority from React waiting for paint. A `Blocked` entry in the Components track means rendering yielded to work outside React.
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-### Source locations in Server Components stack filters
+### Server Components bundler integration
+Version boundary: Added in 19.1.0
 
-*Source batch: `react-19.0.0-versions-part-001`.*
+Parcel projects can use `react-server-dom-parcel` to integrate Server Components. Server Components client builds also expose `registerServerReference` for registering server references.
 
-In React 19.2, the Server Components `filterStackFrame` callback also receives line and column numbers, so development tools can filter frames by source location. [Stack filter change](https://github.com/facebook/react/pull/33707)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Server Components render timing
+### Server Components bundler compatibility
+Version boundary: Added in 19.2.0
 
-*Source batch: `2026-09-react-release-notes`.*
+The Webpack integration supports `.mjs` files, and Turbopack server references support async modules.
 
-Server Components renderers accept a development-only `startTime` option to override the request's profiling time origin. [Start time option](https://github.com/react/react/pull/34912) · [Time origin](https://github.com/react/react/pull/35598)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-## React Native architecture, runtimes, and tooling
+### Turbopack chunk format
+Version boundary: Added in 19.3.0
 
-### React Native 0.82 requires the New Architecture
+The Server Components integration supports Turbopack’s experimental array format for chunks.
 
-*Source batch: `react-conf-2025`.*
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-Migrate apps running on the Legacy Architecture before upgrading to React Native 0.82, which runs exclusively on the New Architecture. [React Native 0.82 architecture requirement](https://reactnative.dev/blog/2025/10/08/react-native-0.82#new-architecture-only)
+## Profiling React
+
+### React tracks in Chrome DevTools
+Version boundary: Added in 19.2.0
+
+In a Chrome DevTools performance recording, the Scheduler track shows what triggered updates and when they rendered at each priority. The Components track shows renders and Effects, and a `Blocked` entry there means rendering yielded to work outside React.
+
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
+
+## React Native
 
 ### Experimental Hermes V1 support
+Version boundary: Added in React Native 0.82
 
-*Source batch: `react-conf-2025`.*
+React Native 0.82 introduced experimental support for the Hermes V1 JavaScript engine.
 
-React Native 0.82 adds experimental support for the Hermes V1 runtime. [Hermes V1](https://reactnative.dev/blog/2025/10/08/react-native-0.82#experimental-hermes-v1)
+Source: <https://react.dev/blog/2025/10/16/react-conf-2025-recap>
 
-### Web-aligned DOM Node APIs in React Native
+### Web-aligned DOM Node APIs
+Version boundary: Added in React Native 0.82
 
-*Source batch: `react-conf-2025`.*
+React Native added DOM Node APIs aligned with the web to improve compatibility between native and web React code.
 
-React Native 0.82 adds web-aligned DOM Node APIs for code that needs similar node access on native and web. [DOM Node APIs](https://reactnative.dev/blog/2025/10/08/react-native-0.82#dom-node-apis)
+Source: <https://react.dev/blog/2025/10/16/react-conf-2025-recap>
 
-### React Native performance and network tooling
+### Web Performance APIs in Canary
+Version boundary: Added in React Native 0.82
 
-*Source batch: `react-conf-2025`.*
+React Native introduced web-aligned Performance APIs in Canary. The keynote also announced a network panel and a desktop app.
 
-React Native 0.82 introduces web Performance APIs in Canary. The keynote also announced a network panel and a desktop app for inspecting React Native apps. [Web Performance APIs](https://reactnative.dev/blog/2025/10/08/react-native-0.82#web-performance-apis-canary)
+Source: <https://react.dev/blog/2025/10/16/react-conf-2025-recap>
 
-### Virtual View list rendering modes
+### Virtual View rendering modes
+Version boundary: unversioned, documented as of 2026-12-20
 
-*Source batch: `react-conf-2025`.*
+Virtual View is a React Native list primitive that manages visibility using hidden, pre-render, and visible modes.
 
-Virtual View was introduced as a React Native list primitive that manages item visibility in three modes: hidden, pre-render, and visible. [Reimagining Lists in React Native](https://www.youtube.com/watch?v=p9OcztRyDl0&t=10382s)
+Source: <https://react.dev/blog/2025/10/16/react-conf-2025-recap>
 
-## Legacy JSX build migration
+## Legacy packages and environment support
 
-### Legacy JSX spread helper
+### Bower releases
+Version boundary: Removed in 16.1.0
 
-*Source batch: `react-19.0.0-versions-part-002`.*
+React stopped publishing new releases to Bower. The release points Bower users to older Bower releases or to the React UMD builds on unpkg that mirror the corresponding npm releases.
 
-React 15.0.1 restores the deprecated `React.__spread` helper for bundles compiled by older JSX tools. Recompile code that emits calls to the helper when migrating the build. [Helper restoration](https://github.com/facebook/react/pull/6444)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Babel migration for legacy JSX tools
+### CommonJS add-on entry point
+Version boundary: Removed in 15.0.0
 
-*Source batch: `react-19.0.0-versions-part-002`.*
+Replace CommonJS imports from `react/addons` with individual `react-addons-*` packages, such as `require('react-addons-css-transition-group')`. The removal applies only to CommonJS builds.
 
-React 0.14 deprecates `react-tools` and the browser `JSXTransformer.js`; their last supported release was 0.13.3. Babel 5.8.24's `optimisation.react.inlineElements` and `optimisation.react.constantElements` transforms drop development checks, so enable them only for production. [Tooling deprecation](https://reactjs.org/blog/2015/06/12/deprecating-jstransform-and-react-tools.html)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### JSX target for ES3 runtimes
+### ES5 compatibility in older environments
+Version boundary: Changed in 15.0.0
 
-*Source batch: `react-19.0.0-versions-part-002`.*
+Older environments still require ES5 shims. React drops its dependency on the ES5 shams for `Object.create` and `Object.freeze`.
 
-In `react-tools` 0.13, the default `es5` target uses `Object.defineProperty` for non-enumerable class methods. Use `jsx --target es3 src lib` for IE8-era compatibility, including rewriting reserved-word property accesses such as `this.static`.
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Legacy JSX source maps
+### Browser bundle for server rendering APIs
+Version boundary: Added in 0.14.3
 
-*Source batch: `react-19.0.0-versions-part-002`.*
+The Bower distribution includes `react-dom-server.js`, which exposes `renderToString` and `renderToStaticMarkup` for use in the browser.
 
-In `react-tools` 0.11, `jsx --source-map-inline` embeds source maps and `transformWithDetails` exposes the raw map programmatically. In 0.13, `JSXTransformer.transform` returns `sourceMap` as a plain object, so code expecting a `SourceMapGenerator` can consume that object directly.
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Stripping type annotations with react-tools
+### React DOM peer dependency
+Version boundary: Changed in 0.14.2
 
-*Source batch: `react-19.0.0-versions-part-002`.*
+`react-dom` declares `react` as a peer dependency, matching the `react-addons-*` packages. Install both packages for a web app.
 
-In 0.11.2, use `jsx --strip-types src lib` or `require("react-tools").transform(source, { stripTypes: true })` to remove type annotations during the JSX build.
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Literal brackets in JSX
+## Original JSX tools
 
-*Source batch: `react-19.0.0-versions-part-002`.*
+### Migration from the original JSX tools
+Version boundary: Deprecated in 0.14.0
 
-React 0.13's JSX parser rejects bare `>` and `}` in element text. Put them inside a JSX string expression, as in `<p>{"Use > or }."}</p>`. [Migration tool](https://www.npmjs.com/package/jsx_orphaned_brackets_transformer)
+React recommends migrating from `react-tools` and the browser build `JSXTransformer.js` to Babel. You can continue to use version 0.13.3 of those tools, which are no longer supported.
 
-### JSX spacing between adjacent tags
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-*Source batch: `react-19.0.0-versions-part-002`.*
+### ECMAScript target for the original JSX compiler
+Version boundary: Added in 0.13.0
 
-The React 0.9 JSX compiler preserves whitespace between tags on the same line and removes newlines between tags. Use an explicit `{" "}` between inline elements if they need to stay separated when the JSX is reformatted.
+The `jsx` CLI defaults to ES5, where transformed class methods are non-enumerable and require `Object.defineProperty`. Target ES3 to restore the previous behavior for browsers such as IE8 and rewrite reserved-word property references.
 
-## Release and documentation lookup
+```sh
+jsx --harmony --target es3 src build
+```
 
-### June 2026 React 19 patch releases
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-*Source batch: `news-and-versions`.*
+### Stripping type annotations with the original JSX tools
+Version boundary: Added in 0.11.2
 
-The June 1, 2026 patch releases were `19.0.7` for the 19.0 line, `19.1.8` for 19.1, and `19.2.7` for 19.2. [React 19 release index](https://react.dev/versions#react-19)
+Pass `--strip-types` to the `jsx` CLI to remove TypeScript-like annotations. The programmatic transform takes the equivalent `stripTypes` option.
 
-### Documentation archives for older React versions
+```js
+require('react-tools').transform('var count: number = 0;', { stripTypes: true });
+```
 
-*Source batch: `news-and-versions`.*
-
-React lists major-version archives at `17.react.dev`, `16.react.dev`, and `15.react.dev`. For releases older than 15, start with the React 15 archive. [React version archives](https://react.dev/versions#legacy-docs)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>

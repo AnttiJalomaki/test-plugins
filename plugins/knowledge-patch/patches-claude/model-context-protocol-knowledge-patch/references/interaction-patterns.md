@@ -1,192 +1,276 @@
 # Elicitation, Sampling, Tools, and Tasks
 
-## Elicit form input
+## Tool calls and results
 
-### Elicitation mode negotiation (2025-11-25-compat)
+### Structured tool results and text fallback
+Version boundary: Added in 2025-06-18
 
-Advertise supported modes as `capabilities.elicitation.form: {}` and/or `capabilities.elicitation.url: {}`. An empty `elicitation` capability advertises form only, omitted `params.mode` means `"form"`, and clients must return `-32602` for an unsupported mode.
+A tool can return a JSON object in `structuredContent` and, when it does, should also serialize the same JSON into a text block in `content` for older clients. If the tool declares an `outputSchema`, the server must return structured results that conform to it, and clients should validate them.
 
-### Elicitation field schemas (2025-06-18-compat)
+```json
+{
+  "content": [{"type": "text", "text": "{\"count\":3}"}],
+  "structuredContent": {"count": 3}
+}
+```
 
-In `elicitation/create`, `requestedSchema` is a flat object with primitive fields. Boolean fields can set `default`, string choices use `enum` with optional display labels in `enumNames`, and the supported string formats are `email`, `uri`, `date`, and `date-time`.
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/server/tools>
+
+### Resource links from tools
+Version boundary: Added in 2025-06-18
+
+A tool may return a `resource_link` item in `content` with a URI the client can fetch or subscribe to. Linked resources are not guaranteed to appear in `resources/list`.
+
+```json
+{"type": "resource_link", "uri": "file:///project/report.txt", "name": "report.txt"}
+```
+
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/server/tools>
+
+### Resources capability for embedded tool results
+Version boundary: unversioned, documented as of 2025-06-18
+
+Servers that embed resources in tool results should implement the `resources` capability.
+
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/server/tools>
+
+### Tool input validation errors
+Version boundary: Changed in 2025-11-25
+
+Tool input validation failures should be returned as Tool Execution Errors so the calling model can correct the input.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
+
+### Deterministic tool ordering
+Version boundary: Changed in 2026-07-28
+
+Servers should return tools from `tools/list` in a deterministic order so clients can cache the list consistently.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### Cacheable results
+Version boundary: Added in 2026-07-28
+
+Results from `tools/list`, `prompts/list`, `resources/list`, `resources/read`, and `resources/templates/list` must include `ttlMs` and `cacheScope` via `CacheableResult`. `ttlMs` is a freshness hint in milliseconds, `cacheScope` is `"public"` or `"private"` and controls whether shared intermediaries may cache the response, and both fields complement existing `listChanged` notifications.
 
 ```json
 {
   "jsonrpc": "2.0",
   "id": 1,
+  "result": {
+    "resultType": "complete",
+    "tools": [],
+    "ttlMs": 30000,
+    "cacheScope": "private"
+  }
+}
+```
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### Tool schemas and structured results
+Version boundary: Changed in 2026-07-28
+
+`inputSchema` and `outputSchema` can use any JSON Schema 2020-12 keyword, and `structuredContent` can be any JSON value. The revision adds `$ref` resolution requirements and resource bounds for composition keywords.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+## Elicitation capabilities, schemas, and responses
+
+### Elicitation request schemas
+Version boundary: Added in 2025-06-18
+
+Clients that support elicitation must advertise `capabilities.elicitation` as `{}` at initialization, and servers can send `elicitation/create` during another operation and must not ask for sensitive information. The flat `requestedSchema` object supports strings with optional format (`email`, `uri`, `date`, or `date-time`), numbers or integers, booleans with optional `default`, and string enums with optional display labels in `enumNames`.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
   "method": "elicitation/create",
   "params": {
-    "message": "Choose an export format",
+    "message": "Choose a region",
     "requestedSchema": {
       "type": "object",
       "properties": {
-        "format": {"type": "string", "enum": ["csv", "json"], "enumNames": ["CSV", "JSON"]},
-        "includeHeaders": {"type": "boolean", "default": true}
+        "region": {"type": "string", "enum": ["eu", "us"], "enumNames": ["Europe", "United States"]}
       },
-      "required": ["format"]
+      "required": ["region"]
     }
   }
 }
 ```
 
-### Form elicitation choices (2025-11-25)
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation>
 
-Form elicitation supports both single-select and multi-select enums, each with titled or untitled choices. Handle both kinds of selections in `ElicitResult`.
+### Elicitation response actions
+Version boundary: Added in 2025-06-18
 
-### Form choice schema shapes (2025-11-25-compat)
+An `accept` result carries the submitted data in `content`, which both client and server should validate against the requested schema. An explicit refusal returns `decline` and dismissal without a choice returns `cancel`, both typically omitting `content`.
 
-Use a string with `oneOf` entries of `{const, title}` for titled single-select fields. For multi-select, use an array with `items.enum` alongside `items.type: "string"` for untitled choices or `items.anyOf` for titled choices, with an array of selected values as the optional default.
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation>
 
-```json
-{
-  "type": "array",
-  "items": {"anyOf": [{"const": "csv", "title": "CSV"}, {"const": "json", "title": "JSON"}]},
-  "minItems": 1,
-  "default": ["csv"]
-}
-```
+### Elicitation enum choices
+Version boundary: Changed in 2025-11-25
 
-### Elicitation defaults (2025-11-25)
+The revised `EnumSchema` and `ElicitResult` support single-select and multi-select enums in both titled and untitled forms.
 
-Form elicitation schemas can set `default` on string, number, and enum fields.
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
 
-```json
-{"type": "object", "properties": {"format": {"type": "string", "enum": ["csv", "json"], "default": "csv"}}}
-```
+### Elicitation defaults
+Version boundary: Added in 2025-11-25
 
-### Elicitation response validation (2025-06-18-compat)
+Elicitation schemas now support default values for strings, numbers, and enums, extending default support to all primitive types.
 
-Both client and server should validate submitted `result.content` against `requestedSchema`. A response with `action: "decline"` or `action: "cancel"` typically omits `content`.
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
 
-## Elicit interactions through a URL
+### Elicitation mode negotiation
+Version boundary: Changed in 2025-11-25
 
-### URL elicitation (2025-11-25)
+Clients that support elicitation must declare `capabilities.elicitation` and support at least one mode, advertised as `form: {}` or `url: {}` within that capability, with `{}` interpreted as form-only. Clients must interpret an omitted request `mode` as `"form"`, and servers must send only supported modes or receive a `-32602` error from the client.
 
-Use URL mode when the client needs to direct the user to a URL to complete an interaction.
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
 
-### URL elicitation errors and completion (2025-11-25-compat)
+### Form choice schema shapes
+Version boundary: unversioned, documented as of 2025-11-25
 
-A URL-mode request has `mode: "url"`, `elicitationId`, `url`, and `message`. A server can return JSON-RPC error `-32042` with these same objects in `error.data.elicitations` when they must be completed before retrying.
-
-### URL elicitation completion (2025-11-25-compat)
-
-An `accept` response omits `content` and records consent to navigate. Completion may arrive separately as `notifications/elicitation/complete` with `params.elicitationId`, and clients must ignore unknown or already-completed IDs.
-
-### URL elicitation consent and identity (2025-11-25-compat)
-
-Clients must show the full URL before asking for consent, skip automatic prefetching, and use a browser context that keeps page contents and user input private from the client and model. Servers must verify that the user completing the interaction is the same user who requested it.
-
-### URL elicitation retries (2026-07-28)
-
-URL-mode elicitation drops `elicitationId` and `notifications/elicitation/complete`. Retry the original request to learn the outcome of the out-of-band interaction. Servers that need correlation across retries can encode their own identifier in `requestState`.
-
-## Request sampling with tools
-
-### Tool-enabled sampling (2025-11-25)
-
-Supply tools in the sampling request's `tools` parameter and control tool selection with `toolChoice`.
+For single-select use `enum` or titled `oneOf` with `const` and `title`. Multi-select uses array `items.enum` for untitled values or `items.anyOf` for titled values, with optional `minItems` and `maxItems`.
 
 ```json
 {
-  "jsonrpc": "2.0",
-  "id": 1,
-  "method": "sampling/createMessage",
-  "params": {
-    "messages": [{"role": "user", "content": {"type": "text", "text": "Check the service status."}}],
-    "maxTokens": 128,
-    "tools": [{"name": "get_status", "inputSchema": {"type": "object"}}]
+  "type": "object",
+  "properties": {
+    "region": {"type": "string", "oneOf": [{"const": "eu", "title": "Europe"}]},
+    "formats": {"type": "array", "items": {"type": "string", "enum": ["csv", "json"]}},
+    "days": {"type": "array", "minItems": 1, "items": {"anyOf": [{"const": "mon", "title": "Monday"}]}}
   }
 }
 ```
 
-### Sampling tool capability and result messages (2025-11-25-compat)
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
 
-Send tool-enabled sampling only to clients advertising `capabilities.sampling.tools: {}`. After an assistant message with `tool_use` blocks, the next message must have role `user` and contain only `tool_result` blocks, with a matching `toolUseId` for every tool-use `id` (clients should return `-32602` for missing results or mixed content).
+## URL elicitation
+
+### URL elicitation requests and completion
+Version boundary: Added in 2025-11-25
+
+An `elicitation/create` request for an out-of-band interaction must carry `mode: "url"`, `message`, a valid `url`, and a unique string `elicitationId`. An `accept` result omits `content`, and the server may signal completion to the original client with `notifications/elicitation/complete` carrying `params.elicitationId`, which clients must ignore for unknown or completed IDs.
+
+A server may return `-32042` only when URL elicitation is required before the request can proceed and must put the required URL-mode request parameters, each with its own `elicitationId`, in `error.data.elicitations`. Clients may retry automatically after the required elicitations are complete and should also provide manual retry or cancel controls in case the notification never arrives.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
+
+### URL elicitation consent and identity
+Version boundary: Added in 2025-11-25
+
+Clients must show the full URL before obtaining explicit consent, must not prefetch it or its metadata, and must open it so neither client nor model can inspect the contents or user inputs. Servers must bind requests to the client and user, must not put sensitive user data or pre-authenticated access to a protected resource in the URL, and must associate elicitation state with the verified user, deriving identity from MCP authorization credentials for remote servers when possible.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation>
+
+### URL elicitation completion
+Version boundary: Changed in 2026-07-28
+
+URL-mode elicitation removes `elicitationId` and `notifications/elicitation/complete`. Clients learn the outcome by retrying the original request, and servers that need correlation across retries encode their own identifier in `requestState`.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+## Sampling
+
+### Tool-enabled sampling
+Version boundary: unversioned, documented as of 2025-11-25
+
+A server may send `sampling/createMessage` with a `tools` array only to a client declaring `capabilities.sampling.tools: {}`, and optional `toolChoice.mode` is `"auto"` by default, `"required"` for at least one tool, or `"none"` to disallow tools. The client can return one or more assistant `tool_use` blocks with `stopReason: "toolUse"`, and the server executes the tools and supplies results in another sampling request.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/sampling>
+
+### Sampling tool-result messages
+Version boundary: unversioned, documented as of 2025-11-25
+
+Each assistant message containing tool uses must be followed immediately by one user message containing only `tool_result` blocks, with one result per use matched by `toolUseId` to the use's `id`. Clients should return `-32602` for a missing tool result or a message mixing results with other content.
 
 ```json
 [
-  {"role":"assistant","content":{"type":"tool_use","id":"lookup-1","name":"get_status","input":{}}},
-  {"role":"user","content":{"type":"tool_result","toolUseId":"lookup-1","content":[{"type":"text","text":"Ready"}]}}
+  {"role": "assistant", "content": {"type": "tool_use", "id": "call_1", "name": "lookup", "input": {}}},
+  {"role": "user", "content": {"type": "tool_result", "toolUseId": "call_1", "content": [{"type": "text", "text": "Found"}]}}
 ]
 ```
 
-### Sampling context soft-deprecation (2025-11-25-compat)
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/sampling>
 
-`includeContext` defaults to `"none"`. The `"thisServer"` and `"allServers"` values are soft-deprecated and should only be used with a client that declares `capabilities.sampling.context: {}`.
+### Sampling context soft-deprecation
+Version boundary: unversioned, documented as of 2025-11-25
 
-### Sampling context deprecation (2026-07-28)
+The `includeContext` values `"thisServer"` and `"allServers"` are soft-deprecated. Servers should avoid them and should not use them unless the client declares `capabilities.sampling.context: {}`. Omitting the parameter defaults to `"none"`.
 
-The `includeContext` values `"thisServer"` and `"allServers"` are formally deprecated. Omit the field or use `"none"`.
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/client/sampling>
 
-## Return tool results and resources
+### Sampling context values
+Version boundary: Deprecated in 2026-07-28
 
-### Structured tool result compatibility (2025-06-18-compat)
+The previously soft-deprecated `includeContext` values `"thisServer"` and `"allServers"` are formally Deprecated and will be removed no later than Sampling itself. Omit the field or use `"none"`.
 
-When a tool declares `outputSchema`, the server must return conforming `structuredContent` and the client should validate it. For older clients, also return the serialized JSON in a text block in `content`.
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+## Tasks
+
+### Experimental task negotiation
+Version boundary: Added in 2025-11-25
+
+For experimental tasks, receivers must advertise supported request types at initialization using `capabilities.tasks.requests.tools.call: {}` on servers and `capabilities.tasks.requests.sampling.createMessage: {}` or `capabilities.tasks.requests.elicitation.create: {}` on clients, with separate `tasks.list` and `tasks.cancel` capability members. Requestors should only augment advertised requests, and receivers must process requests of unadvertised types normally, ignoring any task augmentation.
+
+Clients must only augment tool calls if the server advertises `tasks.requests.tools.call` and the tool's `execution.taskSupport` in `tools/list` is `"optional"` or `"required"`, and they must augment calls marked `"required"` when the server advertises that capability. With the capability advertised, the server should return `-32601` for augmented calls to tools with missing or `"forbidden"` support and must return `-32601` for normal calls to tools that require tasks.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks>
+
+### Task creation and retention
+Version boundary: Added in 2025-11-25
+
+Add `task` to the original request's `params` with an optional `ttl` in milliseconds from creation. An accepting receiver must return a `CreateTaskResult` with a receiver-generated string `taskId` unique among its tasks and initial status `working`, and `tasks/get` must report the actual `ttl` (`null` for unlimited). Once a finite TTL elapses, the receiver may delete the task and its result regardless of status.
 
 ```json
-{
-  "content": [{"type": "text", "text": "{\"rows\":42}"}],
-  "structuredContent": {"rows": 42}
-}
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lookup","task":{"ttl":60000}}}
 ```
 
-### Resource links from tools (2025-06-18-compat)
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks>
 
-Use the `uri` from a `resource_link` result to fetch or subscribe to the resource directly. The linked URI may be absent from `resources/list`.
+### Task polling, input, and results
+Version boundary: Added in 2025-11-25
 
-### Embedded resources from tools (2025-06-18-compat)
+Requestors should poll `tasks/get` by `taskId` at the advised `pollInterval` in milliseconds until `input_required` or a terminal status (`completed`, `failed`, or `cancelled`), and must not rely on optional `notifications/tasks/status`. Receivers should set `input_required` when they need input, and requestors should then call `tasks/result` to receive input requests, which may arrive on any SSE stream including GET.
 
-Servers that return embedded `resource` items in tool results should implement the `resources` capability.
+`tasks/result` must wait for a terminal status and then return the underlying operation's result or JSON-RPC error. A tool result with `isError: true` puts the task in `failed` and is still returned as a tool result.
 
-### Tool input validation errors (2025-11-25)
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks>
 
-Report invalid tool arguments as tool execution errors so the model can correct the input and retry.
+### Task message correlation
+Version boundary: Added in 2025-11-25
 
-```json
-{"isError": true, "content": [{"type": "text", "text": "The limit must be greater than zero."}]}
-```
+Task-related requests, responses, and notifications must carry `_meta["io.modelcontextprotocol/related-task"] = {"taskId":"…"}`, including the result payload from `tasks/result`. For `tasks/get`, `tasks/result`, and `tasks/cancel` requests, the receiver must use `params.taskId` and ignore correlation metadata, which requestors should omit and receivers should omit on `tasks/get`, `tasks/list`, and `tasks/cancel` results and status notifications.
 
-## Use the tasks extension
+The initial request's `progressToken` remains valid throughout the task lifetime.
 
-### Tasks extension (2026-07-28)
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks>
 
-Tasks move out of core into the official `io.modelcontextprotocol/tasks` extension. Poll `tasks/get` and send client input with `tasks/update`. The extension drops `tasks/result` and `tasks/list`, and servers may return task handles without per-request opt-in.
+### Task cancellation and access
+Version boundary: Added in 2025-11-25
 
-## Use experimental core tasks
+For a valid `tasks/cancel`, the receiver should try to stop execution and must set `cancelled` before replying and retain that status even if execution finishes, while a cancellation request for a terminal task must return `-32602`. Receivers may delete cancelled tasks immediately.
 
-### Experimental tasks (2025-11-25)
+Receivers must bind tasks to the authorization context when provided and restrict task operations and listings to that context. If binding is unavailable, receivers must generate cryptographically secure, unguessable task IDs and should omit `tasks.list` if they cannot identify requestors.
 
-Tasks let clients track durable requests by polling for status and retrieving the result later. This feature is experimental in this revision.
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks>
 
-### Experimental task negotiation (2025-11-25-compat)
+### Tasks extension
+Version boundary: Changed in 2026-07-28
 
-Under `capabilities.tasks.requests`, servers advertise `tools.call`, and clients advertise `sampling.createMessage` and/or `elicitation.create`, each as `{}`, with separate opt-ins at `capabilities.tasks.list` and `capabilities.tasks.cancel`.
+Experimental tasks move from the core protocol to the official `io.modelcontextprotocol/tasks` extension. Poll `tasks/get` in place of blocking `tasks/result` and send client input with `tasks/update`. The extension removes `tasks/list` and lets servers return task handles without per-request opt-in.
 
-### Per-tool task support (2025-11-25-compat)
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-With `capabilities.tasks.requests.tools.call` advertised, apply the tool’s `execution.taskSupport` setting from `tools/list`. An omitted setting means `"forbidden"`, `"optional"` permits either form, and calling a `"required"` tool without augmentation returns `-32601`.
+## Multi Round-Trip Requests
 
-### Task creation and retention (2025-11-25-compat)
+### Multi Round-Trip Requests and result types
+Version boundary: Added in 2026-07-28
 
-Add `"task": {"ttl": 60000}` to the underlying request's `params` to ask the receiver to retain the task for 60,000 milliseconds from creation. The immediate JSON-RPC response has a `result.task` object with a receiver-generated `taskId`, status `"working"`, and ISO 8601 `createdAt` and `lastUpdatedAt` timestamps.
+Multi Round-Trip Requests replace server-initiated requests such as `roots/list`, `sampling/createMessage`, and `elicitation/create` with an `InputRequiredResult` carrying `inputRequests`, and the client retries the original request with `inputResponses`. All results require `resultType`, set to `"input_required"` for interim results or `"complete"` for ordinary results, and clients must treat an omitted field from an earlier-protocol server as `"complete"`.
 
-### Task polling and expiration (2025-11-25-compat)
-
-Poll `tasks/get` with `params.taskId`, respecting its `pollInterval` in milliseconds when supplied, since `notifications/tasks/status` are optional. The response reports the actual `ttl` (which can differ from the request or be `null` for unlimited retention), and expiration can remove a task in any state.
-
-### Task input and result handling (2025-11-25-compat)
-
-On `input_required`, call `tasks/result` so the receiver can send follow-up requests while the response waits for a terminal state. The call returns the underlying operation’s result or JSON-RPC error, so a tool result with `isError: true` is returned in its original shape while the task status is `failed`.
-
-### Task correlation metadata (2025-11-25-compat)
-
-Carry `_meta["io.modelcontextprotocol/related-task"] = {taskId}` on task-related messages, including follow-up requests and successful `tasks/result` replies. Use `params.taskId` as the source of truth for `tasks/get`, `tasks/result`, and `tasks/cancel` requests, omitting the metadata from these requests and from `tasks/get`, `tasks/list`, and `tasks/cancel` results.
-
-### Task cancellation (2025-11-25-compat)
-
-`tasks/cancel` must set `cancelled` before replying, even if execution continues. Terminal tasks must reject cancellation with `-32602`, and cancelled tasks can be deleted immediately.
-
-### Task access (2025-11-25-compat)
-
-Receivers must bind tasks to the authorization context when available and limit task access and listing to that context. When context binding is unavailable, receivers must generate cryptographically secure task IDs.
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>

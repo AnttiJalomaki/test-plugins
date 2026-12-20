@@ -3,213 +3,308 @@ name: dioxus-knowledge-patch
 description: "Dioxus"
 ---
 
+# Dioxus knowledge patch
 
+## References
 
-# Dioxus Knowledge Patch
-
-> [!CAUTION]
-> Current prerelease: `0.8.0-alpha.4`. Prerelease guidance may change before stable release.
-
-Load this skill when migrating Dioxus code, selecting Cargo features, working with
-reactive state or server functions, configuring DX builds, or integrating renderers
-and ecosystem components. Use the topic references for complete examples and
-version-specific behavior.
-
-## Reference index
-
-| Reference | Topics |
-| --- | --- |
-| [Migration notes](references/migration-edge-cases.md) | Crate and import renames, feature gates, form defaults, dependency upgrades, deprecations |
-| [Components and reactivity](references/components-reactivity.md) | Signals, stores, props, callbacks, hooks, suspense, errors, events, file input |
-| [Assets and UI](references/assets-styling-ui.md) | Asset discovery and reads, CSS modules, Tailwind, RSX, document head, JavaScript |
-| [Fullstack and routing](references/fullstack-routing.md) | Axum, server functions, forms, streams, WebSockets, SSR, hydration, static generation, navigation |
-| [CLI and bundling](references/cli-platforms-bundling.md) | Installation, scaffolding, development, deployment, desktop packaging, mobile toolchains and manifests |
-| [Renderers and internals](references/renderers-testing-internals.md) | Custom renderers, Native, desktop windows, LiveView, hot-patching, WebAssembly splitting, tests |
-| [Ecosystem components](references/ecosystem-sdk-components.md) | Component installation, SDK utilities, timers, styled controls, overlays, collections |
+- [Assets, Styling, RSX, and UI Escape Hatches](references/assets-styling-ui.md)
+- [CLI, Platforms, Bundling, and Tooling](references/cli-platforms-bundling.md)
+- [Components, Reactivity, Events, and Hooks](references/components-reactivity.md)
+- [Ecosystem SDK and Styled Components](references/ecosystem-sdk-components.md)
+- [Fullstack, Server Functions, Routing, and Navigation](references/fullstack-routing.md)
+- [Migration Notes and Edge Cases](references/migration-edge-cases.md)
+- [Renderers, Testing, Hot-Patching, and Internals](references/renderers-testing-internals.md)
 
 ## Breaking changes and deprecations
+
+### Runtime calls and owned elements
+Version boundary: Changed in 0.5.0
+
+With the component `Scope` parameter gone, runtime functions can be called directly in event handlers and spawned futures, for example `spawn(async { let theme: String = consume_context(); println!("{theme}"); });` from a component with a `String` in context. An `Element` is now `'static`, so it can be stored in a hook or provided through context.
+
+Source: <https://dioxuslabs.com/blog/release-050#goodbye-scopes-and-lifetimes>
+
+### Replacing Fermi atoms
+Version boundary: Changed in 0.5
+
+Replace a Fermi atom with `static COUNT: GlobalSignal<i32> = Signal::global(|| 0);`. Reading `COUNT` during rendering subscribes that component, so rendering can use `rsx! { "{COUNT}" }` without a separate `use_read_atom` call.
+
+Source: <https://dioxuslabs.com/blog/release-050>
+
+### Read-only signal type
+Version boundary: Deprecated in 0.7.0
+
+Replace `ReadOnlySignal<T>` with `ReadSignal<T>` for read-only signal props. `ReadSignal` defaults to unsynchronized storage.
+
+Source: dioxus-0.7.0.md
+
+### Replacement for `dioxus-lib`
+Version boundary: Removed in 0.7
+
+Depend on `dioxus` with the `lib` feature and change `dioxus_lib` imports to `dioxus`.
+
+```toml
+[dependencies]
+dioxus = { version = "0.7", default-features = false, features = ["lib"] }
+```
+
+Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
+
+### Scheduler functions leave the prelude
+Version boundary: Removed in 0.7.0
+
+Import `schedule_update` and `schedule_update_any` explicitly. Dioxus removed both functions from the prelude.
+
+Source: dioxus-0.7.0.md
+
+### Explicit imports for prelude items
+Version boundary: Removed in 0.7
+
+Import `Runtime`, `queue_effect`, and `provide_root_context` explicitly. Code targeting the initial 0.7 release also needs an explicit `use_drop` import.
+
+Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
+
+### `use_drop` in the prelude
+Version boundary: Added in 0.7.2
+
+The `dioxus::prelude::*` import now brings `use_drop` into scope.
+
+Source: dioxus-0.7.2.md
+
+### Synchronous default prevention
+Version boundary: Changed in 0.6
+
+Replace `dioxus_prevent_default: "onclick"` with `onclick: move |event| event.prevent_default()`. Synchronous event dispatch, including on desktop, lets the handler decide whether to cancel the default action.
+
+Source: <https://dioxuslabs.com/blog/release-060#synchronous-prevent-default>
+
+### Default prevention in asynchronous handlers
+Version boundary: Changed in 0.7.0
+
+`prevent_default()` must be called synchronously to have an effect. If a handler returns a future, cancel the default action before returning that future.
+
+Source: dioxus-0.7.0.md
+
+### Default form submission
+Version boundary: Changed in 0.7
+
+Form submissions now proceed by default unless the `onsubmit` handler calls `prevent_default()`. The desktop renderer separately prevents all page navigation, including form submissions.
+
+```rust
+rsx! {
+    form {
+        onsubmit: |event| event.prevent_default(),
+        button { type: "submit", "Submit" }
+    }
+}
+```
+
+Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
+
+### Dioxus server-function error type
+Version boundary: Changed in 0.7
+
+The Dioxus-specific `ServerFnError` can be converted into `dioxus::Error`. You may need to update imports that still refer to the generic `server_fn` error.
+
+Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
+
+### JSON server-function arguments
+Version boundary: Changed in 0.7
+
+Server functions encode arguments as JSON by default, which supports nested and empty data structures. Update integrations that send URL-encoded form bodies to send JSON, or retain form encoding on the endpoint with `#[server(protocol = Http<PostUrl, Json>)]`.
+
+Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
+
+### TUI renderer deprecation
+Version boundary: unversioned, documented as of 2026-12-20
+
+The TUI renderer is deprecated and may be revisited once Blitz is more stable.
+
+Source: dioxus-docsite-0.7-beyond.md
+
+## Prerelease migration notes
+
+### Installing the CLI from source
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.0
+
+When building the CLI from source, you must install it with `--locked`.
+
+```sh
+cargo install dioxus-cli --version 0.8.0-alpha.0 --locked
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+### Installing the CLI without `--locked`
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.1
+
+Source installs of the CLI can omit `--locked`.
+
+```sh
+cargo install dioxus-cli --version 0.8.0-alpha.1
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### Dioxus 0.7 asset fallback
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Removed in 0.8.0-alpha.1
+
+Dioxus removes the compatibility fallback for 0.7 assets.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### RSX builders and HTML element names
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.2
+
+`rsx!` expands to a const builder API that you can call directly. HTML elements are trait-based, and `dioxus::html::define_elements!` defines your own elements. Element builders are ordinary Rust items outside the old `dioxus_elements` namespace, so qualify names that collide with local items. For a crate with a `main` function, use `rsx! { html::main {} }`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
+
+### Renderer-independent `dioxus-core` crate
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Added in 0.8.0-alpha.4
+
+UI libraries can depend on the new `dioxus-core` facade for VirtualDOM, `rsx!`, signals, hooks, stores, HTML, and document APIs. Its default features cover everything except `ssr` and `wasm-split`.
+
+```toml
+[dependencies]
+dioxus-core = "=0.8.0-alpha.4"
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
 
 ### VirtualDOM crate and import names
 
 > **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-For direct dependencies on the former VirtualDOM crates, migrate `dioxus-core` to
-`dioxus-vdom`, `dioxus-core-macro` to `dioxus-vdom-macro`, and
-`dioxus-core-template` to `dioxus-vdom-template`. Change `dioxus::dioxus_core`
-imports to `dioxus::dioxus_vdom`, or keep the `dioxus::core` and
-`dioxus::core_macro` re-exports.
+Version boundary: Changed in 0.8.0-alpha.4
 
-### Base types removal
+The former `dioxus-core`, `dioxus-core-macro`, and `dioxus-core-template` crates become `dioxus-vdom`, `dioxus-vdom-macro`, and `dioxus-vdom-template`, respectively. Update `dioxus::dioxus_core` imports to `dioxus::dioxus_vdom`, or use the existing `dioxus::core` and `dioxus::core_macro` paths for the VirtualDOM and macros.
 
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
 
-Import `event_bubbles` from `dioxus_html` and `HotReloadingContext` from
-`dioxus_rsx_hotreload`. Remove `AnyFmtMarker` and the `dioxus` feature on
-`manganis` and `manganis-core`; replace `dioxus-html`'s `hot-reload-context`
-feature with `hot-reload`.
-
-### Router feature and dependency direction
+### Removal of `dioxus-base-types`
 
 > **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-Remove `streaming` from `dioxus-router`'s features. The router dependency now
-points from `dioxus-fullstack-core` to `dioxus-router`.
+Version boundary: Removed in 0.8.0-alpha.4
 
-### RSX name resolution
+Import `event_bubbles` from `dioxus_html` and `HotReloadingContext` from `dioxus_rsx_hotreload`. Remove uses of `AnyFmtMarker` and the `dioxus` feature on `manganis` and `manganis-core`, and rename the `dioxus-html` feature `hot-reload-context` to `hot-reload`.
 
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
 
-HTML element builders use ordinary Rust name resolution. Qualify an element
-when its name collides with an item in scope, such as `html::main` in a crate
-with a `main` function. `rsx!` expands to a const builder API callable directly.
-
-### Named keyboard keys
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Use `Key::Named(NamedKey::Enter)` in place of `Key::Enter`. Import `NamedKey`
-alongside `Key` from `dioxus::prelude`, `dioxus_html`, or `dioxus_native::prelude`.
-
-### Component props across crates
-
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
-Props generated by `#[component]` are `#[non_exhaustive]`. From another crate, use the
-component through RSX in place of a props struct literal, and include `..` when
-destructuring props.
-
-### Timer imports
+### Router dependency and streaming feature
 
 > **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-Move `use_interval`, `use_timeout`, `use_debounce`, and `sleep` imports from
-`dioxus_sdk_time` to `dioxus_timers`. Add `dioxus-timers` directly for alpha.4;
-the published `dioxus` crate gains the `timers` re-export feature later.
+Version boundary: Changed in 0.8.0-alpha.4
 
-### Earlier migration edges
+`dioxus-fullstack-core` now depends on `dioxus-router`. Remove `streaming` from the `dioxus-router` feature list.
 
-Replace `dioxus-lib` with `dioxus`; enable `lib` with default features disabled
-to preserve the former feature selection. Migrate `ReadOnlySignal<T>` props to
-`ReadSignal<T>`. Use the Dioxus-provided `ServerFnError` instead of importing it
-from `server_fn`. See the migration reference for explicit runtime imports.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
 
-Run `cargo update` if older dependencies in `Cargo.lock` prevent 0.7.5 code from
-compiling, even if the top-level crate is current. Await desktop `new_window`.
-The `dioxus-tui` renderer is deprecated; its source is on Blitz's `legacy` branch.
+## Common workflows
 
-## Cargo features and entry points
+### Platform flags for `dx serve`
+Version boundary: unversioned, documented as of 2026-05-01
 
-Use `dioxus::launch(App)` with Cargo renderer features. With default features
-disabled, `launch` exposes launch APIs; `signals` exposes signals and stores;
-`document` exposes document and history; `asset` exposes the asset resolver;
-`ssr` exposes standalone SSR; `logger` exposes the default tracing subscriber.
-Enable `hot-reload` explicitly for RSX reload on supporting renderers.
+Use `--web`, `--desktop`, `--ios`, or `--android` directly on `dx serve` to select the target platform.
 
-For fullstack builds, enable `dioxus/fullstack` on both sides, `dioxus/web` for
-the WASM client, and `dioxus/server` for the backend. The mobile renderer feature
-is `dioxus/mobile`. Enable `third-party-renderer` when supplying your own renderer
-with the built-in renderer features disabled.
+```sh
+dx serve --desktop
+```
 
-### Renderer-independent library facade
+Source: <https://docs.rs/dioxus/0.7.7/dioxus/>
 
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+### Sharing signals through context
+Version boundary: Changed in 0.5.0
 
-UI libraries can depend on `dioxus-core` for the VirtualDOM, `rsx!`, signals,
-hooks, stores, HTML, and document APIs. Default features cover these APIs;
-`ssr` and `wasm-split` are opt-in.
+Replace the dedicated shared-state hook with a signal in context. The provider and its descendants can use the same signal handle.
 
-## Reactive state and async work
+```rust
+fn Parent() -> Element {
+    let mut count = use_context_provider(|| Signal::new(0));
+    rsx! {
+        button { onclick: move |_| count += 1, "Increment" }
+        Child {}
+    }
+}
 
-A signal read during render subscribes that component. A parent can pass a signal
-to a child and leave the subscription to the child. `use_signal` storage belongs
-to its creating component and is dropped on unmount despite copied handles.
-Use `use_signal_sync` or `use_store_sync` when a handle must cross a thread boundary.
+fn Child() -> Element {
+    let count = use_context::<Signal<i32>>();
+    rsx! { "{count}" }
+}
+```
 
-Derive `Store` for field-level subscriptions and collection entry tracking.
-Projected fields have type `Store<T, Lens>`; helpers can use `Readable` or
-`Writable` bounds. An optional field's `transpose()` yields an optional lens.
-`#[store]` methods work on root and projected stores.
+Source: <https://dioxuslabs.com/blog/release-050#smarter-subscriptions>
 
-`use_resource` tracks signal reads while polling, replaces its future when a
-tracked signal changes, and publishes even equal results. `use_action` cancels
-pending work when `.call(input)` starts a new invocation.
+### Reactive fields and collections with stores
+Version boundary: Added in 0.7.0
 
-`use_loader` returns `Result<Loader<T>, Loading>`: applying `?` suspends pending
-work or forwards an error. Initialize independent loaders before applying `?`.
-Use `use_resource(...).suspend()?` with `SuspenseBoundary`, or supply a
-child-specific fallback with `with_loading_placeholder`.
+Derive `Store` on a data struct to generate field methods such as `state.items()`. The method returns a reactive handle to that field, and supported collection operations track changes to the individual items they affect.
 
-## Forms, server calls, and hydration
+```rust
+#[derive(Store)]
+struct State {
+    items: Vec<String>,
+}
 
-Web forms submit by default in 0.7. Call `event.prevent_default()` synchronously
-to cancel submission. A button's Dioxus `onclick` suppresses its default click
-action inside a form; handle intended submission with the form's `onsubmit`.
+fn remove_first(state: Store<State>) {
+    let mut items = state.items();
+    items.remove(0);
+}
+```
 
-Use `dioxus::serve` for hot-patchable Axum routers. Server functions default to
-JSON bodies and can declare stable method, path, and query arguments. For
-distributed native clients, explicit method and path attributes avoid changes
-to anonymous server-function URL hashes when implementations change.
+Source: <https://dioxuslabs.com/blog/release-070#stores---a-new-primitive-for-nested-reactive-state>
 
-Deserialize a `FormEvent` with `parsed_values()` and wrap the result
-in `Form`; input `name` attributes match payload fields. Use `MultipartFormData`
-for multipart requests, `FileStream` for files, and `Streaming<T, E>` for typed
-streams. `use_websocket` exposes `send`, `recv`, and reactive `status()`.
+### Stable cross-platform assets
+Version boundary: Changed in 0.6
 
-`use_server_future` suspends and serializes results for hydration;
-`use_server_cached` serializes synchronous server values for reuse during hydration.
-Keep side effects out of their closures because hydration can skip client execution.
-Native components render locally without `FullstackContext` or hydration data.
+Update 0.5 Manganis calls to the 0.6 `asset!` API, for example `rsx! { img { src: asset!("/assets/photo.png") } }`. The CLI also bundles and optimizes assets declared with `asset!` inside dependency crates, so libraries can ship their own images and stylesheets.
 
-HTML streaming's first chunk locks status and headers. Render critical head
-elements and resolve status-setting work before it commits; call
-`commit_initial_chunk()` yourself when rendering without `Router`.
+Source: <https://dioxuslabs.com/blog/release-060#stabilizing-manganis-asset-system>
 
-## Assets and styling
+### Axum server functions and explicit routes
+Version boundary: Changed in 0.7.0
 
-Migrate `mg!` references to `asset!`. Dependency assets ship with the application;
-image filenames are hashed and CSS is minified and deduplicated. Use
-`AssetOptions::image()` for image transformations. Mark indirectly loaded static
-assets `#[used]` to retain them. Put fixed-path files in project-root `public/`.
+Use `dioxus::serve` as the entry point when the server app needs to hot-patch its Axum router. Server functions can use Axum handlers and bind path and query arguments directly in a method attribute.
 
-`css_module!` generates scoped class and ID constants; dereferencing a selector
-adds its stylesheet. Include document styles with `document::Stylesheet`.
-DX detects root `tailwind.css`, starts a Tailwind v3 or v4 watcher, and writes
-`assets/tailwind.css` by default; include the generated stylesheet in the head.
+```rust
+#[get("/api/{name}/?age")]
+async fn get_message(name: String, age: i32) -> Result<String> {
+    Ok(format!("Hello {name}, you are {age} years old!"))
+}
+```
 
-## Development, routing, and deployment
+Source: <https://dioxuslabs.com/blog/release-070#dioxus-fullstack-overhaul>
 
-Run `dx doctor` to inspect toolchains. Use
-`dx serve @client --package frontend @server --package backend` for separate packages. `dx bundle --json-output`
-emits machine-readable messages; the reference explains how to decode paths.
+### Converting a web starter to fullstack
+Version boundary: unversioned, documented as of 2026-12-20
 
-When hot-patching, recreate or migrate live state whose struct fields change.
-A patch resets application-crate thread-local variables, retains
-those in unchanged dependencies, and needs a restart for ordinary static edits.
+When converting a web starter, clear its default app feature list, enable `dioxus/fullstack`, and add an app feature named `server` that forwards to `dioxus/server`. Restart the dev server with an explicit platform using `dx serve --web` after the manifest change.
 
-For single-package fullstack web deployment, run the bundled `server` beside
-`public/`. Set `IP=0.0.0.0` for connections forwarded into a container. For static
-hosting, `dx bundle --web --ssg` produces a `public` directory to publish.
+```toml
+[dependencies]
+dioxus = { version = "0.7.0", features = ["fullstack"] }
 
-The router tries static, then dynamic, then catch-all path segments. Invalid or
-missing named query values use the field type's default when it implements
-`FromStr + Default`. Add a root catch-all to render an unmatched-URL page.
+[features]
+default = []
+web = ["dioxus/web"]
+server = ["dioxus/server"]
+```
 
-## Component registry compatibility
-
-### Alpha component sources
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-On alpha.3, `dx components list`, `add`, and `update` fail with
-`there is no TLS stream available`. The default component branch targets Dioxus
-0.7 and prevents resolution on alpha.2 and alpha.3. Copy component sources and
-the theme stylesheet from the components repository's `0.8` branch and use
-that branch for `dioxus-primitives`.
-
-### Registry transport installation
-
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Use `cargo binstall` or `install.sh` for prebuilt alpha.4 DX binaries when cloning
-HTTPS or SSH component registries. A source build with
-`cargo install dioxus-cli@0.8.0-alpha.4` still lacks the registry transport fix.
+Source: dioxus-docsite-0.7-getting-started.md

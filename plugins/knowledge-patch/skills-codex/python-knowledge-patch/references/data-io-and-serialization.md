@@ -1,267 +1,171 @@
 # Data, I/O, and serialization
 
-## Text I/O, encodings, and matching
+## Bytes, buffers, and binary formats
 
-### UTF-8 mode by default (changelog-3-15)
+### Memory-map seek results
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+Version boundary: Changed in 3.13
 
-Python now enables UTF-8 mode by default. Pass an explicit `encoding=` to text I/O that reads or writes a legacy locale encoding.
+`mmap.seek()` now returns the new absolute position, so code can use its return value directly.
 
-### Nonblocking text reads (whatsnew-3.14)
+Source: <https://docs.python.org/3/3.13.html>
 
-A text stream’s `read()` can now raise `BlockingIOError` if bytes are temporarily unavailable. Handle that exception as a reason to wait for input and retry, separately from an empty string at EOF.
-
-### File finalizer errors (whatsnew-3.13)
-
-If `IOBase` finalization calls `close()` and it raises, the exception now reaches `sys.unraisablehook()` in ordinary builds. Close file objects explicitly when the caller needs to handle errors from `close()`.
-
-### File digests and nonblocking input (3.14.0)
-
-`hashlib.file_digest()` raises `BlockingIOError` if a nonblocking file has no input ready. Use a blocking file or feed a hash object incrementally as data becomes available.
-
-### Korean codec aliases (3.15.0b3)
+### Taking bytes out of a bytearray
 
 > **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-The labels `KS_C_5601-1987` and `KS X 1001` now select CP949. Request `euc_kr` explicitly when you need the EUC-KR codec.
+Version boundary: Added in 3.15.0a2
 
-### Unicode grapheme boundaries (3.15.0b3)
+Use `buffer.take_bytes()` to take the contents out of a `bytearray` as a `bytes` object.
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-Use `list(unicodedata.iter_graphemes("e\u0301x"))` to split text into grapheme clusters, keeping a base character and its combining mark together.
-
-### Regular expression prefix matching (3.15.0b3)
+### Optional Base32 and Base64 padding
 
 > **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-Use `re.prefixmatch(pattern, text)` or `compiled.prefixmatch(text)` to match at the start of the input. The older `match()` spellings are soft-deprecated.
+Version boundary: Changed in 3.15.0a8
 
-## Mappings, JSON, buffers, and numeric collections
+The `padded` keyword on Base32 and Base64 codecs in `binascii` and `base64` controls whether encoders may emit padding and whether decoders require it. `base64.urlsafe_b64decode("Zg")` now returns `b"f"` with default settings.
 
-### Frozen mappings (3.15.0b3)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Use `frozendict({"region": "eu"})` for an immutable mapping that can be hashed when its keys and values are hashable. In C extensions, use `PyFrozenDict_Check()` for frozen dictionaries or `PyAnyDict_Check()` to accept both ordinary and frozen dictionaries.
-
-### JSON array decoding (3.15.0b3)
+### Complex number format codes
 
 > **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-Pass `array_hook` to `json.load()` or `json.loads()` to transform each decoded array. For example, `json.loads('[{"ids": [1, 2]}]', array_hook=tuple, object_pairs_hook=frozendict)` produces nested tuples and frozen mappings.
+Version boundary: Changed in 3.15.0b1
 
-### Taking bytes out of a `bytearray` (whatsnew-3.15)
+`array` and `struct` support `Zf` for float complex and `Zd` for double complex. `array.typecodes` is now a tuple, and `array` and `memoryview` drop the old `F` and `D` formats. The `ctypes` types `c_float_complex`, `c_double_complex`, and `c_longdouble_complex` now have `_type_` codes `Zf`, `Zd`, and `Zg`, respectively.
 
-`buf.take_bytes()` consumes the entire buffer as `bytes`. Pass a positional count to consume a prefix and leave the rest in the buffer.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Retaining a raw I/O read buffer
+
+Version boundary: Changed in 3.15.0a3
+
+`io.RawIOBase.read()` raises `BufferError` if the underlying I/O class keeps a reference to the mutable read buffer.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Marshal format 6
+
+Version boundary: Changed in 3.15.0a7
+
+`marshal` format version 6 adds support for serializing `frozendict` objects.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Bytearray state after failed reinitialization
+
+Version boundary: Changed in 3.15.2
+
+A `bytearray` is left empty if `bytearray.__init__()` fails on a list or tuple containing an integer outside `range(256)`.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+## Configuration and structured data
+
+### ConfigParser writes that cannot round-trip
+
+Version boundary: Changed in 3.14.0a6
+
+`ConfigParser.write()` raises `configparser.InvalidWriteError` if it detects that the resulting file could not be read back accurately by the same parser.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Custom JSON array decoding
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+Version boundary: Added in 3.15.0a8
+
+Pass `array_hook` to transform each decoded JSON array. It also works through `json.load()` starting in 3.15.0b2.
 
 ```python
-buf = bytearray(b"abc\ndef")
-assert buf.take_bytes(4) == b"abc\n"
-assert buf == bytearray(b"def")
+import json
+
+data = json.loads('{"ids": [1, 2]}', object_pairs_hook=frozendict, array_hook=tuple)
+assert data["ids"] == (1, 2)
 ```
 
-### Bytearray contents after a failed operation (2026-10-python-release-notes-1)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-If `bytearray.resize()` or `bytearray.take_bytes()` raises, the bytearray retains its contents.
+### SQLite connection and callback arguments
 
-### Bytearray contents after failed reinitialization (2026-10-python-release-notes-2)
+Version boundary: Changed in 3.15
 
-Calling `bytearray.__init__()` on an existing instance with a list or tuple containing an integer outside `0`–`255` raises and leaves the instance empty.
+All `sqlite3.connect()` parameters after `database` are keyword-only. The first three arguments of `Connection.create_function()` and `create_aggregate()`, and the first argument of `set_authorizer()`, `set_progress_handler()`, and `set_trace_callback()`, are positional-only.
 
-### Counter symmetric difference (changelog-3-15)
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+### TOML 1.1 parsing
 
-`collections.Counter` supports `^` for symmetric difference. For example, `Counter(a=2, b=1) ^ Counter(a=2, c=1)` yields `Counter(b=1, c=1)`.
+Version boundary: Changed in 3.15
 
-### Integer mathematics (whatsnew-3.15)
+`tomllib` accepts TOML 1.1, including newlines and trailing commas in inline tables, `\xHH` and `\e` in basic strings, and times with the seconds omitted. Valid TOML 1.0 documents parse as before.
 
-Import `math.integer` to access the standard library's mathematical functions for integer arguments.
+```toml
+job = {
+    start = 14:15,
+    label = "\x41",
+}
+```
 
-### Pretty-printing defaults (3.15.0b3)
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+### Large XML inputs in ElementTree
 
-`pprint` now defaults to `indent=4` and `width=88`. With the default `compact=False`, multiline containers open on one line and indent their contents on the following lines. Remove `expand=` from code written against alpha 8.
+Version boundary: Changed in 3.15.1
 
-## Pickle and marshal compatibility
+The C implementation of `xml.etree.ElementTree` accepts input larger than 2 GiB. It feeds the input to Expat in chunks, removing the previous `OverflowError` at that size.
 
-### Copying and pickling itertools iterators (whatsnew-3.14)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-`itertools` iterators no longer support `copy.copy()`, `copy.deepcopy()`, or pickling. If you need to resume iteration after serialization, save the input and progress separately so the iterator can be reconstructed.
+### ElementTree parsing of decoded text
 
-### Pickle frame boundaries (changelog-3-15)
+Version boundary: Changed in 3.15.1
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+The C implementation of `xml.etree.ElementTree.parse()` ignores the document's declared encoding when the input is already decoded to `str`, matching `XMLParser.feed()` and `fromstring()`.
 
-The C pickle decoder now raises `pickle.UnpicklingError` if an opcode argument crosses a frame boundary or a frame starts before the previous one ends. Custom writers must keep each opcode and its argument within the frame.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Reusing an unpickler for independent records (2026-10-python-release-notes-2)
+### Reentering an Expat parser
 
-Call `unpickler.memo.clear()` between independently pickled records to reuse a `pickle.Unpickler` on the same stream.
+Version boundary: Changed in 3.15.2
 
-### Marshal format 5 (3.14.0)
+`xml.parsers.expat` raises `RuntimeError` if a handler calls `Parse()` or `ParseFile()` on the parser that invoked it.
 
-Marshal format 5 supports slices. Use `marshal.dumps(slice(1, 5), 5)` for a reader that supports format 5 and retain an older format for compatible values when targeting older readers.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Marshal format 6 (changelog-3-15)
+## Text and date parsing
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-Marshal format 6 supports `frozendict`. Use `marshal.dumps(frozendict(a=1), 6)` for a format 6 reader, or explicitly select an older format for compatible values when targeting older readers.
-
-## Compression and archive operations
-
-### Compressed-file mode attributes (3.13.0)
-
-`gzip.GzipFile.mode` now returns `'rb'` or `'wb'` in place of its integer codes. A readable handle from `ZipFile.open()` reports `'rb'`.
-
-### Reproducible gzip output (3.14.0)
-
-`gzip.compress(data)` now defaults to `mtime=0` and always writes 255 as the gzip header's OS byte. Use `gzip.compress(data, mtime=None)` to include the current time.
-
-### ZIP timestamps in reproducible builds (3.14.0)
-
-`ZipFile.writestr()` uses `SOURCE_DATE_EPOCH` when assigning the timestamp to an entry named by a string. Pass a `ZipInfo` with an explicit timestamp when the entry needs its own date.
-
-### Decompression after errors (3.15.0b3)
+### Unicode grapheme boundaries
 
 > **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-If libbz2 reports a decompression error, the associated `bz2.BZ2Decompressor` becomes unusable. Create a fresh decompressor to process another stream.
+Version boundary: Added in 3.15.0a5
 
-### Invalid data at zlib flush (2026-10-python-release-notes-1)
+`unicodedata.iter_graphemes(text)` iterates over grapheme clusters using Unicode Standard Annex #29. For example, `list(unicodedata.iter_graphemes("e\u0301"))` returns one cluster containing both code points.
 
-`zlib.Decompress.flush()` can raise `zlib.error` on invalid compressed data. Include the flush call in the same error handling as decompression.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Combining zlib checksums (changelog-3-15)
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-`zlib.crc32_combine()` and `zlib.adler32_combine()` combine checksums of consecutive chunks. For example, `zlib.crc32_combine(zlib.crc32(left), zlib.crc32(right), len(right))` gives the CRC of `left + right`.
-
-### Filters on tar link fallback (whatsnew-3.14)
-
-Tar extraction now reapplies the filter when a link is replaced by a copy of another archive member, which can raise `tarfile.LinkFallbackError`. With `errorlevel=0`, rejected members are skipped.
-
-### Tar link paths that resolve to the extraction directory (2026-10-python-release-notes-2)
-
-`tarfile.tar_filter()` now rejects a link member if the member’s own path resolves to the extraction destination directory, matching `tarfile.data_filter()`.
-
-### Tar extraction by names with trailing slashes (2026-10-python-release-notes-2)
-
-`tarfile.TarFile.extract()` accepts member names ending in `/`, including those returned by `TarFile.getnames()`.
-
-### String forms of ZIP paths (2026-10-python-release-notes-2)
-
-`str(zipfile.Path(...))` renders a nameless backing archive, such as a `ZipFile` opened over `io.BytesIO`, as `:zipfile:`. The archive root’s string representation drops the trailing slash.
-
-### ZIP directory creation errors (2026-10-python-release-notes-2)
-
-`zipfile.ZipFile.mkdir()` raises `ValueError` if the archive is closed or a writable member handle is still open.
-
-## Base encoding and decoding
-
-### Base encoding validation (3.15.0b3)
+### Day-of-month parsing without a year
 
 > **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-`base64.urlsafe_b64decode()` now accepts unpadded input by default. Pass `padded=True` to require padding where needed and `canonical=True` to reject nonzero padding bits.
+Version boundary: Changed in 3.15.0b1
 
-### Base encoding controls (whatsnew-3.15)
+`strptime()` raises `ValueError` when the format includes `%d` without a year directive. A yearless `%e` emits `DeprecationWarning`.
 
-Use `padded=` on `b32encode()`, `b32decode()` and their `b32hex` counterparts, or on `b64encode()` and `b64decode()`. The decoders also take `canonical=True` to reject noncanonical input, as in `base64.b32decode(b'ME', padded=False, canonical=True)`.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Base decoder compatibility (changelog-3-15)
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-In default non-strict mode, Base64 decoding continues past an interior `=`. Pass `ignorechars=` to `base64.b64decode()` or `binascii.a2b_base64()` to allow additional ignored characters, and use `canonical=True` with Base85, Ascii85, and Z85 decoders when a canonical representation is required.
-
-## Configuration and TOML
-
-### Configuration write validation (3.14.0)
-
-`configparser.ConfigParser.write()` raises `configparser.InvalidWriteError` when the output would be read back incorrectly by the same parser. Handle this error where applications save configuration assembled from user-supplied keys.
-
-### Structured TOML errors (3.14.0)
-
-`tomllib.TOMLDecodeError` exposes `msg`, `doc`, `pos`, `lineno`, and `colno`. Read the line and column directly for diagnostics. If constructing the exception, supply `(msg, doc, pos)` since free-form constructor arguments are deprecated.
-
-### TOML 1.1 parsing (whatsnew-3.15)
-
-`tomllib` accepts multiline inline tables with trailing commas, `\xHH` and `\e` in basic strings, and times with the seconds omitted. For example, `tomllib.loads('options = {\n cutoff = 14:15,\n}')` now parses.
-
-## Dates and times
-
-### ISO 8601 end-of-day parsing (3.14.0)
-
-`datetime.fromisoformat("2025-10-01T24:00")` represents midnight at the start of October 2. `time.fromisoformat("24:00")` returns midnight without a date.
-
-### Years in `strptime()` formats (whatsnew-3.15)
-
-A format containing `%d` without a year directive now raises `ValueError`. When parsing a stand-alone month and day, supply a reference year that allows February 29, as in `datetime.strptime('02/29/2000', '%m/%d/%Y')`.
-
-### Additional strptime directives (changelog-3-15)
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-`strptime()` accepts `%D` and `%F` as date shorthands, `%n` and `%t` for whitespace, and `%:z` for a colon-delimited UTC offset. For example, `datetime.strptime('2026-12-01 +02:00', '%F %:z')` parses a date with a fixed offset.
-
-## XML and HTML parsing
-
-### Flushing incremental XML parsers (whatsnew-3.13)
-
-With Expat reparse deferral, a `feed()` may leave parsing work pending. Call `flush()` on `XMLPullParser`, `XMLParser`, or the SAX `ExpatParser` when pending input needs to be processed immediately.
-
-### Large ElementTree inputs (2026-10-python-release-notes-1)
-
-The C implementation of `xml.etree.ElementTree` now accepts XML input larger than 2 GiB.
-
-### Encoding declarations in decoded XML (2026-10-python-release-notes-1)
-
-`ElementTree.parse()` uses already-decoded text as supplied when reading from a text stream. Open the source in binary mode when the XML declaration should determine how bytes are decoded.
-
-### XML whitespace handling (2026-10-python-release-notes-1)
-
-`xml.dom` and `xml.etree.ElementTree` now use XML whitespace rules. Characters such as U+00A0 are preserved when indenting, canonicalizing with `strip_text=True`, or parsing with DOM's `whitespace-in-element-content` feature disabled.
-
-### Reentering an Expat parser (2026-10-python-release-notes-2)
-
-Calling `Parse()` or `ParseFile()` on an active `xml.parsers.expat` parser from one of its own handlers raises `RuntimeError`.
-
-### HTML parser compatibility (changelog-3-15)
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-`HTMLParser` follows HTML5 rules more closely for malformed markup. For example, `</ script>` leaves a script block open, `--!>` terminates a comment, and `close()` delivers the text of an unterminated script block.
-
-## Databases, audio, and binary formats
-
-### Compaction after shelf deletions (changelog-3-15)
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-Call `reorganize()` on a shelf to reclaim storage left by deleted entries. The method is also available on databases opened with `dbm.dumb` or `dbm.sqlite`.
-
-### SQLite calling conventions (whatsnew-3.15)
-
-`sqlite3.connect()` takes every argument after `database` by keyword, as in `sqlite3.connect(path, timeout=10)`. Pass the first three arguments to `create_function()` and `create_aggregate()` positionally, and pass the leading argument to `set_authorizer()`, `set_progress_handler()`, and `set_trace_callback()` positionally.
-
-### Floating-point WAVE audio (whatsnew-3.15)
-
-To work with IEEE floating-point WAVE samples, read the frame format with `getformat()` and set it with `setformat()` or the seventh item of `Wave_write.setparams()`. A six-item `setparams()` tuple selects PCM.
-
-### Complex binary formats (3.15.0b3)
+### Explicit regular expression prefix matching
 
 > **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-`array` and `struct` use `Zf` for float complex and `Zd` for double complex. Earlier alpha codes `F` and `D` were removed, and `array.typecodes` is now a tuple because codes can span two characters.
+Version boundary: Deprecated in 3.15.0b1
 
-### Half-precision arrays (changelog-3-15)
+`re.match()` and `re.Pattern.match()` are soft deprecated in favor of `re.prefixmatch()` and `re.Pattern.prefixmatch()`, which were added in 3.15.0a7.
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-Use `array.array('e', [0.5, 1.0])` to store half-precision floating-point values in an array.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>

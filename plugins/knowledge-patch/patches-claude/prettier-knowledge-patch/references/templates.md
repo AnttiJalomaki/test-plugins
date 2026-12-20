@@ -1,28 +1,15 @@
 # HTML and component template formatting
 
-## HTML attributes and embedded markup
+- [Angular formatting](angular.md)
+- [LWC code fences in Markdown](markdown.md#lwc-code-fences-in-markdown)
 
-### HTML event handlers (Prettier 3.7.0)
+## HTML, Vue, LWC, and MJML
 
-Prettier formats JavaScript inside inline HTML event attributes such as `onclick`.
+### Vue property binding shorthand
 
-### HTML iframe permissions (Prettier 3.7.0)
+Version boundary: Added in 3.5.0
 
-Prettier formats the semicolon-delimited permissions in an iframe's `allow` attribute and can wrap long values across lines.
-
-### Quoted interpolated HTML attributes in 3.7.2
-
-Prettier 3.7.2 preserves quotes around attribute values made from a template substitution in embedded HTML, such as `class="${styles.banner}"`.
-
-### Embedded HTML in `htm` templates
-
-Since 1.15.3, Prettier formats markup inside JavaScript templates tagged with `htm`, as in `htm` followed by a template literal containing `<p>${name}</p>`.
-
-## Vue templates and component parameters
-
-### Vue property binding shorthand (Prettier 3.5.0)
-
-Prettier now formats expressions in `.prop` shorthand bindings. In this example, `.disabled` is shorthand for `v-bind:disabled.prop`.
+Prettier formats expressions in `.foo` attributes, Vue’s shorthand for `v-bind:foo.prop`.
 
 ```vue
 <template>
@@ -30,47 +17,77 @@ Prettier now formats expressions in `.prop` shorthand bindings. In this example,
 </template>
 ```
 
-### Vue generic component parameters
+Source: <https://prettier.io/blog/2025/02/09/3.5.0>
 
-Prettier 3.0.1 formats the TypeScript parameter list inside the `generic` attribute of Vue's `<script setup lang="ts">`, as in `<script setup lang="ts" generic="T extends string, U"></script>`.
+### Dedicated MJML parser
 
-## Lightning Web Components attributes
+Version boundary: Added in 3.6.0
 
-### LWC expression attributes in 3.7.4
+Select `mjml` for MJML-specific parsing. Prettier formats `<mj-style>` contents as CSS, including rules with strings such as `"</p>"` that previously caused a parsing error.
 
-With `--embedded-language-formatting off`, Prettier 3.7.4 preserves an unquoted LWC expression attribute such as `foo={bar}`.
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
+
+### HTML inline event handlers
+
+Version boundary: Added in 3.7.0
+
+Prettier formats JavaScript inside inline event handler attributes such as `onclick="console.log('hello')"`.
+
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
+
+### Quotes around interpolations in embedded HTML
+
+Version boundary: Changed in 3.7.2
+
+In JavaScript HTML template literals, Prettier preserves quotes around interpolated attribute values such as `class="${styles.banner}"`.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+### LWC attribute interpolations with embedded formatting off
+
+Version boundary: Changed in 3.7.4
+
+With `--embedded-language-formatting off`, Prettier preserves an unquoted LWC attribute interpolation such as `<div foo={bar}></div>`.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
 ## Handlebars and Glimmer
 
-### Handlebars and Glimmer `<pre>` and `<style>` elements (Prettier 3.5.0)
+### Block parameters on custom Glimmer else branches
 
-Prettier preserves whitespace inside `<pre>` and formats the CSS inside `<style>` in Handlebars and Glimmer templates.
+Version boundary: Changed in 2.8.2
 
-### Handlebars front matter (Prettier 3.7.0)
+The Glimmer printer preserves block parameters on custom `else` branches, so the branch keeps its local bindings.
 
-Prettier accepts YAML front matter at the top of a Handlebars template.
+```handlebars
+{{#when isAtWork}}
+  Ship it!
+{{else when isReading as |book|}}
+  Finish {{book}}.
+{{/when}}
+```
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+### Handlebars and Glimmer `<pre>` and `<style>` elements
+
+Version boundary: Changed in 3.5.0
+
+Prettier preserves whitespace inside `<pre>` and formats the contents of `<style>` as CSS.
+
+Source: <https://prettier.io/blog/2025/02/09/3.5.0>
+
+### Handlebars front matter
+
+Version boundary: Added in 3.7.0
+
+Prettier supports YAML front matter at the start of Handlebars templates.
 
 ```handlebars
 ---
-title: My page
+title: My page title
 ---
 <h1>{{title}}</h1>
 ```
 
-### Handlebars `else if` branches on custom helpers (Prettier 3.7.0)
-
-Prettier preserves an inline `{{else if (this.bar)}}` branch on a custom block helper such as `{{#animated-if this.foo}}`.
-
-### Glimmer inverse branches with block parameters
-
-Prettier 2.8.2 preserves block parameters on custom inverse branches such as `{{else when isReading as |book|}}` inside a `{{#when ...}}` block.
-
-### Empty Glimmer named blocks
-
-Since 2.5.1, Prettier preserves `<:footer></:footer>` inside a component invocation. Glimmer requires paired tags for named blocks.
-
-## MJML
-
-### Dedicated MJML parser (Prettier 3.6.0)
-
-Use the built-in `mjml` parser when selecting a parser explicitly for MJML. It formats CSS inside `<mj-style>` and handles raw content in `<mj-raw>`.
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>

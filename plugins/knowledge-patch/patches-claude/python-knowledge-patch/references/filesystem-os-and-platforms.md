@@ -1,145 +1,97 @@
 # Filesystems, operating systems, and platforms
 
-## Path queries and matching
+## Paths and archives
 
-### Cached path type queries
+### Converting paths and complete file URLs
+Version boundary: Added in 3.14.0b1
 
-*(3.14.0)*
-
-`Path.info` caches file type queries and can already hold directory scan information on paths returned by `iterdir()`. Call `path.is_dir()` or `path.is_file()` directly when a fresh check matters.
-
-### Path probing errors
-
-*(3.14.0)*
-
-`Path.exists()` and the file-type predicates now return `False` for any `OSError`. Use `Path.stat()` when callers need to distinguish a missing path from an access failure.
-
-### Directory-only recursive globs
-
-*(whatsnew-3.13)*
-
-In `Path.glob()` and `Path.rglob()`, a pattern ending in `**` now matches files as well as directories. Use `root.glob("**/")` to retain directory-only results.
-
-### Component-wise path prefixes
-
-*(changelog-3-15)*
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-`os.path.commonprefix()` is deprecated. Use `os.path.commonpath()` for a shared prefix of whole path components.
-
-### File URL conversion
-
-*(3.14.0)*
-
-Use `urllib.request.pathname2url(path, add_scheme=True)` to produce a complete file URL and `urllib.request.url2pathname(url, require_scheme=True)` to require its scheme on input. `url2pathname()` also accepts `resolve_host=True` to check the URL's host by name resolution.
-
-## Directory creation, links, moves, and deletion
-
-### Private directories on Windows
-
-*(3.13.0)*
-
-`os.mkdir(path, mode=0o700)` now applies restricted permissions when creating a directory on Windows.
-
-### Permissions for intermediate directories
-
-*(whatsnew-3.15)*
-
-`os.makedirs()` and `Path.mkdir(parents=True)` accept `parent_mode=` for directories created along the way. For example, `Path('cache/reports').mkdir(mode=0o700, parents=True, parent_mode=0o750)` requests different modes for `reports` and a newly created `cache`.
-
-### Hard links to symlinks
-
-*(3.14.0)*
-
-On Linux, `os.link()` now follows a source symlink by default. Pass `follow_symlinks=False` to link the symlink itself. Windows raises an error for an explicit `follow_symlinks=True`, and macOS can reject `False` when the runtime lacks `linkat()`.
-
-### Symlink resolution during moves
-
-*(3.15.0b3)*
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-`shutil.move()` resolves symlinks before checking whether the destination is inside the source directory. A destination that resolves to a path inside the source is rejected even when its written path is outside it.
-
-### Exceptions from recursive deletion
-
-*(3.13.0)*
-
-`shutil.rmtree()` applies its error handling to `OSError` subclasses. Exceptions of other types propagate even with `ignore_errors=True`.
-
-## Processes and environment
-
-### Inherited environments and descriptor ranges with `posix_spawn()`
-
-*(whatsnew-3.13)*
-
-Pass `None` for `env` to inherit the current environment. On platforms with `os.POSIX_SPAWN_CLOSEFROM`, add a file action to close child descriptors starting at the specified number.
+Use `add_scheme=True` with `urllib.request.pathname2url()` to produce a complete `file:` URL and `require_scheme=True` with `url2pathname()` to read it back.
 
 ```python
-import os
+from urllib.request import pathname2url, url2pathname
 
-actions = [(os.POSIX_SPAWN_CLOSEFROM, 3)]
-pid = os.posix_spawn("/bin/true", ["true"], None, file_actions=actions)
-os.waitpid(pid, 0)
+url = pathname2url("/etc/hosts", add_scheme=True)  # On POSIX, file:///etc/hosts
+assert url2pathname(url, require_scheme=True) == "/etc/hosts"
 ```
 
-### Username lookup failures
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-*(whatsnew-3.13)*
+### Tar links at the extraction destination
+Version boundary: Changed in 3.15.2
 
-`getpass.getuser()` now raises `OSError` when it cannot retrieve the username. Update handlers that previously caught `ImportError` or `KeyError` for this failure.
+`tarfile.tar_filter()` rejects link members whose path resolves to the extraction destination directory itself, matching `tarfile.data_filter()`.
 
-### Environment clearing audit event
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-*(3.15.0b3)*
+### String forms of ZIP paths
+Version boundary: Changed in 3.15.2
+
+`str()` on a `zipfile.Path` uses `:zipfile:` in place of the archive filename when the archive has none, as with a ZIP opened from `io.BytesIO`. The string form of the archive root omits the trailing slash.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+## Virtual environments
+
+### POSIX virtual environment library layout
+Version boundary: Changed in 3.15
+
+On POSIX, `venv` creates a separate `platlib` directory as needed when `sys.platlibdir` differs from `lib`. This replaces the `lib64 -> lib` symlink and separates pure Python modules from platform-specific modules.
+
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
+
+### Virtual environments with a separate base executable
+Version boundary: Changed in 3.15.2
+
+When the base executable resolves outside the installation specified by `home` in `pyvenv.cfg`, Python finds the standard library from `home` and extension modules from the resolved executable’s installation.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+## Terminal and device behavior
+
+### Detecting the readline backend
+Version boundary: Added in 3.13.0a3
+
+Use `readline.backend` to select backend-specific configuration. Its value is `"editline"` for libedit or `"readline"` for GNU Readline.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Legacy standard stream encoding on Windows
+Version boundary: Changed in 3.15.1
+
+With `PYTHONLEGACYWINDOWSSTDIO` set, the standard streams use the console code page in place of the ANSI code page.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Windows device encodings
+Version boundary: Changed in 3.15.1
+
+`os.device_encoding()` reports the code page for any Windows console file descriptor and returns `None` for other character devices such as `NUL`. The UTF-8 code page is reported as `"utf-8"` instead of `"cp65001"`.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+## MIME type lookup
+
+### MIME-type command exit statuses
+Version boundary: Changed in 3.14
+
+`python -m mimetypes` now exits with status `1` on failure and `2` for incorrect command-line arguments. It sends error messages to stderr.
+
+Source: <https://docs.python.org/3/3.14.html>
+
+### Default MIME mappings on Windows
+Version boundary: Changed in 3.15.1
+
+By default on Windows, `mimetypes` reads system MIME mappings only from the registry. It skips the files in `mimetypes.knownfiles`.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+## 3.15.0b3 (2026-06-23)
 
 > **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-Audit hooks can observe `os.environ.clear()` through the new `os._clearenv` event.
+### Modes for intermediate directories
+Version boundary: Added in 3.15.0b2
 
-## Platform-specific file and encoding behavior
+Set `parent_mode` on `os.makedirs()` or `pathlib.Path.mkdir()` to specify permissions for intermediate directories the call creates. For example, `os.makedirs("state/cache", mode=0o700, parent_mode=0o750)` gives the parent and leaf separate requested modes.
 
-### Linux file status through `statx`
-
-*(whatsnew-3.15)*
-
-`os.statx()` exposes Linux extended file status on builds with glibc 2.28 or later running Linux 4.11 or later.
-
-### Legacy Windows standard stream encoding
-
-*(2026-10-python-release-notes-1)*
-
-With `PYTHONLEGACYWINDOWSSTDIO` enabled, Windows console standard streams use the console code page.
-
-### Encoding queries for Windows devices
-
-*(2026-10-python-release-notes-1)*
-
-`os.device_encoding(fd)` returns the console code page for any Windows console file descriptor and `None` for other character devices such as `NUL`. For the UTF-8 code page it returns `'utf-8'`.
-
-### Default MIME mappings on Windows
-
-*(2026-10-python-release-notes-1)*
-
-Starting in 3.15.1, `mimetypes` uses the Windows registry as its only external source of MIME mappings during default initialization. Load custom MIME maps explicitly if they were previously discovered via `mimetypes.knownfiles`.
-
-## Tkinter callbacks, counts, and signals
-
-### Typed Tkinter callback arguments
-
-*(3.13.0)*
-
-With the new default `tkinter.wantobjects = 2`, registered callbacks can receive integers, floats, bytes or tuples according to Tcl’s internal representation. Code that needs string callback arguments can set `tkinter.wantobjects = 1` before creating `Tk()`.
-
-### Integer counts in Tkinter text widgets
-
-*(3.13.0)*
-
-Use `text.count("1.0", "end", "chars", return_ints=True)` to get a single count as an integer, including `0` for an empty range.
-
-### Tkinter signal handlers on macOS
-
-*(2026-10-python-release-notes-1)*
-
-Creating a `tkinter.Tk()` instance on macOS now preserves Python's handlers for SIGINT, SIGHUP, and SIGTERM. With the default Python SIGINT handler, Ctrl-C raises `KeyboardInterrupt`.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>

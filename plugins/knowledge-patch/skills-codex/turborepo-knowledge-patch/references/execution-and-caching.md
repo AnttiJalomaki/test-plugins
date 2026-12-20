@@ -1,24 +1,11 @@
 # Execution and Caching
 
-## Execution and cache migrations
-
-### Daemon-free execution
-
-(2.9.0) `turbo run` and `turbo watch` now run without the daemon. Remove the deprecated `--daemon` and `--no-daemon` flags, `TURBO_DAEMON` environment variable, and `daemon` configuration key.
-
-### Deprecated run flags
-
-(2.9.0) Migrate `--parallel` workflows to `persistent` tasks and `with` dependencies. Use `--cache=local:r,remote:r` for `--no-cache`, `--cache=remote:rw` for `--remote-only` or `TURBO_REMOTE_ONLY`, and `--cache=local:rw,remote:r` for `--remote-cache-read-only` or `TURBO_REMOTE_CACHE_READ_ONLY`.
-
-### Incremental task caching removed
-
-(2.10.12) Turborepo no longer uses incremental task caching.
-
-## Task lifecycle and sidecars
+## Task execution and sidecars
 
 ### Sidecar tasks
+Version boundary: Added in 2.5.0
 
-(2.5.0) Use `with` to launch a long-running task alongside another task. Set `tasks.dev` in `apps/web/turbo.json` to this value to start `api#start` whenever `web` runs `dev`.
+Use `with` on a persistent task to start its long-running runtime dependencies alongside it. Set `tasks.dev` in the web package’s `turbo.json` to the following object so starting `web#dev` also starts `api#start`.
 
 ```json
 {
@@ -28,227 +15,269 @@
 }
 ```
 
-### Sidecar shutdown
+Source: <https://turborepo.dev/blog/turbo-2-5>
 
-(2026-09-turbo-release-notes-2) Starting in 2.11.3, Turborepo stops tasks started via `with` when their parent task exits. [#14163](https://github.com/vercel/turborepo/pull/14163)
+### Continue when task dependencies succeed
+Version boundary: Added in 2.5.0
+
+Use `turbo run test --continue=dependencies-successful` to continue after failures. All of a task’s dependencies must succeed before that task can run.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
+
+### Passthrough arguments for package tasks
+Version boundary: Changed in 2.5.0
+
+Tasks selected with `package#task` receive passthrough arguments.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
+
+### Shutdown on SIGHUP
+Version boundary: Changed in 2.6.0
+
+Turborepo shuts down gracefully on `SIGHUP`.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
 ### Graceful task shutdown
+Version boundary: Changed in 2.10.0
 
-(2.10.0) Turborepo forwards `SIGINT` and `SIGTERM` to running tasks and waits for their cleanup. Press Ctrl+C again to force exit.
+Turborepo automatically forwards Ctrl+C, `SIGINT`, or `SIGTERM` to tasks and waits for them to exit so their cleanup can finish. Press Ctrl+C again to force exit.
 
-### Turbo commands in root tasks
+Source: <https://turborepo.dev/blog/2-10>
 
-(2026-10-turbo-release-notes) Root task scripts can invoke non-recursive `turbo` commands starting in 2.11.10. [#14814](https://github.com/vercel/turborepo/pull/14814)
+### Windows task execution
+Version boundary: Changed in 2.10.0
 
-## Windows task execution
+Windows tasks receive `ComSpec` and `PATHEXT` by default. Interactive tasks on Windows use a pseudoterminal (PTY).
 
-### Windows task defaults
+Source: <https://turborepo.dev/blog/2-10>
 
-(2.10.0) Interactive Windows tasks run in a pseudoterminal. Turborepo passes `ComSpec` and `PATHEXT` to Windows tasks by default.
+### pnpm execution on Windows
+Version boundary: Changed in 2.10.12
 
-### pnpm task execution on Windows
+Turborepo invokes `pnpm` directly on Windows.
 
-(2.10.12) Turborepo now invokes `pnpm` directly when running tasks on Windows.
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.12>
 
-## Implicit runs and repeatable options
+### Native task dependencies
+Version boundary: Changed in 2.10.13
+
+Native tasks retain their task dependencies across entry points.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
 ### Leading flags with implicit runs
+Version boundary: Changed in 2.10.13
 
-(2026-09-turbo-release-notes-1) Run `turbo --filter=web build` to place a flag before the task name while using the implicit `run` command. [#14037](https://github.com/vercel/turborepo/pull/14037)
+When omitting the `run` subcommand, you can put flags before the task name, as in `turbo --filter=web build`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Per-toolchain task commands
+Version boundary: Added in 2.11.0
+
+The task `command` field can override the command Turborepo runs for a toolchain. A Rust workspace can use a command override to run its tests through nextest.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
 ### Repeatable CLI options
+Version boundary: Changed in 2.11.2
 
-(2026-09-turbo-release-notes-2) Turborepo 2.11.2 restores support for passing a repeatable option more than once in a command. [#14106](https://github.com/vercel/turborepo/pull/14106)
+CLI options that support repetition can again be passed more than once in an invocation.
 
-## Combining affected detection and filters
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.2>
 
-### Combining affected and filtered scopes
+### Sidecar shutdown
+Version boundary: Changed in 2.11.3
 
-(2.10.0) `--affected` and `--filter` can be used together. Turborepo selects the intersection for both `turbo run` and `turbo query ls`.
+When a parent task exits, Turborepo stops the sidecar tasks started through its `with` field.
 
-```bash
-turbo run build --affected --filter=web
-turbo query ls --affected --filter=web
-```
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.3>
 
-### Two-dot Git ranges in filters
+### Turbo commands in root tasks
+Version boundary: Changed in 2.11.10
 
-(2.10.0) Git selectors accept two-dot ranges, as in `turbo run build --filter='[main..HEAD]'`.
+Root tasks can invoke non-recursive Turbo commands.
 
-### Directory filters
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
 
-(2.8.0) An explicit directory filter takes precedence over the package inferred from the current directory.
+### Task exclusions in dependencies
+Version boundary: Changed in 2.11.11
 
-### Tasks excluded by filters
+Task exclusions also apply when Turborepo resolves task dependencies.
 
-(2.5.0) If a filter excludes a requested task, Turborepo skips it without raising an error for its omission.
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-### Task-level filters
+## Watch Mode
 
-(2.9.0) Set `futureFlags.filterUsingTasks` to `true` to resolve `--filter` at task level. Git-range selectors use task `inputs`, and `...` selectors traverse the task graph. An explicit `package#task` argument includes its package in the filtered scope.
+### Experimental Watch Mode cache writes
+Version boundary: Added in 2.4.0
 
-### Exclusions in dependency selection
+Opt in to cache writes in Watch Mode with `turbo watch dev --experimental-write-cache`.
 
-(2026-11-turbo-release-notes) In 2.11.11, task exclusions apply when resolving task dependencies. In 2.11.12, unbraced location filters preserve exclude-self behavior. [#14860](https://github.com/vercel/turborepo/pull/14860) · [#14976](https://github.com/vercel/turborepo/pull/14976)
+Source: <https://turborepo.dev/blog/turbo-2-4>
 
-### Directory glob validation in filters
+### JSONC in Watch Mode
+Version boundary: Changed in 2.6.0
 
-(2026-09-turbo-release-notes-3) Scope selectors such as `--filter` validate the base path of directory globs and reject invalid bases. [#14300](https://github.com/vercel/turborepo/pull/14300)
+`turbo watch` supports repositories configured with `turbo.jsonc`.
 
-## Task inputs and dependency scope in affected detection
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-### Task-level affected detection
+### Interruptible task restarts in Watch Mode
+Version boundary: Changed in 2.7.0
 
-(2.9.0) Set `futureFlags.affectedUsingTaskInputs` to `true` to make `--affected` select tasks using their `inputs` globs. A change to the root `package.json` also stops acting as an automatic repository-wide trigger for `--affected`.
+Watch Mode can restart interruptible tasks more selectively after changes.
 
-### Affected tasks and Cargo lockfile changes
+Source: <https://turborepo.dev/blog/turbo-2-7>
 
-(2026-10-turbo-release-notes) Task-level affected detection matches package configuration files and directory inputs. For `Cargo.lock` changes, Turborepo attributes the changes to the crates whose dependencies changed. [#14804](https://github.com/vercel/turborepo/pull/14804) · [#14656](https://github.com/vercel/turborepo/pull/14656)
+### Watch Mode on macOS volumes
+Version boundary: Changed in 2.8.0
 
-### Dependency scope for tasks
+Watch Mode supports non-root volumes on macOS.
 
-(2026-11-turbo-release-notes) Turborepo 2.11.12 narrows task selection for lockfile changes in task-level affected detection. In 2.11.13, root JavaScript dependencies are scoped to JavaScript tasks and root tasks. [#14963](https://github.com/vercel/turborepo/pull/14963) · [#15053](https://github.com/vercel/turborepo/pull/15053)
+Source: <https://turborepo.dev/blog/2-8>
 
-### Affected detection across toolchains
+### Watch Mode in single-package workspaces
+Version boundary: Changed in 2.9.0
 
-(2.10.10) Repository affected detection now works across toolchain boundaries in mixed-toolchain repositories.
+`turbo watch` runs in single-package workspaces.
 
-### Packages sharing a directory
+Source: <https://turborepo.dev/blog/2-9>
 
-(2026-09-turbo-release-notes-2) Turborepo infers all packages that share the current directory and considers all co-located owners of a changed file during affected detection. Each package gets separate task logs. [#14074](https://github.com/vercel/turborepo/pull/14074) · [#14075](https://github.com/vercel/turborepo/pull/14075) · [#14077](https://github.com/vercel/turborepo/pull/14077)
+### Root-relative inputs in Watch Mode
+Version boundary: Changed in 2.10.13
 
-### Invalid globs in affected-task detection
+With task-level Watch Mode filtering enabled, changes to workspace-root inputs can trigger reruns of tasks that declare those inputs.
 
-(2.10.12) When affected-task detection encounters an invalid glob, the error now shows the offending pattern.
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
-## Global changes and Git comparisons
+### Workspace discovery in Watch Mode
+Version boundary: Changed in 2.11.11
 
-### Renamed files in affected detection
+Watch Mode discovers workspace packages added while it is running. Version 2.11.12 removes the blanket rerun of every watch task after a file watcher rescan.
 
-(2.4.0) Affected detection treats both the old path and the new path of a renamed file as changed.
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>, <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
 
-### Global changes in affected detection
+## Local caching
 
-(2026-09-turbo-release-notes-2) Starting in 2.11.3, changes in an internal dependency of the root package count as global changes. In 2.11.4, affected detection honors `!` exclusions in `globalDependencies`, so files under `config/local/` are excluded from the global match in this example. [#14156](https://github.com/vercel/turborepo/pull/14156) · [#14164](https://github.com/vercel/turborepo/pull/14164)
+### Cache setting precedence
+Version boundary: Changed in 2.4.0
+
+Force mode takes precedence over cache settings, including the Remote Cache enablement setting.
+
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Cache invalidation for Yarn catalogs
+Version boundary: Changed in 2.7.0
+
+Turborepo understands catalogs from Yarn 4.10.0. A catalog change invalidates the cache only for affected packages and tasks.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Shared local cache for Git worktrees
+Version boundary: Changed in 2.8.0
+
+Turborepo automatically shares the local task cache across Git worktrees of the same repository. A matching build in a new worktree can reuse an existing local cache entry without configuration.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Automatic local cache eviction
+Version boundary: Added in 2.10.0
+
+Set either top-level option in `turbo.json` to opt in to eviction, which starts in the background on each `turbo run`. `cacheMaxAge` removes artifacts older than the limit, and `cacheMaxSize` removes the oldest artifacts first when the cache exceeds the size limit.
 
 ```json
 {
-  "globalDependencies": ["config/**", "!config/local/**"]
+  "cacheMaxAge": "7d",
+  "cacheMaxSize": "10GB"
 }
 ```
 
-### Global inputs in affected runs
+Source: <https://turborepo.dev/blog/2-10>
 
-(2026-11-turbo-release-notes) In 2.11.12, affected detection gives `globalDependencies` matches precedence over package and lockfile mapping. Changes to the root `.gitattributes` select all tasks in affected runs. [#15007](https://github.com/vercel/turborepo/pull/15007) · [#15010](https://github.com/vercel/turborepo/pull/15010)
+### Stable per-workspace pnpm lockfile hashes
+Version boundary: Changed in 2.11.5
 
-### Remote base refs in GitHub Actions
+Per-workspace pnpm lockfiles are hashed consistently, so unchanged lockfile inputs can reuse cached task results.
 
-(2.10.8) An opt-in future flag lets Turborepo resolve remote base refs for Git comparisons in GitHub Actions.
-
-## Watch Mode inputs and restarts
-
-### Task-level Watch Mode
-
-(2.9.0) Set `futureFlags.watchUsingTaskInputs` to `true` to rerun only tasks whose `inputs` match the changed files.
-
-### Root-relative inputs in Watch Mode
-
-(2026-09-turbo-release-notes-1) With `futureFlags.watchUsingTaskInputs` enabled, a file matching a task's `$TURBO_ROOT$/` input glob can trigger that task in Watch Mode. [#13926](https://github.com/vercel/turborepo/pull/13926)
-
-### Watch Mode restarts
-
-(2.7.0) Watch Mode scopes interruptible task restarts to affected tasks.
-
-### Workspace discovery in Watch Mode
-
-(2026-11-turbo-release-notes) Starting in 2.11.11, Watch Mode discovers new workspace packages during a run. From 2.11.12, a file watcher rescan alone no longer reruns every watched task. [#14858](https://github.com/vercel/turborepo/pull/14858) · [#15040](https://github.com/vercel/turborepo/pull/15040)
-
-### JSONC in Watch Mode
-
-(2.6.0) `turbo watch` loads task configuration from `turbo.jsonc`.
-
-### Watch Mode in single-package repositories
-
-(2.9.0) `turbo watch` now supports single-package repositories.
-
-### Watch Mode on macOS volumes
-
-(2.8.0) File watching also works for repositories on non-root volumes on macOS.
-
-### Experimental Watch Mode cache writes
-
-(2.4.0) Pass `--experimental-write-cache` to let Watch Mode write task results to the cache. `turbo watch` requires a task name.
-
-```bash
-turbo watch dev --experimental-write-cache
-```
-
-## Local cache reuse, limits, and restored outputs
-
-### Shared local cache for Git worktrees
-
-(2.8.0) Turborepo automatically shares the local task cache across Git worktrees of the same repository. Tasks in a newly added worktree can reuse existing entries when their task hashes match.
-
-### Automatic local cache eviction
-
-(2.10.0) Set either or both limits in the root `turbo.json` to opt in. `cacheMaxAge` removes artifacts older than the limit, and `cacheMaxSize` removes the oldest artifacts when the cache exceeds the cap. Eviction starts in the background on `turbo run`.
-
-```json
-{ "cacheMaxAge": "7d", "cacheMaxSize": "10GB" }
-```
-
-### Cache setting precedence
-
-(2.4.0) `--force` takes precedence over cache settings, including the setting that enables Remote Cache.
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
 
 ### Cached symlink outputs
+Version boundary: Changed in 2.11.10
 
-(2026-10-turbo-release-notes) Cache restoration restores cached symlinks even when task outputs are already on disk. [#14807](https://github.com/vercel/turborepo/pull/14807)
+Cache hits restore cached symlinks even when outputs are already on disk.
 
-## Remote Cache linking, APIs, and signing
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
+
+### Bun patch cache invalidation
+Version boundary: Changed in 2.11.11
+
+Turborepo hashes the contents of Bun patches for cache invalidation.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Remote Cache
 
 ### Remote Cache link flags
+Version boundary: Added in 2.4.0
 
-(2.4.0) Use `--scope` to select the Remote Cache scope and `--yes` to accept the confirmation when linking a repository.
+`turbo link` accepts `--yes` and `--scope`.
 
-```bash
-turbo link --scope=my-team --yes
-```
+Source: <https://turborepo.dev/blog/turbo-2-4>
 
 ### Remote Cache API reference
+Version boundary: Added in 2.5.0
 
-(2.5.0) For self-hosted Remote Cache implementations, browse the endpoints and schemas in the [Remote Cache OpenAPI reference](https://turborepo.dev/docs/openapi).
+A human-readable OpenAPI reference is available for self-hosted Remote Cache implementations at <https://turborepo.dev/docs/openapi>.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
 
 ### Remote Cache signing key length
+Version boundary: Added in 2.9.0
 
-(2.9.0) Set `futureFlags.longerSignatureKey` to `true` to require at least 32 bytes in `TURBO_REMOTE_CACHE_SIGNATURE_KEY`.
+Set `futureFlags.longerSignatureKey` to `true` to enforce a minimum length of 32 bytes for `TURBO_REMOTE_CACHE_SIGNATURE_KEY`.
 
-### OpenID Connect for Remote Cache
+Source: <https://turborepo.dev/blog/2-9>
 
-(2.10.8) The hosted Remote Cache supports authentication through OpenID Connect (OIDC) policies.
+### OIDC policies for Vercel Remote Cache
+Version boundary: unversioned, documented as of 2026-08-19
 
-## Remote Cache credentials, authorization, and outages
+Vercel Remote Cache supports authentication with OpenID Connect (OIDC) policies.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
 
 ### Remote Cache authorization failures
+Version boundary: Changed in 2.11.4
 
-(2026-09-turbo-release-notes-2) In 2.11.4, an unrecoverable HTTP 403 response disables Remote Cache access for the run. [#14218](https://github.com/vercel/turborepo/pull/14218)
+Turborepo disables Remote Cache after an unrecoverable forbidden response.
 
-### Remote Cache reads with restricted tokens
-
-(2026-11-turbo-release-notes) Starting in 2.11.11, Remote Cache reads remain available when an upload is forbidden or the token is read-only. [#14797](https://github.com/vercel/turborepo/pull/14797)
-
-### Non-empty token files
-
-(2026-09-turbo-release-notes-3) Turborepo now rejects empty tokens when reading credentials from token files. [#14293](https://github.com/vercel/turborepo/pull/14293)
-
-### Saved credentials for hosted endpoints
-
-(2026-11-turbo-release-notes) In 2.11.11, credentials saved for the hosted service are sent only to that service's endpoints. [#14878](https://github.com/vercel/turborepo/pull/14878)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
 
 ### Remote Cache outage backoff
+Version boundary: Changed in 2.11.5
 
-(2026-09-turbo-release-notes-3) Turborepo backs off requests for remote cache artifacts during outages. [#14222](https://github.com/vercel/turborepo/pull/14222)
+Turborepo backs off requests for Remote Cache artifacts during an outage.
 
-### OIDC token rotation and cache inputs
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
 
-(2026-10-turbo-release-notes) The deployment platform's OIDC token can rotate in `.env.local` without invalidating the cache through that file input. [#14356](https://github.com/vercel/turborepo/pull/14356)
+### Non-empty token files
+Version boundary: Changed in 2.11.5
+
+When Turborepo reads a token from a file, it rejects an empty token.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
+
+### Remote Cache reads with restricted tokens
+Version boundary: Changed in 2.11.11
+
+Remote Cache reads continue when uploads are forbidden or the token is read-only.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### Endpoint scope for saved credentials
+Version boundary: Changed in 2.11.11
+
+Turborepo sends saved credentials from its first-party provider only to that provider's endpoints.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>

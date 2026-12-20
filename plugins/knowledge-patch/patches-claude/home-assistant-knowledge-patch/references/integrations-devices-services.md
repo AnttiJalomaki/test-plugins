@@ -1,2570 +1,5310 @@
 # Integrations, Devices, and Services
 
-Guidance is grouped by task. Parenthesized labels attribute the source batch; changes from different releases keep their version-specific scope.
+- [Integration setup and entity behavior](#integration-setup-and-entity-behavior)
+- [MQTT](#mqtt)
+- [Matter and Thread](#matter-and-thread)
+- [Zigbee and ZHA](#zigbee-and-zha)
+- [Z-Wave](#z-wave)
+- [KNX and Modbus](#knx-and-modbus)
+- [Bluetooth infrared and radio frequency](#bluetooth-infrared-and-radio-frequency)
+- [Other integrations A to D](#other-integrations-a-to-d)
+- [Other integrations E to H](#other-integrations-e-to-h)
+- [Other integrations I to L](#other-integrations-i-to-l)
+- [Other integrations M to P](#other-integrations-m-to-p)
+- [Other integrations Q to S](#other-integrations-q-to-s)
+- [Other integrations T to Z](#other-integrations-t-to-z)
+- [Integration removals](migrations-breaking-changes.md#integration-removals)
+- [Integration migrations and compatibility](migrations-breaking-changes.md#integration-migrations-and-compatibility)
+- [Entity state and attribute changes](migrations-breaking-changes.md#entity-states-and-attributes)
+- [Action and configuration changes](migrations-breaking-changes.md#actions-and-configuration)
 
-## Contents
+## Integration setup and entity behavior
 
-- [Appliances, vacuums and garden](#appliances-vacuums-and-garden)
+### Restore original entity IDs
+Version boundary: Added in 2025.6
 
-- [Cameras, alarms and access](#cameras-alarms-and-access)
+Use the reset icon next to **Entity ID** in an entity's configuration to restore its original ID. To reset every entity ID on a device, choose **Recreate entity IDs** from the device page's three-dot menu.
 
-- [Energy, meters and charging](#energy-meters-and-charging)
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
-- [Heating, cooling and air quality](#heating-cooling-and-air-quality)
+### Sensor device class and units
+Version boundary: Added in 2025.6
 
-- [Integration setup](#integration-setup)
+Sensors have a reactive energy device class with corresponding units. Energy distance accepts `Wh/km`, concentration accepts `mg/m³`, and gas volume accepts liters.
 
-- [Lighting, covers and home control](#lighting-covers-and-home-control)
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
-- [Media, notifications and files](#media-notifications-and-files)
+### Default sensor display precision
+Version boundary: Added in 2025.6
 
-- [Networks, servers and monitoring](#networks-servers-and-monitoring)
+Sensor device classes now provide a default display precision.
 
-- [Presence, travel, calendars and other services](#presence-travel-calendars-and-other-services)
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
-- [Protocols and connectivity](#protocols-and-connectivity)
+### Integration sub-entries
+Version boundary: Added in 2025.7
 
-- [Weather, measurements and other entities](#weather-measurements-and-other-entities)
+Add a sub-entry on the integration page to reuse its parent configuration entry's credentials, and use that page to see the devices and services belonging to each entry or sub-entry. Anthropic, Google Generative AI, MQTT, Ollama, OpenAI Conversation, and Telegram Bot support sub-entries, including separate AI agents and MQTT devices configured through the UI.
 
-## Appliances, vacuums and garden
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
 
-### Chef iQ Bluetooth probes
+### Restoring customizations on re-add
+Version boundary: Changed in 2025.7
 
-(2026.7-update-2) Use the Chef iQ integration to read wireless probe temperatures from passive Bluetooth broadcasts. Setup can use the probe directly without a cloud account, base station, or hub. [Chef iQ](https://www.home-assistant.io/integrations/chef_iq)
+Home Assistant restores user customizations when a deleted device or entity is added again.
 
-### Cosori and VÁGNER POOL setup
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
 
-(2025.12-update-2) Set up compatible Cosori devices through VeSync and VÁGNER POOL devices through SEKO PoolDose. Both brands appear in the integration picker. [Virtual integrations](https://www.home-assistant.io/blog/2025/12/03/release-202512/#new-integrations)
+### Initial entity IDs
+Version boundary: Changed in 2025.7.2
 
-### Ecovacs account credential persistence
+An entity's `object_id` is used as the basis for its `entity_id` when the entity is first added.
 
-(2026-10-home-assistant-core-release-notes) Starting in 2026.10.2, Ecovacs saves account credentials to avoid repeated device verification. [Ecovacs credential persistence](https://github.com/home-assistant/core/pull/186796)
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
 
-### Ecovacs mopping and emptying controls
+### Absolute humidity device class
+Version boundary: Added in 2025.8
 
-(2025.12-update-2) On supported Ecovacs robots, use the border spin switch for edge mopping and the auto-empty selector to configure emptying. [Ecovacs](https://www.home-assistant.io/integrations/ecovacs)
+Absolute humidity is available as a device class for sensor and number entities.
 
-### Gardena Bluetooth scanning
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-(2026.6-update-2) Starting in 2026.6.2, the Gardena integration uses active Bluetooth scanning. [Gardena scanner mode](https://github.com/home-assistant/core/pull/173062)
+### Cubic meters per minute
+Version boundary: Added in 2025.9
 
-### Gardena Bluetooth tank pressure and water temperature
+Home Assistant supports `m³/min` as a volume flow rate unit.
 
-(2026.8.0) Use the new tank pressure and water temperature sensors in automations and dashboards. [Gardena Bluetooth](https://www.home-assistant.io/integrations/gardena_bluetooth)
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-### Home Connect appliance support
+### Encoding of units containing μ
+Version boundary: Changed in 2025.9
 
-(2025.12-update-2) Use Home Connect for supported BSH air conditioners and microwaves. [Home Connect](https://www.home-assistant.io/integrations/home_connect)
+The encoding changes for `μSv/h` in Aranet, `μmol/s⋅m²` in FYTA, and the units `μS/cm`, `μV`, `μg/ft³`, `μg/m³`, `μg`, and `μs`. Consumers of affected sensor state data, including InfluxDB exports, see different unit strings.
 
-### Home Connect Favorite button events
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-(2026.9) Use short and long presses of the Favorite button on supported hobs and hoods in automations. Supported air conditioners also expose a setpoint temperature option. [Home Connect](https://www.home-assistant.io/integrations/home_connect)
+### Additional volume, speed, and pressure units
+Version boundary: Added in 2025.10
 
-### Home Connect power entities
+Supported units now include `MCF` for volume (1,000 cubic feet), `m/min` for speed sensors, and `inH₂O` for pressure.
 
-(2025.2) Some appliances can lose their power entity when the Home Connect API omits the power setting.
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
-### Home Connect program entities
+### Climate state reproduction with an unset temperature
+Version boundary: Changed in 2025.11.2
 
-(2025.4) Starting in 2025.4.4, Home Connect creates the active and selected program entities only for appliances that provide programs. [Program entity creation](https://github.com/home-assistant/core/pull/143185)
+Home Assistant can reproduce a climate entity’s state when its target temperature is `None`.
 
-### Home Connect washer spin speeds
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
-(2025.3) The washer spin-speed options gained 900 RPM in 2025.3.2 and 700 RPM in 2025.3.4.
+### Device identification button category
+Version boundary: Changed in 2025.12
 
-### Husqvarna Automower connection-ready events
+Device identification buttons are now classified as diagnostic.
 
-(2025.9-update-2) Starting in 2025.9.2, use the new event entity to trigger automations when the Automower integration’s WebSocket connection becomes ready. [Automower connection events](https://github.com/home-assistant/core/pull/151428)
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
-### Husqvarna Automower maintenance and errors
+### Gallons per day for volume flow rate
+Version boundary: Added in 2026.1
 
-(2025.9) Reset cutting-blade usage time from Home Assistant and use the new error event entity to trigger maintenance alerts. [Husqvarna Automower](https://www.home-assistant.io/integrations/husqvarna_automower)
+Volume flow rate sensors can use gallons per day.
 
-### Lawn mower exposure
-
-(2025.4-update-2) Lawn mower entities can be exposed through the Google Assistant and HomeKit integrations. [Google Assistant](https://www.home-assistant.io/integrations/google_assistant) · [HomeKit](https://www.home-assistant.io/integrations/homekit)
-
-### LG ThinQ energy monitoring
-
-(2025.10) Supported LG ThinQ devices now expose energy usage sensors. [LG ThinQ](https://www.home-assistant.io/integrations/lg_thinq)
-
-### LG ThinQ humidity control
-
-(2026.2) The LG ThinQ integration supports controlling humidifiers and dehumidifiers. [LG ThinQ support](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Litter-Robot feeder and globe controls
-
-(2025.10-update-2) Feeder entities report the last and next feedings and the amount dispensed today, and a switch controls gravity mode. Litter-Robot 4 also exposes globe light settings. [Litter-Robot](https://www.home-assistant.io/integrations/litterrobot)
-
-### Miele appliance integration
-
-(2025.5-update-2) Use the Miele integration to monitor and control supported appliances, including washing machines, dryers, and dishwashers. [Miele](https://www.home-assistant.io/integrations/miele)
-
-### Miele consumption sensor restoration
-
-(2025.11-update-2) Use 2025.11.1 or later if Miele consumption sensors restore corrupt states. [Miele state restoration](https://github.com/home-assistant/core/pull/155966)
-
-### Miele dishwasher program 201
-
-(2026.4-update-2) The Miele integration recognizes dishwasher program ID `201` starting in 2026.4.2. [Miele program mapping](https://github.com/home-assistant/core/pull/167536)
-
-### Miele filling-level statistics
-
-(2026-09-home-assistant-core-release-notes) Starting in 2026.9.1, Miele filling-level sensors declare a `state_class`, making them eligible for long-term statistics. [Miele sensor state class](https://github.com/home-assistant/core/pull/181093)
-
-### Miele hob boost state
-
-(2025.8-update-2) Starting in 2025.8.2, Miele recognizes the previously missing `boost2` code from hobs. [Hob code fix](https://github.com/home-assistant/core/pull/150481)
-
-### Miele TQ1000WP dryer programs
-
-(2026.2-update-2) Starting in 2026.2.2, the Miele integration recognizes programs and program phases for the TQ1000WP tumble dryer. [Miele program mappings](https://github.com/home-assistant/core/pull/162871)
-
-### Miele vacuum support and consumption forecasts
-
-(2025.6) Miele now supports vacuums and adds hob plate sensors, dryer step sensors, and washer-dryer program phases. Supported appliances can report energy and water forecasts. [Miele changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### Miele WQ1000 programs
-
-(2025.12-update-2) Version 2025.12.2 adds program ID codes for Miele WQ1000 appliances. [Program support](https://github.com/home-assistant/core/pull/158175)
-
-### Probe Plus Bluetooth thermometers
-
-(2025.6-update-2) Use Probe Plus to bring live readings from Bluetooth meat thermometers compatible with the PROBE PLUS app into Home Assistant. [Probe Plus](https://www.home-assistant.io/integrations/probe_plus)
-
-### Rain Bird options updates
-
-(2026.7-update-2) Use 2026.7.2 or later for the Rain Bird integration to react to changes saved in its options. [Rain Bird options listener](https://github.com/home-assistant/core/pull/175571)
-
-### Resume a paused Home Connect appliance
-
-(2025.7) Starting in 2025.7.2, use the Resume command button when a supported Home Connect appliance is paused. [Resume button](https://github.com/home-assistant/core/pull/148512)
-
-### Roborock cleaning controls
-
-(2026.5-update-2) Roborock Q7 vacuums gain cleaning-route control, and Q10 S5+ vacuums gain dedicated sensor and select entities. [Roborock additions](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Roborock code login
-
-(2025.10-update-2) Roborock uses version 4 of its verification-code login API starting in 2025.10.2. [Roborock login](https://github.com/home-assistant/core/pull/153593)
-
-### Roborock dock water box sensors
-
-(2026.2-update-2) Use the Roborock integration’s new sensors to monitor the dock water box status. [Roborock changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Roborock dryer controls and routines
-
-(2025.4) Use the Roborock integration's dryer controls and press its routine button entities to start configured routines. [Roborock](https://www.home-assistant.io/integrations/roborock)
-
-### Roborock MQTT reauthentication
-
-(2025.12) Starting in 2025.12.5, an unauthorized Roborock MQTT session triggers the integration’s reauthentication flow. [Roborock reauthentication](https://github.com/home-assistant/core/pull/159719)
-
-### Roborock Q10 map and controls
-
-(2026.8.0) Use the new map image, do-not-disturb switch, and volume control on supported Q10 vacuums. [Roborock](https://www.home-assistant.io/integrations/roborock)
-
-### Roborock Q10 support
-
-(2026.4-update-2) The Roborock integration now supports Q10 robot vacuums. [Roborock](https://www.home-assistant.io/blog/2026/04/01/release-20264/#noteworthy-improvements-to-existing-integrations)
-
-### Roborock Q7 support
-
-(2026.1) Roborock Q7 devices gain read-only battery, status, and cleaning sensors. [Roborock](https://www.home-assistant.io/integrations/roborock)
-
-### Roborock region selection
-
-(2026.2) Home Assistant 2026.2.3 adds a region selector to the Roborock integration. [Roborock region selection](https://github.com/home-assistant/core/pull/160898)
-
-### Roborock V1 dock controls
-
-(2026.9) V1 vacuums can start mop washing, drying, and emptying at the dock. [Roborock](https://www.home-assistant.io/integrations/roborock)
-
-### Roborock Zeo washer and dryer controls
-
-(2026.3-update-2) Use the Roborock integration to select programs, temperatures, and drying modes on Zeo laundry appliances and monitor detergent status. [Roborock](https://www.home-assistant.io/integrations/roborock)
-
-### SharkIQ authentication
-
-(2025.9-update-2) SharkIQ switches authentication methods in 2025.9.2. Use that release or later when troubleshooting SharkIQ sign-in. [SharkIQ authentication update](https://github.com/home-assistant/core/pull/151046)
-
-### SmartThings air conditioner controls
-
-(2025.10-update-2) Supported SmartThings air conditioners expose display light control. Motion presets are available starting in 2025.10.2. [SmartThings](https://www.home-assistant.io/integrations/smartthings) · [Motion presets](https://github.com/home-assistant/core/pull/153830)
-
-### SmartThings air conditioners without demand response status
-
-(2026-11-home-assistant-core-release-notes) Starting in 2026.11.3, SmartThings adds air conditioners even when they do not report a demand response status. [SmartThings air conditioner setup](https://github.com/home-assistant/core/pull/193458)
-
-### SmartThings appliance and air quality sensors
-
-(2026.1-update-2) SmartThings adds PM1, PM2.5, and PM10 air quality sensors, hood filter usage sensors, and temperature sensors for One Door refrigerators. [SmartThings](https://www.home-assistant.io/integrations/smartthings)
-
-### SmartThings audio notifications
-
-(2026.2) The SmartThings integration supports sending audio notifications. [SmartThings notifications](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### SmartThings button events
-
-(2025.3) SmartThings button events were restored in 2025.3.1.
-
-### SmartThings configuration-entry diagnostics
-
-(2025.3-update-2) Starting in 2025.3.1, download diagnostics from the SmartThings integration entry to troubleshoot that configuration. [SmartThings diagnostics](https://github.com/home-assistant/core/pull/139939)
-
-### SmartThings cooling setpoint range
-
-(2026.8) Starting in 2026.8.1, the integration uses the cooling setpoint range for air conditioners. [Cooling setpoint change](https://github.com/home-assistant/core/pull/178430)
-
-### SmartThings CoolSelect+ binary sensor
-
-(2025.4-update-2) Starting in 2025.4.3, the SmartThings integration exposes the CoolSelect+ binary sensor on supported appliances. [CoolSelect+ sensor](https://github.com/home-assistant/core/pull/143216)
-
-### SmartThings device capabilities
-
-(2025.4) SmartThings adds firmware updates, event entities, PM0.1 sensors, washer rinse-cycle settings, and TV and media-player support. The 2025.4.1 patch adds climate preset mode support. [SmartThings](https://www.home-assistant.io/integrations/smartthings) · [Climate preset modes](https://github.com/home-assistant/core/pull/142180)
-
-### SmartThings oven cavities and dishwasher options
-
-(2026.3-update-2) Dual-cavity ovens expose separate entities for each oven chamber. Supported dishwashers expose switch and select entities for wash options such as sanitize, heated dry, and speed booster. [SmartThings](https://www.home-assistant.io/integrations/smartthings)
-
-### SmartThings reauthentication
-
-(2025.1) Starting in 2025.1.3, the SmartThings integration supports reauthentication.
-
-### SmartThings sign-in and push updates
-
-(2025.3) Set up SmartThings by signing in with a Samsung account. Push updates work with a private Home Assistant instance.
-
-### SmartThings SmartTag entities
-
-(2025.5) Starting in 2025.5.2, the SmartThings integration skips entity creation for SmartTags. [SmartTag entity change](https://github.com/home-assistant/core/pull/145066)
-
-### SmartThings steam closet modes and sensor readings
-
-(2025.6-update-2) SmartThings adds steam closet modes and exposes freezer and cooler temperatures and atmospheric pressure on supported devices. [SmartThings changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### SmartThings suggested areas
-
-(2025.5-update-2) Starting in 2025.5.2, SmartThings applies suggested areas only to newly added devices. [Suggested area change](https://github.com/home-assistant/core/pull/145063)
-
-### SmartThings vacuum and dishwasher controls
-
-(2026.4) Supported robot vacuums expose fan speed, driving and cleaning modes, water spray, sound detection and sensitivity, a full dust-bag sensor, a HEPA filter reset button, and a Do Not Disturb time entity. Supported dishwashers expose start, pause, resume, cancel, and drain actions. [SmartThings](https://www.home-assistant.io/integrations/smartthings)
-
-### SmartThings vacuum support
-
-(2025.8-update-2) Control supported vacuum cleaners through the SmartThings integration. [SmartThings](https://www.home-assistant.io/integrations/smartthings)
-
-### SmartThings washer prewash state
-
-(2025.3-update-2) Starting in 2025.3.2, SmartThings maps the washer's prewash job state so automations can distinguish it from other stages. [Prewash job state](https://github.com/home-assistant/core/pull/140097)
-
-### SNOO right safety clip sensor
-
-(2025.7-update-2) Starting in 2025.7.2, the right safety clip binary sensor reports the correct clip state. [Safety clip state fix](https://github.com/home-assistant/core/pull/148647)
-
-### Swing2Sleep Smarla cradle
-
-(2025.6-update-2) Use the Swing2Sleep Smarla integration to connect the Smarla motorized cradle to Home Assistant. [Swing2Sleep Smarla](https://www.home-assistant.io/integrations/smarla)
-
-### Tilt Pi hydrometer readings
-
-(2025.7-update-2) The Tilt Pi integration exposes brewing temperature and specific gravity readings. [Tilt Pi](https://www.home-assistant.io/integrations/tilt_pi)
-
-### ToGrill alarm silence button
-
-(core-changelogs) Use the button entity to silence the thermometer's alarm from Home Assistant. [ToGrill](https://www.home-assistant.io/integrations/togrill)
-
-### ToGrill ambient temperature
-
-(2026.2-update-2) Use the new ToGrill ambient temperature sensor to monitor the temperature around the grill. [ToGrill changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### ToGrill ambient temperature alarms
-
-(2026.4-update-2) Set lower and upper ambient temperature limits for alarms through the ToGrill integration. [ToGrill](https://www.home-assistant.io/integrations/togrill)
-
-### ToGrill Bluetooth thermometers
-
-(2025.9-update-2) Add the ToGrill integration to monitor readings from compatible Bluetooth grill thermometers. [ToGrill](https://www.home-assistant.io/integrations/togrill/)
-
-### Vacuum cleaning by area
-
-(2026.3) Open the vacuum entity’s settings and use **Map vacuum segments to areas** to map rooms on the vacuum’s map to Home Assistant areas. Use `vacuum.clean_area` to clean one or more mapped areas with a supported Matter, Ecovacs, or Roborock vacuum, and update the mapping if a Repair reports that the segments changed. [Area cleaning](https://www.home-assistant.io/blog/2026/03/04/release-20263/#send-your-vacuum-to-clean-specific-areas)
-
-### VegeHub actuator switches
-
-(2025.11-update-2) VegeHub now exposes switches that automations can use to control actuators. [VegeHub](https://www.home-assistant.io/integrations/vegehub)
-
-### VegeHub sensors and irrigation relays
-
-(2025.7-update-2) The Vegetronix VegeHub integration reads connected sensors and controls irrigation relays. [VegeHub](https://www.home-assistant.io/integrations/vegehub)
-
-### Whirlpool oven controls
-
-(2026.8-2) Control the oven light, choose the cooking mode with a select entity, and set the target oven temperature with a number entity. [Whirlpool](https://www.home-assistant.io/integrations/whirlpool)
-
-## Cameras, alarms and access
-
-### Axis camera basic authentication
-
-(2026-11-home-assistant-core-release-notes) Core 2026.11.2 restores support for Axis cameras that use HTTP Basic authentication. [Axis authentication](https://github.com/home-assistant/core/pull/191972)
-
-### Blink token persistence
-
-(2026-11-home-assistant-core-release-notes) Core 2026.11.3 saves Blink's refreshed token every time it changes so the latest token is available after a restart. [Blink token storage](https://github.com/home-assistant/core/pull/193455)
-
-### Bosch Alarm integration
-
-(2025.4-update-2) Use the Bosch Alarm integration to monitor and control Bosch intrusion alarm panels. [Bosch Alarm](https://www.home-assistant.io/integrations/bosch_alarm)
-
-### Comelit climate presets
-
-(2025.6-update-2) Supported Comelit climate entities now offer preset modes. [Comelit changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### Comelit force alarm actions
-
-(2026.4) Starting in 2026.4.2, Comelit accepts force alarm actions. [Comelit action change](https://github.com/home-assistant/core/pull/167202)
-
-### Comelit reconfiguration
-
-(2025.11-update-2) 2025.11.2 fixes the reconfiguration flow for existing Comelit entries. [Comelit reconfiguration](https://github.com/home-assistant/core/pull/156193)
-
-### ekey bionyx access events
-
-(2025.10-update-2) Add the ekey bionyx integration to receive events for individual finger scans and digital inputs. [ekey bionyx](https://www.home-assistant.io/integrations/ekeybionyx)
-
-### EZVIZ battery and online status
-
-(2025.9-update-2) Use the new battery status and online status sensors to monitor supported EZVIZ cameras. [EZVIZ](https://www.home-assistant.io/integrations/ezviz)
-
-### Foscam RTSP URL encoding
-
-(2025.11-update-2) Starting in 2025.11.2, Foscam URL-encodes RTSP stream URLs. Use this version if an RTSP stream fails because its URL contains characters that require encoding. [Foscam RTSP URLs](https://github.com/home-assistant/core/pull/156488)
-
-### Harbor Sleep camera night mode
-
-(core-changelogs) Use the camera's select entity to set night mode to **Auto**, **On**, or **Off**. [Harbor Sleep](https://www.home-assistant.io/integrations/harbor)
-
-### Hikvision camera streams and snapshots
-
-(2026.2) The Hikvision integration can show snapshots and streams from cameras and NVRs. [Hikvision support](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Hikvision setup and NVR support
-
-(2026.1) Add Hikvision through the integration UI. NVRs support automatic video-channel discovery and extended event detection. Use 2026.1.1 or later for NVR binary sensor detection. [Hikvision](https://www.home-assistant.io/integrations/hikvision) · [NVR binary sensors](https://github.com/home-assistant/core/pull/160254)
-
-### Imou camera settings and contacts
-
-(core-changelogs) Imou adds select controls for night vision mode and volume, and binary sensors for door and window contacts. [Imou](https://www.home-assistant.io/integrations/imou)
-
-### Imou live camera streams
-
-(2026.7-update-2) The Imou integration now exposes live camera streaming in Home Assistant. [Imou](https://www.home-assistant.io/integrations/imou)
-
-### ISEO Argo lock access
-
-(2026.9) Connect to the lock locally over Bluetooth. Home Assistant acts as its gateway, synchronizes its access log to Activity, and exposes actions to manage lock users. [ISEO Argo BLE](https://www.home-assistant.io/integrations/iseo_argo_ble)
-
-### Local Harbor Sleep monitoring
-
-(2026.8.0) Connect a Harbor Sleep baby monitor on your local network to read temperature, Wi-Fi signal strength, and stream quality as sensors. [Harbor Sleep](https://www.home-assistant.io/integrations/harbor)
-
-### Local UniFi Access
-
-(2026.4) The UniFi Access integration manages locks, doors, and access readers over the local network and receives real-time device status. [UniFi Access](https://www.home-assistant.io/integrations/unifi_access)
-
-### motionEye setup without a username
-
-(2026-09-home-assistant-core-release-notes) Starting in 2026.9.1, you can leave the motionEye username field empty when configuring the integration. [Username handling](https://github.com/home-assistant/core/pull/181270)
-
-### NASweb alarm control panel
-
-(2025.12-update-2) Arm or disarm a NASweb security system through its alarm control panel entity. [NASweb](https://www.home-assistant.io/integrations/nasweb)
-
-### Ness Alarm polling interval
-
-(2026.3-update-2) Starting in 2026.3.1, the Ness Alarm integration polls every five seconds. [Ness Alarm polling change](https://github.com/home-assistant/core/pull/164835)
-
-### Nuki battery statistics
-
-(2025.12-update-2) Starting in 2025.12.5, the Nuki battery sensor declares a state class for Recorder statistics. [Nuki battery metadata](https://github.com/home-assistant/core/pull/159756)
-
-### ONVIF event webhooks
-
-(2026-11-home-assistant-core-release-notes) Core 2026.11.1 generates a random webhook ID for ONVIF events. Starting in 2026.11.2, Home Assistant subscribes to webhook notifications only when it has a webhook URL. [Webhook IDs](https://github.com/home-assistant/core/pull/191606) · [Webhook subscription](https://github.com/home-assistant/core/pull/191846)
-
-### Reolink audio and chime controls
-
-(2025.9-update-2) Reolink adds separate speak and doorbell volume controls and a number entity for the chime silent time. [Reolink](https://www.home-assistant.io/integrations/reolink)
-
-### Reolink battery camera setup
-
-(2026.6) Supported battery cameras can connect directly to Home Assistant, with model and feature limitations. Use either the direct connection or the Home Hub or NVR connection for a given camera. [Reolink battery cameras](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-### Reolink camera and floodlight controls
-
-(2025.7-update-2) Supported cameras now expose IR brightness, baby-cry sensitivity, and privacy mask switches. The integration also supports both PoE and Wi-Fi floodlights. [Reolink changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### Reolink camera configuration
-
-(2026.9) Set the floodlight's on and off schedule, synchronize the camera clock with a button, and set the anti-flicker frequency with a select entity. Supported devices also expose tamper alarm control. [Reolink](https://www.home-assistant.io/integrations/reolink)
-
-### Reolink camera controls
-
-(2025.12-update-2) Supported cameras gain an exposure mode selector and audio noise reduction controls. Starting in 2025.12.4, the integration skips the firmware check at startup. [Reolink](https://www.home-assistant.io/integrations/reolink) · [Firmware check](https://github.com/home-assistant/core/pull/158275)
-
-### Reolink detection and day/night sensors
-
-(2025.4-update-2) Supported Reolink cameras expose smart AI detection sensors and a day/night state sensor that can be used in automations. [Reolink](https://www.home-assistant.io/integrations/reolink)
-
-### Reolink detection categories
-
-(2025.11) Supported Reolink cameras can report bicycle detection and more specific person, vehicle, and animal detection types for automations. [Reolink](https://www.home-assistant.io/integrations/reolink)
-
-### Reolink encoding, sirens, and lights
-
-(2025.10) Supported Reolink cameras expose an encoding select entity, Home Hubs support sirens, and supported light entities offer color-temperature control. [Reolink](https://www.home-assistant.io/integrations/reolink)
-
-### Reolink password length
-
-(2025.4) Reolink passwords are limited to 31 characters. If an existing password is longer, the integration starts a reauthentication flow that asks you to change it. [Reolink password limit](https://github.com/home-assistant/core/pull/140789)
-
-### Reolink pet chime
-
-(2026.2-update-2) The Reolink integration adds a pet chime option for compatible devices, so pet detections can have a distinct sound. [Reolink changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Reolink pre-siren and detection entities
-
-(2026.8-2) Supported Reolink devices expose pre-siren entities, and AI-detection binary sensors now use the motion device class. [Reolink](https://www.home-assistant.io/integrations/reolink)
-
-### Reolink PTZ controls and patrol state
-
-(2026.3-update-2) Supported cameras expose new diagonal and continuous-rotation PTZ buttons. The patrol switch reports the camera's current patrol state. [Reolink](https://www.home-assistant.io/integrations/reolink)
-
-### Reolink recording controls
-
-(2025.8-update-2) Use pre-recording entities and post-recording time controls to configure recording behavior on supported Reolink cameras. [Reolink](https://www.home-assistant.io/integrations/reolink)
-
-### Reolink setup without ONVIF push
-
-(2025.5-update-2) Starting in 2025.5.2, the Reolink integration can set up devices that lack ONVIF push support. [Reolink setup change](https://github.com/home-assistant/core/pull/144869)
-
-### Risco panel clock
-
-(2026.1) Call `risco.set_time` to synchronize a local alarm panel’s clock. [Risco](https://www.home-assistant.io/integrations/risco)
-
-### Satel Integra transport
-
-(2026.5) The integration now supports encrypted connections to Satel Integra panels. [Encrypted connections](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Schlage access codes
-
-(2026.4) Schlage lock actions can add, delete, and retrieve access codes from automations and scripts. [Schlage](https://www.home-assistant.io/integrations/schlage)
-
-### Two-way camera audio
-
-(2026-11-home-assistant-documentation) Enable **Two-way audio** under **Settings > System > Labs** and open Home Assistant over HTTPS to use the talk button on a supported Matter or Reolink stream. Reolink cameras require RTSP for this feature. [Two-way audio](https://www.home-assistant.io/blog/2026/11/04/release-202611/#talk-back-through-your-cameras)
-
-### UniFi Access door rules and event direction
-
-(2026.5-update-2) Use the new select entity to apply a temporary door lock rule and access event direction to distinguish entry from exit. UniFi Discovery can now find Access consoles automatically, and setup warns when supplied with a UniFi Protect API key. [UniFi Access changes](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### UniFi Access duplicate events
-
-(2026-10-home-assistant-core-release-notes) Core 2026.10.3 fixes duplicate events from the UniFi Access integration. Review any deduplication added to automations in response to the duplicate events. [UniFi Access event fix](https://github.com/home-assistant/core/pull/185160)
-
-### UniFi Protect alarm and relay support
-
-(2026.5) Use UniFi Protect 7.1 or later for the new alarm control panel, PoE and SuperLink siren entities, and SuperLink Relay switches. [UniFi Protect requirements](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### UniFi Protect alarm profiles
-
-(2026.6-update-2) Use the new UniFi Protect select entity to switch alarm profiles from Home Assistant. [Alarm profile select](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-### UniFi Protect API key setup
-
-(2026.9) Select **API key only (limited feature set)** for a new or existing entry and use a key from the UniFi OS Console. This mode covers only alarm panels, cameras with streams and snapshots, and lights. [API key mode](https://www.home-assistant.io/blog/2026/09/02/release-20269/#noteworthy-improvements-to-existing-integrations)
-
-### UniFi Protect detection switches
-
-(2026.9) Smart detection and audio alarm switches are now available while recording is disabled. [Detection switches](https://github.com/home-assistant/core/pull/174963)
-
-### UniFi Protect events with multiple object types
-
-(2026.1-update-2) Starting in 2026.1.3, Protect can detect multiple smart object types in a single event. [Smart object detection](https://github.com/home-assistant/core/pull/161189)
-
-### UniFi Protect host override
-
-(2026-09-home-assistant-core-release-notes) Starting in 2026.9.1, UniFi Protect honors the configured host override in public-only mode. [Host override](https://github.com/home-assistant/core/pull/181176)
-
-### UniFi Protect PTZ presets and patrols
-
-(2026.3) Use `unifiprotect.ptz_goto_preset` to send a supported camera to a preset. The PTZ patrol select entity reports live patrol state. [UniFi Protect](https://www.home-assistant.io/integrations/unifiprotect)
-
-### UniFi Protect RTSPS certificates
-
-(2026-10-home-assistant-core-release-notes) Starting in 2026.10.1, the UniFi Protect integration skips certificate verification for its RTSPS camera streams. [UniFi Protect RTSPS handling](https://github.com/home-assistant/core/pull/184930)
-
-## Energy, meters and charging
-
-### Amber Electric site selection
-
-(2026.6-update-2) Starting in 2026.6.4, the Amber Electric setup flow excludes closed sites from the site picker. [Amber Electric setup](https://github.com/home-assistant/core/pull/174084)
-
-### AmberElectric forecasts
-
-(2025.8-update-2) Use the new AmberElectric forecast actions to inform automations that schedule electricity use. [AmberElectric](https://www.home-assistant.io/integrations/amberelectric)
-
-### Anglian Water account number
-
-(2025.12) The Anglian Water integration tracks smart-meter water use and costs. Starting in 2025.12.1, the configuration entry requires an account number. [Anglian Water](https://www.home-assistant.io/integrations/anglian_water) · [Account number requirement](https://github.com/home-assistant/core/pull/157939)
-
-### Besen charger over Bluetooth
-
-(2026.9) Connect compatible Besen EV chargers over Bluetooth Low Energy through Home Assistant's Bluetooth support or an ESPHome Bluetooth proxy. [Besen](https://www.home-assistant.io/integrations/besen)
-
-### Blue Current charging sessions
-
-(2025.10-update-2) Start a charging session from an automation using the new Blue Current start charge session action. [Blue Current](https://www.home-assistant.io/integrations/blue_current)
-
-### Duke Energy history retrieval
-
-(2025.4-update-2) Starting in 2025.4.3, the Duke Energy integration limits retrieval to energy data from the account's service start date onward. [Service start date](https://github.com/home-assistant/core/pull/136054)
-
-### EARN-E P1 meter readings
-
-(2026.5-update-2) The EARN-E P1 integration receives live electricity and gas readings pushed by the meter over the local network. [EARN-E P1 Meter](https://www.home-assistant.io/integrations/earn_e_p1)
-
-### eGauge energy monitors
-
-(2026.1-update-2) Use the eGauge integration to read residential or commercial energy monitors, including installations that monitor solar generation. [eGauge](https://www.home-assistant.io/integrations/egauge)
-
-### eGauge virtual registers
-
-(2026-11-home-assistant-core-release-notes) Starting in 2026.11.2, the eGauge integration supports virtual registers through `egauge-async` 0.6.0. [eGauge virtual registers](https://github.com/home-assistant/core/pull/192004)
-
-### energieleser local meter readings
-
-(2026.7-update-2) The energieleser integration reads consumption from stromleser, gasleser, wasserleser, and wärmeleser devices over their local HTTP API. [energieleser](https://www.home-assistant.io/integrations/energieleser)
-
-### EnergyID data export
-
-(2025.12-update-2) Use the EnergyID integration to send Home Assistant data to EnergyID for tracking and benchmarking. [EnergyID](https://www.home-assistant.io/integrations/energyid)
-
-### Enphase Envoy AC battery controls
-
-(2026.8-2) Enphase Envoy exposes ACB battery sensors and adds sleep and wake controls. [Enphase Envoy](https://www.home-assistant.io/integrations/enphase_envoy)
-
-### Enphase Envoy panel DC measurements
-
-(2025.7-update-2) Use Enphase Envoy to monitor DC voltage and current for individual solar panels. [Enphase Envoy changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### Enphase IQ Meter Collar and C6 Combiner
-
-(2025.9-update-2) The Enphase Envoy integration adds support for the IQ Meter Collar and C6 Combiner. [Enphase Envoy](https://www.home-assistant.io/integrations/enphase_envoy)
-
-### ENTSO-E loading block
-
-(2025.12-update-2) Version 2025.12.1 blocks the `entsoe` integration from loading. [Loading change](https://github.com/home-assistant/core/pull/158036)
-
-### Envertech EVT800 power and energy
-
-(2026.7-update-2) Use the Envertech EVT800 integration to receive the microinverter's power and energy readings over the local network. [Envertech EVT800](https://www.home-assistant.io/integrations/envertech_evt800)
-
-### Essent dynamic prices
-
-(2025.12-update-2) The Essent integration exposes electricity and gas prices for customers on variable pricing contracts in the Netherlands. [Essent](https://www.home-assistant.io/integrations/essent)
-
-### Essent update interval
-
-(2026.1-update-2) Starting in 2026.1.2, Essent refreshes its data once an hour. [Essent polling interval](https://github.com/home-assistant/core/pull/160959)
-
-### Fronius backup mode sensor
-
-(2026.8.0) Use the new binary sensor to detect when the system enters or leaves backup mode. [Fronius](https://www.home-assistant.io/integrations/fronius)
-
-### Green Planet Energy cheapest intervals
-
-(2026.7) Use the Green Planet Energy actions to find a contiguous low-cost period for a load that needs to run for longer than a single price interval. [Energy price actions](https://www.home-assistant.io/blog/2026/07/01/release-20267/#noteworthy-improvements-to-existing-integrations)
-
-### Green Planet Energy daily price times
-
-(2026.3-update-2) Use the new timestamp sensors for the day's lowest and highest electricity prices to schedule loads. [Green Planet Energy](https://www.home-assistant.io/integrations/green_planet_energy)
-
-### Green Planet Energy hourly pricing
-
-(2026.2) The Green Planet Energy integration provides hourly electricity prices. Use 2026.2.2 or later for corrected price unit conversion. [New integrations](https://www.home-assistant.io/blog/2026/02/04/release-20262/#new-integrations) · [Price conversion fix](https://github.com/home-assistant/core/pull/162511)
-
-### Green Planet Energy price retrieval
-
-(2026.9) Call `green_planet_energy.get_prices` to retrieve electricity prices for a specified period in a script or automation. [Price retrieval](https://www.home-assistant.io/blog/2026/09/02/release-20269/#noteworthy-improvements-to-existing-integrations)
-
-### Greencell charger telemetry over MQTT
-
-(2026.7-update-2) Connect Greencell charging devices over MQTT to track charging sessions, charger status, voltage, current, and power. [Greencell](https://www.home-assistant.io/integrations/greencell)
-
-### Growatt inverter controls
-
-(2025.11) The Growatt integration can control MIN/TLX inverters and enable grid charging. Use 2025.11.1 or later if a legacy Growatt configuration entry fails to authenticate after upgrading. [Growatt](https://www.home-assistant.io/integrations/growatt_server) · [Legacy entry fix](https://github.com/home-assistant/core/pull/155993)
-
-### Growatt power and energy sensor statistics
-
-(2025.12) Starting in 2025.12.3, Growatt power and energy sensors declare a `state_class` for Recorder statistics. [Growatt sensor metadata](https://github.com/home-assistant/core/pull/158705)
-
-### HomeWizard battery charge modes
-
-(2026.1) Select **Zero charge only** or **Zero discharge only** to constrain the battery in one direction. [HomeWizard](https://www.home-assistant.io/integrations/homewizard)
-
-### HomeWizard battery group mode
-
-(2025.7) Use battery group mode to control how HomeWizard batteries charge and discharge. [HomeWizard changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### HomeWizard charging and battery group sensors
-
-(2026.6) HomeWizard charging strategies support smart charging, and battery groups expose target-power and group-power sensors. [HomeWizard charging](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-### HomeWizard total consumption readings
-
-(2025.10-update-2) Use 2025.10.3 or later if a HomeWizard sensor with the `total_increasing` state class reports spurious zeroes. [HomeWizard readings](https://github.com/home-assistant/core/pull/154264)
-
-### Hypontech Cloud load, grid, and battery sensors
-
-(2026.7-update-2) Hypontech Cloud now exposes load, grid, and battery sensors alongside inverter production data. [Hypontech Cloud](https://www.home-assistant.io/integrations/hypontech)
-
-### Hypontech solar production
-
-(2026.3-update-2) The Hypontech Cloud integration exposes inverter power production, energy yields, and system status. Use 2026.3.3 or later for the corrected plant power unit when output exceeds 1,000 W. [Hypontech Cloud](https://www.home-assistant.io/integrations/hypontech) · [Power unit correction](https://github.com/home-assistant/core/pull/165959)
-
-### Imeon inverter energy monitoring
-
-(2025.5) Use the Imeon Inverter integration to monitor battery and solar usage in the Energy dashboard. [Imeon Inverter](https://www.home-assistant.io/integrations/imeon_inverter)
-
-### Imeon inverter sensor metadata
-
-(2025.8-update-2) Starting in 2025.8.3, Imeon inverter sensors report corrected units and device classes. Check templates that apply a fixed unit conversion to their readings. [Sensor unit and class fix](https://github.com/home-assistant/core/pull/150847)
-
-### IOmeter sensor updates
-
-(2026-11-home-assistant-core-release-notes) Core 2026.11.3 rolls the `iometer` dependency back from 1.0.3 to 1.0.2 to restore sensor updates. [IOmeter dependency rollback](https://github.com/home-assistant/core/pull/193267)
-
-### IOmeter three-phase readings
-
-(core-changelogs) IOmeter exposes per-phase readings for supported three-phase electricity meters. [IOmeter](https://www.home-assistant.io/integrations/iometer)
-
-### Kostal Plenticore installer login
-
-(2025.6) The Kostal Plenticore integration now accepts an installer login. [Kostal Plenticore](https://www.home-assistant.io/integrations/kostal_plenticore)
-
-### Kostal Plenticore inverter power limit
-
-(2026.4-update-2) Use the active power limit control to adjust the solar inverter's output power from Home Assistant. [Kostal Plenticore](https://www.home-assistant.io/integrations/kostal_plenticore)
-
-### Local Homevolt battery readings
-
-(2026.3-update-2) The Homevolt integration reads battery power, energy, voltage, temperature, and status over the local network. Use 2026.3.1 or later for the corrected energy unit. [Homevolt](https://www.home-assistant.io/integrations/homevolt) · [Energy unit correction](https://github.com/home-assistant/core/pull/164959)
-
-### Local IOmeter readings
-
-(2025.3-update-2) Use the IOmeter integration to read data locally from an IOmeter device. [IOmeter](https://www.home-assistant.io/integrations/iometer)
-
-### Local Solarman energy devices
-
-(2026.4) Use the Solarman integration over the local network for energy production and consumption readings and supported smart plugs and meter readers. [Solarman](https://www.home-assistant.io/integrations/solarman)
-
-### NexBlue charger telemetry
-
-(2026.9) Connect the charger account to discover its chargers and get read-only sensors for charging state, power, and session and lifetime energy. [NexBlue](https://www.home-assistant.io/integrations/nexblue)
-
-### Nord Pool normalized price indices
-
-(2025.8-update-2) Use the new Nord Pool action to obtain normalized price indices for price-based automations. [Nord Pool](https://www.home-assistant.io/integrations/nordpool)
-
-### Nord Pool price binary sensor
-
-(2026.6-update-2) Nord Pool now exposes a binary sensor for price-based automations, so you can use its state as a trigger or condition. [Nord Pool additions](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-### Nord Pool quarter-hour intervals
-
-(2025.10) Use 2025.10.1 or later for corrected Nord Pool handling of 15-minute intervals. [Interval fix](https://github.com/home-assistant/core/pull/153350)
-
-### NRGkick local charging data
-
-(2026.2) The NRGkick integration monitors Gen2 mobile EV chargers locally, including charging state, energy, power by phase, and device temperatures. In 2026.2.3, the vehicle-connected timestamp only updates while a vehicle is connected. [New integrations](https://www.home-assistant.io/blog/2026/02/04/release-20262/#new-integrations) · [Connection timestamp](https://github.com/home-assistant/core/pull/163292)
-
-### Ohme charging controls
-
-(2026.6-update-2) Set the charger's state-of-charge input through a number entity and toggle solar boost through a switch entity. [Ohme controls](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-### Ohme sensor statistics
-
-(2025.12-update-2) Starting in 2025.12.3, Ohme sensors declare the `measurement` state class for Recorder statistics. [Ohme sensor metadata](https://github.com/home-assistant/core/pull/158541)
-
-### Older SolarLog devices
-
-(2025.12) Use 2025.12.5 or later for older SolarLog devices that need unquoted cookies. [SolarLog compatibility](https://github.com/home-assistant/core/pull/157839)
-
-### Older Wallbox models without Eco-Smart data
-
-(2025.6-update-2) Starting in 2025.6.2, the Wallbox integration handles responses from older models that omit the Eco-Smart field. [Wallbox compatibility](https://github.com/home-assistant/core/pull/146847)
-
-### OMIE electricity prices
-
-(2026.5-update-2) The OMIE integration exposes current-hour and next-hour day-ahead spot prices for both Spain and Portugal. Use the sensors for the relevant market when scheduling loads. [OMIE](https://www.home-assistant.io/integrations/omie)
-
-### OMIE prices by date
-
-(2026.8-2) Use the new OMIE action to retrieve electricity prices for a specific date in a script or automation. [OMIE](https://www.home-assistant.io/integrations/omie)
-
-### OpenEVSE charging switches
-
-(2026.9) Use switches to divert surplus solar power to charging, enable the current shaper to limit charging current, or manually force charging on or off. [OpenEVSE](https://www.home-assistant.io/integrations/openevse)
-
-### OpenEVSE manual override
-
-(2026-10-home-assistant-core-release-notes) Starting in 2026.10.1, requesting the current manual override state leaves that state in place. Automations can repeat the same request without toggling the override. [OpenEVSE override behavior](https://github.com/home-assistant/core/pull/185257)
-
-### Opower grid exports and compensation
-
-(2025.5) Opower separates grid exports and export compensation from consumption and cost. In the Energy dashboard, add `Opower {utility name} elec {account number} return` under **Return to grid** and use `Opower {utility name} elec {account number} compensation` to track the credit. [Opower export statistics](https://github.com/home-assistant/core/pull/135258)
-
-### Powerfox gas meters
-
-(2026.2) The Powerfox integration supports gas meters as well as electricity meters. [Powerfox support](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Powerfox local readings
-
-(2026.3) Use the Powerfox Local integration to read a Poweropti device directly over the local network. [Powerfox Local](https://www.home-assistant.io/integrations/powerfox_local)
-
-### Powerwall 3 support
-
-(2026.7) The Tesla Powerwall integration supports Powerwall 3 and adds sensors for operation mode and maximum charge and discharge power. [Powerwall changes](https://www.home-assistant.io/blog/2026/07/01/release-20267/#noteworthy-improvements-to-existing-integrations)
-
-### Silla Prism charger telemetry
-
-(2026.9) Provide the MQTT topic shown in the Silla app to monitor the wallbox through its local MQTT API. The integration exposes charging status, electrical readings, and session and lifetime energy. [Silla Prism](https://www.home-assistant.io/integrations/silla_prism)
-
-### Smart Meter B Route
-
-(2025.10-update-2) Use the Smart Meter B Route integration to read real-time energy consumption from a Japanese smart meter that supports the B Route protocol. [Smart Meter B Route](https://www.home-assistant.io/integrations/route_b_smart_meter)
-
-### Sofar inverter setup
-
-(2026.9) Connect a PV-only or hybrid inverter over Modbus TCP, directly or through a TCP bridge. Setup detects the inverter model automatically. [Sofar Inverter Modbus](https://www.home-assistant.io/integrations/sofar)
-
-### SolarEdge battery sensors
-
-(2026.5) Enable the battery sensors you need in the entity registry because they start disabled. The integration provides aggregate daily charge and discharge energy and per-battery daily energy, state of charge, and current power. [SolarEdge battery sensors](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### SolarEdge module statistics after gaps
-
-(2026-10-home-assistant-core-release-notes) Starting in 2026.10.2, SolarEdge module statistics retain their accumulated sum across gaps in the data. [SolarEdge statistics fix](https://github.com/home-assistant/core/pull/186753)
-
-### Teleinfo meter setup
-
-(2026.5) Connect a Teleinfo USB adapter to the TIC output of a Linky or compatible older French electricity meter. Add the integration manually in 2026.5.3 and later because that patch disabled USB discovery. [Teleinfo](https://www.home-assistant.io/integrations/teleinfo) · [USB discovery change](https://github.com/home-assistant/core/pull/170933)
-
-### Tesla Fleet OAuth scopes
-
-(2026.4-update-2) Starting in 2026.4.1, Tesla Fleet refreshes OAuth scopes during reauthentication and correctly handles the scope for charge-current control. [Charge-current scope](https://github.com/home-assistant/core/pull/166919) · [Scope refresh](https://github.com/home-assistant/core/pull/166920)
-
-### Tesla Fleet partner registration across regions
-
-(2026.2-update-2) Starting in 2026.2.2, Tesla Fleet partner registration uses all regions. [Partner registration change](https://github.com/home-assistant/core/pull/162525)
-
-### Tesla Wall Connector power calculation
-
-(2026.8) Set the integration's power calculation to match single-phase or split-phase service, or three-phase service, so the total power reading reflects the installation. [Tesla Wall Connector](https://www.home-assistant.io/integrations/tesla_wall_connector)
-
-### Tesla Wall Connector sensors
-
-(2026.8.0) Use the new vehicle current and Wi-Fi signal sensors to monitor the connected vehicle's current draw and the Wall Connector's signal strength. [Tesla Wall Connector](https://www.home-assistant.io/integrations/tesla_wall_connector)
-
-### Teslemetry charging and preconditioning
-
-(2025.9) Use the new Teslemetry actions to control Tesla charging and preconditioning from automations. [Teslemetry](https://www.home-assistant.io/integrations/teslemetry)
-
-### Teslemetry cover states with missing data
-
-(2026.7-update-2) Starting in 2026.7.2, Teslemetry only reports a cover as open or closed when it has the data to determine that state. [Teslemetry cover states](https://github.com/home-assistant/core/pull/175748)
-
-### Teslemetry hazard lights and valet mode
-
-(2025.6-update-2) Teslemetry exposes a hazard lights binary sensor, a valet mode switch, and a credit balance sensor. [Teslemetry changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### Teslemetry rear defroster and tonneau
-
-(core-changelogs) Use the rear defroster binary sensor to detect when it is active and the Cybertruck tonneau cover entity to open or close the bed cover. [Teslemetry](https://www.home-assistant.io/integrations/teslemetry)
-
-### Teslemetry reauthentication on login errors
-
-(2026.7-update-2) Starting in 2026.7.2, Teslemetry starts its reauthentication flow when it receives a `LoginRequired` error. [Teslemetry reauthentication](https://github.com/home-assistant/core/pull/174255)
-
-### Teslemetry seat cooling and Tessie navigation
-
-(2026.8.0) Teslemetry exposes seat cooler controls. Tessie exposes a text entity for setting the navigation destination. [Teslemetry](https://www.home-assistant.io/integrations/teslemetry) · [Tessie](https://www.home-assistant.io/integrations/tessie)
-
-### Teslemetry tariff schedules
-
-(2026.4) Use the Teslemetry energy price calendar to read the buy and sell tariff schedules, including time-of-use periods. [Teslemetry](https://www.home-assistant.io/integrations/teslemetry)
-
-### Tessie energy history
-
-(2026.3-update-2) The Tessie integration provides energy history for the Energy dashboard and adds grid and island status sensors for energy sites. Vehicles gain an energy remaining sensor and battery health diagnostics. [Tessie](https://www.home-assistant.io/integrations/tessie)
-
-### Tessie live energy setup
-
-(2025.4-update-2) Starting in 2025.4.3, Tessie sets up live energy data only if its Energy Live API check succeeds. [Energy Live API check](https://github.com/home-assistant/core/pull/142510)
-
-### Tibber EV charging controls and sensors
-
-(2026.2-update-2) Tibber adds binary sensors for EV charger status and more EV charging settings. The integration also adds temperature and grid sensors. [Tibber changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Update entities for Paperless-ngx, Immich, and LaMetric Time
-
-(2025.7-update-2) These integrations now expose update entities for tracking available releases. [Integration changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### Vehicle monitoring and idle charging power
-
-(2025.8) The Volvo integration exposes vehicle information including battery status and location. Starting in 2025.8.3, the charging power sensor reports zero while charging is inactive. [Volvo](https://www.home-assistant.io/integrations/volvo) · [Charging power](https://github.com/home-assistant/core/pull/150797)
-
-### Victron BLE charger and inverter support
-
-(2026.8.0) The Victron BLE integration now supports Orion XS devices and inverters. [Victron BLE](https://www.home-assistant.io/integrations/victron_ble)
-
-### Victron BLE reauthentication
-
-(2026.4-update-2) Version 2026.4.2 fixes spurious reauthentication prompts triggered by unknown bitmask combinations. Version 2026.4.4 also fixes prompts triggered by unrecognized Bluetooth advertisement mode bytes. [Bitmask handling](https://github.com/home-assistant/core/pull/167809) · [Advertisement handling](https://github.com/home-assistant/core/pull/168209)
-
-### Victron Bluetooth monitoring
-
-(2025.12) Use Victron BLE to monitor compatible Victron Energy devices directly over Bluetooth Low Energy. [Victron BLE](https://www.home-assistant.io/integrations/victron_ble)
-
-### Victron GX over MQTT
-
-(2026.5) Use the Victron GX integration to monitor and control equipment connected to a GX device, such as a Cerbo GX, over MQTT. It covers inverters, solar chargers, battery systems, grid meters, and EV chargers. [Victron GX](https://www.home-assistant.io/integrations/victron_gx)
-
-### Victron site statistics and forecasts
-
-(2025.10) Use Victron Remote Monitoring to import site statistics and forecasts for both solar production and consumption from the VRM portal. [Victron Remote Monitoring](https://www.home-assistant.io/integrations/victron_remote_monitoring)
-
-### Volvo reduced guard and engine status
-
-(2025.12-update-2) Compatible vehicles get a button to enable reduced guard mode. Starting in 2025.12.4, engine status is enabled for all engine types. [Volvo](https://www.home-assistant.io/integrations/volvo) · [Engine status](https://github.com/home-assistant/core/pull/158437)
-
-### Volvo vehicle controls
-
-(2025.11-update-2) The Volvo integration adds button entities for vehicle controls. [Volvo](https://www.home-assistant.io/integrations/volvo)
-
-### Wallbox charging schedule resume
-
-(2026.7-update-2) Use the new Wallbox button entity to resume the charger's schedule when switching back from EcoSmart solar charging. [Wallbox](https://www.home-assistant.io/integrations/wallbox)
-
-### Wallbox installations with multiple chargers
-
-(2025.10-update-2) Use 2025.10.2 or later if the Wallbox integration hits API rate limits when managing multiple chargers. [Wallbox rate limits](https://github.com/home-assistant/core/pull/153074)
-
-### WaterFurnace climate and energy
-
-(2026.5-update-2) WaterFurnace geothermal systems now expose a climate entity and energy statistics for tracking energy use over time. [WaterFurnace additions](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Watergate Sonic automatic shut-off
-
-(core-changelogs) Use the switch entity to enable or disable automatic leak shut-off on the Sonic. [Watergate](https://www.home-assistant.io/integrations/watergate)
-
-### Zinvolt output limit
-
-(2026.6-update-2) Starting in 2026.6.2, the Zinvolt integration sets the maximum output to 2 kW when the device is unlocked. [Zinvolt output limit](https://github.com/home-assistant/core/pull/173367)
-
-## Heating, cooling and air quality
-
-### Actron Air controllers
-
-(2025.11-update-2) Use the Actron Air integration to control Actron Air air conditioning controllers from Home Assistant. [Actron Air](https://www.home-assistant.io/integrations/actron_air)
-
-### Actron Air mode switches
-
-(2026.1-update-2) Use switch entities to control Away Mode, Continuous Fan, Quiet Mode, and Turbo Mode. [Actron Air](https://www.home-assistant.io/integrations/actron_air)
-
-### Adax heating energy sensors
-
-(2025.7-update-2) Adax exposes energy sensors for tracking heater consumption. [Adax changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### Airobot air quality and hysteresis
-
-(2026.1-update-2) Read air quality from Airobot sensor entities and adjust the hysteresis band through number entities. [Airobot](https://www.home-assistant.io/integrations/airobot)
-
-### Airobot local thermostat control
-
-(2025.12-update-2) Use the Airobot integration to monitor and control floor-heating thermostats over their local REST API. [Airobot](https://www.home-assistant.io/integrations/airobot)
-
-### AirPatrol Wi-Fi control and sensors
-
-(2026.1-update-2) Use AirPatrol Wi-Fi devices to control air conditioners from Home Assistant. The integration also exposes temperature and humidity sensors. [AirPatrol](https://www.home-assistant.io/integrations/airpatrol)
-
-### Airthings Cloud illuminance
-
-(2025.6-update-2) Airthings Cloud adds a sensor that reports illuminance in lux on supported devices. [Airthings Cloud changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### Airzone Q-Adapt select entities
-
-(2026.1-update-2) Use 2026.1.2 or later if Airzone Q-Adapt select entities fail. [Q-Adapt select fix](https://github.com/home-assistant/core/pull/160695)
-
-### Awair absolute humidity
-
-(2025.9-update-2) Awair now exposes an absolute humidity sensor that can be used in automations. [Awair](https://www.home-assistant.io/integrations/awair)
-
-### Awair dew point
-
-(2025.8-update-2) Use the new Awair dew point sensor as an input to humidity and condensation automations. [Awair](https://www.home-assistant.io/integrations/awair)
-
-### Climate state restoration
-
-(2025.11-update-2) Starting in 2025.11.2, climate state reproduction handles a `None` target temperature when restoring a captured state. [Climate state reproduction](https://github.com/home-assistant/core/pull/156220)
-
-### Control4 climate devices
-
-(2025.11-update-2) Use the Control4 integration for climate devices such as thermostats. [Control4](https://www.home-assistant.io/integrations/control4)
-
-### Duco ventilation state
-
-(2026.7-update-2) Use the new select entity to set the ventilation state of a Duco box node. [Duco](https://www.home-assistant.io/integrations/duco)
-
-### Eurotronic Comet Blue thermostats
-
-(2026.5-update-2) Use the Eurotronic Comet Blue integration to read status and set temperatures over Bluetooth. It also supports compatible Sygonix HT100 BT, Xavax Hama, and Lidl Silvercrest RT2000BT thermostats. [Eurotronic Comet Blue](https://www.home-assistant.io/integrations/eurotronic_cometblue)
-
-### Flow-it ventilation
-
-(2026.9) Flow-it discovers compatible ventilation systems on the local network and exposes fan speed and presets such as Auto and Boost. [Flow-it](https://www.home-assistant.io/integrations/flow_it)
-
-### Fresh-r ventilation monitoring
-
-(2026.4-update-2) Connect the Fresh-r integration to the Fresh-r cloud dashboard to monitor indoor air quality, CO₂ levels, and ventilation performance. [Fresh-r](https://www.home-assistant.io/integrations/freshr)
-
-### Fujitsu FGLair fan-off mode
-
-(2025.7) Starting in 2025.7.4, the Fujitsu FGLair integration includes fan off among its supported fan modes. [Fan modes](https://github.com/home-assistant/core/pull/149277)
-
-### Fumis stove control
-
-(2026.5-update-2) Connect a stove equipped with a Fumis WiRCU Wi-Fi module through the Fumis online service to read room temperature, change the target temperature, and turn the stove on or off. [Fumis](https://www.home-assistant.io/integrations/fumis)
-
-### Generic Thermostat preset matching
-
-(2025.2) Setting a Generic Thermostat's target temperature to a configured preset temperature automatically activates the matching preset.
-
-### Google Nest fan timer
-
-(2026.6-update-2) Use the new `nest.set_fan_timer` action in scripts or automations to configure a Nest thermostat's fan timer. [Nest fan timer](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-### Guntamatic local heater monitoring
-
-(2026.6-update-2) The Guntamatic integration reads sensor data from the local web interface of supported wood and pellet heaters. [Guntamatic](https://www.home-assistant.io/integrations/guntamatic)
-
-### Hanna pool measurements
-
-(2025.12-update-2) A Hanna Pool Controller can provide pH, chlorine, oxidation-reduction potential (ORP), and water temperature to Home Assistant. [Hanna](https://www.home-assistant.io/integrations/hanna)
-
-### Helty Flow local ventilation control
-
-(2026.7-update-2) Use the Helty Flow integration to control ventilation units fitted with the smart Wi-Fi interface over the local network. [Helty Flow](https://www.home-assistant.io/integrations/helty)
-
-### Homee sirens and thermostat support
-
-(2025.7-update-2) Homee now provides a siren platform for supported devices and supports the HeatIt Thermostat TF056. [Homee changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### Honeywell Lyric schedule status
-
-(core-changelogs) Use the schedule status sensor to distinguish when the thermostat is following its schedule and when it is on a temporary hold. [Honeywell Lyric](https://www.home-assistant.io/integrations/lyric)
-
-### HortiMaX Pro greenhouse readings
-
-(2026.9) Connect a HortiMaX Pro greenhouse controller to read temperature, humidity, vent and screen position, irrigation volume, and energy use. The integration is read-only. [HortiMaX Pro](https://www.home-assistant.io/integrations/hortimax)
-
-### Hot Spring polling interval
-
-(2026-09-home-assistant-core-release-notes) Starting in 2026.9.3, Home Assistant polls the spa every 60 seconds. [Hot Spring polling](https://github.com/home-assistant/core/pull/182150)
-
-### Hot Spring spa control
-
-(2026.9) Connect over the local network to monitor and control a spa fitted with the Connected Spa Kit 2 module. [Hot Spring](https://www.home-assistant.io/integrations/hotspring)
-
-### Huum default temperature range
-
-(2025.10-update-2) If the Huum API returns zero for the temperature range, Home Assistant falls back to the default range starting in 2025.10.4. [Huum temperature range](https://github.com/home-assistant/core/pull/153871)
-
-### Independent horizontal swing
-
-(2025.1) Climate integrations can now expose an independent horizontal swing control.
-
-### IntelliClima filter maintenance
-
-(core-changelogs) Use the filter-cleaning binary sensor to trigger a maintenance reminder when the filter needs cleaning. [IntelliClima](https://www.home-assistant.io/integrations/intelliclima)
-
-### iZone duct temperatures
-
-(core-changelogs) Use the supply and return air temperature sensors to monitor a ducted system. [iZone](https://www.home-assistant.io/integrations/izone)
-
-### Levoit setup through VeSync
-
-(2026.1) Find Levoit in the integration picker to set it up through VeSync. [Levoit](https://www.home-assistant.io/integrations/levoit)
-
-### Local Trane thermostat control
-
-(2026.3) The Trane Local integration controls supported Trane and American Standard thermostats over the local network using mutual TLS. [Trane Local](https://www.home-assistant.io/integrations/trane)
-
-### Lyric authorization endpoint
-
-(2026.5-update-2) Use 2026.5.4 or later to authorize the Lyric integration against its updated OAuth endpoint. [Lyric OAuth URL](https://github.com/home-assistant/core/pull/171181)
-
-### MELCloud heat pump zone controls
-
-(2026.8-2) For air-to-water heat pump zones, use on/off control, an operation-mode select, and a flow-temperature number. [MELCloud](https://www.home-assistant.io/integrations/melcloud)
-
-### MELCloud Home climate control
-
-(2026.7-update-2) Use the MELCloud Home integration for air conditioners and heat pumps connected to the MELCloud Home service. [MELCloud Home](https://www.home-assistant.io/integrations/melcloud_home)
-
-### MELCloud Home energy reporting
-
-(2026.8-2) MELCloud Home now reports energy consumption for connected equipment. [MELCloud Home](https://www.home-assistant.io/integrations/melcloud_home)
-
-### Midea appliance controls and filter alerts
-
-(core-changelogs) Supported appliances expose fan, humidifier, light, and switch controls, with select, number, and button entities for settings and common actions. Use the full dust filter binary sensor to trigger a filter maintenance reminder. [Midea](https://www.home-assistant.io/integrations/midea)
-
-### Midea protocol devices
-
-(2026.8.0) Use the Midea integration to monitor and control devices that speak the Midea protocol, including compatible air conditioners and air purifiers. [Midea](https://www.home-assistant.io/integrations/midea)
-
-### Mill heating energy statistics
-
-(2025.5) Use the Mill integration's statistics to track heating energy usage over time. [Mill](https://www.home-assistant.io/integrations/mill)
-
-### Mitsubishi Comfort
-
-(2026.6) Setup uses a Kumo Cloud account for discovery and credentials, then controls each indoor unit over the local network. Kumo Station outdoor units provide temperature monitoring. [Mitsubishi Comfort](https://www.home-assistant.io/integrations/mitsubishi_comfort)
-
-### Modern Forms breeze mode
-
-(core-changelogs) Modern Forms supports breeze mode, which automatically varies the fan speed. [Modern Forms](https://www.home-assistant.io/integrations/modern_forms)
-
-### myUplink SMO20 priority
-
-(2026-11-home-assistant-core-release-notes) Core 2026.11.2 adds a priority sensor for myUplink SMO20 devices. [SMO20 priority sensor](https://github.com/home-assistant/core/pull/192061)
-
-### NeoPool light opt-in
-
-(2026.9) Enable the light entity in integration options when a light is wired to the controller's relay. The controller cannot detect the light wiring. [NeoPool](https://www.home-assistant.io/integrations/neopool)
-
-### NeoPool over Modbus TCP
-
-(2026.8-2) Connect a compatible NeoPool controller over local Modbus TCP to monitor water chemistry, filtration, and hydrolysis. [NeoPool](https://www.home-assistant.io/integrations/neopool)
-
-### Nest climate capabilities
-
-(2026-09-home-assistant-core-release-notes) Starting in 2026.9.2, Nest climate entities update `supported_features` from the thermostat's current device traits. [Nest supported features](https://github.com/home-assistant/core/pull/181660)
-
-### NIBE heat pump binary coil mappings
-
-(2025.7-update-2) Starting in 2025.7.2, the NIBE Heat Pump integration handles binary coils that use non-default mappings. [Binary coil compatibility](https://github.com/home-assistant/core/pull/148354)
-
-### Optional Nexia HVAC run mode fields
-
-(2026-11-home-assistant-core-release-notes) Starting in Core 2026.11.1, the fields for `nexia.set_hvac_run_mode` are optional. Automations can omit fields they do not need to set. [Nexia action fields](https://github.com/home-assistant/core/pull/190498)
-
-### OSO Energy grid tariff optimization
-
-(2026.1-update-2) Home Assistant 2026.1.1 adds a **Nettleie** optimization option for grid tariffs. [Nettleie option](https://github.com/home-assistant/core/pull/160494)
-
-### OSO Energy holiday and away modes
-
-(2025.8-update-2) Use the new holiday mode actions and custom away mode to schedule how an OSO water heater operates while you are away. [OSO Energy](https://www.home-assistant.io/integrations/osoenergy)
-
-### Ouman EH-800 heating control
-
-(2026.6-update-2) The Ouman EH-800 integration monitors and controls heating locally through climate, number, select, sensor, and valve entities. [Ouman EH-800](https://www.home-assistant.io/integrations/ouman_eh_800)
-
-### PoolDose metering and dosing controls
-
-(2026.1-update-2) PoolDose exposes water meter sensors, number entities for dosing targets, and select entities for the pool's operating mode. [PoolDose](https://www.home-assistant.io/integrations/pooldose)
-
-### Prana ventilation control
-
-(2026.2-update-2) Use the Prana integration to monitor and control Prana heat recovery ventilation units from Home Assistant. [Prana](https://www.home-assistant.io/integrations/prana)
-
-### Qube heat pump hot water and switches
-
-(2026.6-update-2) Control domestic hot water through a water heater entity with a boost mode for surplus energy. The integration also exposes switches for summer mode, the anti-legionella cycle, the heating curve, and heating demand. [Qube heat pump controls](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-### Qube Heat Pump monitoring
-
-(2026.4) Connect to the Qube heat pump using Modbus TCP to read energy and operating data over the local network. [Qube Heat Pump](https://www.home-assistant.io/integrations/hr_energy_qube)
-
-### Repeated Nest turn-on calls
-
-(2026-09-home-assistant-core-release-notes) Starting in 2026.9.3, `climate.turn_on` is idempotent for Nest thermostats, so an automation can call it repeatedly without changing the result. [Nest turn-on behavior](https://github.com/home-assistant/core/pull/182086)
-
-### Ruuvi indoor air quality score
-
-(2026.2-update-2) Ruuvi exposes the Indoor Air Quality Score (IAQS) as a sensor. [Ruuvi changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Saunum sauna control
-
-(2025.12-update-2) Use the Saunum integration with a Leil sauna controller to monitor operation and control temperature and ventilation. [Saunum](https://www.home-assistant.io/integrations/saunum)
-
-### Saunum session action
-
-(2026.3) Use `saunum.start_session` to start a sauna session with a specified duration, target temperature, and fan duration in one action. [Saunum](https://www.home-assistant.io/integrations/saunum)
-
-### SEKO PoolDose monitoring
-
-(2025.9-update-2) Use the SEKO PoolDose integration to monitor temperature and chemical levels in a pool or spa. [SEKO PoolDose](https://www.home-assistant.io/integrations/pooldose)
-
-### Senz OAuth configuration
-
-(2025.12-update-2) In 2025.12.5, Senz uses updated OAuth2 URLs and requests the `openid` scope. [Senz OAuth update](https://github.com/home-assistant/core/pull/159265)
-
-### Shelly climate and valve entities
-
-(2025.11) The Shelly integration can now expose climate and valve entities. [Shelly](https://www.home-assistant.io/integrations/shelly)
-
-### SmartThings appliance and climate controls
-
-(2025.6) SmartThings adds support for water heaters, cooktops and hobs, and heat pump zone climates. Supported devices also gain controls for hood fan speeds, washer spin and soil levels, and valve positions. [SmartThings changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### Somfy Thermostat PRO in Overkiz
-
-(2026.8.0) Set up the Somfy Thermostat PRO through the Overkiz integration. [Overkiz](https://www.home-assistant.io/integrations/overkiz)
-
-### SwitchBot Cloud humidifiers and climate controls
-
-(2025.10-update-2) SwitchBot Cloud supports humidifiers and the Climate Panel. Supported air conditioners can now be turned off through the integration. [SwitchBot Cloud](https://www.home-assistant.io/integrations/switchbot_cloud)
-
-### SwitchBot radiator thermostat support
-
-(2025.12-update-2) The smart radiator thermostat is supported by both the SwitchBot and SwitchBot Cloud integrations. [SwitchBot](https://www.home-assistant.io/integrations/switchbot) · [SwitchBot Cloud](https://www.home-assistant.io/integrations/switchbot_cloud)
-
-### Tado heating circuit selection
-
-(2026.9) Choose the heating circuit that serves each zone when a system has multiple circuits. [Tado](https://www.home-assistant.io/integrations/tado)
-
-### uHoo air quality monitors
-
-(2026.2-update-2) The uHoo integration exposes indoor temperature, humidity, CO₂, and PM2.5 readings, along with uHoo’s virus and mold risk indices. [uHoo](https://www.home-assistant.io/integrations/uhoo)
-
-### VeSync child lock
-
-(2025.12-update-2) Use the child lock switch to control the lock on supported VeSync devices. [VeSync](https://www.home-assistant.io/integrations/vesync)
-
-### VeSync LAP-V102S-AUSR support
-
-(2025.5-update-2) Starting in 2025.5.1, the VeSync integration supports the LAP-V102S-AUSR. [VeSync device support](https://github.com/home-assistant/core/pull/144437)
-
-### VeSync particulate readings
-
-(2026.2-update-2) VeSync exposes PM1 and PM10 air quality readings as sensors on supported devices. [VeSync changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### VeSync tower fan speed
-
-(2025.10-update-2) Starting in 2025.10.4, VeSync shows the fan speed for supported smart tower fans. [Tower fan speed](https://github.com/home-assistant/core/pull/154842)
-
-### ViCare setup after quota exhaustion
-
-(2026-09-home-assistant-core-release-notes) Starting in 2026.9.2, ViCare retries setup if its API quota has been exhausted. [ViCare setup retry](https://github.com/home-assistant/core/pull/181629)
-
-### Vistapool filtration schedules
-
-(core-changelogs) Use the time entities for the three filtration intervals to set the pool pump's schedule from Home Assistant. [Vistapool](https://www.home-assistant.io/integrations/vistapool)
-
-### Watts Vision + heating zones
-
-(2026.1-update-2) Use the Watts Vision + integration to control individual heating zones. [Watts Vision +](https://www.home-assistant.io/integrations/watts)
-
-### Watts Vision + HVAC state and timer
-
-(2026.6-update-2) Watts Vision + climate entities expose HVAC action and preset modes, and the integration adds an action for timer mode. [Watts Vision + controls](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-## Integration setup
-
-### Datadog setup
-
-(2025.8) Add the Datadog integration through the UI. [Datadog UI setup](https://www.home-assistant.io/blog/2025/08/06/release-20258/#now-available-to-set-up-from-the-ui)
-
-### DuckDNS setup
-
-(2025.12) Add DuckDNS from **Settings > Devices & services**. [DuckDNS](https://www.home-assistant.io/integrations/duckdns)
-
-### Existing integrations gain UI setup
-
-(2026.2) Set up Namecheap DynamicDNS, OpenEVSE, Proxmox VE, and WaterFurnace from **Settings > Devices & services**. [UI setup additions](https://www.home-assistant.io/blog/2026/02/04/release-20262/#now-available-to-set-up-from-the-ui)
-
-### Filter and NMBS setup
-
-(2025.2) Filter and NMBS can now be configured through the integration UI.
-
-### Integration setup from the UI
-
-(2026.4) Set up Leviton Decora Wi-Fi and Orvibo under **Settings > Devices & services**. [UI setup additions](https://www.home-assistant.io/blog/2026/04/01/release-20264/#now-available-to-set-up-from-the-ui)
-
-(2026.6) Set up Elgato Avea, openSenseMap, and OPNsense through **Settings > Devices & services**. [New UI setup flows](https://www.home-assistant.io/blog/2026/06/03/release-20266/#now-available-to-set-up-from-the-ui)
-
-(2026.7) Set up SAJ Solar Inverter, SMTP, Swisscom Internet-Box, and UniFi AP from **Settings > Devices & services**. SMTP also exposes notify entities for sending email. [UI setup flows](https://www.home-assistant.io/blog/2026/07/01/release-20267/#now-available-to-set-up-from-the-ui) · [SMTP notify entities](https://www.home-assistant.io/blog/2026/07/01/release-20267/#noteworthy-improvements-to-existing-integrations)
-
-(2026.8) AquaLogic and OpenWrt (luci) now support integration setup through the UI. [UI setup](https://www.home-assistant.io/changelogs/#now-available-to-set-up-from-the-ui)
-
-(2026.9) Set up Flexit, Netio, and Remember The Milk in the UI. [UI setup](https://www.home-assistant.io/blog/2026/09/02/release-20269/#now-available-to-set-up-from-the-ui)
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
 ### Integration setup in the UI
+Version boundary: Added in 2026.2
 
-(2026.3) InfluxDB, Ness Alarm, and Splunk can now be configured from the integrations UI. [UI setup](https://www.home-assistant.io/blog/2026/03/04/release-20263/#now-available-to-set-up-from-the-ui)
+Namecheap DynamicDNS, OpenEVSE, Proxmox VE, and WaterFurnace can now be set up from the Home Assistant UI.
 
-### KNX entity setup in the UI
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
-(2026.1) Configure time, date, datetime, sensor, scene, text, and fan entities through the KNX UI. [KNX](https://www.home-assistant.io/integrations/knx)
+### Parts per billion for sulfur dioxide
+Version boundary: Added in 2026.2
 
-### London Underground UI setup
+Sulfur dioxide sensors and number entities can use `ppb` as their unit of measurement.
 
-(2025.11) Add London Underground from **Settings > Devices & services**. [London Underground](https://www.home-assistant.io/integrations/london_underground)
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
-### Nederlandse Spoorwegen and Satel Integra setup
+### Vacuum area cleaning from the more-info dialog
+Version boundary: Added in 2026.5
 
-(2025.10) Both integrations can now be configured from the UI. Use 2025.10.1 or later for Satel Integra YAML imports to avoid creating new binary sensor entities during import. [UI setup](https://www.home-assistant.io/blog/2025/10/01/release-202510/#now-available-to-set-up-from-the-ui) · [Satel Integra import fix](https://github.com/home-assistant/core/pull/153419)
+Open **Clean by area** in a compatible vacuum's more-info dialog to start cleaning one or more mapped Home Assistant areas. The dialog offers to set up the mapping when the vacuum has none.
 
-### Niko Home Control setup
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-(2025.1) Niko Home Control can now be set up through the integration UI.
+### Frequency and current sensor units
+Version boundary: Added in 2026.5
 
-### PJLink and Pico TTS setup
+Frequency sensors support units from `mHz` through `GHz` with automatic conversion, and electric current sensors support `µA`.
 
-(2026.5) PJLink and Pico TTS can now be added from the integrations UI. [UI setup](https://www.home-assistant.io/blog/2026/05/06/release-20265/#now-available-to-set-up-from-the-ui)
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-### STIEBEL ELTRON setup
+### Integration setup in the UI
+Version boundary: Added in 2026.6
 
-(2025.5) STIEBEL ELTRON can now be configured through the integrations UI. [STIEBEL ELTRON](https://www.home-assistant.io/integrations/stiebel_eltron)
+Elgato Avea, openSenseMap, and OPNsense can now be set up from the Home Assistant UI.
 
-### VIVOTEK setup
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-(2026.1) Set up VIVOTEK through the integrations UI. [VIVOTEK](https://www.home-assistant.io/integrations/vivotek)
+### Person zone membership from a scanner at home
+Version boundary: Changed in 2026.6.1
 
-## Lighting, covers and home control
+Person entities now propagate `in_zones` from a scanner in the home zone.
 
-### AiDot local lighting control
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-(2026.6-update-2) The AiDot integration controls supported Wi-Fi lights, including A19 and BR30 bulbs, over the local network without a cloud connection. [AiDot](https://www.home-assistant.io/integrations/aidot)
+### Person coordinates from a presence scanner
+Version boundary: Changed in 2026.7
 
-### Aladdin Connect garage doors
+Person entities no longer report the home zone's coordinates when their location comes from a presence scanner associated with that zone. Check zone membership through `in_zones`.
 
-(2025.9) Add the Aladdin Connect integration to monitor and control supported Genie garage doors. [Aladdin Connect](https://www.home-assistant.io/integrations/aladdin_connect)
+```jinja
+{{ 'near_home' in (state_attr('person.alex', 'in_zones') or []) }}
+```
 
-### BleBox firmware and cover controls
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
-(2026.6-update-2) BleBox update entities expose installed and latest firmware versions and can install updates from Home Assistant. Supported covers and shutters gain tilt-only mode and 180-degree tilt. [BleBox changes](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
+### Zone counts and tracker states
+Version boundary: Changed in 2026.7
 
-### Bond host retention
+Zone counts and the `persons` attribute now use each person's `in_zones`, so a person can count in several zones at once. Position-aware device trackers use the smallest containing zone for their state.
 
-(2026-09-home-assistant-core-release-notes) Starting in 2026.9.3, the Bond integration keeps its known host address while Zeroconf continues to announce the device at that address. [Bond host retention](https://github.com/home-assistant/core/pull/181975)
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
-### Casper Glow brightness over Bluetooth
+### Integration setup in the UI
+Version boundary: Added in 2026.7
 
-(2026.4-update-2) The Casper Glow integration controls portable sleep lights over Bluetooth, including brightness adjustments from bedtime automations. [Casper Glow](https://www.home-assistant.io/integrations/casper_glow)
+SAJ Solar Inverter, SMTP, Swisscom Internet-Box, and UniFi AP can be set up in the UI. SMTP also exposes notify entities for email.
 
-### Cync devices
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
-(2025.10-update-2) Use the Cync integration for supported GE Lighting devices, including lights originally sold as C by GE. [Cync](https://www.home-assistant.io/integrations/cync)
+### Projector media player device class
+Version boundary: Added in 2026.7
 
-### DALI lighting integrations
+Media players can use the `projector` device class, which is also surfaced through Google Assistant, HomeKit, and SmartThings.
 
-(2025.11) Use Sunricher DALI for Sunricher systems or Lunatone Gateway for lighting exposed through a Lunatone DALI gateway. [Sunricher DALI](https://www.home-assistant.io/integrations/sunricher_dali) · [Lunatone Gateway](https://www.home-assistant.io/integrations/lunatone)
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
-### Edifier infrared speaker control
+### Proximity matching for trackers with zone lists
+Version boundary: Changed in 2026.7.1
 
-(2026.7-update-2) Pair Edifier Infrared with a configured IR transmitter to control the speaker. Commands are one-way, so the integration reports assumed state. [Edifier Infrared](https://www.home-assistant.io/integrations/edifier_infrared)
+Proximity uses `in_zones` when matching trackers that provide that attribute.
 
-### Fluss+ Button
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
-(2026.1-update-2) Connect a Fluss+ Button to control your smart home through Home Assistant. [Fluss+](https://www.home-assistant.io/integrations/fluss)
+### Device entries per integration
+Version boundary: Changed in 2026.8
 
-### Fluss+ cover entities
+Each device entry now belongs to one config entry and at most one subentry, and the upgrade automatically splits devices shared across integrations and moves their entities. Home Assistant still routes actions to the correct devices, and you may need to review direct device-ID references or follow a repair.
 
-(2026.7-update-2) Use Fluss+ cover entities to control supported gates and garage doors. [Fluss+](https://www.home-assistant.io/integrations/fluss)
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-### Fourth-generation Shelly Flood support
+### Media browser search
+Version boundary: Added in 2026.8
 
-(2025.3-update-2) Use the Shelly integration to add fourth-generation Shelly Flood sensors. [Shelly integration changes](https://www.home-assistant.io/blog/2025/03/05/release-20253/#noteworthy-improvements-to-existing-integrations)
+Integrations that supply media can offer search inside the media browser. Immich can search photos by their contents, and Overseerr can search for and request movies and shows.
 
-### Govee local light effects
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-(2025.3-update-2) Select effects for supported lights through the Govee lights local integration. [Govee integration changes](https://www.home-assistant.io/blog/2025/03/05/release-20253/#noteworthy-improvements-to-existing-integrations)
+### Radon device class
+Version boundary: Added in 2026.8
 
-### Homee fans and alarm panels
+Sensor and number entities can now use the radon device class.
 
-(2025.6-update-2) The Homee integration now exposes supported fans and alarm control panels as Home Assistant entities. [Homee changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-### HomeKit Bridge air purifiers
+### Persistent notification update type
+Version boundary: Changed in 2026.9
 
-(2025.5) HomeKit Bridge can expose supported air purifier entities to Apple Home. [HomeKit Bridge](https://www.home-assistant.io/integrations/homekit)
+Updating an existing persistent notification now produces `update_type: updated` instead of `update_type: added`. If an automation needs to catch both creation and edits, have it match both values.
 
-### HomeKit Controller water level
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
-(2026.3-update-2) Supported HomeKit devices now expose water-level sensor entities that you can use in automations, for example to detect when a humidifier needs refilling. [HomeKit Controller](https://www.home-assistant.io/integrations/homekit_controller)
+### Cover action speed
+Version boundary: Added in 2026.9
 
-### HomeKit Device duration and diagnostics
+The open, close, and set position actions for covers accept an optional speed parameter on covers that support multiple speeds.
 
-(core-changelogs) More HomeKit accessories expose duration, fault, and low-battery sensors. Use valve duration to track how long a valve has been running and the diagnostic sensors to flag faults or low batteries. [HomeKit Device](https://www.home-assistant.io/integrations/homekit_controller)
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
-### HomeKit Device fan activity
+### Media browser search across player libraries
+Version boundary: Changed in 2026.9
 
-(2025.4-update-2) Starting in 2025.4.2, HomeKit Device climate entities report an active fan through `hvac_action` even when heating and cooling are off. [Fan activity reporting](https://github.com/home-assistant/core/pull/142443)
+Media browser search also searches players with their own libraries, including Music Assistant, Sonos, Squeezebox, and Jellyfin.
 
-### HomeKit TV power
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
-(2025.4-update-2) TVs exposed through the HomeKit integration support on and off controls in Apple Home. [HomeKit](https://www.home-assistant.io/integrations/homekit)
+## MQTT
 
-### HomematicIP Cloud carbon dioxide sensor
+### MQTT broker reconfiguration
+Version boundary: Changed in 2025.2
 
-(core-changelogs) Use the CO₂ sensor on supported devices to trigger ventilation based on room readings. [HomematicIP Cloud](https://www.home-assistant.io/integrations/homematicip_cloud)
+To change broker settings, choose **Reconfigure** from the MQTT integration entry's context menu. **Configure** opens the MQTT settings page with subscribe and publish tools and access to MQTT options.
 
-### HomematicIP Cloud doorbell events
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
 
-(2025.5-update-2) Starting in 2025.5.2, a doorbell activation emits a single event. Automations that work around duplicate events can rely on one event per activation. [Doorbell event change](https://github.com/home-assistant/core/pull/144357)
+### MQTT publish with an empty payload
+Version boundary: Changed in 2025.2.1
 
-### HomematicIP entity recovery
-
-(2026.2-update-2) Starting in 2026.2.3, HomematicIP entities recover when the access point reconnects to the cloud. [HomematicIP recovery](https://github.com/home-assistant/core/pull/162575)
-
-### Hue Bridge Pro MotionAware sensors
-
-(2025.10) The Hue integration supports MotionAware sensors on the Hue Bridge Pro. [Philips Hue](https://www.home-assistant.io/integrations/hue)
-
-### Kaiser Nienhaus setup
-
-(2025.6-update-2) Set up supported Kaiser Nienhaus devices using Motionblinds. The Kaiser Nienhaus entry points to that integration. [Kaiser Nienhaus](https://www.home-assistant.io/integrations/kaiser_nienhaus)
-
-### KlikAanKlikUit RF control
-
-(2026.7-update-2) The KlikAanKlikUit integration controls self-learning devices at 433.92 MHz. It reports assumed state because the devices send no feedback. [KlikAanKlikUit](https://www.home-assistant.io/integrations/klik_aan_klik_uit)
-
-### LIFX pulse effect color temperature
-
-(2026.3-update-2) The `lifx.effect_pulse` action now rejects the mired `color_temp` argument. Pass the equivalent Kelvin value as `color_temp_kelvin`. [Pulse effect migration](https://github.com/home-assistant/core/pull/161848)
+Omitting `payload` from `mqtt.publish` sends an empty payload.
 
 ```yaml
 actions:
-  - action: lifx.effect_pulse
-    target:
-      entity_id: light.living_room
+  - action: mqtt.publish
     data:
-      color_temp_kelvin: 4000
+      topic: home/hall/status
 ```
 
-### LIFX themes on newer lights
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
 
-(2025.9-update-2) The LIFX integration adds theme support for newer LIFX devices in 2025.9.2. [LIFX theme compatibility](https://github.com/home-assistant/core/pull/151898)
+### Color temperature state for MQTT JSON lights
+Version boundary: Changed in 2025.3.2
 
-### Lutron Caséta multi-tap actions
+MQTT lights using the JSON schema can report color temperature even without color support.
 
-(2025.10) Use multi-tap button actions as automation inputs through the Lutron Caséta integration. [Lutron Caséta](https://www.home-assistant.io/integrations/lutron_caseta)
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
 
-### Nanoleaf discovery during manual setup
+### MQTT device discovery with a node ID
+Version boundary: Changed in 2025.4.3
 
-(2025.8-update-2) Starting in 2025.8.3, starting a manual Nanoleaf setup dismisses the corresponding discovery flow. [Nanoleaf setup flow](https://github.com/home-assistant/core/pull/150818)
+MQTT device discovery now works when the discovery topic includes a `node_id` segment.
 
-### Niko Home Control heating zones
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
 
-(2025.12-update-2) Control Niko heating zones through climate entities. [Niko Home Control](https://www.home-assistant.io/integrations/niko_home_control)
+### Empty units on MQTT sensors
+Version boundary: Changed in 2025.7.3
 
-### Niko Home Control scenes
+An empty unit-of-measurement string is ignored for MQTT sensors.
 
-(2025.11-update-2) Niko Home Control now adds its scenes to Home Assistant, where you can use them in automations. [Niko Home Control](https://www.home-assistant.io/integrations/niko_home_control)
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
 
-### OpenDisplay e-paper displays
+### Supported color modes for on/off MQTT JSON lights
+Version boundary: Changed in 2025.9.2
 
-(2026.4) Home Assistant discovers OpenDisplay e-paper devices over Bluetooth LE and can send images to them. [OpenDisplay](https://www.home-assistant.io/integrations/opendisplay)
+On/off lights using the MQTT JSON schema report the `supported_color_modes` attribute.
 
-### OpenDisplay Flex diagnostics
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-(2026.5-update-2) OpenDisplay Flex devices expose chip temperature from passive Bluetooth advertisements. Battery- and solar-powered units also expose battery percentage and voltage. [OpenDisplay diagnostics](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
+### MQTT lock reset state
+Version boundary: Changed in 2025.10.2
 
-### OpenRGB lighting control
+An MQTT lock returns to the `unknown` state after receiving its reset payload.
 
-(2025.11-update-2) Use the OpenRGB integration to control RGB lighting across supported hardware brands. [OpenRGB](https://www.home-assistant.io/integrations/openrgb)
-
-### Overkiz contact sensors and towel dryer controls
-
-(2026.8-2) Overkiz contact sensors gain separate window and tilt binary sensors. The supported electric towel dryer exposes number entities for boost and drying duration. [Overkiz](https://www.home-assistant.io/integrations/overkiz)
-
-### Overkiz cover states and controls
-
-(2026.5-update-2) Starting in 2026.5.1, Overkiz sets `is_closed` to `None` when a device reports an unknown cover state. Version 2026.5.3 adds tilt control for `UpDownSheerScreen` covers and a stop command for pergola horizontal awnings. [Unknown states](https://github.com/home-assistant/core/pull/170081) · [Sheer-screen tilt](https://github.com/home-assistant/core/pull/170563) · [Awning stop command](https://github.com/home-assistant/core/pull/171034)
-
-### Overkiz Rexel Energeasy Connect
-
-(2026.7) Overkiz supports Rexel Energeasy Connect through its cloud and local APIs. Use 2026.7.1 or later for the local setup fix, and 2026.7.2 or later for the fix to cloud OAuth sessions expiring after a day. [Overkiz support](https://www.home-assistant.io/blog/2026/07/01/release-20267/#noteworthy-improvements-to-existing-integrations) · [Local setup](https://github.com/home-assistant/core/pull/175409) · [OAuth session](https://github.com/home-assistant/core/pull/176010)
-
-### Overkiz water consumption statistics
-
-(2025.10-update-2) Use 2025.10.3 or later for the corrected state class on Overkiz water consumption sensors. [Water consumption state class](https://github.com/home-assistant/core/pull/154164)
-
-### Philips Hue Bluetooth control
-
-(2025.12) Use the Philips Hue BLE integration to control Hue Bluetooth lights directly. A Hue Bridge is optional for this setup. [Philips Hue BLE](https://www.home-assistant.io/integrations/hue_ble)
-
-### Relative brightness in LIFX actions
-
-(2025.7-update-2) Starting in 2025.7.4, `lifx.set_state` correctly applies relative brightness changes from `brightness_step` and `brightness_step_pct`. [Brightness step fix](https://github.com/home-assistant/core/pull/149217)
-
-### Shelly cameras
-
-(2026.9) Shelly cameras expose a camera entity, motion detection, and a privacy switch that disables the lens. [Shelly](https://www.home-assistant.io/integrations/shelly)
-
-### Shelly circuit breakers
-
-(2026.8-2) The Shelly integration supports on/off control for circuit breakers and exposes output-state and safety-switch sensors. [Shelly](https://www.home-assistant.io/integrations/shelly)
-
-### Shelly HTTPS-only mode
-
-(2026.8) Generation 2 and newer Shelly devices with firmware 2.0 can use Enhanced Security, the firmware's HTTPS-only mode, with the integration. [Shelly](https://www.home-assistant.io/integrations/shelly)
-
-### Shelly integration aliases
-
-(2025.4-update-2) Set up supported FrankEver, LinkedGo, and Ogemray devices through the Shelly integration. [New virtual integrations](https://www.home-assistant.io/blog/2025/04/02/release-20254/#new-integrations)
-
-### Shelly multichannel sub-devices
-
-(2025.6) Shelly represents channels on multichannel hardware as sub-devices. Starting in 2025.6.2, the main device’s area is used as the suggested area for its sub-devices. [Shelly changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations) · [Suggested area](https://github.com/home-assistant/core/pull/146810)
-
-### Shelly occupancy
-
-(2026.6-update-2) Supported Shelly devices now expose occupancy as a binary sensor for dashboards and automations. [Shelly occupancy](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-### Shelly presence and virtual components
-
-(2025.10-update-2) Shelly exposes presence and presence zone entities and supports virtual buttons and object-based entities. Use 2025.10.2 or later for the updated presence zone firmware API. [Shelly](https://www.home-assistant.io/integrations/shelly) · [Presence zone compatibility](https://github.com/home-assistant/core/pull/153737)
-
-### Shelly script events
-
-(2025.3) Shelly scripts can now expose event entities in Home Assistant.
-
-### Shelly tilt, rotation, and playback entities
-
-(2026.5-update-2) Shelly Cury exposes tilt and rotation binary sensors, and the Shelly Wall Display exposes a media player entity for its built-in audio playback. [Shelly additions](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Shelly Wall Display XL motion detection
-
-(core-changelogs) Use the Wall Display XL's motion sensor as an automation trigger. [Shelly](https://www.home-assistant.io/integrations/shelly)
-
-### Sleeping Shelly RPC devices
-
-(2026-11-home-assistant-core-release-notes) Starting in 2026.11.1, Shelly adds newly supported entities for a restored sleeping RPC device when it wakes. Check for the entities after the device's next wake. [Shelly entity setup](https://github.com/home-assistant/core/pull/190447)
-
-### SwitchBot air purifier controls
-
-(2026.5-update-2) Supported SwitchBot air purifiers gain percentage-based fan speed control and a button to toggle the built-in light sensor. [Air purifier controls](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### SwitchBot Bot cloud webhooks
-
-(2026.4) Starting in 2026.4.2, the SwitchBot Cloud integration enables webhook updates for Bot devices. [SwitchBot webhook support](https://github.com/home-assistant/core/pull/165647)
-
-### SwitchBot Cloud fan support
-
-(2025.8-update-2) SwitchBot Cloud now exposes fan entities for supported devices. [SwitchBot Cloud](https://www.home-assistant.io/integrations/switchbot_cloud)
-
-### SwitchBot Cloud lights and curtains
-
-(core-changelogs) Use SwitchBot Cloud to control Permanent Outdoor Lights and the Curtain4 motor. [SwitchBot Cloud](https://www.home-assistant.io/integrations/switchbot_cloud)
-
-### SwitchBot Contact Sensor button events
-
-(2026.7-update-2) Use the Contact Sensor's button event entity to trigger automations on button presses. [SwitchBot](https://www.home-assistant.io/integrations/switchbot)
-
-### SwitchBot device support
-
-(2026.6-update-2) The SwitchBot integration adds support for the Permanent Outdoor Light, Weather Station, Lock Vision, Lock Vision Pro, and Lock Pro Wi-Fi. The Meter CO₂ gains a display time offset number entity, and the Air Purifier exposes LED settings. [SwitchBot additions](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations)
-
-### SwitchBot evaporative humidifiers
-
-(2025.7-update-2) The SwitchBot integration now supports evaporative humidifiers. [SwitchBot changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### SwitchBot garage door openers
-
-(2025.11-update-2) The SwitchBot integration now supports garage door openers. [SwitchBot](https://www.home-assistant.io/integrations/switchbot)
-
-### SwitchBot Keypad Vision events and sensors
-
-(2026.4-update-2) Keypad Vision exposes doorbell events, tamper alarms, and charging sensors. Use 2026.4.3 or later for corrected doorbell detection. [SwitchBot additions](https://www.home-assistant.io/blog/2026/04/01/release-20264/#noteworthy-improvements-to-existing-integrations) · [Doorbell detection](https://github.com/home-assistant/core/pull/168098)
-
-### SwitchBot Keypad Vision passwords
-
-(2026.3-update-2) The SwitchBot integration can add passwords to Keypad Vision devices programmatically. [SwitchBot](https://www.home-assistant.io/integrations/switchbot)
-
-### SwitchBot lamps and standing fan
-
-(2026.8.0) The SwitchBot integration supports the Candle Warmer Lamp and RGBIC Neon Rope Light and exposes fan and select controls for the Standing Fan. [SwitchBot](https://www.home-assistant.io/integrations/switchbot)
-
-### SwitchBot Remote support
-
-(2025.3-update-2) Use the SwitchBot integration to add a SwitchBot Remote. [SwitchBot integration changes](https://www.home-assistant.io/blog/2025/03/05/release-20253/#noteworthy-improvements-to-existing-integrations)
-
-### SwitchBot Roller Shade and Hub Mini Matter
-
-(2025.5-update-2) The SwitchBot integration supports the Roller Shade and the Matter-enabled Hub Mini. [SwitchBot](https://www.home-assistant.io/integrations/switchbot)
-
-### SwitchBot vacuums and locks
-
-(2025.6-update-2) The SwitchBot integration adds support for robot vacuums such as the K10 Plus and for the Lock Ultra and Lock Lite. [SwitchBot changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### Tasmota cameras
-
-(2025.10-update-2) The Tasmota integration now supports cameras. [Tasmota](https://www.home-assistant.io/integrations/tasmota)
-
-### TRMNL e-paper display monitoring
-
-(2026.4) The TRMNL integration exposes battery levels and can manage the display sleep schedule. [TRMNL](https://www.home-assistant.io/integrations/trmnl)
-
-### Tuya chasing tape lights
-
-(core-changelogs) Home Assistant Core 2026.9 exposes Tuya chasing RGB tape lights in the `HCDD` device category as light entities. [Tuya](https://www.home-assistant.io/integrations/tuya)
-
-### Tuya covers with position control only
-
-(2025.10-update-2) Use 2025.10.2 or later for correct position handling on Tuya covers that offer position control without position feedback. [Tuya cover position](https://github.com/home-assistant/core/pull/153803)
-
-### Tuya doorbell events
-
-(2025.12) Use Tuya doorbell events as automation triggers. [Tuya](https://www.home-assistant.io/integrations/tuya)
-
-### Tuya litter box entities
-
-(2025.12-update-2) Use switch, button, light, and sensor entities to control and monitor supported Tuya litter boxes. [Tuya](https://www.home-assistant.io/integrations/tuya)
-
-### Velux closed state
-
-(2025.9) Starting in 2025.9.2, Velux determines whether a window is closed using its position percentage. [Velux closed-state handling](https://github.com/home-assistant/core/pull/151679)
-
-### Velux GPU window rain sensors
-
-(2025.9-update-2) Use 2025.9.2 or later when relying on rain detection from a Velux GPU window. [Velux GPU rain sensor fix](https://github.com/home-assistant/core/pull/151857)
-
-### Velux rain detection
-
-(2025.8-update-2) Use the precipitation state from Velux windows equipped with rain sensors in automations. [Velux](https://www.home-assistant.io/integrations/velux)
-
-### WiZ fan support
-
-(2025.8-update-2) Control supported WiZ fans through the WiZ integration. [WiZ](https://www.home-assistant.io/integrations/wiz)
-
-### WiZ occupancy reports
-
-(2026.5-update-2) Starting in 2026.5.1, the WiZ integration accepts `wfsens` as a source of occupancy reports. [WiZ occupancy source](https://github.com/home-assistant/core/pull/166799)
-
-### WLED segment freezing
-
-(2026.5-update-2) The WLED integration can freeze the effect on an individual LED segment while the other segments keep running. [WLED segment freezing](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Xiaomi BLE Body Composition Scale S400
-
-(2025.5-update-2) Use the Xiaomi BLE integration to add the Body Composition Scale S400. [Xiaomi BLE](https://www.home-assistant.io/integrations/xiaomi_ble)
-
-### YoLink Class A valve state
-
-(2025.8-update-2) Starting in 2025.8.2, YoLink reports the correct valve state when the device runs in Class A mode. [Valve state fix](https://github.com/home-assistant/core/pull/150456)
-
-## Media, notifications and files
-
-### Alexa Devices announcement and communication switches
-
-(2026.7-update-2) Use the new switches to toggle announcements and communications on Echo devices from Home Assistant. [Alexa Devices](https://www.home-assistant.io/integrations/alexa_devices)
-
-### Alexa Devices country site detection
-
-(2025.8) The Alexa Devices integration automatically detects the country site starting in 2025.8.3. [Country site autodetection](https://github.com/home-assistant/core/pull/150989)
-
-### Alexa Devices integration
-
-(2025.6) Use Alexa Devices to connect and control supported Echo, Fire TV, and other Alexa-enabled devices. Starting in 2025.6.1, whole-home audio devices are excluded from the integration’s speak notification entities. [Alexa Devices](https://www.home-assistant.io/integrations/alexa_devices) · [Speak entity filtering](https://github.com/home-assistant/core/pull/146688)
-
-### Alexa Devices sensors
-
-(2025.7-update-2) Supported Echo devices now expose sensor entities and additional binary sensors through Alexa Devices. [Alexa Devices changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### Alexa Devices to-do lists
-
-(2026.7) Alexa Devices now exposes a to-do list platform for managing Alexa shopping and to-do lists in Home Assistant. [Alexa Devices changes](https://www.home-assistant.io/blog/2026/07/01/release-20267/#noteworthy-improvements-to-existing-integrations)
-
-### Apple TV keyboard input
-
-(2026.5) Use the Apple TV integration's keyboard input actions to send text to the device. Version 2026.5.3 fixes the keyboard focus binary sensor being absent after a cold start. [Keyboard actions](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations) · [Keyboard focus sensor](https://github.com/home-assistant/core/pull/170360)
-
-### Bang & Olufsen battery monitoring
-
-(2026.2-update-2) Monitor battery level and charging status for portable Beosound speakers and Beoremote One remotes. [Bang & Olufsen changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Beoremote One button events
-
-(2025.12-update-2) Trigger automations from Beoremote One button presses through the Bang & Olufsen integration’s event entities. [Bang & Olufsen](https://www.home-assistant.io/integrations/bang_olufsen)
-
-### Bluesound discovery over IPv4
-
-(2025.3-update-2) Starting in 2025.3.3, the Bluesound integration uses IPv4 only for Zeroconf discovery. [Bluesound Zeroconf change](https://github.com/home-assistant/core/pull/140226)
-
-### HDFury audio unmute offset
-
-(2026.4-update-2) The HDFury integration exposes audio unmute offset controls for adjusting the delay before audio resumes. [HDFury](https://www.home-assistant.io/integrations/hdfury)
-
-### HDFury HDMI controls
-
-(2026.2) The HDFury integration supports processors such as VRROOM and Diva. Select HDMI ports, change operation modes, mute audio, and monitor input and output signal status. [New integrations](https://www.home-assistant.io/blog/2026/02/04/release-20262/#new-integrations)
-
-### HEOS media browsing
-
-(2025.4) Browse sources such as TuneIn through the HEOS integration and play the item on a HEOS device. [HEOS](https://www.home-assistant.io/integrations/heos)
-
-### HTML5 push notifications
-
-(2026.5) The HTML5 integration now exposes notification events and an entity action named `html5.send_message`. [HTML5 changes](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Immich file uploads
-
-(2025.8-update-2) Use the new Immich upload action to send files to Immich from an automation or script. [Immich](https://www.home-assistant.io/integrations/immich)
-
-### Immich media edits
-
-(2026-10-home-assistant-core-release-notes) Starting in 2026.10.1, the Immich integration returns the versions of images shown by the server, including edited images. [Immich image selection](https://github.com/home-assistant/core/pull/184955)
-
-### Jellyfin shuffle and queue
-
-(2026.4-update-2) Jellyfin media player entities now support shuffling playback and enqueueing media. [Jellyfin](https://www.home-assistant.io/integrations/jellyfin)
-
-### Karakeep bookmark statistics
-
-(2026.8.0) Connect a self-hosted Karakeep instance to expose bookmark statistics as sensors. [Karakeep](https://www.home-assistant.io/integrations/karakeep)
-
-### LG TV via Serial
-
-(2026.6) Connect to an LG TV's RS-232 port with a direct serial connection, a USB-to-serial adapter, or an ESPHome serial proxy. The integration can control the TV while it is in standby. [LG TV via Serial](https://www.home-assistant.io/integrations/lg_tv_rs232)
-
-### LG webOS screen switch
-
-(2026.9) Use the screen switch to turn off the display while keeping audio playing. [LG webOS TV](https://www.home-assistant.io/integrations/webostv)
-
-### LG webOS TV setup while powered off
-
-(2025.2-update-2) Starting in 2025.2.2, the LG webOS TV integration can initialize while the TV is off.
-
-### Local Harman Luxury Audio control
-
-(2026.8.0) Control supported network streamers, including the Arcam Radia ST5 and ST60 and compatible JBL and Mark Levinson streamers, directly over the local network. Setup works without a cloud account. [Harman Luxury Audio](https://www.home-assistant.io/integrations/harman_luxury)
-
-### Local Lyngdorf audio controls
-
-(2026.8.0) Control power, volume, input source, and sound mode on Lyngdorf audio processors and amplifiers. Home Assistant keeps the controls in sync with the device over the local network. [Lyngdorf](https://www.home-assistant.io/integrations/lyngdorf)
-
-### Lyngdorf audio controls
-
-(2026.9) Use number entities for lip sync and channel trims, selects for RoomPerfect position and voicing, and the remote entity for on-screen menus. Devices with a streaming module expose now-playing information and playback controls. [Lyngdorf](https://www.home-assistant.io/integrations/lyngdorf)
-
-### Lyngdorf input and streaming source sensors
-
-(core-changelogs) Read the current input and streaming source from their sensor entities. [Lyngdorf](https://www.home-assistant.io/integrations/lyngdorf)
-
-### Manual Sonos host resolution
-
-(2026-11-home-assistant-core-release-notes) Starting in 2026.11.3, Sonos continues polling the remaining manually configured hosts when one host fails to resolve. [Sonos manual host polling](https://github.com/home-assistant/core/pull/193579)
-
-### Matrix image notifications from read-only files
-
-(2025.5-update-2) Starting in 2025.5.3, Matrix notifications can send images from files with read-only access. [Matrix image notifications](https://github.com/home-assistant/core/pull/144819)
-
-### Mealie 3.7 meal plan types
-
-(2026.1-update-2) The integration supports dessert, drink, and snack meal plans from Mealie 3.7. [Mealie](https://www.home-assistant.io/integrations/mealie)
-
-### Mealie meal plan editing
-
-(core-changelogs) Use the Mealie actions for updating or deleting meal plan entries from automations and scripts. [Mealie](https://www.home-assistant.io/integrations/mealie)
-
-### Mealie shopping list responses
-
-(2026.3) Use `mealie.get_shopping_list_items` to retrieve structured shopping list data in an automation that needs more detail than the to-do entity provides. [Mealie](https://www.home-assistant.io/integrations/mealie)
-
-### Media player libraries in browser search
-
-(2026.9) Search in the media browser to include libraries exposed by media players, such as Music Assistant, Sonos, Squeezebox, and Jellyfin. [Media browser search](https://www.home-assistant.io/blog/2026/09/02/release-20269/#other-noteworthy-changes)
-
-### Media source search
-
-(2026.8) Integrations can offer search directly in the media browser. Immich can search by photo contents, and Overseerr can find and request movies or shows from the browser. [Media browser search](https://www.home-assistant.io/changelogs/#search-your-media) · [Media source search API](https://developers.home-assistant.io/blog/2026/07/03/media-source-search)
-
-### Monitoring your own YouTube channel
-
-(2025.5-update-2) The YouTube integration can now monitor a channel you own. [YouTube](https://www.home-assistant.io/integrations/youtube)
-
-### Music Assistant action responses
-
-(2025.1) Music Assistant actions that return response data can now pass their results to automations and scripts.
-
-### Music Assistant built-in player entity
-
-(2025.4) Starting in 2025.4.1, the Music Assistant integration skips media-player entity creation for its built-in player. [Built-in player change](https://github.com/home-assistant/core/pull/142192)
-
-### Music Assistant favorites button
-
-(2025.7) The new button entity adds the currently playing item to favorites. It works with queues, external sources, and radio stations. [Music Assistant changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### Music Assistant player options
-
-(2026.5) Player settings exposed by Music Assistant now appear as number, text, switch, and select entities. The integration also supports media player sound modes. [Music Assistant player options](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Music Assistant pre-announcement URLs
-
-(2026.2) Use a pre-announcement URL to play a custom sound before a text-to-speech announcement. [Music Assistant announcements](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Music Assistant setup and reauthentication
-
-(2025.12-update-2) Starting in 2025.12.2, setting up the integration skips the Music Assistant onboarding completion check. Starting in 2025.12.4, a Music Assistant add-on connection skips reauthentication. [Onboarding](https://github.com/home-assistant/core/pull/158270) · [Add-on reauthentication](https://github.com/home-assistant/core/pull/159372)
-
-### ntfy notification options and events
-
-(2025.10) Outgoing ntfy notifications support tags, icons, URLs, and attachments. Subscribe to topics through the integration's event platform to trigger automations on incoming messages. [ntfy](https://www.home-assistant.io/integrations/ntfy)
-
-### ntfy notification updates and cleanup
-
-(2026.2) Use sequence IDs to update an existing ntfy notification. The integration also adds separate actions for dismissing and deleting notifications. [ntfy changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### ntfy notifications
-
-(2025.5) Use the ntfy integration to send notifications to phones or desktops through the ntfy publish-subscribe service. [ntfy](https://www.home-assistant.io/integrations/ntfy)
-
-### OneDrive file uploads
-
-(2025.4) Use the OneDrive integration's upload action to send a file to OneDrive from an automation or script. [OneDrive](https://www.home-assistant.io/integrations/onedrive)
-
-### PlayStation Network game monitoring
-
-(2025.7-update-2) Use PlayStation Network to track the game currently being played and show game information on a dashboard. [PlayStation Network](https://www.home-assistant.io/integrations/playstation_network)
-
-### PlayStation Network presence and notifications
-
-(2025.8-update-2) Use the new online status and last-online sensors for your account and friends, and the PS Plus subscription binary sensor for your own account. The integration also adds a notification platform and supports PS Vita. [PlayStation Network](https://www.home-assistant.io/integrations/playstation_network)
-
-### qBittorrent lifetime statistics
-
-(2026.2-update-2) Starting in 2026.2.2, the qBittorrent integration filters out transient zero readings from its lifetime statistics. [qBittorrent statistics change](https://github.com/home-assistant/core/pull/162821)
-
-### Radarr library and queue responses
-
-(2026.3) Use `radarr.get_movies` for movie library details and `radarr.get_queue` for the current download queue. [Radarr](https://www.home-assistant.io/integrations/radarr)
-
-### RS-232 control for TVs and audio equipment
-
-(2026.9) Use Samsung TV via ExLink or Tonewinner to control supported equipment over RS-232 through a USB-to-serial adapter or an ESPHome serial proxy. ExLink also works with supported TVs that lack network access. [ExLink](https://www.home-assistant.io/integrations/samsung_exlink) · [Tonewinner](https://www.home-assistant.io/integrations/tonewinner)
-
-### Russound RIO media playback
-
-(2025.8-update-2) Russound RIO media players now support the `media_player.play_media` action. [Russound RIO](https://www.home-assistant.io/integrations/russound_rio)
-
-### Russound RIO presets in the media browser
-
-(2025.9-update-2) Open the media browser to browse presets saved on a Russound RIO device. [Russound RIO](https://www.home-assistant.io/integrations/russound_rio)
-
-### Russound RIO sub-devices and zone controls
-
-(2025.7-update-2) Russound RIO adds sub-device support and exposes number and switch entities for controlling zones. [Russound RIO changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### Sonos alarm switches when speakers start offline
-
-(2026.4-update-2) Use 2026.4.1 or later if Sonos alarm switches are missing after a speaker was offline during setup. [Sonos alarm switches](https://github.com/home-assistant/core/pull/167303)
-
-### Sonos album playback from the music library
-
-(2026.8-2) Starting in 2026.8.3, opening an album in the Sonos music library shows its artwork and a button to play the album. [Sonos album playback](https://github.com/home-assistant/core/pull/177510)
-
-### Sonos playlists in Favorites
-
-(2025.6-update-2) Find Sonos playlists under **Favorites** when browsing media from the Sonos integration. [Sonos changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### Sonos podcast favorites
-
-(2026.2-update-2) Find Sonos podcast favorites in Home Assistant’s media browser. [Sonos changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Sonos search and sources
-
-(2026.6) Sonos can search tracks, albums, and artists across music services from Home Assistant. In 2026.6.4, Sonos favorites are also included in the media player's source list. [Sonos search](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations) · [Sonos favorites as sources](https://github.com/home-assistant/core/pull/174231)
-
-### Sonos TV autoplay switches
-
-(2026.5) Use **TV Autoplay** and **Ungroup on Autoplay** to control whether a Sonos home theater speaker switches to TV audio and leaves its existing group when the TV turns on. [Sonos switches](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Sonos UPnP repair
-
-(2025.12) Starting in 2025.12.5, the Sonos integration creates a Repairs issue when UPnP is disabled on the Sonos system. [Sonos UPnP repair](https://github.com/home-assistant/core/pull/159330)
-
-### Spotify Liked Songs
-
-(2026.2-update-2) Play the **Liked Songs** collection directly through the Spotify integration. [Spotify changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Squeezebox alarm monitoring
-
-(2026.1-update-2) Use binary sensors to tell whether an alarm is upcoming, active, or snoozed. A timestamp sensor gives the time of the next alarm. [Squeezebox](https://www.home-assistant.io/integrations/squeezebox)
-
-### Squeezebox playlist search
-
-(2025.9-update-2) Starting in 2025.9.2, Squeezebox honors the playlist media class filter in `search_media`. [Playlist filter fix](https://github.com/home-assistant/core/pull/151973)
-
-### Squeezebox service updates
-
-(2025.6-update-2) Squeezebox exposes service updates through update entities. [Squeezebox changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### Squeezebox with multiple servers
-
-(2025.10) Use 2025.10.2 or later to connect more than one Lyrion Music Server to the same Home Assistant instance. [Multiple server support](https://github.com/home-assistant/core/pull/154081)
-
-### Squeezebox without Apps or Radio plugins
-
-(2025.8-update-2) Use 2025.8.2 or later for Squeezebox installations without Apps or Radio plugins. It completes the startup fix for that configuration. [Initial fix](https://github.com/home-assistant/core/pull/150267) · [Follow-up fix](https://github.com/home-assistant/core/pull/150475)
-
-### Steam Online player entities
-
-(2026.8.0) Steam Online gained an image platform and **Last online**, **Level**, and **Now playing** sensors. [Steam Online](https://www.home-assistant.io/integrations/steam_online)
-
-### Telegram Bot event entities
-
-(2025.11) Use the Telegram Bot event entities to trigger automations on activity such as incoming messages. [Telegram Bot](https://www.home-assistant.io/integrations/telegram_bot)
-
-### Telegram Bot setup
-
-(2025.7) Add Telegram Bot from **Settings > Devices & services**. Starting in 2025.7.1, bots configured with the plain text parser load after restart. [UI setup](https://www.home-assistant.io/blog/2025/07/02/release-20257/#now-available-to-set-up-from-the-ui) · [Plain text parser fix](https://github.com/home-assistant/core/pull/148050)
-
-### Telegram Bot with multiple webhook secrets
-
-(2025.7-update-2) Starting in 2025.7.4, Telegram Bot handles configurations that use multiple webhook secrets. [Webhook secret fix](https://github.com/home-assistant/core/pull/149103)
-
-### Transmission free disk space
-
-(core-changelogs) Use the available-disk-space sensor to alert when the download location is running low on space. [Transmission](https://www.home-assistant.io/integrations/transmission)
-
-### Transmission torrent events
-
-(2026.5) Use the Transmission event entity to trigger automations on torrent activity such as a completed download. [Torrent events](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Unquoted phone numbers in voice notifications
-
-(2026-11-home-assistant-core-release-notes) Starting in 2026.11.3, Twilio Call and ClickSend TTS accept unquoted E.164 phone numbers in YAML, such as `+12025550123`. [E.164 number handling](https://github.com/home-assistant/core/pull/193434)
-
-### Vizio host updates on rediscovery
-
-(2026.7-update-2) Starting in 2026.7.3, rediscovering a Vizio device through Zeroconf updates the host address saved in its integration entry. [Vizio rediscovery](https://github.com/home-assistant/core/pull/176628)
-
-### VIZIO SmartCast Crave speakers
-
-(core-changelogs) Crave portable speakers expose a battery level sensor and a charging binary sensor. [VIZIO SmartCast](https://www.home-assistant.io/integrations/vizio)
-
-### VIZIO soundbar authentication
-
-(2026-09-home-assistant-core-release-notes) Starting in 2026.9.2, the VIZIO integration can connect to soundbars that require authentication. [Soundbar authentication](https://github.com/home-assistant/core/pull/181556)
-
-### WiiM discovery and playback
-
-(2026.4) WiiM streamers are discovered through Zeroconf and expose playback, volume, and input source controls. [WiiM](https://www.home-assistant.io/integrations/wiim)
-
-### WiiM multi-room playback
-
-(2026.8-2) WiiM supports multi-room grouping and synchronizes playback metadata. [WiiM](https://www.home-assistant.io/integrations/wiim)
-
-### Xbox images
-
-(2025.11-update-2) Xbox now provides images for the game currently being played, the avatar, and the Gamerpic for you and your friends. [Xbox](https://www.home-assistant.io/integrations/xbox)
-
-### XMPP servers without TLS
-
-(2025.9-update-2) XMPP connections to servers without TLS work again in 2025.9.2. [XMPP compatibility fix](https://github.com/home-assistant/core/pull/150957)
-
-### Yoto media browsing and player limits
-
-(2026.7-update-2) Browse Yoto media from Home Assistant and use the new number entities to set display brightness and maximum volume. [Yoto](https://www.home-assistant.io/integrations/yoto)
-
-## Networks, servers and monitoring
-
-### Aruba SSH host key negotiation
-
-(2025.6-update-2) Starting in 2025.6.1, the Aruba integration stops setting the SSH `HostKeyAlgorithms` option explicitly. Host key negotiation follows the SSH client's configuration. [Aruba SSH change](https://github.com/home-assistant/core/pull/146619)
-
-### DNS IP CNAME support
-
-(2026.7-update-2) Starting in 2026.7.1, the DNS IP integration handles CNAME records in DNS responses. [DNS IP CNAME handling](https://github.com/home-assistant/core/pull/175313)
-
-### Fing presence monitoring
-
-(2025.11-update-2) Use the Fing integration for network scans, device detection, and presence monitoring. [Fing](https://www.home-assistant.io/integrations/fing)
-
-### FRITZ!Box Tools discovery
-
-(2026-10-home-assistant-core-release-notes) Starting in 2026.10.2, FRITZ!Box Tools limits SSDP discovery to devices that support TR-064. [FRITZ!Box Tools discovery filter](https://github.com/home-assistant/core/pull/185816)
-
-### Gatus endpoint health
-
-(2026.8-2) Connect a Gatus instance to get a binary sensor for each monitored endpoint, so automations can react to outages and recovery. [Gatus](https://www.home-assistant.io/integrations/gatus)
-
-### InfluxDB 1.x reconfiguration
-
-(2026.5-update-2) Use 2026.5.2 or later to reconfigure a connection to InfluxDB 1.x. [InfluxDB reconfiguration](https://github.com/home-assistant/core/pull/170448)
-
-### LibreNMS device status
-
-(2026.9) Connect a LibreNMS instance to get an online-status binary sensor for each monitored device. [LibreNMS](https://www.home-assistant.io/integrations/librenms)
-
-### MikroTik interface controls
-
-(2026.9) Ethernet and Wi-Fi interfaces have on/off switches and an interface connectivity binary sensor. Use a select entity to set the PoE output mode. [MikroTik](https://www.home-assistant.io/integrations/mikrotik)
-
-### OctoPrint temperature controls
-
-(2025.11-update-2) Set the 3D printer’s tool and bed temperatures through the OctoPrint integration. [OctoPrint](https://www.home-assistant.io/integrations/octoprint)
-
-### Pi-hole v6 API support
-
-(2025.8) The Pi-hole integration now supports API v6. [Integration changes](https://www.home-assistant.io/blog/2025/08/06/release-20258/#noteworthy-improvements-to-existing-integrations)
-
-### Ping packet-loss sensor
-
-(2026.1) Enable the new packet-loss sensor to monitor packet loss as a percentage. It is disabled by default. [Ping](https://www.home-assistant.io/integrations/ping)
-
-### Portainer container entities
-
-(2025.11-update-2) Portainer adds switches and buttons for container control and sensors for container monitoring. [Portainer](https://www.home-assistant.io/integrations/portainer)
-
-### Portainer container events
-
-(2026.9) Use the Docker event entity to react to container lifecycle changes as they happen. [Portainer](https://www.home-assistant.io/integrations/portainer)
-
-### Portainer container health and updates
-
-(2026.8-2) Monitor container health status and use the integration's new update entities. [Portainer](https://www.home-assistant.io/integrations/portainer)
-
-### Portainer container pause and resume
-
-(2026.4-update-2) The Portainer integration exposes pause and resume buttons for containers. [Portainer](https://www.home-assistant.io/integrations/portainer)
-
-### Portainer image pruning
-
-(2026.2-update-2) The Portainer integration adds a button to prune images and a state sensor. [Portainer changes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Portainer resource usage
-
-(2025.12-update-2) Portainer can report resource usage for individual containers. [Portainer](https://www.home-assistant.io/integrations/portainer)
-
-### Portainer SSL verification setting
-
-(2026.3) Starting in 2026.3.2, Portainer respects its configured SSL verification setting. [Portainer SSL fix](https://github.com/home-assistant/core/pull/165079)
-
-### Portainer volume and container controls
-
-(2026.5-update-2) Portainer exposes volume management, including a button to prune unused volumes, and new buttons to kill or recreate containers. [Portainer controls](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Prometheus water heater metrics
-
-(2025.12) The Prometheus integration now exports metrics for entities in the `water_heater` domain. [Prometheus](https://www.home-assistant.io/integrations/prometheus)
-
-### Proxmox VE credentials and controls
-
-(2026.4) Proxmox VE supports token-based authentication and discovers nodes, VMs, and containers at runtime. It adds snapshot and node-level suspend-all buttons, plus uptime, storage, network, and backup sensors. [Proxmox VE](https://www.home-assistant.io/integrations/proxmoxve)
-
-### Proxmox VE realm names
-
-(2026.7) Use 2026.7.4 or later if a Proxmox VE authentication realm contains uppercase letters. [Proxmox VE authentication fix](https://github.com/home-assistant/core/pull/176742)
-
-### Proxmox VE resource sensors
-
-(2026.3-update-2) The Proxmox VE integration exposes CPU, memory, disk usage, and status sensors for nodes, virtual machines, and containers. [Proxmox VE](https://www.home-assistant.io/integrations/proxmoxve)
-
-### Proxmox VE virtual machine pause
-
-(core-changelogs) Use the new per-VM button entity to pause a virtual machine while leaving it powered on. [Proxmox VE](https://www.home-assistant.io/integrations/proxmoxve)
-
-### Pterodactyl integration
-
-(2025.4-update-2) Use the Pterodactyl integration to monitor and control a Pterodactyl game server management panel. [Pterodactyl](https://www.home-assistant.io/integrations/pterodactyl)
-
-### Synology DSM external storage
-
-(2025.5) Use the Synology DSM integration to monitor external USB drives connected to the NAS. [Synology DSM](https://www.home-assistant.io/integrations/synology_dsm)
-
-### UniFi device LEDs
-
-(2025.11-update-2) Use the UniFi integration to control the LEDs on supported network devices. [UniFi](https://www.home-assistant.io/integrations/unifi)
-
-### UniFi setup with an unmonitored cellular WAN
-
-(2026.7-update-2) Use 2026.7.3 or later to set up the UniFi integration with a cellular or 5G WAN that has no monitors. [UniFi cellular WAN setup](https://github.com/home-assistant/core/pull/176223)
-
-### UniFi switch port control
-
-(2025.9) The UniFi integration can enable or disable individual ports on UniFi switches. [UniFi](https://www.home-assistant.io/integrations/unifi)
-
-### UniFi zone-based rules
-
-(2025.3) The UniFi integration supports the zone-based rules introduced in UniFi version 9.
-
-### Uptime Kuma monitoring
-
-(2025.8-update-2) Add the Uptime Kuma integration to track the status and uptime of services and websites in Home Assistant. [Uptime Kuma](https://www.home-assistant.io/integrations/uptime_kuma)
-
-### Uptime Kuma monitoring periods
-
-(2026.3-update-2) Uptime Kuma exposes uptime ratios and average response times as sensors for 1-day, 30-day, and 365-day periods. [Uptime Kuma](https://www.home-assistant.io/integrations/uptime_kuma)
-
-### Vodafone Station unlinked device trackers
-
-(2025.9-update-2) Starting in 2025.9.2, Vodafone Station preserves device tracker entities that are unlinked from a device during cleanup. [Vodafone Station tracker fix](https://github.com/home-assistant/core/pull/151904)
-
-### Whois status sensor
-
-(2025.6-update-2) The Whois integration exposes domain status as a sensor that automations can read. [Whois changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-## Presence, travel, calendars and other services
-
-### CalDAV event identifiers
-
-(2026.5-update-2) Starting in 2026.5.3, CalDAV populates `uid` and, for recurring instances, `recurrence_id` on calendar events. [CalDAV event identifiers](https://github.com/home-assistant/core/pull/170910)
-
-### Calendar groups
-
-(2026-11-home-assistant-documentation) Create a calendar group in the Group integration to expose all member calendars’ events through one entity. [Group integration](https://www.home-assistant.io/integrations/group/)
-
-### Chess.com accounts without a name
-
-(2026.4-update-2) The Chess.com integration monitors ratings and game data. Use 2026.4.2 or later for accounts without a name. [Chess.com](https://www.home-assistant.io/integrations/chess_com) · [Account support](https://github.com/home-assistant/core/pull/167824)
-
-### Fressnapf Tracker setup
-
-(2026.1) Use Fressnapf GPS trackers for pet location and activity. Use 2026.1.2 or later if the SMS verification code starts with zero. [Fressnapf Tracker](https://www.home-assistant.io/integrations/fressnapf_tracker) · [SMS code handling](https://github.com/home-assistant/core/pull/160834)
-
-### Google Health and Fitbit data
-
-(2026.8) Connect a Google account to expose Google Health and Fitbit Web API readings such as steps, distance, weight, and resting heart rate. This integration can run alongside the existing Fitbit integration. [Google Health integration](https://www.home-assistant.io/integrations/google_health)
-
-### Habitica actions
-
-(2025.4-update-2) Habitica adds and expands actions for managing habits, rewards, and dailies from automations and scripts. [Habitica](https://www.home-assistant.io/integrations/habitica)
-
-### Habitica notifications
-
-(2025.11-update-2) The Habitica integration now supports sending notifications from Home Assistant. [Habitica](https://www.home-assistant.io/integrations/habitica)
-
-### Habitica zero values
-
-(2026.5-update-2) Starting in 2026.5.4, Habitica honors an explicit `0` for interval and streak values. [Habitica zero-value handling](https://github.com/home-assistant/core/pull/171468)
-
-### HomeLink routines
-
-(2026.1-update-2) Use the HomeLink integration to trigger Home Assistant routines from a vehicle. [HomeLink](https://www.home-assistant.io/integrations/gentex_homelink)
-
-### Kiosker blackout controls
-
-(2026.7-update-2) Use the clear-blackout button to dismiss a blackout and the new sensors and binary sensors to track blackout details. [Kiosker](https://www.home-assistant.io/integrations/kiosker)
-
-### LoJack vehicle locations
-
-(2026.4-update-2) Connect your LoJack by Spireon account to show enrolled vehicles' GPS locations on the Home Assistant map. [LoJack](https://www.home-assistant.io/integrations/lojack)
-
-### Nintendo Parental Controls
-
-(2025.11-update-2) Use the Nintendo Parental Controls integration to monitor device usage and manage play restrictions. [Nintendo Parental Controls](https://www.home-assistant.io/integrations/nintendo_parental_controls)
-
-### Proximity distance measurement
-
-(2025.3) Proximity now measures distance to the edge of each monitored zone, accounting for its radius. Review thresholds based on distance to the zone center.
-
-### Proximity matching with `in_zones`
-
-(2026.7-update-2) Use 2026.7.1 or later for Proximity to correctly match monitored trackers that expose `in_zones`. [Proximity matching](https://github.com/home-assistant/core/pull/172602)
-
-### Remote Calendar events in the same update period
-
-(2026.2-update-2) Use 2026.2.3 or later for the correction to how Remote Calendar handles multiple events in the same update period. [Remote Calendar event handling](https://github.com/home-assistant/core/pull/163186)
-
-### Remote Calendar refresh
-
-(2025.6-update-2) 2025.6.1 restores updates for Remote Calendar feeds that stopped refreshing. [Remote Calendar refresh fix](https://github.com/home-assistant/core/pull/146702)
-
-### Remote calendar URLs
-
-(2025.4) Use the Remote calendar integration to add a calendar by URL. [Remote calendar](https://www.home-assistant.io/integrations/remote_calendar)
-
-### ScorpionTrack location sharing
-
-(2026.8-2) Supply a public ScorpionTrack location-share link to create a device tracker for each vehicle in the shared feed. [ScorpionTrack](https://www.home-assistant.io/integrations/scorpiontrack)
-
-### Specialized Turbo e-bike telemetry
-
-(2026.9) Read ride and battery telemetry over Bluetooth Low Energy. For an encrypted bike, authenticate through the bike account or enter its key manually. [Specialized Turbo](https://www.home-assistant.io/integrations/specialized_turbo)
-
-### Subaru API generation 4
-
-(2026.6-update-2) Use 2026.6.4 or later for Subaru vehicles that require `API_GEN_4`. [Subaru API compatibility](https://github.com/home-assistant/core/pull/173956)
-
-### Subaru vehicle status sensors
-
-(core-changelogs) Use the new sensors to monitor doors, windows, hood or tailgate, and individual door locks. The integration also exposes EV plug and charging status and vehicle health warning lights. [Subaru](https://www.home-assistant.io/integrations/subaru)
-
-### Traccar Client location payload
-
-(2025.6-update-2) Starting in 2025.6.2, Home Assistant accepts the new JSON location payload sent by Traccar Client. [Traccar Client compatibility](https://github.com/home-assistant/core/pull/147254)
-
-### Tractive switch availability
-
-(2025.9) Starting in 2025.9.2, Tractive switches report `unavailable` while the tracker is in the energy-saving zone. [Tractive state change](https://github.com/home-assistant/core/pull/151817)
-
-### Workday calendar
-
-(2025.10) View the Workday integration's calendar from the calendar sidebar. [Workday](https://www.home-assistant.io/integrations/workday)
-
-## Protocols and connectivity
-
-### Appliance and hub discovery
-
-(2025.8) Search for Bauknecht to find the Whirlpool Appliances integration, or search for Z-Box Hub to find the Fibaro integration. [Virtual integrations](https://www.home-assistant.io/blog/2025/08/06/release-20258/#new-integrations)
-
-### Bluetooth advertisement diagnostics
-
-(2025.2) Open **Settings > Devices & services > Bluetooth > Configure** to inspect connection slot allocations. Use **Advertisement monitor** to see raw advertisements and identify which adapter or proxy is receiving them.
-
-### Bluetooth connection graph
-
-(2025.6) Use the graph in the Bluetooth integration to see which devices connect directly and which use a Bluetooth proxy. It also shows in-range devices that Home Assistant has yet to identify. [Bluetooth visualization](https://www.home-assistant.io/blog/2025/06/11/release-20256/#making-sense-of-bluetooth)
-
-### Bluetooth discovery with alternating names
-
-(2025.10-update-2) Home Assistant can discover Bluetooth devices that alternate the name in their advertisements starting in 2025.10.3. [Bluetooth discovery](https://github.com/home-assistant/core/pull/154347)
-
-### Broadlink and SMLIGHT infrared transmitters
-
-(2026.5) Broadlink RM-series devices and supported SMLIGHT SLZB devices can now supply infrared transmitter entities for integrations using the infrared platform. [Transmitter support](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### BTHome BLE missing readings
-
-(2026.1-update-2) Use 2026.1.1 or later if BTHome BLE readings are missing in 2026.1. The patch restores the parser version that reports those readings. [BTHome BLE data fix](https://github.com/home-assistant/core/pull/160694)
-
-### Built-in Zigbee and Thread firmware updates
-
-(2025.4) Use Home Assistant update entities to update the firmware on the Home Assistant Yellow's Zigbee/Thread radio or a Home Assistant ZBT-1.
-
-### Configure integration sub-entries from the UI
-
-(2025.7) Add sub-entries from an integration's page to reuse the parent entry's credentials or connection. Use them to configure MQTT devices through the UI or create conversation agents with different prompts under one account. Support in 2025.7 covers MQTT, Anthropic, Google Generative AI, Ollama, OpenAI Conversation, and Telegram Bot. [Integration sub-entries](https://www.home-assistant.io/blog/2025/07/02/release-20257/#integration-sub-entries)
-
-### Connect ZWA-2 placement over Wi-Fi or PoE
-
-(release-archive) Use a Wi-Fi or Power over Ethernet (PoE) setup to place the Connect ZWA-2 away from the Home Assistant host. [October 2025 announcement](https://www.home-assistant.io/blog/2025/10/13/portable-z-wave-with-wifi-and-poe/)
-
-### Disabled MQTT discovery entities
-
-(2026.4) Starting in 2026.4.3, Home Assistant preserves disabled entities created by MQTT discovery during cleanup. [MQTT discovery retention](https://github.com/home-assistant/core/pull/168382)
-
-### ESPHome climate defrosting
-
-(2026-11-home-assistant-core-release-notes) Starting in 2026.11.1, ESPHome climate entities can expose `defrosting` as their `hvac_action` when the device reports it. Use this attribute to detect active defrosting. [ESPHome climate action mapping](https://github.com/home-assistant/core/pull/189776)
-
-### ESPHome deep sleep after setup
-
-(2025.5-update-2) 2025.5.2 fixes entity availability for ESPHome devices where deep sleep was enabled after the integration entry was created. [Deep sleep availability](https://github.com/home-assistant/core/pull/144970)
-
-### ESPHome device logs
-
-(2025.3) Enable device log shadowing in the ESPHome integration to capture an ESPHome device's logs in Home Assistant.
-
-### ESPHome infrared proxies
-
-(2026.4) Add an ESPHome infrared transmitter as a proxy and position it so its signal reaches the appliance. The Infrared integration exposes the transmitter to integrations that implement the appliance's protocol, such as LG Infrared, which exposes media-player controls and remote buttons and uses assumed states for its one-way commands. [Infrared setup](https://www.home-assistant.io/blog/2026/04/01/release-20264/#infrared-becoming-a-first-class-citizen-of-home-assistant) · [Infrared entity platform](https://developers.home-assistant.io/blog/2026/03/30/infrared-entity-platform)
-
-### ESPHome sub-devices
-
-(2025.7) A single ESPHome node can represent multiple logical devices in Home Assistant, such as the devices controlled by an RF bridge or Modbus gateway. The node must run ESPHome 2025.7 or later. [ESPHome sub-devices](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### ESPHome update queue
-
-(2026.7) Starting in 2026.7.2, Home Assistant skips its global ESPHome update lock when the ESPHome dashboard has a build queue. [ESPHome build queue](https://github.com/home-assistant/core/pull/176162)
-
-### ESPHome updates for deep-sleep devices
-
-(2025.6) Home Assistant can now update ESPHome devices that use deep sleep, including battery-powered devices. [ESPHome changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#noteworthy-improvements-to-existing-integrations)
-
-### ESPHome water heater away mode
-
-(2026.5) Supported ESPHome water heater entities can now use away mode from Home Assistant. [Water heater support](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### ESPHome water heater devices
-
-(2026.2) The ESPHome integration supports water heater devices. [ESPHome support](https://www.home-assistant.io/blog/2026/02/04/release-20262/#noteworthy-improvements-to-existing-integrations)
-
-### Hisense Matter dry and fan modes
-
-(2026.4-update-2) Starting in 2026.4.2, supported Hisense air conditioners expose dry and fan modes through Matter. [Hisense climate modes](https://github.com/home-assistant/core/pull/167282)
-
-### Infrared and radio frequency panels
-
-(2026.7) Open the Infrared or Radio frequency panel in **Settings** to find configured proxies and transmitters. Each panel appears when you have configured hardware of that type. [Infrared and radio frequency panels](https://www.home-assistant.io/blog/2026/07/01/release-20267/#dedicated-panels-for-infrared-and-radio-frequency)
-
-### Infrared receiver events
-
-(2026.6) An ESPHome device with a wired IR receiver can pass received commands into Home Assistant as events. LG Infrared is the first device integration to expose those received commands as event entities usable by automations. [Infrared receivers](https://www.home-assistant.io/blog/2026/06/03/release-20266/#infrared-now-also-listens)
-
-### Integration config-entry selectors
-
-(2025.2-update-2) Starting in 2025.2.2, the config-entry selectors for Habitica, Nord Pool, and Transmission only show entries for their respective integrations.
-
-### KNX entity setup
-
-(2026.9) Create weather and select entities from the KNX panel. YAML-defined KNX entities can specify their own unique IDs and be assigned to devices. [KNX entity setup](https://www.home-assistant.io/blog/2026/09/02/release-20269/#noteworthy-improvements-to-existing-integrations)
-
-### KNX entity setup, telegrams, and state restoration
-
-(2026.8) Configure KNX button and notify entities in the UI. Press `s` in the KNX panel to open **Send telegram**, and use the DPT reference and project device view to inspect project data. KNX entities now restore state after a reload or restart. [KNX](https://www.home-assistant.io/integrations/knx)
-
-### KNX group monitor
-
-(2025.8-update-2) Use the new KNX group monitor to search and filter group traffic when troubleshooting. [KNX](https://www.home-assistant.io/integrations/knx)
-
-### KNX numbers, time, and periodic state sends
-
-(2026.3) Configure number entities and send the current time to KNX from the UI. Use the periodic send option on a KNX exposure to resend its entity’s state to the bus at intervals. [KNX](https://www.home-assistant.io/integrations/knx)
-
-### KNX scenes activated from the bus
-
-(2025.9) KNX scene entities now update their state when activated externally over the bus. State-based automations can therefore also react to activations outside Home Assistant. [KNX scene updates](https://github.com/home-assistant/core/pull/151218)
-
-### KNX State Updater
-
-(2025.2) With State Updater disabled, KNX reads each `state_address` once when the connection is established. With it enabled, KNX also reads a `state_address` after an hour without receiving a value.
-
-### LoRaWAN network servers
-
-(2026-11-home-assistant-documentation) Connect ChirpStack or The Things Network to discover matching LoRaWAN device integrations, and inspect connections, gateways, and radio details under **Settings > Connectivity > LoRaWAN**. The Things Network and self-hosted The Things Stack connections use an application API key, while stored payload fields remain available through **The Things Network (Cloud Storage)**. [2026.11 release notes](https://www.home-assistant.io/blog/2026/11/04/release-202611/) · [The Things Network setup](https://www.home-assistant.io/integrations/thethingsnetwork_lorawan/)
-
-### Matter 1.5 cameras
-
-(2026-11-home-assistant-documentation) The Matter integration exposes Matter 1.5 camera entities with snapshots, a privacy-mode state, and live WebRTC video streamed directly to the browser. [Matter cameras](https://www.home-assistant.io/blog/2026/11/04/release-202611/#matter-cameras)
-
-### Matter air quality and carbon monoxide
-
-(2026.3) Supported Matter devices can now expose carbon monoxide alarm states and total volatile organic compound (TVOC) air quality level sensors. [Matter](https://www.home-assistant.io/integrations/matter)
-
-### Matter commissioning options
-
-(2026.6) During Matter setup, name the device and assign it to an area, and choose a device class for contact sensors and covers based on what they are attached to. On iOS, the prefilled name and device-class selection require the corresponding app update. [Matter setup changes](https://www.home-assistant.io/blog/2026/06/03/release-20266/#other-noteworthy-changes)
-
-### Matter dishwasher alarms and battery storage
-
-(2025.7) The Matter integration can now report alarms from supported dishwashers and handle battery storage devices. [Matter changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-### Matter firmware updates with identical version strings
-
-(2026.3-update-2) Starting in 2026.3.3, the Matter integration detects firmware updates even when the displayed version string matches the installed version. [Matter firmware detection](https://github.com/home-assistant/core/pull/165509)
-
-### Matter microwave and temperature control devices
-
-(2025.8-update-2) The Matter integration now supports microwave ovens and temperature control devices. [Matter](https://www.home-assistant.io/integrations/matter)
-
-### Matter network map
-
-(2026.9) Select **Show map** in the Matter panel to see paths to devices over Thread and Wi-Fi, including border routers and access points. Link color identifies the transport, and link thickness and direction show signal strength on each side. Update the Matter Server if the panel reports that it lacks map support. [Matter network map](https://www.home-assistant.io/blog/2026/09/02/release-20269/#insights-into-your-matter-world)
-
-### Matter occupancy and climate
-
-(2025.10-update-2) Matter adds occupancy hold-time control and can report heating and cooling fan activity. Supported thermostats expose an outdoor temperature sensor. [Matter](https://www.home-assistant.io/integrations/matter)
-
-### Matter pumps
-
-(2025.6) The Matter integration now supports the pump device type. [Matter pump support](https://www.home-assistant.io/blog/2025/06/11/release-20256/#other-noteworthy-changes)
-
-### Matter radon sensors
-
-(2026.5) Radon measurements from supported Matter devices now appear as native sensors. [Matter radon support](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### Matter siren entities
-
-(2026.6) Supported Matter sirens are exposed as `siren` entities that can be turned on or off from dashboards and automations. [Matter sirens](https://www.home-assistant.io/blog/2026/06/03/release-20266/#other-noteworthy-changes)
-
-### Matter soil moisture and projector entity support
-
-(2026.7) Matter-certified soil moisture sensors are now supported. Projectors have their own media player device class, also exposed through Google Assistant, HomeKit, and SmartThings. [Entity support](https://www.home-assistant.io/blog/2026/07/01/release-20267/#other-noteworthy-changes)
-
-### Matter speaker volume
-
-(2026.1) Matter speakers that expose the LevelControl cluster get a volume slider entity. [Matter](https://www.home-assistant.io/integrations/matter)
-
-### Matter thermostat remote sensing
-
-(2026.1-update-2) Matter thermostats gain three diagnostic binary sensors that report remote sensing status. [Matter](https://www.home-assistant.io/integrations/matter)
-
-### Matter valves at zero percent
-
-(2025.8) Use the Close command for a Matter valve at 0%. The 2025.8.3 fix accounts for the Open command rejecting `TargetLevel=0`. [Matter valve commands](https://github.com/home-assistant/core/pull/150922)
-
-### Matter water heater off mode
-
-(2026.4-update-2) Use 2026.4.1 or later if you control a Matter water heater using its off mode. This release corrects how the integration handles that mode. [Water heater off mode](https://github.com/home-assistant/core/pull/167286)
-
-### Matter water heaters
-
-(2025.5) The Matter integration supports the water heater device type introduced in Matter 1.4. [Matter](https://www.home-assistant.io/integrations/matter)
-
-### Modbus delays and temperature bounds
-
-(2025.9) Starting in 2025.9.2, Modbus accepts `delay` values greater than 1 and fractional `min_temp` and `max_temp` values for Modbus lights. [Modbus delay](https://github.com/home-assistant/core/pull/151832) · [Temperature bounds](https://github.com/home-assistant/core/pull/151833)
-
-### Modbus message wait
-
-(2025.10) Use 2025.10.2 or later for the configured `message_wait_milliseconds` delay to take effect. [Modbus delay fix](https://github.com/home-assistant/core/pull/153709)
-
-### Modbus reload without a YAML configuration
-
-(2026-10-home-assistant-core-release-notes) Starting in 2026.10.2, Modbus supports reloading when there is no Modbus configuration in YAML. [Modbus reload fix](https://github.com/home-assistant/core/pull/186554)
-
-### MQTT broker diagnostics and tools
-
-(2026.9) Open **Settings > Connectivity > MQTT** to check broker status and discovered devices, and configure broker connection and discovery separately. **Publish a packet** sends a test payload with a topic, QoS, and retain flag, and the subscribe view formats incoming messages and lets you copy them. [MQTT panel](https://www.home-assistant.io/blog/2026/09/02/release-20269/#serial-and-mqtt-panels)
-
-### MQTT broker reconfiguration
-
-(2025.2) Use **Reconfigure** on the MQTT integration entry's context menu to change broker settings. **Configure** opens the MQTT settings page with publish and subscribe tools and access to MQTT options.
-
-### MQTT client certificate keys
-
-(2025.4) Starting in 2025.4.2, MQTT client setup accepts elliptic-curve certificate keys. [Client certificate setup](https://github.com/home-assistant/core/pull/142698)
-
-### MQTT date and time entities
-
-(2026.5) MQTT devices can now expose date, time, and datetime entities. [MQTT entity platforms](https://www.home-assistant.io/blog/2026/05/06/release-20265/#noteworthy-improvements-to-existing-integrations)
-
-### MQTT device discovery node IDs
-
-(2025.4-update-2) Starting in 2025.4.3, MQTT device discovery works with discovery topics that include the optional `node_id` segment. [MQTT device discovery](https://github.com/home-assistant/core/pull/142784)
-
-### MQTT device discovery options
-
-(2026.5) Starting in 2026.5.2, MQTT device discovery honors shared QoS and encoding options. [Shared discovery options](https://github.com/home-assistant/core/pull/170195)
-
-### MQTT device reconfiguration
-
-(2026.5-update-2) Starting in 2026.5.2, the MQTT device subentry form recalls its saved device settings when you reconfigure the device. [MQTT device settings](https://github.com/home-assistant/core/pull/170484)
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
 ### MQTT device tracker overrides
+Version boundary: Changed in 2026.3.2
 
-(2026.3-update-2) Use 2026.3.2 or later if you override MQTT device tracker values through JSON state attributes. This release fixes those overrides for trackers without a reset. [MQTT device tracker fix](https://github.com/home-assistant/core/pull/165529)
+MQTT device tracker overrides supplied through JSON state attributes now work without a reset.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### MQTT JSON light color mode on startup
+Version boundary: Changed in 2026.4.4
+
+MQTT JSON lights no longer restore `None` as their `color_mode` on startup.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### MQTT date and time entities
+Version boundary: Added in 2026.5
+
+MQTT devices can expose `date`, `datetime`, and `time` entities.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Shared MQTT device discovery options
+Version boundary: Changed in 2026.5.2
+
+MQTT device discovery applies the shared QoS and encoding options to discovered entities.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### MQTT device reconfiguration
+Version boundary: Changed in 2026.5.2
+
+When you reconfigure an MQTT device, the flow recalls the stored device settings from its device subentry.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### MQTT message expiry
+Version boundary: Added in 2026.6
+
+MQTT supports a message expiry interval option, including in the publish API.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### MQTT date and time subentries
+Version boundary: Added in 2026.6
+
+MQTT subentries can configure `date`, `datetime`, and `time` entities.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### User-disabled MQTT entities
+Version boundary: Changed in 2026.6.3
+
+MQTT discovery leaves entities disabled when the user has disabled them.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### MQTT fan and siren subentry templates
+Version boundary: Changed in 2026.6.1
+
+MQTT fan and siren subentry setup now handles value templates correctly.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### MQTT infrared
+Version boundary: Added in 2026.8
+
+The MQTT infrared platform can send infrared commands over MQTT.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### MQTT settings and test packets
+Version boundary: Added in 2026.9
+
+Open **Settings** → **Connectivity** → **MQTT** to check broker status and discovered devices or to configure discovery and broker settings separately. **Publish a packet** accepts a topic, payload, QoS, and retain flag, and the subscription view lets you copy incoming payloads.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
 ### MQTT device triggers and tags after reload
+Version boundary: Changed in 2026.10.2
 
-(2026-10-home-assistant-core-release-notes) Starting in 2026.10.2, reloading MQTT stops causing duplicate callbacks for MQTT device triggers and tag scans. [MQTT reload behavior](https://github.com/home-assistant/core/pull/185998)
+Reloading MQTT no longer causes device triggers and tags to fire twice per event.
 
-### MQTT discovery respects user-disabled entities
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
 
-(2026.6) Starting in 2026.6.3, MQTT discovery leaves entities disabled when the user has disabled them. [MQTT entity enablement](https://github.com/home-assistant/core/pull/173404)
+### MQTT payload encoding
+Version boundary: Changed in 2026.11.1
 
-### MQTT Fan and Siren value templates
+MQTT validates payload encodings and handles unknown encodings on receipt.
 
-(2026.6-update-2) Use 2026.6.1 or later when configuring a value template in an MQTT Fan or Siren subentry through the UI. [MQTT subentry template fix](https://github.com/home-assistant/core/pull/172980)
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
 
-### MQTT infrared commands
+### MQTT reload with a disabled entity's duplicate unique ID
+Version boundary: Changed in 2026.11.2
 
-(2026.8) Use the new MQTT infrared platform to send infrared commands through an MQTT-connected transmitter. [MQTT](https://www.home-assistant.io/integrations/mqtt)
+MQTT avoids a reload loop when it encounters a duplicate unique ID belonging to a disabled entity.
 
-### MQTT JSON light color mode at startup
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
 
-(2026.4-update-2) MQTT lights using the JSON schema initialize their color mode correctly in 2026.4.2. Version 2026.4.4 also fixes restoration of a null color mode at startup. [Color mode initialization](https://github.com/home-assistant/core/pull/167429) · [Startup restoration](https://github.com/home-assistant/core/pull/168608)
+### Self-referencing MQTT device relationships
+Version boundary: Changed in 2026.11.2
 
-### MQTT message expiry and time subentries
+MQTT ignores a `via_device` value that points back to the same device.
 
-(2026.6) MQTT publishing supports a message expiry interval. MQTT date, datetime, and time entities can now be configured as subentries. [MQTT improvements](https://www.home-assistant.io/blog/2026/06/03/release-20266/#noteworthy-improvements-to-existing-integrations) · [Publish API expiry](https://developers.home-assistant.io/blog/2026/05/11/mqtt-publish-api-message-expiry-interval)
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
 
-### MQTT number bounds
+## Matter and Thread
 
-(2025.4) Starting in 2025.4.2, an MQTT number's `max` can equal its `min`. [Number configuration validation](https://github.com/home-assistant/core/pull/142522)
+### Matter 1.4 water heaters
+Version boundary: Added in 2025.5
 
-### MQTT sensors with empty units
+The Matter integration supports the water heater device type introduced in Matter 1.4.
 
-(2025.7) Starting in 2025.7.3, MQTT sensors ignore an empty `unit_of_measurement` string. [MQTT sensor units](https://github.com/home-assistant/core/pull/149006)
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
-### On/off MQTT JSON light color modes
+### Matter pumps
+Version boundary: Added in 2025.6
 
-(2025.9-update-2) Starting in 2025.9.2, on/off-only lights using the MQTT JSON schema populate the `supported_color_modes` attribute. [MQTT light attribute fix](https://github.com/home-assistant/core/pull/152126)
+Home Assistant supports the Matter pump device type.
 
-### Radio frequency transmitters
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
-(2026.5) When setting up an RF device integration such as Honeywell String Lights or Novy Cooker Hood, select a transmitter that supports the device's frequency. An ESPHome node with a compatible sub-GHz transmitter such as the CC1101, or a Broadlink RM4 Pro on 433 MHz, can provide the transmitter entity. [RF setup](https://www.home-assistant.io/blog/2026/05/06/release-20265/#radio-frequency-joins-infrared-as-a-first-class-citizen)
+### SwitchBot Matter protocol
+Version boundary: Added in 2025.6.2
 
-### Shared Modbus connections
+The SwitchBot integration adds support for the Matter protocol.
 
-(2026.9) Device-specific integrations can supply their own register maps and use the standalone `modbus-connection` library to share a connection to the same endpoint. Fronius offers optional Modbus TCP (SunSpec) for current, voltage, power, and lifetime energy per MPP tracker. Sofar Inverter Modbus and Flexit also use shared connections. Use the generic YAML Modbus integration when you need to supply a register map yourself. [Modbus setup](https://www.home-assistant.io/blog/2026/09/02/release-20269/#modernizing-modbus)
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
-### SMLIGHT setup hostnames
+### Matter dishwasher alarms and battery storage
+Version boundary: Added in 2025.7
 
-(2025.5) Starting in 2025.5.2, the SMLIGHT setup flow can retain the DNS hostname entered during setup. [SMLIGHT hostname change](https://github.com/home-assistant/core/pull/142514)
+The Matter integration supports dishwasher alarms and battery storage capabilities.
 
-### SMLIGHT Ultima Bluetooth and infrared
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
 
-(2026.8-2) Supported Ultima devices can serve as Bluetooth proxies and expose an infrared receiver. [SMLIGHT](https://www.home-assistant.io/integrations/smlight)
+### Matter microwave ovens and temperature control devices
+Version boundary: Added in 2025.8
 
-### Z-Wave climate preset selection
+The Matter integration supports microwave ovens and temperature control devices.
 
-(2026.2) Use 2026.2.3 or later for the correction to Z-Wave climate preset selection. [Z-Wave preset fix](https://github.com/home-assistant/core/pull/162728)
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-### Z-Wave discovery through ESPHome
+### Matter occupancy and climate capabilities
+Version boundary: Added in 2025.10
 
-(2025.10-update-2) Starting in 2025.10.2, ESPHome discovery handles uninitialized Z-Wave adapters and updates all adapter options. [Uninitialized adapters](https://github.com/home-assistant/core/pull/153790) · [Discovery options](https://github.com/home-assistant/core/pull/154113)
+Matter adds support for occupancy sensing hold time, climate running state for heating and cooling fans, and thermostat outdoor temperature sensors.
 
-### Z-Wave JS Access Control
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
-(2026.8) Update the Z-Wave JS app to 1.6.0 or later and open a supported lock's **Access Control** tab in Z-Wave JS UI. Depending on the lock, you can assign multiple PINs or fingerprints per user, start enrollment at the lock, manage admin codes, move or bulk-delete credentials, and review the audit log. [Access Control](https://www.home-assistant.io/changelogs/#z-wave-lock-credentials-properly-managed)
+### Matter thermostat remote sensing
+Version boundary: Added in 2026.1
 
-### Z-Wave lock credential management
+Matter exposes three diagnostic binary sensors for thermostat remote sensing status.
 
-(2026.6) On a Z-Wave lock's device page, open the menu and choose **Manage access** to manage users and credentials, with numeric PINs and alphanumeric passwords where supported. The dialog warns about reused PINs, and the same operations are available as automation actions, including `zwave_js.set_credential`, which drops slot-count validation in 2026.6.4. [Z-Wave credentials](https://www.home-assistant.io/blog/2026/06/03/release-20266/#z-wave-smart-lock-credential-management) · [Set credential action](https://github.com/home-assistant/core/pull/173644)
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-### Z-Wave RF region selection
+### Matter speaker volume
+Version boundary: Added in 2026.1
 
-(2025.8) Starting in 2025.8.3, setup asks you to choose the RF region if the country is missing. [Manual RF region selection](https://github.com/home-assistant/core/pull/150959)
+Matter exposes a volume slider for speakers that use the LevelControl cluster.
 
-### Z-Wave Smart Start and Long Range inclusion
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-(2025.5) Scan the Smart Start QR code in the mobile companion app to register a device before it powers on. It appears immediately and joins the network at power-on or reboot. When the scanned device supports Long Range, the setup offers a choice between the existing mesh and a direct Long Range connection. [Z-Wave inclusion](https://www.home-assistant.io/blog/2025/05/07/release-20255/#z-wave-long-range-support-and-improved-smart-start)
+### Matter carbon monoxide alarms and TVOC sensors
+Version boundary: Added in 2026.3
+
+Matter exposes carbon monoxide alarm states and total volatile organic compound (TVOC) air quality readings from compatible devices.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Matter firmware update detection
+Version boundary: Changed in 2026.3.3
+
+Matter can detect firmware updates even when the version strings are identical.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Matter lock users and credentials
+Version boundary: Added in 2026.4
+
+Open **Manage lock** on a Matter lock's device page to list, add, edit, or remove users and assign full-access or one-time PINs. The lock deletes one-time PINs after use, and automations and scripts can use Matter actions to create or remove users, set or clear PIN or RFID credentials, and query lock capabilities.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Matter fan percentage in Auto mode
+Version boundary: Changed in 2026.4.1
+
+A Matter fan's percentage setting can be null when its fan mode is Auto.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Matter modes for Hisense air conditioners
+Version boundary: Added in 2026.4.2
+
+The Matter integration recognizes Hisense air conditioners for both Dry and Fan modes.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Matter radon sensors
+Version boundary: Added in 2026.5
+
+Matter radon sensors now appear natively in Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Matter climate setpoint rounding
+Version boundary: Changed in 2026.5.2
+
+The Matter climate integration rounds fractional temperature setpoints.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Matter device setup
+Version boundary: Changed in 2026.6
+
+Matter setup prompts you to name the device and assign an area, and lets you choose what a contact sensor or cover is attached to. On iOS, the pre-filled name and device-class selection require an upcoming app update, and the previous behavior applies until then.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Default Thread 1.4 in OpenThread Border Router
+Version boundary: Changed in 2026.6
+
+The OpenThread Border Router app ships Thread 1.4 by default, including OpenThread's built-in mDNS implementation.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Matter siren entities
+Version boundary: Added in 2026.6
+
+Supported Matter sirens are exposed as `siren` entities that automations and dashboards can turn on or off.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Matter soil moisture sensors
+Version boundary: Added in 2026.7
+
+Home Assistant exposes readings from Matter-certified soil moisture sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Matter bridge device relationships
+Version boundary: Changed in 2026.8.2
+
+Composed devices behind a Matter bridge retain their “via device” relationship.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.8.2>
+
+### Matter network map
+Version boundary: Added in 2026.9
+
+Open **Show map** in the Matter panel to see Thread and Wi-Fi paths, links with signal strength, and devices including routers, border routers, and battery-powered end devices. The panel reports when the Matter Server is too old to provide the map.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Matter thermostat temperature offset range
+Version boundary: Changed in 2026.10.1
+
+The allowed range for `TemperatureOffset` depends on the thermostat's `ClusterRevision`.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Matter 1.5 cameras
+Version boundary: Added in 2026.11
+
+Matter 1.5 cameras expose snapshots and a live WebRTC stream directly between the browser and the camera. The camera entity reflects the camera's state, including privacy mode.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#matter-cameras>
+
+### Two-way audio for Matter and Reolink cameras
+Version boundary: Added in 2026.11
+
+Enable the **Two-way audio** preview under **Settings** > **System** > **Labs** for a talk button on supported Matter and Reolink camera streams. Open Home Assistant over HTTPS for microphone access, and use RTSP for Reolink because RTMP and FLV cannot send audio back to the camera.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#talk-back-through-your-cameras>
+
+## Zigbee and ZHA
+
+### Zigbee and Thread radio firmware updates
+Version boundary: Added in 2025.4
+
+Home Assistant update entities can update the firmware of the Home Assistant Yellow Zigbee/Thread radio and the Home Assistant ZBT-1.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### ZHA event unique IDs
+Version boundary: Changed in 2025.5.2
+
+ZHA strips the `_CLIENT` suffix from event `unique_id` values. If an event trigger filters for an ID with that suffix, remove it from the filter.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### ZHA discovery during onboarding
+Version boundary: Changed in 2025.10.2
+
+ZHA skips automatic setup of Zeroconf discoveries during onboarding.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### ZHA reloads during adapter firmware updates
+Version boundary: Changed in 2025.10.2
+
+Home Assistant blocks reloading the ZHA integration while the adapter's firmware is updating.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### ZHA serial URIs without a port
+Version boundary: Changed in 2026.5.3
+
+ZHA config entries can use a URI without an explicit port.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### ZBT-1 and ZBT-2 unique IDs
+Version boundary: Changed in 2026.5.2
+
+Home Assistant migrates ZBT-1 and ZBT-2 unique IDs to use the adapter serial number.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### ZHA minor-version downgrades
+Version boundary: Changed in 2026.5.4
+
+ZHA allows minor-version downgrades that it previously blocked.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
 ### ZHA device management
+Version boundary: Changed in 2026.7
 
-(2026.7) Open the full-page ZHA device management view to access the **Clusters**, **Bindings**, **Signature**, and **Neighbors** tools in separate tabs. [ZHA device management](https://www.home-assistant.io/blog/2026/07/01/release-20267/#the-zha-zigbee-device-management-got-an-overhaul)
+Manage ZHA clusters, bindings, signatures, and neighbors in tabs on the full-page device management view.
 
-### ZHA setup and firmware updates
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
-(2025.10) Starting in 2025.10.2, ZHA discoveries via Zeroconf require manual setup during onboarding. ZHA also blocks integration reloads while adapter firmware is being updated. [Onboarding discovery](https://github.com/home-assistant/core/pull/153914) · [Firmware update behavior](https://github.com/home-assistant/core/pull/152626)
+### ZHA reconfigure subscription result
+Version boundary: Changed in 2026.10.1
 
-### Zigbee Green Power
+The ZHA reconfigure WebSocket subscription now sends a result to the client.
 
-(2026-11-home-assistant-documentation) ZHA supports Green Power devices such as batteryless Friends of Hue switches. Look up their **Source ID** on the device page. [ZHA](https://www.home-assistant.io/integrations/zha/)
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
 
-## Weather, measurements and other entities
+### Zigbee Green Power in ZHA
+Version boundary: Added in 2026.11
 
-### Absolute humidity device class
+ZHA supports Zigbee Green Power devices, including Friends of Hue switches. Look for their **Source ID** in network details. Green Power devices have no parent link in the map and do not offer device reconfiguration or cluster management.
 
-(2025.8) Sensor and number entities can now use the absolute humidity device class. [Absolute humidity](https://www.home-assistant.io/blog/2025/08/06/release-20258/#other-noteworthy-changes)
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
+
+## Z-Wave
+
+### Mobile Smart Start and Z-Wave Long Range inclusion
+Version boundary: Added in 2025.5
+
+Scan the Smart Start QR code in the mobile companion app to see the device immediately in Home Assistant and have it join automatically when powered on or rebooted. For a Long Range device, choose between the existing mesh and a direct Long Range connection after scanning.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Z-Wave Indicator and idle notification entities
+Version boundary: Changed in 2025.6.2
+
+Z-Wave Indicator Command Class entities are disabled by default. This patch also disables the Z-Wave idle notification button.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Availability of dead Z-Wave devices' entities
+Version boundary: Changed in 2025.7.4
+
+Z-Wave keeps a device's entities available when the device is marked dead.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Z-Wave RF region when the country is missing
+Version boundary: Changed in 2025.8.3
+
+Home Assistant asks for the Z-Wave RF region when the country is missing.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Z-Box Hub setup
+Version boundary: Added in 2025.8
+
+Set up a Z-Box Hub through the Fibaro integration. The Z-Box Hub entry is a virtual integration for finding it.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Z-Wave migration from USB to a socket
+Version boundary: Added in 2025.10.1
+
+The Z-Wave integration supports migrating from USB to a socket when the Home ID stays the same.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Z-Wave add-on setup on adapter discovery
+Version boundary: Changed in 2025.10.1
+
+When a Z-Wave adapter is discovered, the setup flow always configures the add-on.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Z-Wave idle notification binary sensor
+Version boundary: Changed in 2026.1.1
+
+Z-Wave no longer creates a notification binary sensor for the idle state.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Z-Wave device configuration repairs
+Version boundary: Changed in 2026.1.2
+
+Z-Wave cleans up unnecessary **Device config changed** repair issues.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Z-Wave fan speed percentages
+Version boundary: Changed in 2026.3
+
+Reported fan speeds can differ slightly after the update. For example, 67% can become 66%. Automations that match exact percentages may need to be updated.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Legacy Z-Wave cover movement states
+Version boundary: Changed in 2026.3.3
+
+Z-Wave covers using Multilevel Switch Command Class versions 1 through 3 no longer report moving states.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Z-Wave Enbrighten ZWA4013 fan speeds
+Version boundary: Changed in 2026.3.3
+
+Z-Wave uses the corrected fan speed mapping for the GE/Jasco Enbrighten ZWA4013.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Z-Wave Enbrighten 55258 and ZW4002 fan speeds
+Version boundary: Changed in 2026.3.4
+
+Z-Wave uses the corrected fan speed mapping for GE/Jasco Enbrighten 55258 and ZW4002 devices.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Z-Wave cover movement reporting
+Version boundary: Changed in 2026.4.3
+
+Z-Wave uses a cover's current position and capabilities to determine its moving state.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Z-Wave lock access management
+Version boundary: Added in 2026.6
+
+Open **Manage access** from a Z-Wave lock's device menu to manage users and their credentials locally, with a warning if a PIN is already in use. PINs are digits-only, passwords accept the full character set where supported by the lock, and the operations are also available as Home Assistant actions.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Z-Wave set credential slot validation
+Version boundary: Changed in 2026.6.4
+
+The `zwave_js.set_credential` action no longer validates the number of slots.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Z-Wave JS UI lock access control
+Version boundary: Added in 2026.8
+
+Update the Z-Wave JS app to 1.6.0 or later and open the supported lock’s **Access Control** tab in Z-Wave JS UI. Depending on the lock, you can enroll PINs or fingerprints on the lock, assign multiple credentials and credential types per user, move or bulk-delete credentials, manage admin codes, and view an audit log.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Administrator access for Z-Wave JS lock actions
+Version boundary: Changed in 2026.9
+
+The Z-Wave JS lock actions `set_user`, `delete_user`, `delete_all_users`, `set_credential`, `delete_credential`, and `delete_all_credentials` now require an administrator account.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Connect ZWA-2 over Wi-Fi or PoE
+Version boundary: unversioned, documented as of 2026-12-20
+
+You can use a Home Assistant Connect ZWA-2 as a remote Z-Wave controller over Wi-Fi or Power over Ethernet (PoE).
+
+Source: <https://www.home-assistant.io/blog/archives/>
+
+## KNX and Modbus
+
+### KNX State Updater
+Version boundary: Changed in 2025.2
+
+With **State Updater** disabled, KNX reads a `state_address` once when the connection is established. With it enabled, KNX also reads the address if it has received no value for an hour.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### KNX group monitor
+Version boundary: Added in 2025.8
+
+Use the KNX group monitor to search and filter group traffic.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### KNX scene state on bus activation
+Version boundary: Changed in 2025.9
+
+KNX scene entities also update their state when a scene is activated externally on the KNX bus.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Modbus delay and light temperature values
+Version boundary: Changed in 2025.9.2
+
+Modbus accepts `delay` values greater than 1. Modbus lights accept non-integer values for `max_temp` and `min_temp`.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Modbus inter-message delay
+Version boundary: Changed in 2025.10.2
+
+The Modbus integration honors the configured `message_wait_milliseconds` delay again.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### KNX entity setup in the UI
+Version boundary: Added in 2026.1
+
+The KNX UI now supports configuring time, date, datetime, sensor, scene, text, and fan entities.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### KNX numbers, time, and periodic sending
+Version boundary: Added in 2026.3
+
+Configure number entities and send the current time from the KNX UI. KNX expose can periodically resend entity states to the bus.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### KNX entity setup and panel tools
+Version boundary: Changed in 2026.8
+
+Configure KNX button and notify entities from the UI. The KNX panel adds a **Send telegram** dialog with the `s` shortcut, a datapoint type reference, and a project device view.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### KNX state restoration
+Version boundary: Changed in 2026.8
+
+All KNX entities restore their state after a reload or restart.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### NeoPool over Modbus TCP
+Version boundary: Added in 2026.8
+
+Monitor and manage NeoPool controllers, including models sold under brands such as Hidrolife, Aquarite, and Oxilife. The integration connects locally over Modbus TCP and exposes water chemistry, filtration, and hydrolysis data.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### KNX expose initialization
+Version boundary: Changed in 2026.9
+
+A KNX expose now adopts the first entity value locally without sending a telegram, regardless of when the value arrives. The first value is available for read requests and periodic sending, and later changes still send as before. To send the initial value immediately, enable **Send on initialization** in the KNX panel or set `send_on_init: true` on the YAML expose.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Modbus TCP setup and connection sharing
+Version boundary: Added in 2026.9
+
+Device-specific Modbus integrations can be set up in the UI and share connections to the same device, while the existing YAML Modbus integration still works. The first examples are Sofar Inverter Modbus, Flexit, and optional Modbus TCP (SunSpec) in Fronius, which exposes current, voltage, power, and lifetime energy per MPP tracker.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### KNX entity configuration
+Version boundary: Added in 2026.9
+
+Create weather and select entities in the KNX panel. YAML-defined KNX entities can have explicit unique IDs and can be assigned to devices.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### KNX SQLite telegram store initialization
+Version boundary: Changed in 2026.10.2
+
+KNX no longer cuts off initialization of its SQLite telegram store with a timeout.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
+
+### Modbus reload without YAML
+Version boundary: Changed in 2026.10.2
+
+Modbus can reload on installations without Modbus YAML configuration.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
+
+### KNX bootstrap timeout
+Version boundary: Changed in 2026.10.3
+
+Home Assistant holds off the bootstrap timeout while the KNX telegram store initializes.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.3>
+
+## Bluetooth infrared and radio frequency
+
+### Bluetooth diagnostics panel
+Version boundary: Added in 2025.2
+
+Open **Settings** → **Devices & services** → **Bluetooth** → **Configure** to see the integration options and connection slot allocations. The **Advertisement monitor** shows raw advertisements and how each device connects, including which Bluetooth proxy it uses.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Bluetooth connection graph
+Version boundary: Added in 2025.6
+
+The Bluetooth integration graph shows which devices connect directly and which connect through a Bluetooth proxy. It also shows nearby devices that Home Assistant does not yet know about.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Bluetooth discovery with alternating names
+Version boundary: Changed in 2025.10.3
+
+Bluetooth discovery handles devices that alternate the names they advertise.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Infrared proxies and LG TV control
+Version boundary: Added in 2026.4
+
+The Infrared integration uses ESPHome proxies with an IR transmitter, and the controlled device still needs an integration that speaks its IR protocol. Set up a proxy such as the Seeed Studio XIAO IR Mate and add LG Infrared to get a media player and remote-control buttons for an LG TV, with assumed states because IR is one-way.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Radio frequency transmitters
+Version boundary: Added in 2026.5
+
+Select an RF transmitter during setup of a compatible device integration such as Honeywell String Lights or Novy Cooker Hood. Transmitters can be ESPHome devices with a compatible sub-GHz module such as a CC1101, or a Broadlink RM4 Pro, which is limited to 433 MHz.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Broadlink and SMLIGHT infrared transmitters
+Version boundary: Added in 2026.5
+
+Broadlink RM-series and SMLIGHT SLZB devices can act as transmitters for integrations that use the native Infrared platform.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Bluetooth scanning default
+Version boundary: Changed in 2026.6
+
+The Bluetooth integration defaults to **Auto**, which switches to active scanning only when an integration needs it and on only one scanner at a time. If you have problems after upgrading, open the adapter's **Configure** dialog under **Settings** > **Devices & services** > **Bluetooth** and select **Active**.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Infrared receiver event entities
+Version boundary: Added in 2026.6
+
+Supported Infrared transmitters can expose received commands as event entities to drive automations. ESPHome is the first transmitter integration to support receiving, using a wired IR receiver, and LG Infrared is the first device integration to expose the received commands as events.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Gardena Bluetooth active scanning
+Version boundary: Changed in 2026.6.2
+
+The Gardena Bluetooth integration requests active scanning.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Infrared transmitters for Marantz and Samsung
+Version boundary: Added in 2026.6
+
+The Marantz Infrared and Samsung Infrared integrations can reuse any supported Home Assistant infrared transmitter to control a Marantz amplifier or Samsung TV, respectively.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Bluetooth proxy connection at startup
+Version boundary: Changed in 2026.6.2
+
+Home Assistant waits for ESPHome and Shelly Bluetooth proxy connections at startup.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Infrared and radio frequency settings panels
+Version boundary: Added in 2026.7
+
+Use the Infrared and Radio Frequency panels in **Settings** to find configured proxies and transmitters. Each panel appears only when there are devices of its type.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Edifier speakers over infrared
+Version boundary: Added in 2026.7
+
+The Edifier Infrared integration controls speakers through any supported infrared transmitter already set up in Home Assistant. It uses assumed states because infrared communication is one-way.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### KlikAanKlikUit radio frequency control
+Version boundary: Added in 2026.7
+
+The KlikAanKlikUit integration controls self-learning 433.92 MHz devices. It uses assumed states because the devices provide no RF feedback.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Private BLE Device setup key
+Version boundary: Changed in 2026.9.3
+
+The Private BLE Device setup flow requires the device's Identity Resolving Key (IRK).
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.3>
+
+## Other integrations A to D
 
 ### AccuWeather hourly forecasts
+Version boundary: Added in 2025.10
 
-(2025.10-update-2) The AccuWeather integration now supports hourly forecasts. Use 2025.10.2 or later for the corrected hourly forecast refresh interval. [AccuWeather](https://www.home-assistant.io/integrations/accuweather) · [Refresh interval](https://github.com/home-assistant/core/pull/153957)
+The AccuWeather integration provides hourly forecasts.
 
-### Altruist environmental sensors
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
-(2025.7-update-2) The Altruist integration reads local temperature, humidity, PM2.5, PM10, CO₂, and noise measurements from supported sensors. [Altruist](https://www.home-assistant.io/integrations/altruist)
+### Actron Air mode switches
+Version boundary: Added in 2026.1
 
-### Aqvify water-level sensors
+Actron Air exposes switch entities for Away Mode, Continuous Fan, Quiet Mode, and Turbo Mode.
 
-(2026.7-update-2) Use the Aqvify integration to expose well and tank water-level readings from the Aqvify cloud API as sensors for alerts and automations. [Aqvify](https://www.home-assistant.io/integrations/aqvify)
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-### Assumed state on groups
+### aiohttp client header limits
+Version boundary: Changed in 2026.10.4
 
-(2025.11) Switch, fan, light, and cover groups report `assumed_state: true` when any member has an assumed state. [Group assumed-state change](https://github.com/home-assistant/core/pull/154163)
+The aiohttp client header limits in Home Assistant increase to 64 KiB.
 
-### Dyson fan and generic LED infrared control
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.4>
 
-(2026.8-2) Set up Dyson Infrared or LED Infrared with an existing infrared transmitter. Both use assumed state because communication is one-way, and Dyson Infrared displays the state implied by the last command sent. [Dyson Infrared](https://www.home-assistant.io/integrations/dyson_infrared) · [LED Infrared](https://www.home-assistant.io/integrations/led_infrared)
+### Airobot air quality and hysteresis settings
+Version boundary: Added in 2026.1
 
-### Ecowitt soil conductivity
+Airobot exposes air quality sensors and number entities for setting the hysteresis band.
 
-(2026.8.0) Use a supported Ecowitt soil conductivity sensor to track soil conductivity in Home Assistant. [Ecowitt](https://www.home-assistant.io/integrations/ecowitt)
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-### Ecowitt soil moisture sensors
+### AirPatrol Wi-Fi controls and sensors
+Version boundary: Added in 2026.1
 
-(2025.9-update-2) Use 2025.9.2 or later if Ecowitt soil moisture sensors fail to work with the integration. [Ecowitt compatibility fix](https://github.com/home-assistant/core/pull/151685)
+The AirPatrol integration controls air conditioners through AirPatrol Wi-Fi devices and exposes temperature and humidity sensors.
 
-### Environment Canada radar forecast
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-(core-changelogs) Environment Canada radar images can be smoothed and extended with a short-term forecast. [Environment Canada](https://www.home-assistant.io/integrations/environment_canada)
+### AirVisual API key in debug logs
+Version boundary: Changed in 2026.9.3
 
-### Environment Canada weather alert action
+AirVisual now redacts its API key from debug logs.
 
-(2026.7) Use the Environment Canada `get_alerts` action to fetch currently active weather alerts on demand. [Weather alert action](https://www.home-assistant.io/blog/2026/07/01/release-20267/#noteworthy-improvements-to-existing-integrations)
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.3>
 
-### Frequency and current sensor units
+### Aladdin Connect garage doors
+Version boundary: Added in 2025.9
 
-(2026.5) Frequency sensors support automatic conversion from mHz through GHz, and electric current sensors accept microamperes (`µA`). [Sensor units](https://www.home-assistant.io/blog/2026/05/06/release-20265/#other-noteworthy-changes)
+Use the Aladdin Connect integration to control and monitor Genie Aladdin Connect garage doors.
 
-### Fuelprices.dk product sensors
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-(2026.8-2) Select a Danish fuel station and the products to track. The integration creates one price sensor per selected product at that station. [Fuelprices.dk](https://www.home-assistant.io/integrations/fuelprices_dk)
+### Alexa Devices country site autodetection
+Version boundary: Changed in 2025.8.3
 
-### Gallons per day
+The Alexa Devices integration can automatically detect the country site.
 
-(2026.1) Volume-flow sensors can now use gallons per day, for example to track heating oil consumption. [Volume-flow unit](https://www.home-assistant.io/blog/2026/01/07/release-20261/#other-noteworthy-changes)
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-### GeoSphere Austria warnings
+### Alexa Devices events in virtual groups
+Version boundary: Changed in 2026.6.4
 
-(2026.8-2) Use municipality-level weather warnings from GeoSphere Austria to trigger notifications or other automations when the warning level rises. [GeoSphere Austria Warnings](https://www.home-assistant.io/integrations/geosphere_austria_warnings)
+The Alexa Devices integration removes event entities from virtual groups.
 
-### Google Weather forecasts
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-(2025.12-update-2) Google Weather supplies current conditions, 24 hours of hourly forecasts, and 10 days of daily forecasts. [Google Weather](https://www.home-assistant.io/integrations/google_weather)
+### Alexa Devices integration
+Version boundary: Added in 2025.6
 
-### IMGW-PIB water flow
+Use the Alexa Devices integration to connect to and control Amazon Echo, Fire TV, and other Alexa-enabled devices.
 
-(2025.8-update-2) Use the new IMGW-PIB water flow sensor to monitor flow in Home Assistant. [IMGW-PIB](https://www.home-assistant.io/integrations/imgw_pib)
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
-### LG air conditioner infrared control
+### Alexa Devices playback and voice events
+Version boundary: Added in 2026.6
 
-(2026.8.0) Use the LG Infrared integration to control supported LG air conditioners. [LG Infrared](https://www.home-assistant.io/integrations/lg_infrared)
+Echo devices can expose media player entities with playback, volume, and mute controls. The integration also exposes an event entity for heard voice commands that automations can react to.
 
-### Marantz and Samsung infrared control
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-(2026.6-update-2) Use an infrared transmitter already configured in Home Assistant to control a Marantz amplifier or a Samsung TV through the corresponding integration. An ESPHome device with an IR LED can serve as the transmitter. [Marantz Infrared](https://www.home-assistant.io/integrations/marantz_infrared) · [Samsung Infrared](https://www.home-assistant.io/integrations/samsung_infrared)
+### Alexa Devices sound list
+Version boundary: Changed in 2025.9
 
-### Measurement units
+The sound list matches the Alexa mobile app, and the `variant` parameter is no longer required. Check that sounds selected in existing automations are still in the list.
 
-(2025.10) Volume accepts `MCF` for thousands of cubic feet, speed accepts `m/min`, and pressure accepts `inH₂O`. [Release notes](https://www.home-assistant.io/blog/2025/10/01/release-202510/#other-noteworthy-changes)
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-### Meteo.lt forecasts
+### Alexa Devices voice events after reload
+Version boundary: Changed in 2026.11.2
 
-(2025.11) Use Meteo.lt for Lithuanian weather forecasts. Starting in 2025.11.2, the integration lifts its own forecast limit. [Meteo.lt](https://www.home-assistant.io/integrations/meteo_lt) · [Forecast limit removal](https://github.com/home-assistant/core/pull/155877)
+Reloading Alexa Devices no longer replays the last voice command as a voice event.
 
-### Milliwatts in number entities
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
 
-(2025.3) Starting in 2025.3.3, `mW` is an allowed unit for number entities.
+### Alexa lists and Echo communication switches
+Version boundary: Added in 2026.7
+
+Alexa Devices exposes Alexa shopping and to-do lists as to-do entities. It also exposes switches for announcements and communications on Echo devices.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Amber Electric price precision
+Version boundary: Changed in 2026.9.1
+
+Amber Electric preserves price precision beyond two decimal places. Automations and templates that compare prices can receive more precise values.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.1>
+
+### AmberElectric forecast actions
+Version boundary: Added in 2025.8
+
+Automations and scripts can request forecasts through AmberElectric actions.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Anglian Water account number
+Version boundary: Changed in 2025.12.1
+
+An account number is required in the Anglian Water configuration entry.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Apple TV keyboard text input
+Version boundary: Added in 2026.5
+
+Apple TV exposes keyboard text input actions that send text to its on-screen keyboard from Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### AquaLogic and OpenWrt setup
+Version boundary: Changed in 2026.8
+
+AquaLogic and OpenWrt (luci) can now be set up from the UI.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Assumed state in Dyson Infrared and LED Infrared
+Version boundary: Added in 2026.8
+
+Both integrations use an infrared transmitter already set up in Home Assistant and communicate one way. Dyson Infrared shows the last command sent to the fan, and LED Infrared uses assumed states for the lights.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Assumed state in groups
+Version boundary: Changed in 2025.11
+
+A switch, fan, light, or cover group has an assumed state of `true` if at least one member has an assumed state.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### AsusWRT client device list
+Version boundary: Changed in 2025.10.3
+
+AsusWRT now includes only online clients from the API in its device list.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### August OAuth reauthentication
+Version boundary: Changed in 2025.9
+
+The August integration switches to OAuth with Yale August’s official API and requires one-time reauthentication after updating. Open the notification or go to **Settings** → **Devices & services** → **August**, then select **Reconfigure** and sign in through OAuth.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Awair absolute humidity sensor
+Version boundary: Added in 2025.9
+
+Awair exposes absolute humidity as a sensor entity.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Axis camera basic authentication
+Version boundary: Changed in 2026.11.2
+
+The Axis integration restores support for cameras using HTTP Basic authentication.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Bang & Olufsen physical button presses
+Version boundary: Added in 2025.2
+
+The Bang & Olufsen integration provides entities that let automations react to physical button presses on all Bang & Olufsen devices.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Bauknecht appliance setup
+Version boundary: Added in 2025.8
+
+Set up Bauknecht appliances through the Whirlpool Appliances integration. The Bauknecht entry is a virtual integration for finding it.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Bayesian setup in the UI
+Version boundary: Added in 2025.9
+
+You can set up the Bayesian integration from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Beoremote One button events
+Version boundary: Added in 2025.12
+
+The Bang & Olufsen integration exposes Beoremote One buttons as event entities that automations can react to.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Besen charger connection
+Version boundary: Added in 2026.9
+
+Connect a BS20 or another Besen charger that uses the same protocol over Bluetooth Low Energy. Use Home Assistant’s built-in Bluetooth support or an ESPHome Bluetooth proxy.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### BleBox cover tilt and firmware controls
+Version boundary: Added in 2026.6
+
+BleBox cover and shutter entities support tilt-only mode and 180-degree tilt. The update platform exposes installed and latest firmware versions and can start firmware updates from Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Blink token refresh persistence
+Version boundary: Changed in 2026.11.3
+
+Blink stores the updated token on every refresh.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### Bluesound Zeroconf discovery
+Version boundary: Changed in 2025.3.3
+
+Bluesound uses IPv4 only for Zeroconf discovery.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Bond host retention on discovery
+Version boundary: Changed in 2026.9.3
+
+Bond retains its known host while Zeroconf still announces it.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.3>
+
+### Bosch SHC child lock switch
+Version boundary: Changed in 2026.10.1
+
+The Bosch SHC integration creates a child lock switch only when `ChildProtection` exists.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### BSB-LAN configuration links on custom ports
+Version boundary: Changed in 2026.4.2
+
+The BSB-LAN configuration URL now includes the port when it differs from the default.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### BSB-LAN firmware compatibility
+Version boundary: Changed in 2026.7
+
+Devices with firmware that only speaks the version 1 JSON API need firmware that supports version 2. A repair notification flags affected devices.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### CalDAV calendar event identifiers
+Version boundary: Changed in 2026.5.3
+
+CalDAV populates `uid` and `recurrence_id` in calendar events.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Local Calendar scan interval
+Version boundary: Changed in 2025.6.1
+
+Local Calendar returns to its previous scan interval.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Camera motion events in HomeKit
+Version boundary: Changed in 2026.11.1
+
+The HomeKit integration delivers camera motion events to HomeKit again.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### Chef iQ Bluetooth probes
+Version boundary: Added in 2026.7
+
+The Chef iQ integration reads temperature broadcasts from wireless cooking probes using passive Bluetooth scanning. No cloud account, base station, or hub is required.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Chess.com accounts without a name
+Version boundary: Added in 2026.4.2
+
+The Chess.com integration supports accounts with the name field unset.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Clearing the IMAP custom data event template
+Version boundary: Changed in 2026.9.3
+
+Clearing the custom data event template in the IMAP integration's options now resets the saved template.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.3>
+
+### Closed sites in Amber Electric setup
+Version boundary: Changed in 2026.6.4
+
+The Amber Electric setup flow filters out closed sites.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### CNAME records in DNS IP
+Version boundary: Changed in 2026.7.1
+
+The DNS IP integration now handles CNAME records when resolving hostnames.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Comelit climate presets
+Version boundary: Added in 2025.6
+
+Comelit climate entities support preset modes.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Comelit force alarm actions
+Version boundary: Added in 2026.4.2
+
+The Comelit integration allows force alarm actions.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Comelit reconfiguration
+Version boundary: Changed in 2025.11.2
+
+The reconfiguration flow for an existing Comelit entry works again.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Control4 climate devices
+Version boundary: Added in 2025.11
+
+The Control4 integration supports climate devices such as thermostats.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Datadog setup in the UI
+Version boundary: Added in 2025.8
+
+You can set up the Datadog integration from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Denon HEOS grouping validation
+Version boundary: Changed in 2025.1
+
+Every member passed to a HEOS grouping action must be a valid HEOS player. An unknown or invalid member now causes the action to raise an exception.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### Digest authentication for templated REST command hosts
+Version boundary: Changed in 2026.7.2
+
+REST commands using Digest authentication can use a templated host in the URL.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Disabled MQTT discovery entities
+Version boundary: Changed in 2026.4.3
+
+MQTT discovery preserves disabled entities that were previously removed by cleanup.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Discovery events for immediate setup
+Version boundary: Changed in 2025.11.2
+
+A discovery flow skips the discovery event when it creates a configuration entry immediately.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### DuckDNS setup in the UI
+Version boundary: Added in 2025.12
+
+DuckDNS can now be set up from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Duco ventilation sensors
+Version boundary: Changed in 2026.5.2
+
+Duco gains target flow level and mode end time sensors, and removes its temperature sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Duco ventilation temperatures
+Version boundary: Added in 2026.8.0
+
+The Duco integration exposes ventilation temperature sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Duke Energy service start date
+Version boundary: Changed in 2025.4.3
+
+Duke Energy data retrieval now respects the service start date when fetching historical data.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+## Other integrations E to H
+
+### Unquoted E.164 numbers in Twilio Call and ClickSend TTS
+Version boundary: Changed in 2026.11.3
+
+`twilio_call` and `clicksend_tts` accept unquoted E.164 phone numbers in YAML, for example `+12025550123`.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### EARN-E P1 smart meter readings
+Version boundary: Added in 2026.5
+
+The EARN-E P1 Meter integration receives energy and gas readings pushed by the EARN-E monitor over the local network.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### EC keys in MQTT client setup
+Version boundary: Changed in 2025.4.2
+
+MQTT client setup accepts elliptic curve private keys for client certificates.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### EcoNet emergency heat
+Version boundary: Added in 2025.2.3
+
+The EcoNet integration recognizes the thermostat’s `EMERGENCY_HEAT` state.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### EcoNet fan mode option type
+Version boundary: Changed in 2026.6.4
+
+The EcoNet fan mode select entity's return type changed from integer to string.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Ecovacs edge mopping and auto-empty controls
+Version boundary: Added in 2025.12
+
+The Ecovacs integration exposes a border spin switch for mopping edges and an auto-empty select entity.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Ecovacs mower total area units
+Version boundary: Changed in 2025.5.3
+
+The Ecovacs mower `total_stats_area` sensor uses square meters again.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Ecowitt soil moisture sensor compatibility
+Version boundary: Changed in 2025.9.2
+
+The Ecowitt integration correctly handles soil moisture sensors after a compatibility fix.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Edited Immich images
+Version boundary: Changed in 2026.10.1
+
+Home Assistant returns the image shown by the Immich server, including edits made in Immich.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### EDL21 dependency compatibility
+Version boundary: Changed in 2026.10.3
+
+Home Assistant constrains `bitstring` to versions below 5 because of a `pysml` incompatibility affecting EDL21.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.3>
+
+### eGauge virtual registers
+Version boundary: Added in 2026.11.2
+
+The eGauge integration supports virtual registers through `egauge-async` 0.6.0.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### ekey bionyx access events
+Version boundary: Added in 2025.10
+
+The ekey bionyx integration receives events for individual finger scans and digital inputs from ekey bionyx access-control systems.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### ElevenLabs speech-to-text
+Version boundary: Added in 2025.11
+
+ElevenLabs can now serve as a speech-to-text provider.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Elk-M1 configurable settings
+Version boundary: Changed in 2026.6
+
+Elk-M1 Control exposes dedicated number entities for configurable settings such as timers that were previously shown in a single sensor.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Local energieleser meter readings
+Version boundary: Added in 2026.7
+
+The energieleser integration reads consumption data from stromleser, gasleser, wasserleser, and wärmeleser devices over their local HTTP API.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### EnergyZero gas prices before 06:00
+Version boundary: Changed in 2026.10.3
+
+The EnergyZero integration can return gas prices before 06:00.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.3>
+
+### Enphase Envoy ACB battery controls
+Version boundary: Added in 2026.8.0
+
+Enphase Envoy exposes ACB battery sensors and controls to put the battery to sleep and wake it.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Enphase Envoy battery device class
+Version boundary: Changed in 2026.1.1
+
+Some Enphase Envoy battery entities now use the `energy_storage` device class.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Enphase Envoy panel-level measurements
+Version boundary: Added in 2025.7
+
+Enphase Envoy provides DC voltage and current readings for individual solar panels.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Enphase IQ Meter Collar and C6 Combiner
+Version boundary: Added in 2025.9
+
+The Enphase Envoy integration supports the IQ Meter Collar and C6 Combiner.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### New entities on sleeping Shelly RPC devices
+Version boundary: Changed in 2026.11.1
+
+A restored Shelly RPC device that is asleep gains its new entities when it wakes.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### On-demand Environment Canada alerts
+Version boundary: Added in 2026.7
+
+Use the Environment Canada `get_alerts` action to fetch currently active weather alerts on demand.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Environment Canada radar options
+Version boundary: Added in 2026.9
+
+Environment Canada radar images can be smoothed and can include a short-term forecast.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Equal bounds for MQTT numbers
+Version boundary: Changed in 2025.4.2
+
+An MQTT number configuration can set `min` and `max` to the same value.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### ESPHome action responses
+Version boundary: Added in 2026.1
+
+Home Assistant can receive structured JSON from ESPHome device actions using API action responses, introduced in ESPHome 2025.12. Automations can use the returned data to query device information or read sensor values on demand.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### ESPHome climate defrosting
+Version boundary: Added in 2026.11.1
+
+ESPHome climate entities can report defrosting as their HVAC action.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### ESPHome deep sleep after setup
+Version boundary: Changed in 2025.5.2
+
+ESPHome preserves entity availability when you enable deep sleep after setting up the device in Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### ESPHome device logging
+Version boundary: Added in 2025.3
+
+The ESPHome integration has an option to capture a device's logs in Home Assistant for troubleshooting.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### ESPHome entity ID generation
+Version boundary: Changed in 2025.12
+
+Home Assistant now generates ESPHome entity IDs using its standard entity ID rules.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### ESPHome serial proxies
+Version boundary: Added in 2026.5
+
+Configure and flash an ESPHome device with `serial_proxy` on the UART wired to the serial device. The Home Assistant serial-port selector lists these network proxies alongside local USB ports for integrations such as Denon RS-232 and Russound RIO.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### ESPHome setup before Supervisor is ready
+Version boundary: Changed in 2026.9.2
+
+ESPHome setup can proceed before Supervisor is ready.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
+
+### ESPHome sub-devices
+Version boundary: Added in 2025.7
+
+One ESP device can represent multiple logical devices in Home Assistant, such as devices reached through an RF bridge or Modbus gateway. This requires ESPHome 2025.7.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### ESPHome update queue
+Version boundary: Changed in 2026.7.2
+
+Home Assistant skips its global ESPHome update lock when the ESPHome dashboard has a build queue.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### ESPHome updates for sleeping devices
+Version boundary: Added in 2025.6
+
+The ESPHome integration can update devices that use deep sleep.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### ESPHome water heater away mode
+Version boundary: Added in 2026.5
+
+ESPHome water heater entities support away mode.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### ESPHome water heaters
+Version boundary: Added in 2026.2
+
+The ESPHome integration supports water heater devices.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Essent hourly updates
+Version boundary: Changed in 2026.1.2
+
+The Essent integration now updates once an hour.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Eurotronic Comet Blue Bluetooth thermostats
+Version boundary: Added in 2026.5
+
+Set up Comet Blue and compatible Sygonix HT100 BT, Xavax Hama, and Silvercrest RT2000BT radiator thermostats over local Bluetooth. Read their status and change target temperatures without a hub or cloud connection.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Eurotronic Comet Blue setpoints and offset
+Version boundary: Added in 2026.6
+
+Eurotronic Comet Blue thermostats expose number entities for the eco and comfort setpoints and the temperature offset.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### EZVIZ camera status sensors
+Version boundary: Added in 2025.9
+
+EZVIZ exposes battery status and online status sensors for camera monitoring.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Filter and NMBS setup
+Version boundary: Added in 2025.2
+
+The Filter and NMBS integrations can now be set up from the UI.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Fing device presence
+Version boundary: Added in 2025.11
+
+Use the Fing integration to scan your network, detect devices, and monitor their presence.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Flic buttons over Bluetooth
+Version boundary: Added in 2026.11
+
+Pair Flic 2, Flic Duo, and Flic Twist directly over Bluetooth without an account. Button presses expose events for automations, and Flic Twist also reports how far it was turned.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#new-integrations>
+
+### Flo consumption scope
+Version boundary: Changed in 2026.9.1
+
+Flo reports consumption separately for each device.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.1>
+
+### Foreca Freemium signup
+Version boundary: Changed in 2026.11.1
+
+The Foreca setup flow links directly to the Freemium signup page.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### Legacy Foscam camera compatibility
+Version boundary: Changed in 2025.11.2
+
+The Foscam integration supports legacy camera models.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Foscam RTSP URL encoding
+Version boundary: Changed in 2025.11.2
+
+The Foscam integration URL-encodes the RTSP URL.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Fourth-generation Shelly Flood sensors
+Version boundary: Added in 2025.3
+
+The Shelly integration supports fourth-generation Shelly Flood sensors.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Fressnapf Tracker location and activity
+Version boundary: Added in 2026.1
+
+The Fressnapf Tracker integration lets you track your pet's location and monitor its activity with a Fressnapf GPS tracker.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Fressnapf Tracker SMS code
+Version boundary: Changed in 2026.1.2
+
+Fressnapf Tracker accepts SMS verification codes with leading zeros.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### FRITZ!Box Tools CPU temperature sensor availability
+Version boundary: Changed in 2026.4.3
+
+FRITZ!Box Tools creates a CPU temperature sensor only on devices that support it.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### FRITZ!Box Tools discovery and TR-064
+Version boundary: Changed in 2026.10.2
+
+FRITZ!Box Tools ignores devices without TR-064 support during SSDP discovery.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
+
+### FRITZ!SmartHome device registry entries
+Version boundary: Changed in 2025.5
+
+The integration merges a physical device's units into one device registry entry. The migration can remove old entries and create new ones, so check device references in automations and scripts.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### FRITZ!SmartHome discovery with hostnames
+Version boundary: Changed in 2026.10.1
+
+FRITZ!SmartHome SSDP discovery accepts a hostname in a device's presentation URL.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### FRITZ!SmartHome lock sensors
+Version boundary: Changed in 2026.10.3
+
+FRITZ!SmartHome corrects the swapped readings on its lock and device lock sensors.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.3>
+
+### Missing FRITZ!SmartHome power meter values
+Version boundary: Changed in 2026.10.1
+
+The integration no longer reports zero for missing power meter values.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### FRITZ!SmartHome routine switches
+Version boundary: Added in 2026.1
+
+Switch entities let you enable or disable FRITZ! Smart Home routines from Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### FRITZ!SmartHome sub-units without a main device
+Version boundary: Changed in 2025.7.2
+
+The FRITZ!SmartHome integration handles sub-units reported without a main device.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Fronius backup mode
+Version boundary: Added in 2026.8.0
+
+The Fronius integration exposes a backup-mode binary sensor.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Fronius Gen24 firmware 1.35.4-1 compatibility
+Version boundary: Changed in 2025.5.1
+
+The Fronius integration works around an SSL verification issue with Gen24 firmware `1.35.4-1`. The workaround also applies during new setups as of 2025.5.2.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Fuelprices.dk sensors
+Version boundary: Added in 2026.8.0
+
+Select the fuel products to monitor at a station. Fuelprices.dk creates a price sensor for each selected product.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Fujitsu FGLair fan mode
+Version boundary: Added in 2025.7.4
+
+Fujitsu FGLair includes fan off in its supported fan modes.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Fumis pellet stove controls
+Version boundary: Added in 2026.5
+
+Use the Fumis online service to connect pellet stoves, pellet boilers, and hybrid wood and pellet stoves equipped with a Fumis WiRCU Wi-Fi module. The integration reports room temperature and can set a target temperature or turn the stove on or off.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Gatus endpoint status
+Version boundary: Added in 2026.8.0
+
+The Gatus integration exposes each monitored endpoint as a separate binary sensor that can trigger automations when the service goes down or comes back up.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### GitHub account entities
+Version boundary: Added in 2026.7
+
+The GitHub integration can expose entities that track GitHub user accounts.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Google Assistant SDK text commands
+Version boundary: Changed in 2025.10.2
+
+The Google Assistant SDK exposes the `google_assistant_sdk.send_text_command` action again.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Google Health and Fitbit
+Version boundary: Added in 2026.8
+
+Connect a Google account to expose health and fitness data from Google Health and the Fitbit Web API as sensors. Google Health can run alongside the existing Fitbit integration.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Google Maps Travel Time attributes and polling
+Version boundary: Changed in 2025.5
+
+The switch to the Routes API removes the `Destination addresses` and `Origin addresses` state attributes. The sensor now refreshes every 10 minutes.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Google Nest fan timer action
+Version boundary: Added in 2026.6
+
+Use `nest.set_fan_timer` to set a Nest thermostat's fan timer from an automation or script.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Google Weather forecast intervals
+Version boundary: Added in 2025.12
+
+Google Weather provides current conditions, hourly forecasts for the next 24 hours, and daily forecasts for the next 10 days.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Govee H5179 firmware compatibility
+Version boundary: Changed in 2025.2.1
+
+Govee Bluetooth supports the newer firmware on the H5179.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Govee local light effects
+Version boundary: Added in 2025.3
+
+The Govee lights local integration now supports light effects.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Green Planet Energy cheapest-price intervals
+Version boundary: Added in 2026.7
+
+The Green Planet Energy integration provides actions to find the cheapest interval in its electricity prices.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Green Planet Energy hourly prices
+Version boundary: Added in 2026.2
+
+The Green Planet Energy integration provides hourly dynamic electricity prices from the German utility.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Green Planet Energy price action
+Version boundary: Added in 2026.9
+
+Use Green Planet Energy's `get_prices` action to fetch electricity prices for a specified period.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Greencell EV charging telemetry
+Version boundary: Added in 2026.7
+
+The Greencell integration connects over MQTT and exposes charger status, voltage, current, power, and charging session data.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Growatt authentication for legacy entries
+Version boundary: Changed in 2025.11.1
+
+Growatt authentication works again for legacy configuration entries affected by the earlier error.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Growatt inverter controls
+Version boundary: Added in 2025.11
+
+The Growatt integration can control MIN/TLX inverters and enable grid charging.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Growatt V1 output power
+Version boundary: Changed in 2026.6.4
+
+The Growatt integration corrects a 1,000-fold underreporting of `total_output_power` when using the V1 API.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Local Harman Luxury Audio control
+Version boundary: Added in 2026.8.0
+
+Control Arcam Radia ST5 and ST60 streamers and equivalent JBL and Mark Levinson models directly over the local network without a cloud account.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### HDFury audio unmute offset
+Version boundary: Added in 2026.4
+
+HDFury exposes audio unmute offset controls for adjusting audio delay.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### HDFury HDMI controls and signal status
+Version boundary: Added in 2026.2
+
+The HDFury integration can select HDMI ports, change operating modes, and mute audio on devices such as the VRROOM and Diva. It also reports input and output signal status.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### HDMI-CEC standby command
+Version boundary: Changed in 2026.6
+
+Calling `turn_off` on an HDMI-CEC switch or media player sends the standard CEC standby command. If you relied on the previous power-off command, you can still send it through `hdmi_cec.send_command` using keypress `0x44` followed by `0x6c`.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Local Helty Flow control
+Version boundary: Added in 2026.7
+
+The Helty Flow integration controls ventilation units equipped with the smart Wi-Fi interface directly over the local network.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### HEOS media browsing
+Version boundary: Added in 2025.4
+
+HEOS supports browsing media such as TuneIn and playing the results on HEOS devices.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### HEOS play queue controls
+Version boundary: Added in 2025.5
+
+The HEOS integration can add items to the play queue and remove queued items.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### HERE Travel Time polling
+Version boundary: Changed in 2025.10
+
+HERE Travel Time automatically polls every 30 minutes, up from 5 minutes. The HERE Base Plan includes 5,000 free requests per month, enough for one route at the new polling interval.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Hikvision camera snapshots and streams
+Version boundary: Added in 2026.2
+
+The Hikvision integration can display snapshots and streams from Hikvision cameras and NVRs.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Hikvision NVR binary sensor discovery
+Version boundary: Changed in 2026.1.1
+
+The Hikvision integration now detects NVR binary sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Hikvision setup and NVR discovery
+Version boundary: Added in 2026.1
+
+Hikvision can be set up from the UI. Network video recorder support includes automatic video channel discovery and extended event detection.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Hitachi Yutaki second heating zone
+Version boundary: Changed in 2026.7.3
+
+In Overkiz, the second heating zone reports its own states.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Home Connect action keys
+Version boundary: Changed in 2025.3
+
+Home Connect actions no longer accept program or option keys absent from the API documentation. To request support for an undocumented key, open an issue or pull request with the required key in `aiohomeconnect`.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Home Connect active and selected program entities
+Version boundary: Changed in 2025.4.4
+
+Home Connect creates active and selected program entities only for appliances that have programs.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Home Connect air conditioners and microwaves
+Version boundary: Added in 2025.12
+
+The Home Connect integration supports BSH air conditioners and microwaves.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Home Connect configuration entries
+Version boundary: Changed in 2025.3
+
+Home Connect now allows only one configuration entry. Appliances connected to the same Home Connect account share that entry.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Home Connect event listening after token refresh errors
+Version boundary: Changed in 2026.10.3
+
+A token refresh error no longer stops the Home Connect event listener.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.3>
+
+### Home Connect Favorite button events
+Version boundary: Added in 2026.9
+
+Home Connect exposes short and long presses of the Favorite button on hobs and hoods as events for automations.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Home Connect power entities
+Version boundary: Changed in 2025.2
+
+An appliance may lose its power entity if the API does not report its power setting.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Home Connect program entities
+Version boundary: Changed in 2025.3
+
+Programs, program switches (which are being deprecated), and program selects may no longer appear if `aiohomeconnect` lacks the corresponding program key. If a program is missing, you can send configuration-entry or device diagnostics to the `aiohomeconnect` project when requesting support.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Home Connect resume button
+Version boundary: Added in 2025.7.2
+
+Home Connect provides a resume command button when an appliance is paused.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Home Connect washer spin speeds
+Version boundary: Added in 2025.3.2
+
+Home Connect adds a 900 RPM washer spin-speed option in 2025.3.2 and a 700 RPM option in 2025.3.4.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Homee fans and alarm control panels
+Version boundary: Added in 2025.6
+
+The Homee integration supports fans and exposes alarm control panels.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Homee sirens and HeatIt thermostat support
+Version boundary: Added in 2025.7
+
+The Homee integration supports siren entities and the HeatIt Thermostat TF056.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### HomeKit Bridge air purifiers
+Version boundary: Added in 2025.5
+
+HomeKit Bridge can expose air purifiers to HomeKit.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### HomeKit Bridge names for child accessories
+Version boundary: Changed in 2025.5
+
+Names configured in Home Assistant take precedence for fan preset switches, media player source switches, power-strip outlets, and stateless programmable switches for triggers. Change the name in Home Assistant where applicable.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### HomeKit Controller support for resource-limited devices
+Version boundary: Changed in 2025.9.4
+
+HomeKit Controller polls characteristics in batches to avoid overwhelming resource-limited devices.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### HomeKit Device climate fan activity
+Version boundary: Changed in 2025.4.2
+
+The climate entity's `hvac_action` now reflects fan activity when the fan runs with the heating and cooling target mode off.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### HomeKit doorbell event type
+Version boundary: Changed in 2026.7.1
+
+The HomeKit Device doorbell event entity uses `ring` as its event type.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### HomeKit television power control
+Version boundary: Added in 2025.4
+
+You can turn televisions exposed by the HomeKit integration on or off from HomeKit.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### HomeLink triggers from vehicles
+Version boundary: Added in 2026.1
+
+The HomeLink integration lets you use your vehicle's HomeLink controls to trigger smart home routines.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### HomematicIP Cloud alarm activation refusals
+Version boundary: Changed in 2026.8.2
+
+HomematicIP Cloud reports when an alarm activation is refused.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### HomematicIP Cloud doorbell events
+Version boundary: Changed in 2025.5.2
+
+HomematicIP Cloud fires a single doorbell event per press, so an automation listening for the event receives it once.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### HomeWizard battery charge modes
+Version boundary: Added in 2026.1
+
+HomeWizard batteries support the **zero charge only** and **zero discharge only** modes.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### HomeWizard battery group mode
+Version boundary: Added in 2025.7
+
+Use battery group mode to adjust charging and discharging behavior for HomeWizard batteries.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### HomeWizard battery smart charging
+Version boundary: Added in 2026.6
+
+HomeWizard charging strategies support smart charging. Battery groups expose target power and group power sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Hot Spring polling interval
+Version boundary: Changed in 2026.9.3
+
+Home Assistant now polls Hot Spring devices every 60 seconds.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.3>
+
+### Hot Spring spa connection
+Version boundary: Added in 2026.9
+
+Monitor and control a Hot Spring spa on the local network through its Connected Spa Kit 2 module.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Hot Spring Spa Network Adapter setup
+Version boundary: Changed in 2026.9.1
+
+The Hot Spring setup flow rejects the Spa Network Adapter (SNA).
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.1>
+
+### HTML5 push notifications
+Version boundary: Added in 2026.5
+
+HTML5 Push Notifications is classified as a notification service and gains an event platform and the `html5.send_message` entity action.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Hue Bridge Pro MotionAware sensors
+Version boundary: Added in 2025.10
+
+The Philips Hue integration supports MotionAware sensors on the Hue Bridge Pro.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Husqvarna Automower blade timer and error events
+Version boundary: Added in 2025.9
+
+The Husqvarna Automower integration can reset cutting blade usage time and exposes an event entity for mower errors.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Husqvarna Automower BLE setup PIN
+Version boundary: Changed in 2025.9
+
+Setting up the Husqvarna Automower BLE integration requires the mower’s PIN.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Husqvarna Automower calendar event summaries
+Version boundary: Changed in 2025.8
+
+Husqvarna Automower prefixes calendar event summaries with the device name. This may affect automations that match the previous summary format.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Husqvarna Automower WebSocket readiness
+Version boundary: Added in 2025.9.2
+
+The Husqvarna Automower integration exposes an event entity for when the WebSocket connection is ready.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Hyperion 2.1.1 compatibility
+Version boundary: Changed in 2025.11.2
+
+The Hyperion integration works with Hyperion 2.1.1 again.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+## Other integrations I to L
+
+### IMGW-PIB river vegetation sensors
+Version boundary: Added in 2026.6
+
+IMGW-PIB exposes sensors for emergent, floating, and submerged river vegetation cover. The sensors are disabled by default and can be enabled individually.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Immich API keys in error logs
+Version boundary: Changed in 2026.6.4
+
+Immich error logging now avoids exposing the API key.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Immich file uploads
+Version boundary: Added in 2025.8
+
+The Immich integration provides an action to upload files directly to Immich.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### InfluxDB, Ness Alarm, and Splunk setup
+Version boundary: Added in 2026.3
+
+InfluxDB, Ness Alarm, and Splunk can now be set up from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Input text pattern validation
+Version boundary: Changed in 2026.11.2
+
+`input_text.set_value` rejects values that violate the helper's configured pattern.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### iometer sensor updates
+Version boundary: Changed in 2026.11.3
+
+Home Assistant reverts the iometer dependency to 1.0.2 to restore sensor updates.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### IOmeter three-phase readings
+Version boundary: Added in 2026.9
+
+IOmeter exposes separate readings for each phase on three-phase electricity meters.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### ISEO Argo BLE setup
+Version boundary: Added in 2026.9
+
+Home Assistant acts as a local Bluetooth gateway for the ISEO Argo lock. The integration syncs the lock's access log to Activity and exposes user management through actions.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Delayed Israel Rail departures
+Version boundary: Changed in 2026.8.2
+
+Delayed trains remain listed in the Israel Rail departures data.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.8.2>
+
+### Jellyfin queue controls
+Version boundary: Added in 2026.4
+
+Jellyfin media player entities support shuffle and enqueueing media.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Jewish Calendar holiday sensor
+Version boundary: Changed in 2025.4
+
+In Israel, the holiday sensor reports `Shmini Atzeret, Simchat Torah` for Simchat Torah and `Family Day, Rosh Chodesh` for the 30th of Shvat. Use the `type` attribute in place of the removed `type_id`.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### JVC Projector picture and HDR settings
+Version boundary: Changed in 2026.4
+
+Update references to the deprecated Picture Mode and HDR Processing sensors to use `select.jvc_projector_picture_mode` and `select.jvc_projector_hdr_processing`. Home Assistant removes legacy sensors from the registry if they are disabled and unreferenced by automations or scripts, and keeps sensors it detects in use with a Repair issue.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Kaiser Nienhaus setup
+Version boundary: Added in 2025.6
+
+Kaiser Nienhaus appears as a virtual integration. Use the Motionblinds integration to set up its devices.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Kostal Plenticore installer login
+Version boundary: Added in 2025.6
+
+The Kostal Plenticore integration supports signing in as an installer.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Kostal Plenticore inverter output limit
+Version boundary: Added in 2026.4
+
+Use the active power limit control to adjust the inverter's output power from Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### La Marzocco device model
+Version boundary: Changed in 2026.11.1
+
+The integration prefers the cloud-reported device model over the Bluetooth-reported model.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### La Marzocco gateway firmware compatibility
+Version boundary: Changed in 2025.5
+
+The integration now requires gateway firmware v5, which drops local communication. This release lacks steam and coffee boiler temperatures, the shot timer sensor, scale support, the steam temperature number, and the prebrew and preinfusion numbers.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### La Marzocco GS3 MP backflush sensor
+Version boundary: Changed in 2025.5.3
+
+The La Marzocco integration marks the backflush binary sensor as unsupported on the GS3 MP.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### La Marzocco WebSocket reconnection
+Version boundary: Changed in 2025.11.3
+
+This patch fixes WebSocket reconnection in the La Marzocco integration.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Lawn mower support in Google Assistant and HomeKit
+Version boundary: Added in 2025.4
+
+The Google Assistant and HomeKit integrations can expose lawn mower devices.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### LCN carbon dioxide sensor metadata
+Version boundary: Added in 2025.4.2
+
+The LCN carbon dioxide sensor now reports a device class and a unit of measurement.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Leviton Decora Wi-Fi and Orvibo setup
+Version boundary: Added in 2026.4
+
+Leviton Decora Wi-Fi and Orvibo can now be set up from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Levoit setup through VeSync
+Version boundary: Added in 2026.1
+
+Levoit appears as a virtual integration provided by VeSync. Use VeSync to connect Levoit devices.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### LG Infrared target temperature rounding
+Version boundary: Changed in 2026.10.1
+
+LG Infrared now rounds fractional target temperatures.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### LG Netcast duplicate channel names
+Version boundary: Changed in 2026.6.3
+
+LG Netcast disambiguates channels with duplicate names in the media player's source list.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### LG ThinQ humidity controls
+Version boundary: Added in 2026.2
+
+The LG ThinQ integration can control humidifiers and dehumidifiers.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### LG TV serial control
+Version boundary: Added in 2026.6
+
+LG TV via Serial controls compatible LG TVs over RS-232 using a direct cable, USB-to-serial adapter, or ESPHome serial proxy. Control works even while the TV is in standby.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### LG webOS TV media player state
+Version boundary: Changed in 2025.11
+
+When a powered-off LG webOS TV has no automation trigger to turn it on, its media player state changes from `off` to `unavailable`.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### LG webOS TV screen switch
+Version boundary: Added in 2026.9
+
+Use the screen switch to turn off the TV picture while keeping the audio running.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### LG webOS TV setup while powered off
+Version boundary: Changed in 2025.2.2
+
+The LG webOS TV integration can set up when the television is off.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### LG webOS TV source state
+Version boundary: Changed in 2026.9.2
+
+The LG webOS TV media player clears its source when the current app is absent from the source list.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
+
+### LG webOS TV volume capability
+Version boundary: Changed in 2026.11.2
+
+Home Assistant hides the media player's volume-setting control when the TV reports that it lacks volume-setting support.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### LG webOS TV volume control with the TV speaker
+Version boundary: Changed in 2026.11.3
+
+The LG webOS TV media player keeps its volume-setting control available when the TV speaker is active.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### LIFX brightness steps
+Version boundary: Changed in 2025.7.4
+
+The `lifx.set_state` action again honors `brightness_step` and `brightness_step_pct`.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### London Underground setup
+Version boundary: Changed in 2025.11
+
+The London Underground integration can now be set up from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### LoRaWAN network servers and device discovery
+Version boundary: Added in 2026.11
+
+Connect ChirpStack or The Things Network to discover supported LoRaWAN devices such as SenseCAP sensors. Use an application API key for The Things Network or a self-hosted The Things Stack. **The Things Network (Cloud Storage)** remains available for sensor readings from stored payload fields. **Settings** > **Connectivity** > **LoRaWAN** shows gateways and devices and opens the network server's console when adding a device.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/>
+
+### Lunatone DALI gateway
+Version boundary: Added in 2025.11
+
+The Lunatone Gateway integration controls and monitors DALI lighting through Lunatone’s gateway.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Lutron Caseta multi-tap actions
+Version boundary: Added in 2025.10
+
+Lutron Caseta supports multi-tap button actions for automations.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+## Other integrations M to P
+
+### Manual HEOS setup during discovery
+Version boundary: Changed in 2025.3.2
+
+You can set up HEOS manually while a discovered setup is awaiting confirmation.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Matrix image notifications with read-only access
+Version boundary: Changed in 2025.5.3
+
+Matrix notifications can send an image when Home Assistant has read-only access to the image file.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Mealie 3.7 meal plan types
+Version boundary: Added in 2026.1
+
+The Mealie integration supports the dessert, drink, and snack meal plan types introduced in Mealie 3.7.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Mealie shopping list responses
+Version boundary: Added in 2026.3
+
+Use `mealie.get_shopping_list_items` to retrieve structured shopping list data in an automation.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Media player search action
+Version boundary: Added in 2025.5
+
+Use `media_player.search_media` to search from an automation or script on a media player that supports search.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### MELCloud air-to-water zone controls
+Version boundary: Added in 2026.8
+
+Use on/off control, an operation-mode select, and a flow-temperature number for air-to-water heat pump zones in the MELCloud integration.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### MELCloud Home energy reporting
+Version boundary: Added in 2026.8.0
+
+The MELCloud Home integration reports energy consumption and supports number entities.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### MELCloud Home swing modes
+Version boundary: Changed in 2026.10.2
+
+MELCloud Home hides swing modes for units without vanes.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
+
+### Météo-France weather conditions
+Version boundary: Changed in 2025.4.4
+
+The integration recognizes additional conditions from the Météo-France API and maps `Ciel clair` to a different Home Assistant weather condition.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Meteo.lt forecast limit
+Version boundary: Changed in 2025.11.2
+
+Meteo.lt provides forecasts for locations in Lithuania. This patch removes the integration’s own forecast limit.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Midea air conditioner capability entities
+Version boundary: Changed in 2026.11.3
+
+Midea removes air conditioner entities for capabilities the device lacks.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### Miele device support and forecasts
+Version boundary: Added in 2025.6
+
+Miele adds vacuum support, drying step sensors, washer-dryer program phases, and hob plate sensors. The integration also provides energy and water forecasts.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Miele filling-level sensor state class
+Version boundary: Added in 2026.9.1
+
+Miele filling-level sensors now report a `state_class`, allowing Home Assistant to compile statistics from their readings.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.1>
+
+### Miele hob boost level
+Version boundary: Changed in 2025.8.2
+
+The Miele integration recognizes the `boost2` code from hobs.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Miele TQ1000WP programs and phases
+Version boundary: Added in 2026.2.2
+
+The Miele integration supports programs and program phases for the TQ1000WP tumble dryer.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Migrated Hue bridges
+Version boundary: Added in 2025.9.1
+
+The Philips Hue integration supports migrated Hue bridges.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### MikroTik interface controls
+Version boundary: Added in 2026.9
+
+Use switches to turn Ethernet and Wi-Fi interfaces on or off, a select entity to set the PoE output mode, and a binary sensor to check interface connectivity.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Mill heating energy statistics
+Version boundary: Added in 2025.5
+
+The Mill integration provides statistics for tracking heating energy use over time.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Millimeters in homee
+Version boundary: Added in 2026.11.1
+
+The homee integration supports millimeters (`mm`) as a unit.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### Milliwatts for power number entities
+Version boundary: Changed in 2025.3.3
+
+Power number entities accept `mW` as a unit of measurement.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Mitsubishi Comfort local control
+Version boundary: Added in 2026.6
+
+Mitsubishi Comfort uses a Kumo Cloud account for initial discovery and credential retrieval, then controls each indoor unit over the local network. The integration also supports temperature monitoring for Kumo Station outdoor units.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Mobile App custom zone states
+Version boundary: Changed in 2025.11
+
+With **Location Sent** set to **Zone Name Only**, the Mobile App tracker and corresponding `person` entity now use the custom zone’s friendly name, as they do with **Exact**. An automation that matched `kids_school` for `zone.kids_school` should match `School` if that is the zone’s friendly name.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Mobile App notification entities
+Version boundary: Added in 2026.5
+
+The Mobile App integration exposes a notification entity for each device alongside the existing notify actions. Use the Group helper in the UI to send one notification to several devices.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Local monitoring for NRGkick Gen2
+Version boundary: Added in 2026.2
+
+The NRGkick integration monitors Gen2 mobile EV chargers locally, without a cloud connection. It reports charging status, energy consumption, power across all phases, and device temperatures.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Motion Blinds tilt commands
+Version boundary: Changed in 2026.4
+
+For tilt-capable devices that do not report their tilt position, tilt open and tilt close now send jog-up and jog-down commands in place of absolute 0° and 180° targets. Automations that relied on absolute movement may need adjustment.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Empty motionEye usernames
+Version boundary: Changed in 2026.9.1
+
+The motionEye integration accepts an empty username.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.1>
+
+### Multiple Lyrion Music Servers in Squeezebox
+Version boundary: Changed in 2025.10.2
+
+The Squeezebox integration can work with multiple Lyrion Music Servers on a single Home Assistant instance.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Music Assistant action responses
+Version boundary: Added in 2025.1
+
+Music Assistant integration actions can return response data for use in automations and scripts.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### Music Assistant add-on reauthentication
+Version boundary: Changed in 2025.12.4
+
+The Music Assistant integration no longer starts a reauthentication flow for the Music Assistant add-on.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Music Assistant built-in player entity
+Version boundary: Changed in 2025.4.1
+
+The Music Assistant integration no longer creates a Home Assistant media player entity for its built-in player.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Music Assistant favorites button
+Version boundary: Added in 2025.7
+
+Press the Music Assistant button entity to add the currently playing item to favorites. It works with queued items, external sources, and radio stations.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Music Assistant player settings
+Version boundary: Added in 2026.5
+
+Music Assistant exposes configurable player settings as number, text, switch, and select entities. It also supports media player sound modes.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Music Assistant pre-announcement URLs
+Version boundary: Added in 2026.2
+
+Use a pre-announce URL to play a custom sound before a text-to-speech announcement.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### myUplink energy log sensors
+Version boundary: Changed in 2026.11.1
+
+The myUplink integration restores its energy log sensors.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### myUplink SMO20 priority sensor
+Version boundary: Added in 2026.11.2
+
+The myUplink integration exposes a priority sensor for SMO20 devices.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Nanoleaf Essentials connection compatibility
+Version boundary: Changed in 2026.3
+
+Newer Nanoleaf Essentials devices affected by authorization errors can now connect through the Nanoleaf integration.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Nederlandse Spoorwegen route sensors
+Version boundary: Changed in 2026.1
+
+Nederlandse Spoorwegen replaces its single sensor with separate sensors for individual train routes.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Nederlandse Spoorwegen setup
+Version boundary: Added in 2025.10
+
+Nederlandse Spoorwegen (NS) can now be set up through the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### NeoPool pool light opt-in
+Version boundary: Added in 2026.9
+
+Enable the pool light entity in the NeoPool integration's options when a light is wired to the relay, since the controller cannot detect the wiring.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Ness Alarm polling interval
+Version boundary: Changed in 2026.3.1
+
+Ness Alarm polls the panel every five seconds.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Nest thermostat capabilities
+Version boundary: Changed in 2026.9.2
+
+Nest climate entities recalculate their `supported_features` from live device traits so the available controls can follow changes reported by the thermostat.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
+
+### Nest thermostat turn-on behavior
+Version boundary: Changed in 2026.9.3
+
+The `climate.turn_on` action is idempotent for Nest thermostats. Calling it again after the thermostat is on leaves it on.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.3>
+
+### Netio and Remember The Milk setup
+Version boundary: Added in 2026.9
+
+Netio and Remember The Milk can now be set up from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Nettleie optimization
+Version boundary: Added in 2026.1.1
+
+An option is available for optimizing electricity network charges (Nettleie).
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Network UPS Tools status format
+Version boundary: Changed in 2025.5
+
+The status sensor reports the UPS display state. It separates multiple statuses with commas, so parsers that split status values on spaces need updating.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### NexBlue charger monitoring
+Version boundary: Added in 2026.9
+
+Connect your NexBlue account to discover its chargers. The integration exposes read-only sensors including charging state, power, and session and lifetime energy.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Nexia HVAC run mode action fields
+Version boundary: Changed in 2026.11.1
+
+The fields for `nexia.set_hvac_run_mode` are optional.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### Nibe Heat Pump binary coil mappings
+Version boundary: Changed in 2025.7.2
+
+The Nibe Heat Pump integration handles binary coils that use non-default mappings.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Nibe Heat Pump date coils
+Version boundary: Changed in 2026.10.1
+
+Nibe Heat Pump no longer creates number entities for date coils.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Nibe Heat Pump flow units
+Version boundary: Added in 2026.9.2
+
+Nibe Heat Pump recognizes `l/min` as a sensor unit.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
+
+### Niko Home Control heating zones
+Version boundary: Added in 2025.12
+
+The Niko Home Control integration exposes climate entities for controlling Niko heating zones.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Niko Home Control scenes
+Version boundary: Added in 2025.11
+
+The integration makes scenes from Niko Home Control available in Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Niko Home Control setup
+Version boundary: Added in 2025.1
+
+You can now set up Niko Home Control from the integrations UI.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### NINA region selection
+Version boundary: Changed in 2026.11.2
+
+The NINA configuration flow keeps the selected regions.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Nord Pool 15-minute price intervals
+Version boundary: Changed in 2025.10.1
+
+Nord Pool correctly handles 15-minute price intervals.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Nord Pool normalized price indices
+Version boundary: Added in 2025.8
+
+The Nord Pool integration provides an action for normalized price indices.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### NRGkick charging control
+Version boundary: Added in 2026.3
+
+NRGkick EV chargers expose a switch that can enable or pause vehicle charging.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### NRGkick vehicle-connected timestamp
+Version boundary: Changed in 2026.2.3
+
+NRGkick stops updating the vehicle-connected timestamp while the vehicle is disconnected.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### ntfy notification updates and removal
+Version boundary: Added in 2026.2
+
+Use sequence IDs to update ntfy notifications. Separate actions are available to dismiss or delete notifications.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### ntfy notifications and incoming events
+Version boundary: Added in 2025.10
+
+Outgoing ntfy notifications can include tags, icons, URLs, and attachments. Use the event platform to subscribe to a topic and trigger automations on incoming messages.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### OctoPrint temperature controls
+Version boundary: Added in 2025.11
+
+The OctoPrint integration can set the temperature of the printer’s tool and bed.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Ohme and Growatt sensor statistics
+Version boundary: Added in 2025.12.3
+
+Ohme sensors declare the `measurement` state class, and Growatt power and energy sensors declare a `state_class`. These attributes let Home Assistant compile long-term statistics for those sensors.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Ohme charging controls
+Version boundary: Added in 2026.6
+
+Ohme EV chargers expose a state-of-charge input number and a solar boost switch.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### OMIE day-ahead electricity prices
+Version boundary: Added in 2026.5
+
+OMIE exposes the current and next-hour day-ahead electricity spot prices for both Spain and Portugal as sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### OMIE prices by date
+Version boundary: Added in 2026.8
+
+Use the OMIE action to retrieve electricity prices for a specific date.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### OneDrive file deletion
+Version boundary: Added in 2026.6
+
+The OneDrive integration exposes an action that can delete files from an automation.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### OneDrive file upload action
+Version boundary: Added in 2025.4
+
+The OneDrive integration provides an action for uploading files to OneDrive from automations and scripts.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### ONVIF continuous PTZ movement
+Version boundary: Changed in 2026.6
+
+With `continuous_duration: 0`, `onvif.ptz` skips the automatic Stop command after ContinuousMove, so you can stop the camera with a separate call. Set a positive duration in seconds in the action data if the camera should stop automatically.
+
+```yaml
+continuous_duration: 3
+```
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### ONVIF event webhook IDs
+Version boundary: Changed in 2026.11.1
+
+ONVIF uses a randomly generated webhook ID for events.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### ONVIF preset movement speed
+Version boundary: Changed in 2025.11
+
+The `GoToPreset` action makes `speed` optional and drops the former default. Set `speed: 0.5` to retain the previous behavior.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### ONVIF webhook subscription URLs
+Version boundary: Changed in 2026.11.2
+
+ONVIF subscribes to webhook notifications only when a webhook URL is available.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### OpenDisplay Flex diagnostic sensors
+Version boundary: Added in 2026.5
+
+OpenDisplay Flex exposes chip temperature from passive Bluetooth LE advertisements. Battery- and solar-powered devices also expose battery percentage and voltage.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### OpenDisplay image delivery
+Version boundary: Added in 2026.4
+
+Home Assistant discovers OpenDisplay e-paper displays over Bluetooth and can send images to them.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### OpenEVSE charging switches
+Version boundary: Added in 2026.9
+
+Enable solar PV divert to charge from surplus solar power, or enable the current shaper to limit charging to protect your electrical service. A manual override switch can force charging on or off.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### OpenEVSE manual override requests
+Version boundary: Changed in 2026.10.1
+
+OpenEVSE leaves manual override alone when it already matches the requested state.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
 
 ### OpenWeatherMap wind gust sensor
+Version boundary: Added in 2025.9
 
-(2025.9-update-2) Use the new wind gust sensor in dashboards and weather automations. [OpenWeatherMap](https://www.home-assistant.io/integrations/openweathermap)
+OpenWeatherMap exposes wind gusts through a dedicated sensor entity.
 
-### Parts per billion for sulfur dioxide
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-(2026.2) Sulfur dioxide sensors and number entities accept `ppb` as a unit of measurement. [Sulfur dioxide units](https://www.home-assistant.io/blog/2026/02/04/release-20262/#other-noteworthy-changes)
+### Opower energy exports and compensation
+Version boundary: Changed in 2025.5
 
-### Radon device class
+If you export energy to the grid, set `Opower {utility name} elec {account number} return` as **Return to grid** on the Energy dashboard. Use the separate `Opower {utility name} elec {account number} compensation` statistic to track what you are paid for those exports.
 
-(2026.8) Use the radon device class for sensor and number entities that represent radon measurements. [Radon device class](https://www.home-assistant.io/changelogs/#and-a-few-more)
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
 
-### Sensor classes and units
+### Optional Velbus setup password
+Version boundary: Changed in 2025.3.4
 
-(2025.6) Sensors now support a reactive-energy device class. They can also use `Wh/km` for energy per distance, `mg/m³` for concentration, and liters for gas volume. [Sensor changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#other-noteworthy-changes)
+The Velbus setup flow accepts an omitted password.
 
-### Sensor device classes
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
 
-(2025.3) Use the new wind direction device class for wind direction sensors. The energy distance device class accepts `kWh/100mi`, `kWh/100km`, and `mi/kWh` and supports conversion between them.
+### OSO Energy holiday and away modes
+Version boundary: Added in 2025.8
 
-### Sensor display precision defaults
+The OSO Energy integration provides actions for holiday mode and supports a custom away mode.
 
-(2025.6) Sensor device classes now provide a default display precision for sensors that use the class. [Default display precision](https://developers.home-assistant.io/blog/2025/05/26/sensor-default-display-precision/)
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-### Smaller energy and power units
+### Overkiz local gateway host on rediscovery
+Version boundary: Changed in 2026.8.3
 
-(2025.1) Energy sensors accept `mWh`, and power sensors accept `mW`.
+Overkiz uses the saved host when it rediscovers a local gateway.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Overkiz towel dryer modes
+Version boundary: Changed in 2025.5
+
+On Atlantic Electrical Towel Dryers, Home Assistant's `auto` HVAC mode now selects Overkiz's `auto` mode. Select `prog` through presets.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Overkiz towel dryer timing controls
+Version boundary: Added in 2026.8.0
+
+The Atlantic electrical towel dryer exposes number entities for boost and drying duration through Overkiz.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Overkiz unknown cover state
+Version boundary: Changed in 2026.5.1
+
+When an Overkiz cover reports `unknown`, its `is_closed` value is `None`.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Paperless-ngx, Immich, and LaMetric Time update entities
+Version boundary: Added in 2025.7
+
+Home Assistant exposes update entities for Paperless-ngx, Immich, and LaMetric Time.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Peblar setup without meter history
+Version boundary: Changed in 2026.10.1
+
+Peblar setup can proceed when meter history is missing.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Pentair ScreenLogic state values
+Version boundary: Changed in 2025.2
+
+Update references to pH and ORP dosing states to `dosing`, `mixing`, and `monitoring`. For climate `preset_mode`, use `solar`, `solar_preferred`, `heater`, and `dont_change`.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Persistent Ecovacs account credentials
+Version boundary: Changed in 2026.10.2
+
+Ecovacs now persists account credentials to avoid repeated device verification.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
+
+### Philips Hue Bluetooth setup
+Version boundary: Added in 2025.12
+
+The Philips Hue BLE integration can control Bluetooth Hue lights directly without a Hue Bridge.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Pi-hole v6 API support
+Version boundary: Added in 2025.8
+
+The Pi-hole integration supports the Pi-hole v6 API.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### pilight availability
+Version boundary: Changed in 2026.5
+
+The pilight integration is disabled because its library depends on `setuptools.pkg_resources`, which setuptools 82.0.0 removed.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Ping packet loss sensor
+Version boundary: Added in 2026.1
+
+The Ping integration exposes packet loss as a percentage through a sensor that is disabled by default.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### PJLink and Pico TTS setup
+Version boundary: Added in 2026.5
+
+PJLink and Pico TTS can now be set up from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### PlayStation Network activity and notifications
+Version boundary: Added in 2025.8
+
+PlayStation Network exposes sensors for your and your friends’ online status, current game, and last online time. It also adds a PS Plus subscription binary sensor, a notification platform, and PS Vita support.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Polling manually configured Sonos hosts
+Version boundary: Changed in 2026.11.3
+
+Sonos keeps polling the other manually configured hosts when one host fails to resolve.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### PoolDose meters and dosing controls
+Version boundary: Added in 2026.1
+
+PoolDose exposes water meter sensors, number entities for dosing targets, and select entities for the pool's operating mode.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Portainer container and volume management
+Version boundary: Added in 2026.5
+
+Portainer exposes buttons to kill or recreate containers and prune volumes. It also supports volume management.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Portainer container entities
+Version boundary: Added in 2025.11
+
+Portainer exposes switches, buttons, and sensors for controlling and monitoring containers.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Portainer container pause and resume
+Version boundary: Added in 2026.4
+
+Portainer exposes separate buttons to pause and resume containers.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Portainer Docker events
+Version boundary: Added in 2026.9
+
+Use the Docker event entity to react to container lifecycle changes as they happen, without waiting for the next polling update.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Portainer Docker stacks and image pruning action
+Version boundary: Added in 2026.3
+
+Docker stacks get status and container count sensors and start/stop switches. The `portainer.prune_images` action removes unused images.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Portainer image pruning and state sensor
+Version boundary: Added in 2026.2
+
+The Portainer integration exposes a button to prune images and a state sensor.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Portainer SSL verification setting
+Version boundary: Changed in 2026.3.2
+
+Portainer no longer forces `VERIFY_SSL`.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Powerfox FLOW adapter compatibility
+Version boundary: Changed in 2025.8.2
+
+The Powerfox integration works with the Powerfox FLOW adapter after a compatibility fix.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Powerfox gas meter support
+Version boundary: Added in 2026.2
+
+The Powerfox integration supports gas meters alongside electricity meters.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Local Powerfox Poweropti monitoring
+Version boundary: Added in 2026.3
+
+The Powerfox Local integration reads Poweropti devices directly over the local network without a cloud connection.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Powerwall 3 support and sensors
+Version boundary: Added in 2026.7
+
+The Tesla Powerwall integration supports Powerwall 3 and exposes operation mode and maximum charge and discharge power sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Probe Plus thermometer compatibility
+Version boundary: Added in 2025.6
+
+The Probe Plus integration provides live temperature readings from Bluetooth meat thermometers compatible with the PROBE PLUS app.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Prometheus water heater metrics
+Version boundary: Added in 2025.12
+
+The Prometheus integration exports metrics for entities in the `water_heater` domain.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Proximity distance to the zone boundary
+Version boundary: Changed in 2025.3
+
+Proximity now measures distance to the edge of a monitored zone and accounts for its radius. Existing automations based on distance from the center may need new thresholds.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Proxmox VE authentication and discovered resources
+Version boundary: Added in 2026.4
+
+Proxmox VE supports token-based authentication and discovers nodes, virtual machines, and containers at runtime. It also adds a node-level suspend-all button and a snapshot button.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Proxmox VE monitoring sensors
+Version boundary: Added in 2026.3
+
+Proxmox VE exposes CPU, memory, disk usage, and status sensors for nodes, virtual machines, and containers.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Proxmox VE nodes returning HTTP 596
+Version boundary: Changed in 2026.11.2
+
+The Proxmox VE integration skips nodes that return HTTP status `596`.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Proxmox VE realm names
+Version boundary: Changed in 2026.7.4
+
+Proxmox VE authentication accepts realms with uppercase letters.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+## Other integrations Q to S
+
+### Qube domestic hot water controls
+Version boundary: Added in 2026.6
+
+Qube heat pumps expose a water heater entity with a boost mode that can use surplus energy. Separate switches control summer mode, the anti-legionella cycle, the heating curve, and heating demand.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Qube Heat Pump monitoring
+Version boundary: Added in 2026.4
+
+The Qube Heat Pump integration reads energy performance and operating data over Modbus TCP on the local network.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Rabbit Air fan preset values
+Version boundary: Changed in 2026.7
+
+Use `auto`, `manual`, and `pollen` in automations, scripts, templates, and action calls that used `Auto`, `Manual`, or `Pollen`.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Radarr movie and queue responses
+Version boundary: Added in 2026.3
+
+The `radarr.get_movies` and `radarr.get_queue` actions return details about the library and current download queue, respectively.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Rain Bird 2.x controller compatibility
+Version boundary: Changed in 2026.3.1
+
+The Rain Bird integration restores support for controllers updated by Rain Bird 2.x.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Rain detection on Velux GPU windows
+Version boundary: Changed in 2025.9.2
+
+Rain sensors on Velux GPU windows report precipitation correctly.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Rediscovery of removed Tasmota devices
+Version boundary: Changed in 2026.11.3
+
+Tasmota discovery can find a device again after it has been removed.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### Rehlko generator monitoring
+Version boundary: Added in 2025.5
+
+Use the Rehlko integration to monitor the status of a Kohler generator enabled for Rehlko, formerly Kohler Energy Management.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Renault charging mode and limits
+Version boundary: Added in 2026.4
+
+Renault exposes a charging settings mode sensor and controls for setting both the minimum and target battery state of charge.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Renault entity discovery
+Version boundary: Changed in 2025.11
+
+Renault discovery skips the nonfunctional entities previously created from assumed vehicle capabilities.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Reolink AI detection device class
+Version boundary: Changed in 2026.8
+
+Reolink AI detection binary sensors now use the `motion` device class.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Reolink baby cry detection
+Version boundary: Added in 2025.2
+
+The Reolink integration exposes baby cry detection as a sensor.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Direct setup for Reolink battery cameras
+Version boundary: Added in 2026.6
+
+Supported Reolink battery cameras can connect directly to Home Assistant, although coverage is limited by model and feature and a Home Hub or NVR remains preferred. A camera cannot use both connection methods at the same time.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Reolink camera controls and floodlights
+Version boundary: Added in 2025.7
+
+Reolink adds IR brightness control, baby cry sensitivity adjustment, and privacy mask switches. Both PoE and Wi-Fi floodlights now have full support with multiple command ID pushes.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Reolink camera sensors
+Version boundary: Added in 2025.4
+
+The Reolink integration supports smart AI sensors and exposes a day/night state sensor.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Reolink camera settings
+Version boundary: Added in 2026.9
+
+Set floodlight on and off schedule times, synchronize the camera clock with a button, select the anti-flicker frequency, or toggle the tamper alarm from Home Assistant.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Reolink detection categories
+Version boundary: Added in 2025.11
+
+Reolink can report bicycles and distinguish types of people, vehicles, and animals detected by cameras.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Reolink device registry cleanup
+Version boundary: Changed in 2025.5.2
+
+The Reolink integration corrects device registry entries for devices that were incorrectly combined.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Reolink doorbell and chime controls
+Version boundary: Added in 2025.9
+
+Reolink exposes speak volume and doorbell volume controls and a number entity for the chime silent time.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Reolink encoding, sirens, and light control
+Version boundary: Added in 2025.10
+
+Reolink adds a select entity for camera encoding, support for the Home Hub siren, and color-temperature control for light entities.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Reolink exposure and audio noise reduction
+Version boundary: Added in 2025.12
+
+Supported Reolink cameras expose an exposure-mode select entity and audio noise reduction controls.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Reolink Home Hub Pro playback
+Version boundary: Changed in 2025.4.3
+
+Playback now works with the Reolink Home Hub Pro.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Reolink password length
+Version boundary: Changed in 2025.4
+
+Reolink passwords are limited to 31 characters. If an existing password exceeds the limit, the integration opens a reauthentication flow asking you to change it.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Reolink pet chime
+Version boundary: Added in 2026.2
+
+The Reolink integration offers a pet chime option for playing a distinct chime when a pet is at the door.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Reolink playback through NVRs and hubs
+Version boundary: Changed in 2026.11.2
+
+The Reolink integration restores playback for NVRs and hubs.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Reolink PTZ controls and patrol state
+Version boundary: Changed in 2026.3
+
+Reolink adds five PTZ buttons for diagonal movement and continuous rotation. The PTZ patrol switch now reports patrol status in real time.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Reolink recording controls
+Version boundary: Added in 2025.8
+
+Reolink exposes post-recording time controls and pre-recording entities.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Reolink setup without ONVIF push
+Version boundary: Changed in 2025.5.2
+
+Reolink setup can complete on devices that lack ONVIF push support.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Reolink Wi-Fi signal strength units
+Version boundary: Changed in 2025.8
+
+The Wi-Fi signal strength sensor can now report any value from −85 to −30 dBm, replacing the 0–4 bar scale. For threshold migration, old values 0, 1, 2, 3, and 4 map roughly to −85, −75, −65, −55, and −45 dBm, respectively.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### REST request compatibility
+Version boundary: Changed in 2025.7.2
+
+REST requests again support non-primitive query parameters, and REST basic authentication correctly encodes credentials in UTF-8.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### REST sensor response encoding
+Version boundary: Changed in 2025.7.2
+
+REST sensors honor the response charset declared in the HTTP `Content-Type` header.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Restart button for sleeping Shelly devices
+Version boundary: Changed in 2025.12.1
+
+Home Assistant no longer creates a restart button for sleeping Shelly generation 2 and newer devices.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### RESTful Command header values in logs
+Version boundary: Changed in 2026.11.3
+
+RESTful Command omits header values from its log output.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### Rexel Energeasy Connect gateways
+Version boundary: Added in 2026.7
+
+Overkiz supports Rexel Energeasy Connect through its cloud and local APIs. The 2026.7.1 patch fixes initial setup through the local API.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Risco clock synchronization
+Version boundary: Added in 2026.1
+
+Use the Risco integration's `set_time` action to synchronize the local alarm panel's clock.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Roborock dock water box sensors
+Version boundary: Added in 2026.2
+
+The Roborock integration exposes sensors for the dock water box status.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Roborock dryer and routine controls
+Version boundary: Added in 2025.4
+
+The Roborock integration exposes dryer controls and button entities that start routines.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Roborock fan speed validation
+Version boundary: Changed in 2026.4.4
+
+The Roborock integration validates requested fan speeds and handles errors when setting them.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Roborock MQTT reauthentication
+Version boundary: Changed in 2025.12.5
+
+The Roborock integration starts reauthentication when its MQTT session is unauthorized.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Roborock Q10 compatibility
+Version boundary: Added in 2026.4
+
+The Roborock integration supports Q10 robot vacuums.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Roborock Q10 controls and map
+Version boundary: Added in 2026.8.0
+
+The Roborock integration exposes a do-not-disturb switch, a map image, and a volume control for Q10 vacuums.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Roborock Q7 support
+Version boundary: Added in 2026.1
+
+The Roborock integration supports Q7 devices in read-only mode with battery, status, and cleaning sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Roborock region selection
+Version boundary: Added in 2026.2.3
+
+The Roborock integration now lets you select a region.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Roborock V1 dock controls
+Version boundary: Changed in 2026.9
+
+Dock controls such as starting mop washing, drying, or emptying are now available for V1 vacuums.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Roborock Zeo laundry controls
+Version boundary: Added in 2026.3
+
+The Roborock integration supports Zeo washers and dryers with program selection, temperature controls, drying modes, and detergent status sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Room cleaning from Google Assistant
+Version boundary: Added in 2026.7
+
+Use Google Assistant to send a robot vacuum to a specific room.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Russound RIO media playback
+Version boundary: Added in 2025.8
+
+You can use the Play media action with Russound RIO media players.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Russound RIO presets in the media browser
+Version boundary: Added in 2025.9
+
+Browse a Russound RIO device’s saved presets in the Home Assistant media browser.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Russound RIO zone control
+Version boundary: Added in 2025.7
+
+Russound RIO supports sub-devices and exposes number and switch entities for zone control.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Samsung ExLink serial control
+Version boundary: Added in 2026.9
+
+Control a Samsung TV with an ExLink RS-232 port even if it lacks a network connection. Connect through a serial cable, a USB-to-serial adapter, or an ESPHome serial proxy.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Satel Integra encrypted connections
+Version boundary: Added in 2026.5
+
+The Satel Integra integration supports encrypted network connections to the alarm panel.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Satel Integra setup
+Version boundary: Added in 2025.10
+
+Satel Integra can now be set up through the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Satel Integra startup states
+Version boundary: Changed in 2026.3
+
+Binary sensors and switches initially report `unknown` until the alarm panel reports their states. This can be visible on larger installations or slower connections.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Saunum session action
+Version boundary: Added in 2026.3
+
+Use `saunum.start_session` to start a sauna session with a specified duration, target temperature, and fan duration in one action.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Schlage access code actions
+Version boundary: Added in 2026.4
+
+Schlage exposes actions to add, delete, and retrieve door lock access codes.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### ScorpionTrack location sharing
+Version boundary: Added in 2026.8
+
+Set up ScorpionTrack using a public location-share link. Home Assistant creates a device tracker for each vehicle in the shared feed.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### SEKO PoolDose monitoring
+Version boundary: Added in 2025.9
+
+The SEKO PoolDose integration monitors water temperature and chemical levels for pools and spas with SEKO water treatment systems.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Sensibo full-state action
+Version boundary: Changed in 2026.10.3
+
+The Sensibo `full_state` action no longer modifies the integration's shared coordinator data.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.3>
+
+### Senz OAuth2 scope and URLs
+Version boundary: Changed in 2025.12.5
+
+The Senz integration requests the `openid` scope and uses updated OAuth2 URLs.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### SharkIQ authentication
+Version boundary: Changed in 2025.9.2
+
+The SharkIQ integration uses an updated authentication method.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Shell command reload
+Version boundary: Added in 2026.5
+
+Use the Shell command integration's reload action to read updated YAML configuration while Home Assistant is running.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Shell template repairs for static commands
+Version boundary: Changed in 2026.10.1
+
+Static `command_line` commands no longer raise the erroneous shell template repair.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Shelly BLU TRV external temperature
+Version boundary: Changed in 2025.2.1
+
+The **External Temperature** number entity no longer takes its state from the Shelly BLU TRV’s current temperature reading.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Shelly camera entities
+Version boundary: Added in 2026.9
+
+The Shelly integration exposes camera and motion detection entities, plus a privacy switch that disables the lens.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### Shelly circuit breakers
+Version boundary: Added in 2026.8.0
+
+The Shelly integration can turn supported circuit breakers on and off and exposes sensors for the output state and safety switch.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Shelly climate and valve entities
+Version boundary: Added in 2025.11
+
+The Shelly integration supports climate and valve entities.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Shelly Enhanced Security
+Version boundary: Added in 2026.8
+
+The Shelly integration supports the HTTPS-only Enhanced Security mode on firmware 2.0 for Gen 2 and newer devices.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Shelly integration for FrankEver, LinkedGo, and Ogemray
+Version boundary: Added in 2025.4
+
+Use the Shelly integration for FrankEver, LinkedGo, and Ogemray devices. The three brands are listed as virtual integrations.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Shelly Matter covers with null tilt
+Version boundary: Changed in 2026.9.3
+
+The Matter integration creates cover entities for Shelly devices even when the tilt attribute is null.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.3>
+
+### Shelly multi-channel sub-devices
+Version boundary: Changed in 2025.6
+
+Shelly represents multi-channel devices using sub-devices. Starting in 2025.6.2, the integration uses the main device's area as the suggested area for its sub-devices.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Shelly presence, virtual buttons, and flood sensors
+Version boundary: Added in 2025.10
+
+Shelly supports presence and presence zone components and virtual buttons. The Shelly Flood Gen4 exposes a sensor for an unplugged cable.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Shelly RPC cover state at position zero
+Version boundary: Changed in 2026.11.1
+
+Shelly RPC covers report themselves closed at position `0`.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### Shelly RPC update progress after reconnect
+Version boundary: Changed in 2026.11.3
+
+Home Assistant clears Shelly RPC firmware update progress when the device reconnects.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### Shelly script event entities
+Version boundary: Added in 2025.3
+
+The Shelly integration can expose script events as entities for use in automations.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Shelly virtual components without a view
+Version boundary: Changed in 2026.11.3
+
+The Shelly integration handles virtual components even when they have no view.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### Shelly Wi-Fi setup over Bluetooth
+Version boundary: Added in 2025.12
+
+Home Assistant can configure Wi-Fi over Bluetooth on Shelly generation 2 and newer devices.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### SIA alarm status CF
+Version boundary: Changed in 2025.9
+
+SIA alarm status code `CF` (armed with malfunctions) changes from `armed_custom_bypass` to `armed_away`.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Signal Messenger startup with an unavailable REST API
+Version boundary: Changed in 2026.10.1
+
+The Signal Messenger notification integration can load when its REST API is down at startup.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Silla Prism MQTT setup
+Version boundary: Added in 2026.9
+
+Use the MQTT topic shown in the Silla app to set up local wallbox monitoring. The integration exposes charging status, power, current, voltage, and session and lifetime energy.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Offline SimpliSafe sensors
+Version boundary: Changed in 2026.11.1
+
+Home Assistant marks SimpliSafe sensors unavailable when SimpliSafe reports them offline.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### Sleep as Android automation events
+Version boundary: Added in 2025.9
+
+Connect the Sleep as Android app to trigger Home Assistant automations from alarm-clock or sleep-cycle events.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### SleepIQ timer units
+Version boundary: Changed in 2026.5.3
+
+SleepIQ treats core climate and foot warmer timer values as minutes.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Slide Local inverted cover state
+Version boundary: Changed in 2025.10
+
+The **Invert position** option now inverts the reported open or closed state as well as the position. If an automation uses an inverted cover's state, you must update it for the new behavior.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Smart Meter B Route
+Version boundary: Added in 2025.10
+
+Use the Smart Meter B Route integration to read real-time energy consumption from smart meters that support the Japanese B Route protocol.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### SmartThings air conditioner motion presets
+Version boundary: Added in 2025.10.2
+
+SmartThings exposes motion presets for air conditioners that support them.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### SmartThings air conditioner setpoint range
+Version boundary: Changed in 2026.8.1
+
+SmartThings air conditioners use the cooling setpoint range.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### SmartThings air conditioners without demand response status
+Version boundary: Changed in 2026.11.3
+
+SmartThings adds air conditioners even when they have no demand response status.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### SmartThings air quality and appliance sensors
+Version boundary: Added in 2026.1
+
+SmartThings exposes PM1, PM2.5, and PM10 air quality sensors, hood filter usage, and temperature sensors for One Door refrigerators.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### SmartThings appliance and climate capabilities
+Version boundary: Added in 2025.6
+
+SmartThings adds support for cooktops, hobs, and water heaters. It also supports hood fan speeds, Steam Closet modes, freezer and cooler temperatures, washer spin and soil levels, valve positions, heat pump zone climates, and atmospheric pressure.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### SmartThings audio notifications
+Version boundary: Added in 2026.2
+
+The SmartThings integration supports audio notifications.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### SmartThings button events
+Version boundary: Changed in 2025.3.1
+
+Automations can again react to SmartThings button events.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### SmartThings climate presets
+Version boundary: Added in 2025.4.1
+
+SmartThings climate entities can expose preset modes.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### SmartThings CoolSelect+ binary sensor
+Version boundary: Changed in 2025.4.3
+
+The SmartThings integration now exposes a binary sensor for CoolSelect+.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### SmartThings dishwasher actions
+Version boundary: Added in 2026.4
+
+SmartThings dishwashers gain actions to start, pause, resume, cancel, and drain.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### SmartThings dishwasher options
+Version boundary: Added in 2026.3
+
+SmartThings exposes switch and select entities for Samsung dishwasher options such as sanitize, heated dry, and speed booster.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### SmartThings dual-cavity ovens
+Version boundary: Added in 2026.3
+
+SmartThings exposes separate entities for each chamber of a dual-cavity Samsung oven.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### SmartThings energy and power sensors
+Version boundary: Changed in 2025.3
+
+A switch alone no longer provides energy or power sensors. Devices with the corresponding energy or power capabilities still provide those readings.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### SmartThings firmware and device capabilities
+Version boundary: Added in 2025.4
+
+SmartThings adds firmware updates through Home Assistant, event entities, PM0.1 sensors, washer rinse cycle settings, and TV and media player support.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### SmartThings integration diagnostics
+Version boundary: Added in 2025.3.1
+
+SmartThings supports downloading diagnostics for the integration entry.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### SmartThings oven setpoint sentinel
+Version boundary: Changed in 2025.5.2
+
+SmartThings treats an oven setpoint reported as 1 °F as unknown.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### SmartThings oven setpoint units
+Version boundary: Changed in 2025.3.4
+
+The oven setpoint gained a unit of measurement in 2025.3.3 and follows the SmartThings temperature unit starting in 2025.3.4.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### SmartThings prewash job state
+Version boundary: Added in 2025.3.2
+
+SmartThings recognizes prewash as a job state.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### SmartThings range hood fan speed
+Version boundary: Added in 2026.1
+
+The SmartThings integration can adjust the fan speed of range hoods.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### SmartThings reauthentication
+Version boundary: Added in 2025.1.3
+
+An existing SmartThings integration can now be reauthenticated.
+
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
+
+### SmartThings refrigerator setpoint availability
+Version boundary: Changed in 2026.3.3
+
+SmartThings creates a refrigerator setpoint entity only when a setpoint range is available.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### SmartThings Samsung refrigerator controls
+Version boundary: Added in 2025.7
+
+SmartThings can control ice bites and exposes water filter replacement and usage sensors for Samsung refrigerators.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### SmartThings sign-in and push updates
+Version boundary: Changed in 2025.3
+
+Set up SmartThings by signing in with your Samsung account, without creating a developer account or access token. Push updates work without inbound port routing or exposing Home Assistant to the internet.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### SmartThings SmartTag entities
+Version boundary: Changed in 2025.5.2
+
+The SmartThings integration no longer creates entities for SmartTags.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### SmartThings suggested device areas
+Version boundary: Changed in 2025.5.2
+
+The integration sets a suggested area only for new devices.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### SmartThings thermostat automatic mode
+Version boundary: Changed in 2025.5.3
+
+SmartThings maps the thermostat's automatic mode to Home Assistant's `heat_cool` mode.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### SmartThings TV input selection
+Version boundary: Added in 2026.6
+
+SmartThings TV media players can select the TV's input source from Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### SmartThings vacuum controls
+Version boundary: Added in 2026.4
+
+SmartThings robot vacuums expose fan speed, driving and cleaning modes, water spray, sound detection and sensitivity, dust-bag status, a HEPA filter reset button, and a time entity for Do Not Disturb schedules. The integration also supports stick cleaners.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### SMLIGHT setup with DNS hostnames
+Version boundary: Changed in 2025.5.2
+
+The SMLIGHT setup flow can retain the configured DNS hostname.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### SMLIGHT Ultima Bluetooth and infrared
+Version boundary: Added in 2026.8
+
+The SMLIGHT integration supports Bluetooth proxying and infrared reception on Ultima devices.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Snoo transport
+Version boundary: Changed in 2025.8.2
+
+The Snoo integration switches from PubNub to MQTT.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Sofar inverter setup
+Version boundary: Added in 2026.9
+
+Sofar Inverter Modbus detects the inverter model during setup over Modbus TCP, either directly or through a TCP bridge. It supports PV-only inverters and hybrid inverters with battery storage.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Solar-Log password in diagnostics
+Version boundary: Changed in 2026.11.2
+
+Solar-Log redacts its password in diagnostics.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### SolarEdge battery storage sensors
+Version boundary: Added in 2026.5
+
+SolarEdge exposes aggregate daily charge and discharge energy and per-battery daily charge energy, discharge energy, state of charge, and power. Enable the sensors you need because all of them are disabled by default.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### SolarEdge device removal without an API key
+Version boundary: Changed in 2026.11.1
+
+You can remove SolarEdge devices even when the integration has no API key configured.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### SolarEdge Modbus polling retries
+Version boundary: Changed in 2026.11.1
+
+SolarEdge Modbus retries the poll when the first subsystem times out.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### SolarEdge module statistics after gaps
+Version boundary: Changed in 2026.10.2
+
+SolarEdge module statistics retain their sum across gaps in data.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
+
+### Older SolarLog device compatibility
+Version boundary: Changed in 2025.12.5
+
+The SolarLog integration now sends unquoted cookies for compatibility with older SolarLog devices.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Solarman local integration
+Version boundary: Added in 2026.4
+
+The Solarman integration monitors energy production and consumption and controls supported devices over the local network.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Sonos Favorites as sources
+Version boundary: Changed in 2026.6.4
+
+Sonos includes Favorites in the source list and determines dynamically whether to expose `SELECT_SOURCE`.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Sonos music library album playback
+Version boundary: Added in 2026.8.3
+
+Open a Sonos music library album to access its play button.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Sonos music search
+Version boundary: Added in 2026.6
+
+Search for tracks, albums, and artists across your Sonos music services from Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Sonos playlists in Favorites
+Version boundary: Changed in 2025.6
+
+Sonos playlists now appear under Favorites in the integration.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Sonos podcast favorites
+Version boundary: Added in 2026.2
+
+Sonos podcast favorites appear in the media browser.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Sonos TV autoplay controls
+Version boundary: Added in 2026.5
+
+Sonos home theater speakers expose separate **TV Autoplay** and **Ungroup on Autoplay** switches.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Sonos UPnP issue
+Version boundary: Added in 2025.12.5
+
+The Sonos integration creates an issue when UPnP is disabled on the Sonos system.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Specialized Turbo BLE setup
+Version boundary: Added in 2026.9
+
+Specialized Turbo e-bikes with TCU1 or TCX1 through TCX4 can provide ride and battery telemetry over Bluetooth Low Energy. For encrypted bikes, sign in with a Specialized account or enter the key manually. Home Assistant does not store the account password.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Spotify device volume support
+Version boundary: Changed in 2026.11.2
+
+The Spotify media player respects whether the playback device supports volume control.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Squeezebox alarm entities
+Version boundary: Added in 2026.1
+
+Squeezebox exposes binary sensors for upcoming, active, and snoozed alarms, plus a timestamp sensor for the next scheduled alarm.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Squeezebox missing album and artist metadata
+Version boundary: Changed in 2025.5.3
+
+Squeezebox returns `None` for missing album and artist values, replacing the literal string `"None"`.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Squeezebox playlist search
+Version boundary: Changed in 2025.9.2
+
+Squeezebox media searches honor the playlist `media_class_filter`.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Squeezebox service updates
+Version boundary: Added in 2025.6
+
+The Squeezebox integration exposes update entities for the Squeezebox service.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### SSL option on older FRITZ!Box Tools entries
+Version boundary: Changed in 2026.11.3
+
+FRITZ!Box Tools handles older configuration entries that lack the SSL option.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### Stale Aquacell sensor readings
+Version boundary: Changed in 2026.10.2
+
+Aquacell sensors become `unavailable` when their data is stale.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
+
+### Missing stations in WeatherFlow Cloud updates
+Version boundary: Changed in 2026.11.1
+
+WeatherFlow Cloud avoids leaving a station's entities stuck when the station disappears from the API payload.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.1>
+
+### STIEBEL ELTRON setup
+Version boundary: Added in 2025.5
+
+The STIEBEL ELTRON integration can now be set up in the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Stream recording with non-monotonic packets
+Version boundary: Changed in 2026.11.3
+
+The stream recorder skips packets with non-monotonic timestamps.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### Subaru fourth-generation API support
+Version boundary: Added in 2026.6.4
+
+The Subaru integration supports `API_GEN_4`.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Sunricher DALI lighting
+Version boundary: Added in 2025.11
+
+The Sunricher DALI integration can manage and monitor DALI lighting systems.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Supervisor-managed update progress
+Version boundary: Added in 2025.11
+
+Supervisor-managed Home Assistant and add-on updates report progress through download and unpacking.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### SwitchBot AI Art Frame image uploads
+Version boundary: Added in 2026.7
+
+Use the SwitchBot Cloud integration to upload images to the SwitchBot AI Art Frame.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### SwitchBot Bot cloud webhook
+Version boundary: Added in 2026.4.2
+
+The SwitchBot Cloud integration enables webhook support for SwitchBot Bot devices.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### SwitchBot Cloud climate controls
+Version boundary: Added in 2025.10
+
+SwitchBot Cloud supports turning off air conditioners, adds a humidifier platform, and supports the Climate Panel.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### SwitchBot evaporative humidifiers
+Version boundary: Added in 2025.7
+
+The SwitchBot integration supports evaporative humidifiers.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### SwitchBot garage door openers
+Version boundary: Added in 2025.11
+
+The SwitchBot integration supports garage door openers.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### SwitchBot Keypad Vision events and sensors
+Version boundary: Added in 2026.4
+
+SwitchBot Keypad Vision exposes doorbell events, tamper alarms, and charging sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### SwitchBot Keypad Vision password setup
+Version boundary: Added in 2026.3
+
+The SwitchBot integration can add passwords to Keypad Vision devices programmatically.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### SwitchBot Remote support
+Version boundary: Added in 2025.3
+
+The SwitchBot integration now supports the SwitchBot Remote.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### SwitchBot Roller Shade and Hub Mini Matter
+Version boundary: Added in 2025.5
+
+The SwitchBot integration supports the Roller Shade and the Matter-enabled Hub Mini.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### SwitchBot smart radiator thermostat
+Version boundary: Added in 2025.12
+
+Both the SwitchBot and SwitchBot Cloud integrations support the SwitchBot smart radiator thermostat.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### SwitchBot vacuums and locks
+Version boundary: Added in 2025.6
+
+The SwitchBot integration supports robot vacuums, including the K10 Plus, and the Lock Ultra and Lock Lite.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Switcher credentials in diagnostics
+Version boundary: Changed in 2026.11.3
+
+Switcher redacts its credentials in diagnostics.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### Synology DSM external storage monitoring
+Version boundary: Added in 2025.5
+
+The Synology DSM integration can monitor external USB drives attached to the NAS.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### System Bridge desktop notifications
+Version boundary: Added in 2026.6
+
+System Bridge exposes a notify entity that can send desktop notifications from automations.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### System Monitor fan and battery sensors
+Version boundary: Added in 2025.12
+
+The System Monitor integration exposes fan and battery sensors for the host system.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+## Other integrations T to Z
+
+### Tado heating circuit selection
+Version boundary: Added in 2026.9
+
+Choose which heating circuit serves a Tado zone when the home has more than one circuit.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### TechnoVE status sensor state
+Version boundary: Changed in 2025.3
+
+Update references to the TechnoVE status sensor state `high_charge_period` to use `high_tariff_period`.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Tedee authentication grace period at setup
+Version boundary: Changed in 2026.11.2
+
+Tedee applies its authentication failure grace period during setup.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Tedee lock state during calibration and updates
+Version boundary: Changed in 2026.8.2
+
+Tedee locks report `unknown` during calibration and updates.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Telegram Bot event entities
+Version boundary: Added in 2025.11
+
+Telegram Bot exposes event entities you can use in automations, for example to react to an incoming message.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Telegram Bot plain-text parsing on restart
+Version boundary: Changed in 2025.7.1
+
+Telegram bots configured to use the plain-text parser can load after Home Assistant restarts.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Telegram Bot setup
+Version boundary: Added in 2025.7
+
+Telegram Bot can be set up through the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Telegram Bot webhook secrets
+Version boundary: Changed in 2025.7.4
+
+The Telegram Bot integration handles multiple webhook secrets.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Teleinfo meter setup
+Version boundary: Added in 2026.5
+
+Use a Teleinfo USB adapter on a French Linky or older electronic meter's Télé-Information Client (TIC) output to read energy indexes, apparent power, current, and tariff information locally. As of 2026.5.3, Teleinfo USB discovery is disabled.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Tesla Fleet and Teslemetry route trackers
+Version boundary: Changed in 2026.7
+
+Route tracker states now use the route coordinates (`home`, `not_home`, or a zone name), and Teslemetry also drops the `location_name` attribute. For automations that use the destination name, enable the disabled-by-default **Destination** sensor (`sensor.<vehicle>_destination` in Tesla Fleet or `sensor.*_destination` in Teslemetry) and use it in place of the old state or attribute.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Tesla Fleet charge-current and reauthentication scopes
+Version boundary: Changed in 2026.4.1
+
+Tesla Fleet refreshes OAuth scopes on reauthentication and corrects scope handling for charge-current control.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Tesla Fleet partner registration regions
+Version boundary: Changed in 2026.2.2
+
+Tesla Fleet partner registration uses all regions.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Tesla Wall Connector power calculation
+Version boundary: Added in 2026.8
+
+Select single-phase or split-phase versus three-phase service in Tesla Wall Connector options to match the total power calculation to the installation.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Teslemetry charging and preconditioning
+Version boundary: Added in 2025.9
+
+Teslemetry exposes actions for vehicle charging and preconditioning.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Teslemetry cover states with missing data
+Version boundary: Changed in 2026.7.2
+
+Teslemetry covers no longer report a false open or closed state when the underlying data is missing.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Teslemetry reauthentication
+Version boundary: Changed in 2026.7.2
+
+Teslemetry starts reauthentication when it receives a `LoginRequired` error.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Teslemetry streamed sensor units
+Version boundary: Changed in 2026.8.2
+
+Streamed tire pressure and isolation resistance readings are converted to their sensors’ declared units.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Teslemetry tariff calendar
+Version boundary: Added in 2026.4
+
+Teslemetry exposes an energy price calendar with both buy and sell tariff schedules, including time-of-use periods.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Teslemetry vehicle entities
+Version boundary: Added in 2025.6
+
+Teslemetry exposes a hazard lights binary sensor, a valet mode switch, and a credit balance sensor.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Tessie energy site history
+Version boundary: Added in 2026.3
+
+Tessie supports full energy history for the Energy dashboard and exposes island and grid status sensors for energy sites.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Tessie navigation destination
+Version boundary: Added in 2026.8.0
+
+Use the Tessie integration's text entity to set the navigation destination.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Tibber EV charger sensors and settings
+Version boundary: Added in 2026.2
+
+Tibber exposes EV charger status binary sensors and additional EV charging settings. The integration also adds temperature and grid sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Tibber price intervals and attributes
+Version boundary: Changed in 2025.10
+
+Starting October 1, `tibber.get_prices` returns 15-minute electricity prices in place of hourly prices. The `price_level` attribute was removed, and `intraday_price_ranking` now uses a 0-to-1 scale.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Local to-do list storage
+Version boundary: Changed in 2026.9.2
+
+Local to-do explicitly uses UTF-8 for `.ics` storage. During setup, it repairs malformed `.ics` files with CRLF line endings.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
+
+### ToGrill ambient temperature alarms
+Version boundary: Added in 2026.4
+
+The ToGrill integration lets you set the lower and upper ambient temperature limits for alarms.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### ToGrill Bluetooth thermometers
+Version boundary: Added in 2025.9
+
+Home Assistant can monitor ToGrill-compatible Bluetooth grill thermometers through the ToGrill integration.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Tonewinner serial control
+Version boundary: Added in 2026.9
+
+Control Tonewinner AV processors, receivers, and amplifiers over RS-232 through a USB-to-serial adapter or an ESPHome serial proxy.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### TP-Link Omada API compatibility
+Version boundary: Changed in 2026.3.4
+
+The TP-Link Omada integration accommodates breaking changes in the Omada API.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Traccar client compatibility
+Version boundary: Changed in 2025.6.2
+
+The Traccar integration handles the new JSON payload from Traccar clients.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Traccar Server API token
+Version boundary: Changed in 2025.11
+
+Existing Traccar Server setups must reauthenticate using an API token. Generate the token in the Traccar server’s user settings, then enter it under **Settings** > **Devices & services** > **Traccar Server** > **Reconfigure**.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Tractive switches in energy-saving zones
+Version boundary: Changed in 2025.9.2
+
+Tractive switch entities are marked unavailable when the tracker is in an energy-saving zone.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### TRÅDFRI fractional light transitions
+Version boundary: Changed in 2026.10.1
+
+TRÅDFRI light transitions preserve fractional durations.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Local Trane and American Standard thermostats
+Version boundary: Added in 2026.3
+
+The Trane Local integration controls Trane and American Standard thermostats over the local network using mutual TLS.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Transient zeros in qBittorrent totals
+Version boundary: Changed in 2026.2.2
+
+The qBittorrent integration filters out transient zero values from its all-time statistics.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Transmission torrent events
+Version boundary: Added in 2026.5
+
+Transmission exposes a torrent event entity that automations can use to react to events such as download completion.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Trend unique IDs in YAML
+Version boundary: Added in 2025.7
+
+Trend sensors configured in YAML can have a unique ID.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### TRMNL display sleep schedules
+Version boundary: Added in 2026.4
+
+The TRMNL integration can manage e-paper display sleep schedules and monitor battery levels.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Tuya duplicate HVAC modes
+Version boundary: Changed in 2026.2
+
+Tuya now exposes duplicate HVAC modes as presets. Automations and scripts that use those modes may need to switch from `set_hvac_mode` to `set_preset_mode`.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### Tuya fan speed at zero
+Version boundary: Changed in 2026.9.4
+
+Setting a Tuya fan's speed to 0% turns the fan off.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.4>
+
+### Tuya litter box controls and doorbell events
+Version boundary: Added in 2025.12
+
+Tuya cat litter boxes expose switches, buttons, lights, and sensors. The integration also supports doorbell events for use in automations.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Tuya sensor unit precedence
+Version boundary: Changed in 2026.6
+
+A unit supplied by the Tuya API takes precedence over Home Assistant's default. If a device reports an invalid or unexpected unit, report the device details and its reported unit.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Tuya Water Detector alarm state
+Version boundary: Changed in 2025.2.5
+
+The Tuya integration recognizes a Water Detector value of `1` as an alarm state.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Ubiquiti airOS firmware 8.7.11 support
+Version boundary: Added in 2025.8.1
+
+The Ubiquiti UISP airOS integration supports devices running airOS firmware 8.7.11.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Ukraine Alarm state selection
+Version boundary: Changed in 2025.11.2
+
+The Ukraine Alarm integration blocks selecting a state during configuration.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Uncalibrated Shelly RPC covers
+Version boundary: Changed in 2026.10.1
+
+An uncalibrated Shelly RPC cover reports its state based on its last direction of movement.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### UniFi Access duplicate events
+Version boundary: Changed in 2026.10.3
+
+The UniFi Access integration no longer emits duplicate access events.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.3>
+
+### Local UniFi Access integration
+Version boundary: Added in 2026.4
+
+The UniFi Access integration controls locks, doors, and access readers over the local network and receives their status updates in real time.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### UniFi Access setup and door events
+Version boundary: Changed in 2026.5
+
+UniFi Access can discover consoles through UniFi Discovery and warns when setup uses a UniFi Protect API key. It supports the UA-HUB-Door, exposes a select entity for temporary door lock rules, and includes entry or exit direction in access events.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### UniFi device LED control
+Version boundary: Added in 2025.11
+
+The UniFi integration can control LEDs on supported network devices.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### UniFi Network 9 zone-based rules
+Version boundary: Added in 2025.3
+
+The UniFi integration supports the zone-based rules introduced by UniFi Network 9.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### UniFi options for unloaded entries
+Version boundary: Changed in 2026.11.2
+
+You can open the UniFi options flow for an unloaded integration entry.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### UniFi polling for unavailable v2 endpoints
+Version boundary: Changed in 2026.11.3
+
+UniFi disables polling for v2 endpoints that are unavailable.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.3>
+
+### UniFi Protect alarm equipment
+Version boundary: Added in 2026.5
+
+UniFi Protect 7.1 or later is required for the new alarm control panel, PoE Siren and SuperLink Siren entities, and SuperLink Relay switches.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### UniFi Protect alarm profile selection
+Version boundary: Added in 2026.6
+
+Use the alarm profile select entity to switch between UniFi Protect alarm profiles from Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### UniFi Protect API-key-only setup
+Version boundary: Added in 2026.9
+
+Choose **API key only (limited feature set)** with a UniFi OS Console API key when adding the integration, or switch an existing entry to it. This mode needs no local user account and supports the alarm panel, camera streams and snapshots, and lights, with sensors, switches, events, and media browsing still unavailable.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### UniFi Protect console versions
+Version boundary: Changed in 2026.8
+
+The integration requires UniFi Protect 7.1 or later to set up. UniFi Protect 7.2 or later is required for USL Entry, USL Environmental, and USL GlassBreak sensors.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### UniFi Protect detection entities
+Version boundary: Changed in 2026.8
+
+Detection binary sensors lose the `event_score` attribute, so automations that filter on the score need another condition. Event IDs and detected types are now available on the **Motion detection**, **Smart detection**, and **Sound detection** event entities.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### UniFi Protect detection switches with recording disabled
+Version boundary: Changed in 2026.9
+
+Smart detection switches such as person and vehicle detection and audio alarm toggles stay available while recording is disabled. Their entity IDs and toggle behavior are preserved.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### UniFi Protect host override
+Version boundary: Changed in 2026.9.1
+
+UniFi Protect now honors the configured host override in public-only mode.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.1>
+
+### UniFi Protect PTZ presets and patrol
+Version boundary: Added in 2026.3
+
+Use `unifiprotect.ptz_goto_preset` to trigger a PTZ camera preset. A patrol select entity exposes the current selection with live state updates.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### UniFi Protect RTSPS certificate verification
+Version boundary: Changed in 2026.10.1
+
+UniFi Protect skips TLS certificate verification for its RTSPS streams.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### UniFi Protect vehicle detection
+Version boundary: Changed in 2025.12
+
+Use the **Vehicle Detection Event** entity in place of the removed legacy license plate event sensor. The event fires after a three-second delay for thumbnail and license plate data quality and can provide license plate recognition, vehicle type, color, and confidence scores.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### UniFi setup with cellular WAN
+Version boundary: Changed in 2026.7.3
+
+UniFi setup can complete on installations with cellular or 5G WAN connections that have no monitors.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### UniFi switch port control
+Version boundary: Added in 2025.9
+
+The UniFi integration can enable or disable individual switch ports.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### UniFi WAN latency state
+Version boundary: Changed in 2026.9.2
+
+The UniFi integration reports WAN latency as `unknown` when the monitor is unresponsive.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
+
+### Unrecognized Husqvarna Automower errors
+Version boundary: Changed in 2026.10.1
+
+The Husqvarna Automower error sensor reports `unknown` when the error is unknown.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Unsupported Roborock actions
+Version boundary: Changed in 2026.4.2
+
+Roborock actions raise `ServiceNotSupported` for newer devices that do not yet support the requested operation.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Vacuum area cleaning
+Version boundary: Added in 2026.3
+
+In a supported Matter, Ecovacs, or Roborock vacuum's entity settings, use **Map vacuum segments to areas** to match its detected segments to Home Assistant areas. Then use **Clean area** (`vacuum.clean_area`) to send the vacuum to one or more mapped areas. A change to the vacuum's segments raises a Repair so you can update the mapping. Voice commands for area cleaning are unavailable in this release.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
 ### Valve groups
+Version boundary: Added in 2025.11
 
-(2025.11) Use the Group integration to operate multiple valves through one group entity. [Valve groups](https://www.home-assistant.io/blog/2025/11/05/release-202511/#other-noteworthy-changes)
+The Group integration can combine multiple valve entities into one valve entity.
 
-### Volume flow in cubic meters per minute
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
-(2025.9) Volume-flow entities can use `m³/min` as their unit of measurement. [Volume-flow unit](https://www.home-assistant.io/blog/2025/09/03/release-20259/#other-noteworthy-changes)
+### VegeHub actuator switches
+Version boundary: Added in 2025.11
 
-### Weighted circular mean
+The VegeHub integration exposes switches for controlling actuators.
 
-(2025.4-update-2) Starting in 2025.4.1, circular mean statistics consistently store and use the weighted mean. [Circular mean correction](https://github.com/home-assistant/core/pull/142208)
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### VegeHub irrigation control
+Version boundary: Added in 2025.7
+
+The VegeHub integration reads sensors and controls irrigation relays on the Vegetronix VegeHub.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Velux closed-state detection
+Version boundary: Changed in 2025.9.2
+
+The Velux integration determines whether a cover is closed from its position percentage.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Velux precipitation detection
+Version boundary: Added in 2025.8
+
+Velux windows equipped with rain sensors can report precipitation to Home Assistant.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### VeSync advanced sleep fan mode
+Version boundary: Changed in 2026.1
+
+Replace `advancedSleep` with `advanced_sleep` in automations and scripts that use this VeSync fan mode.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### VeSync LAP-V102S-AUSR support
+Version boundary: Added in 2025.5.1
+
+The VeSync integration supports the `LAP-V102S-AUSR` model.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### VeSync sleep preset
+Version boundary: Changed in 2026.2
+
+If your automations or scripts use the VeSync preset `advanced_sleep`, you must change them to use `sleep`.
+
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
+
+### VeSync smart tower fan speed
+Version boundary: Changed in 2025.10.4
+
+VeSync shows the fan speed for smart tower fans.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### ViCare setup after API quota exhaustion
+Version boundary: Changed in 2026.9.2
+
+ViCare retries setup when its API quota is exhausted.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
+
+### ViCare setup after transient API errors
+Version boundary: Changed in 2026.10.1
+
+ViCare retries setup after a transient API error.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### ViCare temperature differences
+Version boundary: Changed in 2026.11.2
+
+ViCare treats the heating curve shift and domestic hot water hysteresis as temperature differences measured in kelvin (`K`).
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+### Victron Energy monitoring over Bluetooth
+Version boundary: Added in 2025.12
+
+The Victron BLE integration monitors compatible Victron Energy devices in real time over Bluetooth Low Energy.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Victron GX over MQTT
+Version boundary: Added in 2026.5
+
+The Victron GX integration connects to GX devices such as Cerbo GX, Venus GX, and Color Control GX over MQTT to monitor and control equipment including inverters, solar chargers, batteries, grid meters, and EV chargers.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Victron Remote Monitoring
+Version boundary: Added in 2025.10
+
+The Victron Remote Monitoring integration retrieves site statistics and solar production and consumption forecasts from the VRM portal.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Vistapool filtration schedule
+Version boundary: Added in 2026.9
+
+Use the time entities for the three filtration intervals to set the pool pump’s schedule from Home Assistant.
+
+Source: <https://www.home-assistant.io/changelogs/>
+
+### VIVOTEK setup in the UI
+Version boundary: Added in 2026.1
+
+VIVOTEK can be set up from the Home Assistant UI.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Vizio app name on non-app inputs
+Version boundary: Changed in 2026.9.2
+
+Vizio drops the unknown-app placeholder from `app_name` on non-app inputs.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.9.2>
+
+### Vizio host changes on rediscovery
+Version boundary: Changed in 2026.7.3
+
+When Zeroconf rediscovers a Vizio device, the integration updates the host in its configuration entry.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Vodafone Station tracker retention
+Version boundary: Changed in 2025.9.2
+
+Vodafone Station preserves `device_tracker` entities that have no associated device.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### VoIP announcement error recovery
+Version boundary: Changed in 2025.11.3
+
+The VoIP integration resets its state if an announcement encounters an error.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Volvo charging power while idle
+Version boundary: Changed in 2025.8.3
+
+The Volvo integration reports charging power as zero when the vehicle is not charging.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Volvo engine status
+Version boundary: Changed in 2025.12.4
+
+The Volvo integration exposes engine status for all engine types.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Volvo location and control buttons
+Version boundary: Added in 2025.11
+
+The Volvo integration can show the car’s location and exposes buttons for controlling the car.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Wallbox EcoSmart compatibility
+Version boundary: Changed in 2025.6.2
+
+The Wallbox integration handles older models whose API data lacks the EcoSmart key.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Wallbox max ICP
+Version boundary: Changed in 2025.3.4
+
+The Wallbox integration now uses a fixed value for max ICP.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### WaterFurnace climate and energy entities
+Version boundary: Added in 2026.5
+
+WaterFurnace geothermal systems expose a climate entity and energy statistics.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Watts Vision + heating zones
+Version boundary: Added in 2026.1
+
+The Watts Vision + integration can control individual heating zones.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Watts Vision + timer mode
+Version boundary: Added in 2026.6
+
+Watts Vision + supports a timer mode action and exposes HVAC action and preset mode.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### WeatherFlow sensor reset timestamp
+Version boundary: Changed in 2026.10.2
+
+WeatherFlow no longer updates `last_reset` on every device report.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.2>
+
+### WeatherFlow Tempest battery readings
+Version boundary: Changed in 2026.3
+
+The WeatherFlow integration now reports battery level as a percentage for Tempest stations.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### WebDAV setup retry
+Version boundary: Changed in 2026.6.4
+
+WebDAV retries setup after a connection error.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### WebDAV timeout
+Version boundary: Changed in 2026.5.2
+
+The WebDAV client timeout increases from 10 seconds to 30 seconds.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Whirlpool oven controls
+Version boundary: Added in 2026.8.0
+
+The Whirlpool integration exposes an oven light, a select entity for cook mode, and a number entity for the target temperature.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Whirlpool washer and dryer door state
+Version boundary: Changed in 2025.8
+
+Washer and dryer door state moves to a dedicated binary sensor, and the main machine state sensor reports only cycle states. Update door-state automations and scripts to use the binary sensor.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### WiiM multi-room groups
+Version boundary: Added in 2026.8
+
+The WiiM integration supports multi-room grouping and synchronizes metadata.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### WiiM streamer discovery and control
+Version boundary: Added in 2026.4
+
+The WiiM integration discovers streamers such as the WiiM Pro and WiiM Amp via Zeroconf and controls playback, volume, and input selection.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### WiZ occupancy source
+Version boundary: Added in 2026.5.1
+
+WiZ accepts `wfsens` as a source of occupancy data.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### WLED color modes after LED configuration changes
+Version boundary: Changed in 2026.10.1
+
+WLED light entities update their supported color modes when the device's LED configuration changes.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### WLED segment freezing
+Version boundary: Added in 2026.5
+
+WLED effects can be frozen on individual LED segments.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### WLED Wi-Fi sensors on wired devices
+Version boundary: Changed in 2026.10.1
+
+The WLED integration no longer adds Wi-Fi sensors to wired devices.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.10.1>
+
+### Workday calendar
+Version boundary: Added in 2025.10
+
+The Workday integration provides a calendar that you can view from the calendar sidebar.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Xbox following and follower counts
+Version boundary: Changed in 2025.12
+
+Friends are no longer included in the **Following** and **Followers** sensor counts.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Xbox game and profile images
+Version boundary: Added in 2025.11
+
+The Xbox integration can show the current game image, avatar, and Gamerpic for you and your friends.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Xbox media-source identifiers
+Version boundary: Changed in 2025.12
+
+The Xbox media browser now supports multiple accounts and uses a new media-source identifier format.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Xbox sensor updates and last-seen timestamps
+Version boundary: Changed in 2025.11.2
+
+Xbox sensors suppress updates caused solely by fluctuations in the “last seen” timestamp.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Xiaomi BLE Body Composition Scale S400
+Version boundary: Added in 2025.5
+
+The Xiaomi BLE integration supports the Body Composition Scale S400.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### XMPP servers without TLS
+Version boundary: Changed in 2025.9.2
+
+The XMPP integration works with non-TLS servers again.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### YoLink device compatibility
+Version boundary: Added in 2025.8
+
+The YoLink integration supports the YS8009, YS7A12, and YS6614 devices.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### YoLink valve state in Class A mode
+Version boundary: Changed in 2025.8.2
+
+YoLink valve entities now report their state correctly when the device runs in Class A mode.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### YouTube channel monitoring
+Version boundary: Added in 2025.5
+
+The YouTube integration can monitor your own YouTube channel.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Zero target level for Matter valves
+Version boundary: Changed in 2025.8.3
+
+The Matter integration handles the zero-level case because the valve `Open` command does not support `TargetLevel=0`.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### Zinvolt maximum output when unlocked
+Version boundary: Changed in 2026.6.2
+
+The maximum output is set to 2 kW when the Zinvolt device is unlocked.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>

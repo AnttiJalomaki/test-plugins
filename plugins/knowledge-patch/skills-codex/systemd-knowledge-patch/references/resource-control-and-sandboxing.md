@@ -1,133 +1,168 @@
 # Resource Control and Sandboxing
 
-## Cgroup compatibility and memory accounting
+## User and cgroup namespaces
 
-### Legacy cgroup settings require a boot override (257)
+### Identity mapping in service user namespaces
+Version boundary: Added in v257
 
-Systemd ignores configuration enabling legacy or hybrid cgroup hierarchies by default. To retain either mode on v257, keep its existing configuration and also pass `SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1` on the kernel command line.
+Set `PrivateUsers=identity` in `[Service]` to create a user namespace that maps the first 65,536 UIDs and GIDs to the same numeric IDs as on the host.
 
-### HugeTLB usage counts toward cgroup memory limits (259)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-Systemd mounts cgroup v2 with `memory_hugetlb_accounting` on kernels that support it, starting with Linux 6.6. HugeTLB allocations now contribute to the memory controller's usage totals and limits.
+### Private cgroup namespaces for services
+Version boundary: Added in v257
 
-### Units report effective resource limits (256-release-notes)
+Set `ProtectControlGroups=private` in `[Service]` to give the service its own cgroup namespace and mount cgroupfs accordingly. Use `ProtectControlGroups=strict` to put cgroupfs in that namespace on a read-only mount.
 
-`systemctl show -p EffectiveMemoryMax -p EffectiveMemoryHigh -p EffectiveTasksMax demo.service` reports the most stringent memory and task limits known to systemd for that unit.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-### Units expose separate OOM kill counters (259)
+### Dynamic users use ID-mapped mounts for managed directories
+Version boundary: Changed in v257
 
-`OOMKills` counts kernel OOM kills and `ManagedOOMKills` counts kills by systemd-oomd for units that spawn processes. Inspect a service with `systemctl show -p OOMKills -p ManagedOOMKills example.service`.
+With `DynamicUser=` and `StateDirectory=`, `RuntimeDirectory=`, `CacheDirectory=`, or `LogsDirectory=`, systemd prefers an ID-mapped mount when the path supports it. The mount maps ownership from the host’s `nobody` user to the dynamic user and avoids a recursive ownership change.
 
-## Queuing and limiting activations
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-### Slice limits can queue or reject starts (258)
+### Private user namespaces can map the full UID range
+Version boundary: Added in v258
 
-Set `ConcurrencySoftMax=` to keep excess start jobs queued until space opens and `ConcurrencyHardMax=` to fail jobs above the hard limit. For example, give batch workers `Slice=batch.slice` and define these limits in `batch.slice`.
+Use `PrivateUsers=full` in `[Service]` to identity-map the full 32-bit UID range into the unit's private user namespace.
 
-```ini
-[Slice]
-ConcurrencySoftMax=4
-ConcurrencyHardMax=12
-```
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-### Slice limits can count only activating units (2026-09-systemd-systemd-release-notes)
+### Services can join an existing user namespace
+Version boundary: Added in v259
 
-In a slice's `[Slice]` section, `ActivatingConcurrencyMax=4` permits four units in its hierarchy to be activating at once. Queued activations start automatically as slots become free.
+Set `UserNamespacePath=/run/namespaces/example` in `[Service]` to run the service in the user namespace pinned at that path.
 
-## Memory pressure and OOM handling
+Source: systemd-v259-news.md
 
-### Managed OOM pressure duration can vary by unit (257-release-notes)
+### Private user namespaces can use transient IDs
+Version boundary: Added in v260
 
-Set `ManagedOOMMemoryPressureDurationSec=45s` on a unit to override the interval over which systemd-oomd evaluates that unit's memory pressure.
+Set `PrivateUsers=managed` in `[Service]` to allocate a transient range of 65,536 UIDs and GIDs through `systemd-nsresourced`.
 
-### Oomd prekill hooks (260-release-notes)
+Source: systemd-v260-news.md
 
-Components can register a Varlink socket in systemd-oomd's prekill hook directory to receive a synchronous callback before it kills a cgroup.
+### PrivateUsers=full drops a nested-manager workaround
+Version boundary: Changed in v260
 
-## Scheduling, huge pages, and NUMA
+`PrivateUsers=full` drops the workaround that let nested systemd versions older than v257 detect the ID mapping correctly.
 
-### Transparent huge pages can be disabled per service (260)
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-Set `MemoryTHP=no` in `[Service]` to disable transparent huge pages for the service.
+## Resource limits, scheduling, and OOM handling
 
-### Services can select SCHED_EXT (260-release-notes)
+### Per-unit duration for managed OOM pressure
+Version boundary: Added in v257
+
+Set `ManagedOOMMemoryPressureDurationSec=30s` in a service unit to specify the pressure duration that systemd-oomd uses for that unit.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
+
+### Slices can queue or reject excess unit starts
+Version boundary: Added in v258
+
+In a `.slice` unit's `[Slice]` section, `ConcurrencySoftMax=4` keeps excess start jobs queued until space opens, and `ConcurrencyHardMax=12` rejects jobs beyond the hard limit.
+
+Source: systemd-v258-news.md
+
+### Service directories can carry project quotas
+Version boundary: Added in v258
+
+Use `StateDirectoryQuota=`, `CacheDirectoryQuota=`, or `LogsDirectoryQuota=` for unit-specific limits on ext4 and XFS. The corresponding `StateDirectoryAccounting=`, `CacheDirectoryAccounting=`, and `LogsDirectoryAccounting=` settings expose usage in `systemctl status`. Project quotas for these settings are unavailable on Btrfs.
+
+Source: systemd-v258-news.md
+
+### Cgroup memory accounting includes HugeTLB
+Version boundary: Changed in v259
+
+On Linux 6.6 and later, systemd mounts cgroup v2 with `memory_hugetlb_accounting`, so HugeTLB memory is counted toward the cgroup's memory-controller usage.
+
+Source: systemd-v259-news.md
+
+### Unit properties count OOM kills by source
+Version boundary: Added in v259
+
+`OOMKills` counts process kills by the kernel and `ManagedOOMKills` counts those by `systemd-oomd`. The two properties are available on services and other unit types that spawn processes.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
+
+### Services can use the SCHED_EXT scheduler
+Version boundary: Added in v260
 
 Set `CPUSchedulingPolicy=ext` in `[Service]` to select the kernel's `SCHED_EXT` scheduling policy.
 
-### NUMA policies include preferred-many and weighted interleave (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-`NUMAPolicy=preferred-many` requires Linux 5.15 or later. `NUMAPolicy=weighted-interleave` requires Linux 6.9 or later and uses the kernel's `weighted_interleave` sysfs weights.
+### Oomd supports synchronous prekill hooks
+Version boundary: Added in v260
 
-## User and process namespaces
+Other components can register a Varlink socket in the hook directory to run synchronously before `systemd-oomd` kills a cgroup.
 
-### User namespace identity mapping and managed ranges
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-(257) Set `PrivateUsers=identity` to map UIDs and GIDs 0 through 65535 to the same numeric IDs inside the service's user namespace.
+### Limit simultaneous activations in a slice hierarchy
+Version boundary: Added in v262
 
-(258-release-notes) Set `PrivateUsers=full` to identity-map the full 32-bit UID/GID range. Use this when the service needs identities above the first 65,536 mapped by `PrivateUsers=identity`.
+Set `ActivatingConcurrencyMax=4` in `[Slice]` to limit the number of units simultaneously in the activating state in that hierarchy. Further activations queue and start automatically as slots open.
 
-(260) Set `PrivateUsers=managed` in a service to acquire a transient range of 65,536 UIDs and GIDs from nsresourced. With `PrivateUsers=full`, the detection workaround for nested systemd versions older than v257 has been dropped.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-### Services can join an existing user namespace (259)
+### NUMA policies for multiple preferred nodes and weighted interleave
+Version boundary: Added in v262
 
-Set `UserNamespacePath=/run/demo/userns` in `[Service]` to join the user namespace pinned at that path. The path can also refer to a process's `/proc/PID/ns/user` entry.
+`NUMAPolicy=preferred-many` requires Linux 5.15 or newer. `NUMAPolicy=weighted-interleave` requires Linux 6.9 or newer and takes its weights from the kernel's `weighted_interleave` sysfs files.
 
-### A service can get a private PID namespace (257-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-Set `PrivatePIDs=yes` in `[Service]` to run the process as PID 1 in its own PID namespace. The unit gets a `/proc` view limited to that namespace.
+## Filesystem, hostname, and network isolation
 
-### Units can choose which namespaces to delegate (258-release-notes)
+### Managed service directories can be read-only
+Version boundary: Added in v257
 
-`DelegateNamespaces=` selects namespace types owned by the unit's private user namespace. The service can modify those delegated namespaces, while namespaces owned by the host user namespace stay under host control.
+Use the `ro` flag on an individual managed directory, for example `StateDirectory=example::ro` in `[Service]`. The flag also applies to `RuntimeDirectory=`, `CacheDirectory=`, `LogsDirectory=`, and `ConfigurationDirectory=`.
 
-## Private hostnames, cgroups, and BPF
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-### A service can manage its private hostname (258)
+### Services can change their hostname privately
+Version boundary: Added in v258
 
-Use `ProtectHostname=private:worker` in `[Service]` to initialize the service's own hostname to `worker`. The process can then change its hostname locally.
+Set `ProtectHostname=private:worker` in `[Service]` to create a private UTS namespace with initial hostname `worker`. The service can change the hostname in that namespace without changing the host's hostname.
 
-### Services can have a private cgroup filesystem (257)
+Source: systemd-v258-news.md
 
-Set `ProtectControlGroups=private` for a new cgroup namespace with its own cgroupfs mount. Set `ProtectControlGroups=strict` to mount that view read-only.
+### Transient services can receive their root directory as a descriptor
+Version boundary: Added in v259
 
-### Services can delegate operations on a private BPF filesystem (258-release-notes)
+Set the `RootDirectoryFileDescriptor=` property when creating a transient service to pass an open file descriptor for its root directory.
 
-`PrivateBPF=yes` gives the service a private bpffs mount. Use `BPFDelegateCommands=`, `BPFDelegateMaps=`, `BPFDelegatePrograms=`, and `BPFDelegateAttachments=` to select the BPF operations available to unprivileged workloads through that mount.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-## Temporary mounts and logging sockets
+### Transient commands can inherit the caller's root directory
+Version boundary: Added in v259
 
-### Private temporary directories can use a separate tmpfs (257)
+`systemd-run --same-root-dir` (short form `-R`) and `run0 --same-root-dir` use the caller's root directory for the new service. `systemd-run --root-directory=/path/to/root` can set an explicit root directory.
 
-Set `PrivateTmp=disconnected` to have systemd provide the unit's `/tmp` and `/var/tmp` from a separate tmpfs.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-### Early-boot units get different private temporary mounts (260)
+### Early-boot units can get a disconnected private tmp
+Version boundary: Changed in v260
 
-With `PrivateTmp=yes` and `DefaultDependencies=no`, a unit without an explicit requirement for `/tmp` gets a disconnected `/tmp`. The private `/var/tmp` mount is omitted if the unit has no explicit ordering for `/var`.
+A unit with `PrivateTmp=yes` and `DefaultDependencies=no` gets a disconnected `/tmp/` unless it explicitly requires `/tmp/`. With those settings, systemd also skips the private `/var/tmp/` mount unless the unit explicitly orders itself with respect to `/var/`.
 
-### Services can control logging sockets in their mount sandbox (257-release-notes)
+Source: systemd-v260-news.md
 
-Use `BindLogSockets=yes` in `[Service]` to bind-mount the AF_UNIX sockets needed for logging into the service's mount namespace.
+### A unit can bind all its sockets to an interface
+Version boundary: Added in v260
 
-## Managed directories and quotas
+Set `BindNetworkInterface=vrf-blue` in `[Service]` to bind all sockets the service creates to that interface, for example when running it in a VRF.
 
-### Managed service directories can be read-only (257-release-notes)
+Source: systemd-v260-news.md
 
-For example, set `StateDirectory=demo::ro` in `[Service]` to make the managed directory read-only inside the unit. The `:ro` flag also applies to `RuntimeDirectory=`, `CacheDirectory=`, `LogsDirectory=`, and `ConfigurationDirectory=`.
+### Filesystem execution restrictions recognize verified overlay data
+Version boundary: Changed in v262
 
-### Dynamic users can get ID-mapped service directories (257-release-notes)
+With Linux 7.2 or newer, `RestrictFileSystemAccess=` can allow execution from overlayfs when the file data resides on a signed, verified dm-verity filesystem. Files in a writable upper layer remain denied. On older kernels, the restriction denies execution from overlayfs entirely.
 
-With `DynamicUser=yes`, systemd prefers ID-mapped mounts for managed state, runtime, cache, and log directories on filesystems that support them. The backing files can be owned by `nobody` on the host while the dynamic UID owns them in the unit's view.
-
-### Services can set quotas on managed directories (258)
-
-In `[Service]`, set `StateDirectoryQuota=2G` to limit the managed state directory and `StateDirectoryAccounting=yes` to show its use in `systemctl status`. The `CacheDirectory` and `LogsDirectory` settings have matching quota and accounting options, backed by XFS or ext4 project quotas.
-
-## Filesystem protection and verified execution
-
-### The initrd protects the system filesystem (256)
-
-The system manager now has a system-wide `ProtectSystem=` setting, enabled by default in the initrd. Initrd scripts that write under `/usr` need a writable location for runtime state.
-
-### Overlay execution can use verified lower layers (2026-09-systemd-systemd-release-notes)
-
-With Linux 7.2 or newer, `RestrictFileSystemAccess=` can permit execution of overlayfs files backed by a signed, verified dm-verity filesystem. It still denies execution from a writable upper layer, and older kernels deny execution from the overlay entirely.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>

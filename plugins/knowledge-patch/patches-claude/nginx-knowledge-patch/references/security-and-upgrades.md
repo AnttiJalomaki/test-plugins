@@ -1,191 +1,292 @@
 # Security and upgrade boundaries
 
-## Cross-module upgrade requirements
+## Security fixes in release notes
 
-### Resolver, protocol, request-body, mail, and stream validation
+### November 18 security fixes
+Version boundary: Changed in 1.30.7 and 1.31.9
 
-Stable 1.30.7 and mainline 1.31.9 fix vulnerabilities in the resolver (CVE-2026-123634), HTTP/2 (CVE-2026-123007 and CVE-2026-123633), HTTP/3 (CVE-2026-121810), request body reads over TLS 1.3 (CVE-2026-118899), the mail proxy (CVE-2026-113425), `alias` with `try_files` (CVE-2026-125283), stream client-certificate validation (CVE-2026-120967), and stream `ssl_preread` (CVE-2026-123640). Mainline 1.31.9 also fixes a PROXY protocol v2 vulnerability (CVE-2026-120993).
+Both releases fix vulnerabilities in the resolver (CVE-2026-123634), HTTP/2 flow control (CVE-2026-123007), HTTP/2 (CVE-2026-123633), HTTP/3 (CVE-2026-121810), and the mail proxy module (CVE-2026-113425). They also fix vulnerabilities involving TLS 1.3 request-body reads (CVE-2026-118899), `alias` with `try_files` (CVE-2026-125283), SNI in stream client certificate validation (CVE-2026-120967), and stream `ssl_preread` (CVE-2026-123640).
 
-### Alias rewriting, expressions, HTTP/3 bodies, ticket rotation, and SSI
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.30.7>, <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
 
-Upgrade to 1.30.6 on stable or 1.31.7 on mainline for fixes affecting `alias` with `rewrite` (CVE-2026-15176), string expressions with variables (CVE-2026-93479), HTTP/3 request bodies (CVE-2026-95101), TLS session ticket key rotation (CVE-2026-97629), and SSI with AIO (CVE-2026-97205).
+### PROXY protocol v2 security fix
+Version boundary: Changed in 1.31.9
 
-## Request expressions, rewrite processing, and response decoding
+Mainline 1.31.9 fixes a null pointer dereference when using PROXY protocol version 2 (CVE-2026-120993).
 
-### Regular expressions in maps
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
 
-For configurations using regular expressions in `map`, upgrade to 1.31.3 on mainline or 1.30.4 on stable to fix the buffer overflow in CVE-2026-42533.
+### TLS early data security fix
+Version boundary: Changed in 1.30.8 and 1.31.10
 
-The 1.30.4 fix for CVE-2026-42533 also covers an overflow in string expressions that use a non-cacheable variable.
+Both releases fix an excessive CPU usage vulnerability when using `ssl_early_data` (CVE-2026-132779).
 
-### Rewrite request processing
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.30.8>, <https://github.com/nginx/nginx/releases/tag/release-1.31.10>
 
-1.30.1 fixes a heap buffer overflow in `ngx_http_rewrite_module` that could allow arbitrary code execution during request processing (CVE-2026-42945).
+### October security fixes
+Version boundary: Changed in 1.30.6 and 1.31.7
 
-On 1.31.x, the first release with the corresponding security fix is 1.31.0.
+Stable 1.30.6 and mainline 1.31.7 fix vulnerabilities affecting `alias` with `rewrite` (CVE-2026-15176), string expressions with variables (CVE-2026-93479), HTTP/3 (CVE-2026-95101), TLS session ticket key rotation (CVE-2026-97629), and SSI with AIO (CVE-2026-97205).
 
-### Overlapping rewrite captures
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.30.6>, <https://github.com/nginx/nginx/releases/tag/release-1.31.7>
 
-1.30.2 fixes a separate heap buffer overflow that could allow arbitrary code execution when a rewrite configuration uses overlapping captures (CVE-2026-9256).
+### HTTP/3 buffer overflow fix
+Version boundary: Changed in 1.30.5 and 1.31.6
 
-On 1.31.x, the first release with the corresponding security fix is 1.31.1.
+Both releases fix CVE-2026-90439, a buffer overflow vulnerability when using `ngx_http_v3_module`.
 
-### UTF-8 response decoding
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.30.5>, <https://github.com/nginx/nginx/releases/tag/release-1.31.6>
 
-1.30.1 fixes a buffer overread when decoding upstream responses from UTF-8 via `charset_map`. The flaw could disclose a limited amount of worker memory or crash a worker (CVE-2026-42934).
+### Large client header buffers with HTTP/2 or gRPC backends
+Version boundary: Changed in 1.30.3
 
-1.30.3 fixes a separate buffer overread when decoding upstream responses from UTF-8 via `charset_map`, with the same risk of limited worker memory disclosure or a worker crash (CVE-2026-48142).
+1.30.3 fixes CVE-2026-42055, which could corrupt worker process memory or crash the worker when proxying to an HTTP/2 or gRPC backend with `ignore_invalid_headers off` and large values for `large_client_header_buffers`.
 
-On mainline, the first fixed releases are 1.31.0 for CVE-2026-42934 and 1.31.2 for CVE-2026-48142.
+Source: <https://nginx.org/en/CHANGES-1.30>
 
-### Large request headers sent to HTTP/2 or gRPC backends
+### UTF-8 conversion with `charset_map` (CVE-2026-48142)
+Version boundary: Changed in 1.30.3
 
-1.30.3 fixes a heap buffer overflow when forwarding to an HTTP/2 or gRPC backend with `ignore_invalid_headers off` and large `large_client_header_buffers` settings (CVE-2026-42055).
+1.30.3 fixes a response-handling issue when decoding from UTF-8 with `charset_map` that could cause limited disclosure of worker process memory or crash the worker.
 
-On 1.31.x, the first release with the corresponding security fix is 1.31.2.
+Source: <https://nginx.org/en/CHANGES-1.30>
 
-### Legacy client-request handling
+### Overlapping captures in HTTP rewrite rules
+Version boundary: Changed in 1.30.2
 
-CVE-2016-4450 is fixed in 1.11.1 and 1.10.1. The request-line parsing fix for CVE-2013-4547 starts at 1.5.7 and 1.4.4.
+1.30.2 fixes CVE-2026-9256 in `ngx_http_rewrite_module`, where a configuration with overlapping captures could lead to arbitrary code execution in a worker process.
 
-### Windows path handling
+Source: <https://nginx.org/en/CHANGES-1.30>
 
-On Windows, the directory-alias fix (CVE-2011-4963) starts at 1.3.1 and 1.2.1, the invalid UTF-8 fix (CVE-2010-2266) at 0.8.41 and 0.7.67, the default-file-stream fix (CVE-2010-2263) at 0.8.40 and 0.7.66, and the 8.3 filename alias fix (CORE-2010-0121) at 0.8.33 and 0.7.65.
+### `proxy_set_body` with HTTP/2 backends
+Version boundary: Changed in 1.30.1
 
-## Upstream and content-module integrity
+1.30.1 fixes CVE-2026-42926, which could allow data injection into a request proxied to an HTTP/2 backend when `proxy_set_body` was used.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### HTTP rewrite module security fix
+Version boundary: Changed in 1.30.1
+
+1.30.1 fixes CVE-2026-42945 in `ngx_http_rewrite_module`, where request processing could lead to arbitrary code execution in a worker process.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### SCGI and uWSGI response handling security fix
+Version boundary: Changed in 1.30.1
+
+1.30.1 fixes CVE-2026-42946, where processing a response in `ngx_http_scgi_module` or `ngx_http_uwsgi_module` could disclose worker process memory or crash the worker.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### UTF-8 conversion with `charset_map` (CVE-2026-42934)
+Version boundary: Changed in 1.30.1
+
+1.30.1 fixes a response-handling issue when decoding from UTF-8 with `charset_map` that could cause limited disclosure of worker process memory or crash the worker.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### Client address validation during HTTP/3 migration
+Version boundary: Changed in 1.30.1
+
+1.30.1 fixes CVE-2026-40460, where new QUIC streams could receive the client's new address before it was validated during connection migration, allowing address spoofing.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### DNS response handling with `ssl_ocsp`
+Version boundary: Changed in 1.30.1
+
+1.30.1 fixes CVE-2026-40701, where processing a DNS server response with `ssl_ocsp` in use could corrupt worker process memory or crash the worker.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### WebDAV `COPY` and `MOVE` in `alias` locations
+Version boundary: Changed in 1.28.3
+
+1.28.3 fixes CVE-2026-27654, which could allow modification of the source or destination path outside the document root when handling `COPY` or `MOVE` in an `alias` location.
+
+Source: nginx-1.28.3-changelog-stable-1.28.md
+
+### MP4 module security fixes
+Version boundary: Changed in 1.28.3
+
+1.28.3 fixes CVE-2026-27784 on 32-bit platforms and CVE-2026-32647, both in `ngx_http_mp4_module`. Either issue could crash a worker or have other effects.
+
+Source: nginx-1.28.3-changelog-stable-1.28.md
+
+### Mail authentication retries with CRAM-MD5 or APOP
+Version boundary: Changed in 1.28.3
+
+1.28.3 fixes CVE-2026-27651, a possible worker crash when using CRAM-MD5 or APOP with authentication retry enabled.
+
+Source: nginx-1.28.3-changelog-stable-1.28.md
+
+### SMTP and mail authentication data from DNS
+Version boundary: Changed in 1.28.3
+
+1.28.3 fixes CVE-2026-28753, where DNS PTR records could lead to data injection in `auth_http` requests and in `XCLIENT` commands sent to the SMTP backend.
+
+Source: nginx-1.28.3-changelog-stable-1.28.md
+
+### Stream TLS enforcement of client certificate OCSP results
+Version boundary: Changed in 1.28.3
+
+1.28.3 fixes CVE-2026-28755 in the stream module, where a TLS handshake could succeed despite OCSP rejecting the client certificate.
+
+Source: nginx-1.28.3-changelog-stable-1.28.md
 
 ### TLS backend response integrity
+Version boundary: Changed in 1.28.2
 
-Use 1.28.2 or newer in the 1.28.x series for the fix that prevents plaintext injection into responses from TLS backends (CVE-2026-1642).
+1.28.2 fixes CVE-2026-1642, which could allow plaintext injection into a response from an SSL backend.
 
-On 1.29.x, the corresponding security fix landed in 1.29.5.
+Source: nginx-1.28.2-changelog-stable-1.28.md
 
-### Request integrity with HTTP/2 backends
+### SMTP authentication with the `none` method
+Version boundary: Changed in 1.28.1
 
-1.30.1 fixes data injection into proxied requests when `proxy_set_body` is used with an HTTP/2 backend (CVE-2026-42926).
+1.28.1 fixes CVE-2025-53859 in `ngx_mail_smtp_module`, where the `none` authentication method could disclose worker process memory to the authentication server.
 
-On 1.31.x, the first release with the corresponding security fix is 1.31.0.
+Source: nginx-1.28.1-changelog-stable-1.28.md
 
-### SCGI and uWSGI response handling
+## Advisory version ranges and mainline fixes
 
-1.30.1 fixes a response-handling flaw in the SCGI and uWSGI modules that could disclose worker memory or crash a worker (CVE-2026-42946).
+### Regular expressions in `map`
+Version boundary: Changed in 1.30.4 and 1.31.3
 
-On 1.31.x, the first release with the corresponding security fix is 1.31.0.
+CVE-2026-42533 is a buffer overflow when using `map` with regular expressions. The advisory lists 0.9.6 through 1.31.2 as affected and gives a stable fix starting at 1.30.4.
 
-### WebDAV path containment with `alias`
+Source: <https://nginx.org/en/security_advisories.html>
 
-1.28.3 fixes a path containment flaw in WebDAV `COPY` and `MOVE` requests handled in an `alias` location, where a source or destination could escape the document root (CVE-2026-27654).
+### HTTP slice module memory disclosure
+Version boundary: Changed in 1.30.4 and 1.31.3
 
-On 1.29.x, use at least 1.29.7 for the corresponding security fix.
+CVE-2026-60005 affects `ngx_http_slice_module`. The advisory lists 1.15.8 through 1.31.2 as affected and gives a stable fix starting at 1.30.4.
 
-### MP4 processing
+Source: <https://nginx.org/en/security_advisories.html>
 
-1.28.3 fixes two MP4 module flaws that could crash a worker during file processing. CVE-2026-27784 affects 32-bit platforms, and CVE-2026-32647 is a separate parsing flaw.
+### HTTP SSI module use-after-free
+Version boundary: Changed in 1.30.4 and 1.31.3
 
-On 1.29.x, use at least 1.29.7 for the corresponding security fix.
+CVE-2026-56434 affects `ngx_http_ssi_module`. The advisory lists 0.8.11 through 1.31.2 as affected and gives a stable fix starting at 1.30.4.
 
-### Historical MP4 module upgrade floors
+Source: <https://nginx.org/en/security_advisories.html>
 
-For CVE-2024-7347, use 1.27.1 or 1.26.2 as the first fixed releases on their respective branches. Earlier upgrade floors for `ngx_http_mp4_module` are 1.23.2 and 1.22.1 for CVE-2022-41741 and CVE-2022-41742, 1.15.6 and 1.14.1 for CVE-2018-16845, and 1.1.19 and 1.0.15 for CVE-2012-2089.
+### HTTP/3 use-after-free
+Version boundary: Changed in 1.31.2
 
-### HTTP slice filter
+CVE-2026-42530 affects HTTP/3 in 1.31.0 and 1.31.1. The fix is available from 1.31.2 onward.
 
-The memory disclosure in `ngx_http_slice_module` (CVE-2026-60005) is fixed in 1.31.3 and 1.30.4. The advisory dates the affected code to 1.15.8.
+Source: <https://nginx.org/en/security_advisories.html>
 
-The 1.30.4 fix for CVE-2026-60005 also applies to deployments using background cache updates.
+### Additional mainline fixes in 1.31.2
+Version boundary: Changed in 1.31.2
 
-### Server-side includes
+The mainline fixes for CVE-2026-42055 and CVE-2026-48142 are available from this release onward.
 
-The use-after-free in `ngx_http_ssi_module` (CVE-2026-56434) is fixed in 1.31.3 and 1.30.4.
+Source: <https://nginx.org/en/security_advisories.html>
 
-### Legacy backend-response handling
+### Mainline fix in 1.31.1
+Version boundary: Changed in 1.31.1
 
-The first fixed releases for CVE-2013-2070 are 1.5.0, 1.4.1, and 1.2.9. The source patch differs between 1.3.9 through 1.4.0 and 1.1.4 through 1.2.8. The earlier disclosure CVE-2012-1180 is fixed in 1.1.17 and 1.0.14.
+The mainline fix for CVE-2026-9256 is available from this release onward.
 
-## TLS, QUIC, HTTP/2, and resolver fixes
+Source: <https://nginx.org/en/security_advisories.html>
 
-### TLS early data security upgrade
+### Mainline fixes in 1.31.0
+Version boundary: Changed in 1.31.0
 
-For deployments using `ssl_early_data`, upgrade to at least 1.30.8 on stable or 1.31.10 on mainline to fix the excessive CPU usage vulnerability CVE-2026-132779.
+The mainline fixes for CVE-2026-42926, CVE-2026-42945, CVE-2026-42946, CVE-2026-42934, CVE-2026-40460, and CVE-2026-40701 are available from this release onward.
 
-### HTTP/3 security upgrade
+Source: <https://nginx.org/en/security_advisories.html>
 
-For deployments using `ngx_http_v3_module`, upgrade to 1.30.5 on stable or 1.31.6 on mainline for the fix for CVE-2026-90439.
+### Mainline fixes in 1.29.7
+Version boundary: Changed in 1.29.7
 
-### HTTP/3 in 1.31.x
+The mainline fixes for CVE-2026-27654, CVE-2026-27784, CVE-2026-32647, CVE-2026-27651, CVE-2026-28753, and CVE-2026-28755 are available from this release onward.
 
-Upgrade HTTP/3 deployments running 1.31.0 or 1.31.1 to at least 1.31.2 for the use-after-free fix in CVE-2026-42530.
+Source: <https://nginx.org/en/security_advisories.html>
 
-### HTTP/3 client addresses after QUIC migration
+### Mainline fix in 1.29.5
+Version boundary: Changed in 1.29.5
 
-As of 1.30.1, new QUIC streams receive the migrated client address only after validation. This prevents address spoofing during HTTP/3 connection migration (CVE-2026-40460).
+The mainline fix for CVE-2026-1642 is available from this release onward.
 
-On 1.31.x, the first release with the corresponding security fix is 1.31.0.
+Source: <https://nginx.org/en/security_advisories.html>
 
-### Early HTTP/3 security fixes
+### Mainline fix in 1.29.1
+Version boundary: Changed in 1.29.1
 
-1.25.4 fixes CVE-2024-24989 and CVE-2024-24990. For the later group of HTTP/3 flaws (CVE-2024-32760, CVE-2024-31079, CVE-2024-35200, and CVE-2024-34161), move deployments on 1.25.x or 1.26.0 to at least 1.27.0 or 1.26.1.
+The mainline fix for CVE-2025-53859 is available from this release onward.
 
-### HTTP/2 resource exhaustion
+Source: <https://nginx.org/en/security_advisories.html>
 
-The 2019 HTTP/2 resource-exhaustion fixes (CVE-2019-9511, CVE-2019-9513, and CVE-2019-9516) start at 1.17.3 and 1.16.1. The earlier fixes for CVE-2018-16843 and CVE-2018-16844 start at 1.15.6 and 1.14.1.
+### MP4 module buffer overread
+Version boundary: Changed in 1.26.2 and 1.27.1
 
-### OCSP resolver safety
+CVE-2024-7347 affects `ngx_http_mp4_module`. The advisory lists 1.5.13 through 1.27.0 as affected, with a stable fix from 1.26.2, and also provides a signed patch.
 
-1.30.1 fixes a use-after-free during DNS response processing with `ssl_ocsp` that could corrupt worker memory or crash a worker (CVE-2026-40701).
+Source: <https://nginx.org/en/security_advisories.html>
 
-On 1.31.x, the first release with the corresponding security fix is 1.31.0.
+### HTTP/3 fixes for 1.26.0
+Version boundary: Changed in 1.26.1 and 1.27.0
 
-### Stream OCSP rejection enforcement
+CVE-2024-32760, CVE-2024-31079, CVE-2024-35200, and CVE-2024-34161 affect HTTP/3 in 1.25.0 through 1.25.5 and in 1.26.0. The stable fix starts at 1.26.1 and the mainline fix at 1.27.0.
 
-1.28.3 fixes a case where a stream TLS handshake could succeed after OCSP rejected the client certificate (CVE-2026-28755).
+Source: <https://nginx.org/en/security_advisories.html>
 
-On 1.29.x, use at least 1.29.7 for the corresponding security fix.
+## Builds and binary compatibility
 
-### TLS session reuse
+- [Sticky upstream module build flag](../SKILL.md#sticky-upstream-module-build-flag)
+- [Windows IOCP event module](../SKILL.md#windows-iocp-event-module)
 
-The TLS session-reuse vulnerability CVE-2025-23419 affects releases starting at 1.11.4. The first fixed releases are 1.27.4 and 1.26.3 on their respective branches.
+### Binary compatibility for third-party modules
+Version boundary: Changed in 1.31.4
 
-### Legacy resolver fixes
+NGINX restores binary compatibility for third-party modules that use script codes, fixing a regression introduced in 1.31.3.
 
-CVE-2016-0742, CVE-2016-0746, and CVE-2016-0747 are fixed in 1.9.10 and 1.8.1. The older resolver overflow CVE-2011-4315 is fixed in 1.1.8 and 1.0.10.
+Source: <https://nginx.org/en/CHANGES>
 
-### Legacy TLS and mail
+### GCC builds with HTTP/2 or HTTP/3
+Version boundary: Changed in 1.28.0
 
-The historical TLS session-reuse fix for CVE-2014-3616 starts at 1.7.5 and 1.6.2. The mail STARTTLS fix for CVE-2014-3556 starts at 1.7.4 and 1.6.1.
+The release fixes GCC 15 builds with `ngx_http_v2_module` or `ngx_http_v3_module`. It also fixes a build failure that could occur with `ngx_http_v3_module` on GCC 14 or newer when using `-O3 -flto`.
 
-### SPDY upgrade floors
+Source: nginx-1.28.0-changelog-stable-1.28.md
 
-1.5.11 fixes CVE-2014-0088, which affects 1.5.10. For CVE-2014-0133, the first fixed releases are 1.5.12 and 1.4.7.
+### Windows SDK for native release binaries
+Version boundary: Changed in 1.28.1
 
-## Mail authentication safety
+The native nginx/Windows release binaries are now built using Windows SDK 10.
 
-### SMTP `none` authentication
+Source: nginx-1.28.1-changelog-stable-1.28.md
 
-1.28.1 fixes a worker memory disclosure to the authentication server when `ngx_mail_smtp_module` uses the `none` authentication method (CVE-2025-53859).
+### NetBSD 10.0 builds
+Version boundary: Changed in 1.28.1
 
-On 1.29.x, the corresponding security fix landed in 1.29.1.
+1.28.1 fixes a build failure on NetBSD 10.0.
 
-### CRAM-MD5 and APOP authentication retries
+Source: nginx-1.28.1-changelog-stable-1.28.md
 
-1.28.3 fixes a worker crash when authentication retries are enabled and the mail proxy uses CRAM-MD5 or APOP (CVE-2026-27651).
+### GCC 15.1 builds
+Version boundary: Changed in freenginx 1.29.0
 
-On 1.29.x, use at least 1.29.7 for the corresponding security fix.
+This release includes a compatibility workaround for GCC 15.1.
 
-### Reverse DNS in mail authentication
+Source: nginx-freenginx-1.29.0-freenginx-changelog.md
 
-1.28.3 fixes injection from DNS PTR records into `auth_http` requests and backend SMTP `XCLIENT` commands (CVE-2026-28753).
+## XSLT external entity loading
 
-On 1.29.x, use at least 1.29.7 for the corresponding security fix.
+### Mainline XSLT external entity loading
+Version boundary: Changed in 1.31.3
 
-## Log handling, reporting, and patch verification
+Mainline disables external entity loading in `ngx_http_xslt_filter_module` and adds `xml_external_entities` to control it.
 
-### Unsanitized error-log data
+Source: <https://nginx.org/en/CHANGES>
 
-Treat error-log fields as untrusted when displaying or parsing logs. The advisory index lists all versions for unsanitized error-log data (CVE-2009-4487).
+### External entities in the XSLT filter
+Version boundary: Changed in freenginx 1.29.3
 
-### Security reporting and patch verification
+The HTTP XSLT filter disables loading external character entities declared in the internal DTD subset by default. `xml_external_entities` can enable loading them.
 
-Use the project's published security reporting channels and verify source-patch signatures against its published PGP public keys. [Reporting policy](https://github.com/nginx/nginx/blob/master/SECURITY.md) · [PGP public keys](https://nginx.org/en/pgp_keys.html)
-
-Batch attributions: `1.28.0`, `1.30.0`, `2026-09-nginx-nginx-release-notes`, `2026-10-nginx-nginx-release-notes`, `2026-11-nginx-nginx-release-notes`.
+Source: nginx-freenginx-1.29.3-freenginx-changelog.md

@@ -1,147 +1,195 @@
 # Build and distribution
 
-## Installing and verifying distributions
+## Interpreter build options
 
-### Windows install manager (3.13.15-3.14.7)
+### System libmpdecimal by default
 
-Get the Python install manager from the Windows Store or its download page, then run `py install 3.14` to install Python 3.14. The traditional installer remains available through the 3.15 series, and the optional JSON release manifest lists the installable packages with their URLs and hashes.
+Version boundary: Changed in 3.13.0b1
 
-### Minimum macOS versions (3.13.15-3.14.7)
+`configure` now defaults `--with-system-libmpdec` to `yes` and uses `pkg-config` to find the dependencies for the `decimal` extension when that option is enabled.
 
-The official macOS installers require 10.13 (High Sierra) or later for Python 3.13.15 and 10.15 or later for Python 3.14.7.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Android embeddable packages (3.13.15-3.14.7)
+### Emscripten builds for Node.js and browsers
 
-Python 3.14.7 publishes official Android embeddable packages for `aarch64` and `x86_64`.
+Version boundary: Removed in 3.14.0a2
 
-### Free-threaded support in the macOS installer (2026-10-python-release-notes-1)
+Drop `--with-emscripten-target` from configure commands. A single Emscripten build can run in both Node.js and browsers.
 
-The official Python 3.15 macOS installer now installs free-threading support by default.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Release artifact signatures (3.13.15-3.14.7)
+### Mimalloc build default
 
-Use Sigstore to verify Python release artifacts starting with 3.14, when PGP signatures are discontinued under PEP 761. Python 3.13.15 publishes both Sigstore bundles and PGP signatures.
+Version boundary: Changed in 3.13
 
-## Building and enabling the experimental JIT
+CPython bundles a modified version of mimalloc and enables it by default on supported platforms. Free-threaded builds require it, while other builds can omit it.
 
-### Experimental JIT in release binaries (3.13.15-3.14.7)
+Source: <https://www.python.org/downloads/release/python-31315/>
 
-Official Python 3.14 release binaries for macOS and Windows include the experimental JIT compiler.
+### Frame pointers in native builds
 
-### Building the experimental JIT on Windows (whatsnew-3.13)
+Version boundary: Changed in 3.15
 
-Run `PCbuild\build.bat --experimental-jit` to build with the JIT. Use `PCbuild\build.bat --experimental-jit-interpreter` to build with the tier 2 interpreter alone.
+CPython now enables frame pointers where supported, passes the compiler flags through `sysconfig`, and offers `--without-frame-pointers` to opt out. Custom native build systems should preserve these flags, or enable equivalent options when building code without the Python compiler flags, to keep native stack unwinding intact.
 
-### JIT build dependency (whatsnew-3.15)
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
-Building CPython with the JIT enabled now requires LLVM 21 for stencil generation.
+### Explicit bundled libmpdecimal selection
 
-### Supplying LLVM for JIT builds (changelog-3-15)
+Version boundary: Changed in 3.15
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+Source builds no longer fall back implicitly to bundled `libmpdec`. Pass `--without-system-libmpdec` or `--with-system-libmpdec=no` to select the bundled copy.
 
-Set `LLVM_TOOLS_INSTALL_DIR` to the directory containing the LLVM tools when building the JIT against a custom LLVM installation. Apple Clang is rejected because its distribution lacks tools required by the build.
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
-## Selecting build dependencies
+### Custom errors for missing standard-library modules
 
-### CPython source-build prerequisites (whatsnew-3.13)
+Version boundary: Added in 3.15.0a3
 
-Building the `sqlite3` extension requires SQLite 3.15.2 or newer. Regenerating `configure` requires Autoconf 2.71 and `aclocal` 1.16.5.
+Distributors can pass `--with-missing-stdlib-config=FILE` to `configure` to supply a JSON file with custom error messages for missing standard-library modules.
 
-### System mpdecimal in source builds (3.13.0)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-`configure` now defaults to `--with-system-libmpdec` and uses `pkg-config` to detect the external dependency for `_decimal`. Use `./configure --without-system-libmpdec` to select the bundled copy in 3.13.
+### Statically linking the interpreter in a shared build
 
-### Bundled mpdecimal selection (3.15.0b3)
+Version boundary: Added in 3.15.0b1
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+With `--enable-shared`, pass `--enable-static-libpython-for-interpreter` to link libpython statically into the interpreter and still build the shared libpython for other programs.
 
-Source builds no longer fall back implicitly to bundled libmpdec. If you want to build with the bundled copy, configure with `./configure --without-system-libmpdec`.
+```sh
+./configure --enable-shared --enable-static-libpython-for-interpreter
+```
 
-### Selecting libffi on macOS (2026-10-python-release-notes-2)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-Set `LIBFFI_CFLAGS` and `LIBFFI_LIBS` to build `ctypes` against a different libffi on macOS, even when the SDK provides libffi.
+### Selecting libffi on macOS
 
-## Configuring compiler and allocator options
+Version boundary: Changed in 3.15.2
 
-### Compiler safety settings in source builds (whatsnew-3.14)
+macOS builds honor `LIBFFI_CFLAGS` and `LIBFFI_LIBS` even when the SDK provides `libffi`, so `ctypes` can be built against a different `libffi`.
 
-CPython enables a set of compiler safety options by default. Configure with `--enable-slower-safety` for the larger set or `--disable-safety` to turn the defaults off.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Disabling sanitizers at configure time (2026-10-python-release-notes-2)
+## Experimental JIT
 
-Both `--with-<name>-sanitizer=no` and `--without-<name>-sanitizer` now disable the named sanitizer.
+### Building the experimental JIT for runtime opt-in
 
-### Frame pointers in source builds (3.15.0b3)
+Version boundary: Added in 3.13
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+Build CPython with `./configure --enable-experimental-jit=yes-off` to include the experimental JIT with a default of off, then set `PYTHON_JIT=1` to enable it at runtime. On Windows, use `PCbuild/build.bat --experimental-jit` to enable the experimental JIT or `--experimental-jit-interpreter` to enable the Tier 2 interpreter.
 
-GCC-compatible CPython builds enable frame pointers by default on supported platforms. Use `./configure --without-frame-pointers` to opt out.
+Source: <https://docs.python.org/3/3.13.html>
 
-### Huge pages for pymalloc (whatsnew-3.15)
+### Experimental JIT in release binaries
 
-Configure CPython with `--with-pymalloc-hugepages`, or use `build.bat --pymalloc-hugepages` on Windows. Set `PYTHON_PYMALLOC_HUGEPAGES=1` at runtime to request huge pages for 2 MiB arenas, with regular-page fallback.
+Version boundary: Added in 3.14
 
-## Configuring interpreter linkage and startup
+Official macOS and Windows release binaries include the experimental JIT compiler.
 
-### Static interpreter linkage with shared libpython (3.15.0b3)
+Source: <https://www.python.org/downloads/release/python-3147/>
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+### LLVM dependency for JIT builds
 
-Use `./configure --enable-shared --enable-static-libpython-for-interpreter` to link libpython statically into the interpreter executable while also building a shared libpython for other programs.
+Version boundary: Changed in 3.15
 
-### Trace-reference build compatibility (3.13.0)
+Building CPython with the JIT enabled now requires LLVM 21 for stencil generation. Running the resulting Python does not require LLVM to be installed.
 
-A CPython build configured with `--with-trace-refs` is now ABI-compatible with ordinary release and debug builds and supports the Limited API.
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
-### Source-tree discovery (3.15.0b3)
+## Build metadata and installation prefixes
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+### POSIX pkg-config names for CPython build variants
 
-`pybuilddir.txt` is now the sole landmark CPython uses to recognize a source-tree run. A custom build or staging layout that relied on `Modules/Setup.local` needs `pybuilddir.txt`.
+Version boundary: Changed in 3.13
 
-### Pre-site imports on debug builds (3.13.0)
+On POSIX, CPython's pkg-config filenames now include ABI flags. For example, the free-threaded build generates `python-3.13t.pc` and the debug build generates `python-3.13d.pc`.
 
-Run `PYTHON_PRESITE=package.module python` on a CPython debug build to import a module before `site` runs.
+Source: <https://docs.python.org/3/3.13.html>
 
-### Distributor messages for missing standard-library modules (whatsnew-3.15)
+### Installed build metadata
 
-Build with `--with-missing-stdlib-config=FILE` to provide a JSON file of custom error messages for modules that are absent or packaged separately.
+Version boundary: Added in 3.14.0a6
 
-## Virtual environments and bootstrapping
+Python installs the PEP 739 `build-details.json` in the platform-independent standard library directory, where build tools can locate it.
 
-### POSIX virtual-environment library layout (whatsnew-3.15)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-`venv` now creates a separate platform-specific library directory on POSIX systems where `sys.platlibdir` differs from `lib`. Tools that inspect a virtual environment should query its `purelib` and `platlib` paths separately.
+### Static library paths in build metadata
 
-### Virtual environments with a base executable outside `home` (2026-10-python-release-notes-2)
+Version boundary: Changed in 3.15.1
 
-If the base executable resolves outside the installation named by `home` in `pyvenv.cfg`, Python finds the standard library through `home` and extension modules through the resolved executable’s installation.
+`build-details.json` reports the corrected `libpython.static` path for `--enable-shared` builds. Framework builds omit the static library entry because they install no static library.
 
-### Bundled pip lookup (changelog-3-15)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+### Relative paths in generated build metadata
 
-`ensurepip` no longer searches the current directory for `pip-*.whl` files. Use the Python installation's configured wheel source when bootstrapping pip.
+Version boundary: Changed in 3.15.2
 
-## Locating and generating build metadata
+When given both `--relative-paths` and `--config-file-path`, `Tools/build/generate-build-details.py` now writes the correct paths to `build-details.json` regardless of the working directory.
 
-### Build metadata location (whatsnew-3.14)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-Read `build-details.json` from the target installation’s platform-independent standard library directory to inspect build details without running the target interpreter. On a running installation, `sysconfig.get_path('stdlib')` identifies that directory.
+### Installation prefixes in POSIX `python3-config`
 
-### Static library paths in build metadata (2026-10-python-release-notes-1)
+Version boundary: Changed in 3.15.2
 
-When a `--enable-shared` build installs a static archive, `build-details.json` now points `libpython.static` at that archive. Framework builds omit the field.
+The shell version of `python3-config`, used on POSIX platforms except macOS, now handles installation prefixes containing spaces or characters special to the shell or `sed`. It exits with status `1` if it cannot determine the prefix.
 
-### Framework library paths in build metadata (2026-10-python-release-notes-2)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-On macOS and iOS framework builds, `build-details.json` now points `libpython.dynamic` at the framework’s library.
+## Installers and release artifacts
 
-### Relative paths in generated build metadata (2026-10-python-release-notes-2)
+### Release artifact signatures
 
-When `Tools/build/generate-build-details.py` combines `--relative-paths` with `--config-file-path`, the resulting `build-details.json` paths now resolve correctly when the script runs from another working directory.
+Version boundary: Removed in 3.14
 
-### Installation prefixes in POSIX `python3-config` (2026-10-python-release-notes-2)
+Python release artifacts from 3.14 onward omit PGP signatures. Sigstore is recommended for verification.
 
-The shell implementation of `python3-config` now reports the correct `--prefix`, `--includes`, and `--ldflags` for installation paths with spaces or characters special to the shell or `sed`. It exits with status 1 if it cannot determine the prefix.
+Source: <https://www.python.org/downloads/release/python-3147/>
+
+### Official Android packages
+
+Version boundary: Added in 3.14
+
+Python publishes official Android embeddable packages. The 3.14.7 files list includes downloads for `aarch64` and `x86_64`.
+
+Source: <https://www.python.org/downloads/release/python-3147/>
+
+### Windows install manager transition
+
+Version boundary: unversioned, documented as of 2026-08-05
+
+The Windows install manager is available from the Windows Store or its download page, and the traditional installer remains available throughout 3.14 and 3.15. The downloadable JSON manifest lists the installable packages, file URLs, and hashes for the release and is optional when installing the latest release.
+
+```powershell
+py install 3.14
+```
+
+Source: <https://www.python.org/downloads/release/python-3147/>
+
+### Free-threading support in macOS installers
+
+Version boundary: Changed in 3.15.0
+
+The official macOS binaries now install free-threading support by default.
+
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
+
+## Virtual environments
+
+### POSIX virtual environment library layout
+
+Version boundary: Changed in 3.15
+
+On POSIX, `venv` creates a separate `platlib` directory as needed when `sys.platlibdir` differs from `lib`. This replaces the `lib64 -> lib` symlink and separates pure Python modules from platform-specific modules.
+
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
+
+### Virtual environments with a separate base executable
+
+Version boundary: Changed in 3.15.2
+
+When the base executable resolves outside the installation specified by `home` in `pyvenv.cfg`, Python finds the standard library from `home` and extension modules from the resolved executable’s installation.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>

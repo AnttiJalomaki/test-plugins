@@ -1,76 +1,74 @@
 # Topology
 
-## Extension signatures, domains, and column repair
+## Topology upgrades and imports
 
-### Topology identifier signatures (3.6.0)
+See [TopoGeometry inequality](../SKILL.md#topogeometry-inequality) and [Repairing TopoGeometry columns after upgrade](../SKILL.md#repairing-topogeometry-columns-after-upgrade).
 
-Many `postgis_topology` functions now declare identifier parameters as `bigint` and accept both `integer` and `bigint` inputs. Update references that use the old exact signatures.
+### Bigint topology signatures
+Version boundary: Changed in 3.6.0
 
-### Topology domain upgrades (3.6.0)
+Many topology functions that had `integer` signatures now have `bigint` signatures that accept both `integer` and `bigint` arguments.
 
-The `postgis_topology` extension upgrade now supports upgrading domains.
+Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
 
-### Repairing TopoGeometry columns after upgrade (3.6.0)
+### Topology domain upgrades
+Version boundary: Added in 3.6.0
 
-The 3.6.0 topology upgrade can corrupt existing `TopoGeometry` columns. After upgrading `postgis_topology` to 3.6.1, run the repair for registered layers.
+Upgrades of `postgis_topology` now support upgrading domains.
 
-```sql
-SELECT topology.FixCorruptTopoGeometryColumn(schema_name, table_name, feature_column)
-FROM topology.layer;
-```
+Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
 
-## Loading geometry and replacing topologies
+### Replacing a topology on import
+Version boundary: Added in 3.6.0
 
-### Topology geometry loading (3.5.0)
+`pgtopo_import --drop-topology` drops an existing topology before importing its replacement.
 
-`postgis_topology` adds `TopoGeo_LoadGeometry` to load geometry into an existing topology.
+Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
 
-### Topology line insertion (3.7.0alpha1)
+## Topology construction
 
-> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+### Shared topology sequences
+Version boundary: Added in 3.5.0
 
-Topology-building functions now default to `-1` to use the topology's precision. An explicit tolerance of `0` now means zero tolerance. `TopoGeo_AddLinestring` also accepts `max_edges` to limit the number of edges.
+Different topologies can share sequences in `postgis_topology`.
 
-`city_topo` must be an existing topology with SRID 0.
+Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
 
-```sql
-SELECT topology.TopoGeo_AddLinestring(
-  'city_topo', 'LINESTRING(0 0,1 1)'::geometry, -1, max_edges => 100
-);
-```
+### Locations in topology build errors
+Version boundary: Changed in 3.7.0
 
-### Replacing a topology on import (3.6.0)
+Topology build errors now include representative locations that help locate the problem.
 
-Pass `--drop-topology` to `pgtopo_import` to drop an existing target topology before importing its replacement.
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>
 
-## Precision and nearby vertex–segment pairs
-
-### Topology precision (3.6.0)
-
-Use `ValidateTopologyPrecision` to check a topology's coordinate precision and `MakeTopologyPrecise` to adjust it.
-
-### Topology precision and short edges (3.7.0alpha1)
+## PostGIS 3.7.0alpha1
 
 > **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
 
-`MakeTopologyPrecise` preserves edges whose extent is smaller than the chosen grid size.
+### Topology snapping tolerance
+Version boundary: Changed in 3.7.0alpha1
 
-### Topology vertex-to-segment distances (3.7.0alpha1)
+Topology-building functions now interpret an explicit tolerance of `0` as zero. The new default, `-1`, uses the topology's precision. Change explicit `0` arguments to `-1` where the caller relied on the previous interpretation.
 
-> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
 
-`topology.FindVertexSegmentPairsBelowDistance` finds vertex–segment pairs closer than a distance threshold.
+### Finding nearby topology vertices and segments
+Version boundary: Added in 3.7.0alpha1
 
-## Sequences, storage size, and build diagnostics
+Use `topology.FindVertexSegmentPairsBelowDistance` to find vertex–segment pairs below a distance threshold.
 
-### Shared topology sequences (3.5.0)
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
 
-Different topologies can now share their ID sequences.
+### Edge limit when adding a topology line
+Version boundary: Added in 3.7.0alpha1
 
-### Topology storage size (3.6.0)
+`topology.TopoGeo_AddLinestring` now accepts a `max_edges` parameter.
 
-Use `TotalTopologySize` to get the total storage size of a topology.
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
 
-### Topology build errors (2026-10-postgis-release-notes)
+### Preserving edges when rounding topology
+Version boundary: Changed in 3.7.0alpha1
 
-Topology build errors now include representative locations to help locate the problem in the input geometry.
+`MakeTopologyPrecise` preserves edges when the grid size exceeds their extent.
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>

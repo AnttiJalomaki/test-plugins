@@ -1,86 +1,45 @@
 # Typing and introspection
 
-## Constructing AST nodes
+## Types and annotations
 
-### AST constructor defaults (whatsnew-3.13)
+### Deferred annotations in metaclasses
 
-AST node constructors now default omitted optional fields to `None`, list fields to `[]`, and expression contexts to `ast.Load()`. Omitting other required fields or supplying unknown keywords emits `DeprecationWarning`. Custom `ast.AST` subclasses opt into these rules by defining `_field_types`.
+Version boundary: Added in 3.14.0b1
 
-### AST constructor validation (3.15.0b3)
+Use `annotationlib.get_annotate_from_class_namespace(namespace)` to retrieve the annotation function from the namespace passed to a metaclass. This replaces the prerelease helper `annotationlib.get_annotate_function()`.
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-AST constructors now raise `TypeError` when you omit a required field or supply an unknown keyword. Instantiating abstract nodes such as `ast.expr` is deprecated for removal in 3.20.
+### Disjoint bases for typing
 
-## Inspecting annotations, signatures, and symbols
+Version boundary: Added in 3.15
 
-### Compiler-recorded instance attributes (whatsnew-3.13)
+`@typing.disjoint_base` lets type checkers model multiple-inheritance restrictions, primarily for built-in or extension types. Descendants of a disjoint base cannot also inherit from another disjoint base unless one base descends from the other.
 
-`cls.__static_attributes__` is a tuple of names assigned via `self.name` in functions defined in the class body. Introspection tools can read it before any instance is created.
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
-### Annotations in metaclasses (3.14.0)
+### Runtime checks on derived protocols
 
-Use `annotationlib.get_annotate_from_class_namespace(namespace)` to retrieve the annotation function from the namespace passed to a metaclass before the class exists. This helper supersedes the earlier `annotationlib.get_annotate_function()` name.
+Version boundary: Deprecated in 3.15.0a6
 
-### Forward-reference reevaluation (3.14.0)
+Passing an undecorated `Protocol` subclass to `isinstance()` or `issubclass()` is deprecated even if its parent protocol has `@typing.runtime_checkable`. These checks will raise `TypeError` in Python 3.20.
 
-`annotationlib.ForwardRef.evaluate()` reevaluates the reference on each call, so a change in the namespace can change the result. Pass `format=annotationlib.Format.FORWARDREF` to preserve references that are still unresolved.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Annotation formats in function signatures (whatsnew-3.14)
+### Dataclasses with unresolved lazy imports in annotations
 
-Use `inspect.signature(func, annotation_format=annotationlib.Format.FORWARDREF)` to inspect a signature while retaining unresolved annotations as forward references. With `Format.STRING`, call `sig.format(unquote_annotations=True)` to display the annotation text without surrounding quotes.
+Version boundary: Changed in 3.15.1
 
-### Signatures of type evaluators (3.15.0b3)
+`dataclasses.dataclass()` can process a class whose string annotation names an unresolvable lazy import, matching its behavior for non-string annotations.
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-`inspect.signature()` now works on lazy evaluators for type aliases and type parameters. Introspection tools can obtain their signatures without evaluating the alias or type parameter.
+## AST construction
 
-### References inside inlined comprehensions (2026-10-python-release-notes-2)
+### AST constructor defaults and validation
 
-`symtable.Symbol.is_referenced()` now reports local and nonlocal symbols in function scopes as referenced when their only uses are in inlined comprehensions.
+Version boundary: Changed in 3.13
 
-### Dataclass annotations referring to lazy imports (2026-10-python-release-notes-1)
+Omitted optional, list, and `expr_context` fields default to `None`, `[]`, and `ast.Load()`, respectively. Missing required fields and unknown keyword arguments produce a `DeprecationWarning` and will raise an exception in 3.15. User-defined `ast.AST` subclasses opt in by defining `_field_types`.
 
-`@dataclass` can decorate a class whose string annotation names an unresolved lazy import, even when the import cannot be resolved during decoration.
-
-## Type relationships, dictionaries, and protocols
-
-### Union identity and introspection (whatsnew-3.14)
-
-`typing.Union` and `types.UnionType` are aliases, so `isinstance(int | str, typing.Union)` works in 3.14. Compare unions with `==`, since repeated `typing.Union[int, str]` constructions can produce distinct objects, and use `typing.get_origin()` and `typing.get_args()` to inspect them.
-
-### Disjoint bases for typing (3.15.0b3)
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Decorate classes with `@typing.disjoint_base` so type checkers can rule out a common subclass of unrelated disjoint bases.
-
-### Type expressions as arguments (3.15.0b3)
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Annotate a parameter with `typing.TypeForm[T]` when it accepts a runtime expression representing a type, such as `int | str`. It can express the relationship between that type expression and a result annotated with `T`.
-
-### Variance and bounds for type variable tuples (3.15.0b3)
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-`typing.TypeVarTuple()` now accepts `bound`, `covariant`, `contravariant`, and `infer_variance` keyword arguments.
-
-### Typed dictionaries with explicit extra-key policies (whatsnew-3.15)
-
-Use `closed=True` to forbid undeclared keys, or specify `extra_items` to give undeclared keys a value type.
-
-```python
-from typing import TypedDict
-
-class Metrics(TypedDict, extra_items=float):
-    name: str
-```
-
-### Runtime checks on derived protocols (changelog-3-15)
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-Apply `@typing.runtime_checkable` directly to a derived protocol used in `isinstance()` or `issubclass()`. Relying on the decorator from a parent protocol is deprecated and will raise `TypeError` in Python 3.20.
+Source: <https://docs.python.org/3/3.13.html>

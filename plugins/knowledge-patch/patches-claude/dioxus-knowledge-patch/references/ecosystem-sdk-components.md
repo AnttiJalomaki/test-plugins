@@ -1,106 +1,45 @@
 # Ecosystem SDK and Styled Components
 
-Use the topic sections below; parenthetical labels preserve the source context for version-specific guidance and examples.
+- [SDK crates and hooks](#sdk-crates-and-hooks)
+- [Styled component setup](#styled-component-setup)
+- [Selection, input, and calendar controls](#selection-input-and-calendar-controls)
+- [Menus, overlays, and sidebars](#menus-overlays-and-sidebars)
+- [Avatars and lists](#avatars-and-lists)
+- [Prerelease 0.8.0-alpha.3](#prerelease-080-alpha3)
+- [Prerelease 0.8.0-alpha.4](#prerelease-080-alpha4)
 
-## Component installation and shared styling
+## SDK crates and hooks
 
-### Accessible component primitives (0.7.0)
+### Selecting SDK crates
+Version boundary: unversioned, documented as of 2026-12-20
 
-The unstyled primitives provide keyboard interactions and ARIA behavior on web, desktop, and mobile. Use `dx components` to manage components copied into your project for local styling and customization.
-
-### Installing styled components (ecosystem-sdk-components)
-
-`dx components add button` places the styled source files in the project's `components` directory. On the first add, DX prompts you to link `/assets/dx-components.css` at the app root to load the theme.
-
-```sh
-dx components add button
-```
-
-### Installing components on 0.8 alpha (2026-10-dioxus-release-notes-alpha)
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-On alpha.3, `dx components list`, `add`, and `update` fail with `there is no TLS stream available`. The default branch used by `dx components add` also targets Dioxus 0.7, which prevents dependency resolution on both alpha.2 and alpha.3. [Alpha.3 known issues](https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3#known-issues)
-
-Copy the component sources and theme stylesheet from the components repository's `0.8` branch, then use that branch for `dioxus-primitives`. [Component sources](https://github.com/DioxusLabs/components/tree/0.8/preview/src/components) · [Theme CSS](https://github.com/DioxusLabs/components/blob/0.8/preview/assets/dx-components-theme.css)
+Use an SDK crate directly or enable its feature on `dioxus-sdk`. The features are `geolocation`, `storage`, `time`, `window`, `notification`, `sync`, and `util`, and in most cases unsupported targets return `Err(Unsupported)` at runtime.
 
 ```toml
 [dependencies]
-dioxus-primitives = { git = "https://github.com/DioxusLabs/components", branch = "0.8", default-features = false }
+dioxus-sdk = { version = "0.7", features = ["storage", "geolocation"] }
 ```
 
-### HTTPS and SSH component registries (2026-11-dioxus-release-notes-alpha)
+Source: dioxus-sdk-docs.md
 
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+### Initializing geolocation
+Version boundary: unversioned, documented as of 2026-12-20
 
-Use `cargo binstall` or `install.sh` to install the prebuilt alpha.4 DX binaries for cloning HTTPS and SSH registries with `dx components`. A source build from `cargo install dioxus-cli@0.8.0-alpha.4` still lacks the registry transport fix. [Registry transport fix](https://github.com/DioxusLabs/dioxus/pull/6161)
-
-### Styling native form elements (ecosystem-sdk-components)
-
-The styled controls can use native RSX elements with theme classes. Use `dx-button` with `data-style` and `data-size` for buttons, `dx-input` for inputs, and `dx-textarea` with `data-style` for textareas.
+On web and Windows, initialize `dioxus-sdk-geolocation` with `init_geolocator(PowerMode::High)` before reading coordinates with `use_geolocation()`. The hook can return `Error::NotInitialized` while initialization is pending.
 
 ```rust
-rsx! {
-    button { class: "dx-button", "data-style": "outline", "data-size": "default", "Save" }
-    input { class: "dx-input", aria_label: "Title" }
-    textarea { class: "dx-textarea", "data-style": "default", aria_label: "Notes" }
-}
-```
-
-### Building attribute lists with `attributes!` (ecosystem-sdk-components)
-
-The `dioxus_attributes::attributes!` macro builds a `Vec<Attribute>` from element syntax, including event handlers and quoted custom attributes, for spreading onto another RSX element.
-
-```rust
-use dioxus::prelude::*;
-use dioxus_attributes::attributes;
-
-fn Example() -> Element {
-    let attrs = attributes!(button {
-        class: "primary",
-        "data-action": "save",
-        onclick: |_| println!("clicked"),
-    });
-    rsx! { button { ..attrs, "Save" } }
-}
-```
-
-## SDK packages, persistence, and native utilities
-
-### Selecting Dioxus SDK crates (ecosystem-sdk-components)
-
-Match the umbrella crate's minor release to Dioxus for the documented 0.5, 0.6, and 0.7 lines, then enable `geolocation`, `storage`, `time`, `window`, `notification`, `sync`, or `util` as needed. Each package can also be added directly as `dioxus-sdk-<feature>`, with its own version, and unsupported targets typically return `Err(Unsupported)` at runtime.
-
-```toml
-[dependencies]
-dioxus-sdk = { version = "0.7", features = ["storage", "time"] }
-```
-
-### SDK synchronization and window utilities (ecosystem-sdk-components)
-
-The `sync` package exposes `channel`, and the SDK lists `use_root_scroll` under `util`. The `window` package covers window size and provides theme support on web, Windows, and macOS.
-
-### Initializing geolocation (ecosystem-sdk-components)
-
-On web and Windows, call `init_geolocator(PowerMode::High)` before reading coordinates with `use_geolocation()`. The hook can return `Error::NotInitialized` while initialization is pending.
-
-```rust
-use dioxus::prelude::*;
 use dioxus_sdk_geolocation::{init_geolocator, use_geolocation, PowerMode};
 
-#[component]
-fn Location() -> Element {
-    let _geolocator = init_geolocator(PowerMode::High).unwrap();
-    match use_geolocation() {
-        Ok(coords) => rsx! { p { "{coords.latitude}, {coords.longitude}" } },
-        Err(error) => rsx! { p { "{error}" } },
-    }
-}
+let _geolocator = init_geolocator(PowerMode::High).unwrap();
+let coords = use_geolocation();
 ```
 
-### Persistent component state (ecosystem-sdk-components)
+Source: dioxus-sdk-docs.md
 
-Use `dioxus_sdk_storage::use_persistent(key, initializer)` to read and update a stored value through signal-style `.read()` and `.write()` methods.
+### Persistent state by storage key
+Version boundary: unversioned, documented as of 2026-12-20
+
+In `dioxus-sdk-storage`, `use_persistent` takes a storage key and an initializer. Read and update the resulting state through its signal methods.
 
 ```rust
 use dioxus::prelude::*;
@@ -110,29 +49,35 @@ use dioxus_sdk_storage::use_persistent;
 fn Counter() -> Element {
     let mut count = use_persistent("count", || 0);
     rsx! {
-        button { onclick: move |_| *count.write() += 1, "Count: {*count.read()}" }
+        button { onclick: move |_| *count.write() += 1, "{count}" }
     }
 }
 ```
 
-### Desktop notifications (ecosystem-sdk-components)
+Source: dioxus-sdk-docs.md
 
-Add `dioxus-sdk-notification` to send system notifications from Windows, macOS, or Linux, and call `.show()` on the configured `Notification` builder.
+### Desktop notifications
+Version boundary: unversioned, documented as of 2026-12-20
+
+`dioxus-sdk-notification` supports Windows, macOS, and Linux. Build a `Notification` with its app name, summary, and body, then call `show()`.
 
 ```rust
 use dioxus_sdk_notification::Notification;
 
 Notification::new()
-    .app_name("Build monitor".to_string())
-    .summary("Build finished".to_string())
-    .body("The output is ready.".to_string())
+    .app_name("Notes".to_string())
+    .summary("Saved".to_string())
+    .body("Your note was saved.".to_string())
     .show()
     .unwrap();
 ```
 
-### Cross-platform timers (ecosystem-sdk-components)
+Source: dioxus-sdk-docs.md
 
-`dioxus-sdk-time` provides `sleep`, `use_timeout`, `use_interval`, and `use_debounce`. Trigger a debounced callback through the handle's `.action(payload)` method, which schedules it after the latest call.
+### Scheduling intervals and debounced actions
+Version boundary: unversioned, documented as of 2026-12-20
+
+`use_interval` takes a `Duration` and a callback to run repeatedly. `use_debounce` returns a handle whose `action(value)` schedules the callback with that value after the delay measured from the latest call.
 
 ```rust
 use dioxus::prelude::*;
@@ -140,61 +85,87 @@ use dioxus_sdk_time::{use_debounce, use_interval};
 use std::time::Duration;
 
 #[component]
-fn Timer() -> Element {
+fn Counter() -> Element {
     let mut count = use_signal(|| 0);
     use_interval(Duration::from_secs(1), move || count += 1);
-    let mut reset = use_debounce(Duration::from_secs(2), move |value| count.set(value));
-    rsx! { button { onclick: move |_| reset.action(0), "Reset {count}" } }
+    let mut reset = use_debounce(Duration::from_secs(2), move |()| count.set(0));
+
+    rsx! {
+        button { onclick: move |_| reset.action(()), "Reset {count}" }
+    }
 }
 ```
 
-### Timer crate migration (2026-11-dioxus-release-notes-alpha)
+Source: dioxus-sdk-docs.md
 
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+## Styled component setup
 
-Move imports of `use_interval`, `use_timeout`, `use_debounce`, and `sleep` from `dioxus_sdk_time` to `dioxus_timers`. Add `dioxus-timers` as a direct dependency for alpha.4, since the published `dioxus` crate gains the `timers` re-export feature in a later release. The crate uses browser timers on WebAssembly and Tokio timers on native targets. [Timer crate](https://github.com/DioxusLabs/dioxus/pull/6162)
+### Installing styled components and their theme
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Translation helpers (docsite-guides-tools-utilities)
+`dx components add` writes styled component files into the project's `components` directory. On the first add, the CLI prompts you to link `/assets/dx-components.css` at the app root to provide the theme.
 
-Add `dioxus-i18n` for translation helpers in multilingual Dioxus apps. [Desktop example](https://github.com/dioxus-community/dioxus-i18n/blob/main/examples/dioxus-desktop.rs)
+```sh
+dx components add button
+```
 
-## Navigation, selection, and form components
+Source: dioxus-components-docs.md
 
-### Indexed accordion and tab items (ecosystem-sdk-components)
+### Building spreadable attributes with `attributes!`
+Version boundary: unversioned, documented as of 2026-12-20
 
-Give each `AccordionItem` a zero-based `index` inside `Accordion`. For `Tabs`, use indexes for focus order and pair each `TabTrigger` with its `TabContent` by giving them the same unique `value`.
+`dioxus_attributes::attributes!` uses RSX element syntax to build a `Vec<Attribute>` that can include custom attributes and event handlers. Spread the resulting vector into an element with `..attrs`.
 
 ```rust
-Tabs {
-    TabList {
-        TabTrigger { index: 0, value: "details", "Details" }
-    }
-    TabContent { index: 0, value: "details", "Item details" }
+use dioxus::prelude::*;
+use dioxus_attributes::attributes;
+
+fn Example() -> Element {
+    let attrs = attributes!(div {
+        "data-state": "ready",
+        onclick: |_| println!("clicked"),
+    });
+    rsx! { div { ..attrs, "Ready" } }
 }
 ```
 
-### Calendar view and selection (ecosystem-sdk-components)
+Source: dioxus-components-docs.md
 
-`Calendar` tracks `selected_date` separately from the visible month in `view_date`. The styled `Calendar` and `RangeCalendar` compose navigation and the date grid, and `month_count` controls how many month views to show.
+## Selection, input, and calendar controls
+
+### Indexes for accordions, tabs, and radio groups
+Version boundary: unversioned, documented as of 2026-12-20
+
+`AccordionItem` requires an `index` starting at zero for placement, and `RadioItem` uses `index` for order and a string `value` for selection. In `Tabs`, `TabTrigger` and `TabContent` use `index` for focus order, and each trigger needs a unique `value` that matches its content panel.
+
+Source: dioxus-components-docs.md
+
+### Calendar selection and displayed month
+Version boundary: unversioned, documented as of 2026-12-20
+
+`Calendar` separates `selected_date` and its `on_date_change` callback (`Option<CalendarDate>`) from `view_date` and `on_view_change` (`CalendarDate`). Styled `Calendar` and `RangeCalendar` render the full month UI by default, and `Calendar` accepts `month_count` to configure the number of views.
 
 ```rust
 Calendar {
     selected_date,
+    on_date_change: |_: Option<CalendarDate>| {},
     view_date,
-    on_date_change: |date: Option<CalendarDate>| { /* update selection */ },
-    on_view_change: |date: CalendarDate| { /* update visible month */ },
+    on_view_change: |_: CalendarDate| {},
     month_count: 2,
 }
 ```
 
-### Date picker input and calendar (ecosystem-sdk-components)
+Source: dioxus-components-docs.md
 
-The styled `DatePicker` and `DateRangePicker` compose the input, trigger, and calendar popover. In `DatePicker`, `on_value_change` receives `Option<Date>` for either a keyboard entry or a calendar selection, and the fields take individual placeholder formatters.
+### Date picker input and calendar
+Version boundary: unversioned, documented as of 2026-12-20
+
+Styled `DatePicker` and `DateRangePicker` render the input, trigger, popover, and calendar by default. On `DatePicker`, `on_value_change` receives `Option<Date>` for keyboard entry or calendar selection, and the optional placeholder callbacks format the day, month, and year fields.
 
 ```rust
 DatePicker {
     selected_date,
-    on_value_change: |date: Option<Date>| { /* update selection */ },
+    on_value_change: |_: Option<Date>| {},
     month_count: 1,
     on_format_day_placeholder: || "D",
     on_format_month_placeholder: || "M",
@@ -202,22 +173,28 @@ DatePicker {
 }
 ```
 
-### Custom color picker popovers (ecosystem-sdk-components)
+Source: dioxus-components-docs.md
 
-The color callback receives `Hsv<encoding::Srgb, f64>`. Children of `ColorPicker` appear after its default controls inside the popover, and composing the root, trigger, and popover directly lets you supply the entire popover body.
+### Replacing a color picker popover
+Version boundary: unversioned, documented as of 2026-12-20
+
+Pass children to `ColorPicker` to append them after the default popover controls, or compose `ColorPickerRoot`, `ColorPickerTrigger`, and `ColorPickerPopover` to replace the popover UI. The color change callback receives `Hsv<encoding::Srgb, f64>`.
 
 ```rust
 ColorPickerRoot {
     color,
-    on_color_change: |next: Hsv<encoding::Srgb, f64>| { /* update color */ },
+    on_color_change: |_: Hsv<encoding::Srgb, f64>| {},
     ColorPickerTrigger { label: "Pick" }
-    ColorPickerPopover { p { "Custom color controls" } }
+    ColorPickerPopover { div { "Custom controls" } }
 }
 ```
 
-### Combobox selection, query, and ranking (ecosystem-sdk-components)
+Source: dioxus-components-docs.md
 
-`Combobox<T>` lets you control the optional selected value and the query independently. Filtering preserves option order, so for query-based ranking sort the data yourself and assign each `ComboboxOption<T>` its index in the sorted list.
+### Combobox selection, query, and ranking
+Version boundary: unversioned, documented as of 2026-12-20
+
+`Combobox<T>` handles the selected `Option<T>` through `value` and `on_value_change`, and exposes the input separately through `query` and `on_query_change`. Filtering preserves option order, so for query-dependent ranking, control the query, sort the data before rendering, and assign each `ComboboxOption` an `index` from the sorted list.
 
 ```rust
 let mut value = use_signal(|| None::<String>);
@@ -228,42 +205,141 @@ rsx! {
         on_value_change: move |next: Option<String>| value.set(next),
         query: Some(query()),
         on_query_change: move |next| query.set(next),
-        placeholder: "Pick a language",
-        aria_label: "Language",
-        list_aria_label: "Languages",
         ComboboxEmpty { "No matches" }
         ComboboxOption::<String> {
             index: 0usize,
-            value: "rs".to_string(),
-            text_value: "Rust",
-            "Rust"
+            value: "next".to_string(),
+            text_value: "Next.js",
+            "Next.js"
         }
     }
 }
 ```
 
-### Menu order and actions (ecosystem-sdk-components)
+Source: dioxus-components-docs.md
 
-`ContextMenuItem` and `DropdownMenuItem` take an `index` for ordering, while `Menubar` and `Navbar` order their `MenubarMenu` and `NavbarNav` groups by index. The selectable items in all four menus pass their `value` as a `String` to the item's `on_select` callback.
+### Typed select options
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Typed select options (ecosystem-sdk-components)
-
-Use the same type parameter for `Select<T>` and `SelectOption<T>`, and give the options an `index` within the select structure. The root receives selection changes through `on_value_change`.
+Use the same value type for `Select` and `SelectOption`. Options take an `index` and pass their typed `value` to the root's `on_value_change`.
 
 ```rust
 Select::<String> {
-    value: "rs",
-    on_value_change: |value: String| { /* update selection */ },
+    value: "daily",
+    on_value_change: |_: String| {},
     SelectGroup {
-        SelectGroupLabel { "Languages" }
-        SelectOption::<String> { index: 0, value: "rs", "Rust" }
+        SelectGroupLabel { "Frequency" }
+        SelectOption::<String> { index: 0, value: "daily", "Daily" }
     }
 }
 ```
 
-### Sidebar state and collapse modes (ecosystem-sdk-components)
+Source: dioxus-components-docs.md
 
-`SidebarProvider` supplies shared state and the Command/Ctrl+B toggle. Choose `SidebarCollapsible::Offcanvas` to hide the sidebar, `Icon` to keep an icon strip, or `None` for a static panel, and spread the supplied attributes when rendering a custom trigger or menu button through `as`.
+### Two-thumb range sliders
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `RangeSlider` for two thumbs. Its initial range and the range returned by `on_value_change` use `std::ops::Range<f64>`.
+
+```rust
+RangeSlider {
+    default_value: 20.0..80.0,
+    on_value_change: |range: std::ops::Range<f64>| {
+        println!("{} to {}", range.start, range.end);
+    },
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Selectable and removable tags
+Version boundary: unversioned, documented as of 2026-12-20
+
+`TagGroup` provides keyboard navigation and optional selection and removal. For single selection, bind `value` and `on_value_change`, put indexed `Tag` entries inside `TagList`, and include `RemoveButton` inside removable entries.
+
+```rust
+TagGroup {
+    value: Some(value.into()),
+    on_value_change: move |next| value.set(next),
+    TagGroupLabel { "Labels" }
+    TagList {
+        TagGroupEmpty { "No tags" }
+        Tag { index: 0usize, value: "bug", "Bug" RemoveButton {} }
+        Tag { index: 1usize, value: "feature", disabled: true, "Feature" }
+    }
+}
+```
+
+Source: dioxus-components-docs.md
+
+## Menus, overlays, and sidebars
+
+### Confirmation dialog actions
+Version boundary: unversioned, documented as of 2026-12-20
+
+Control `AlertDialog` with `open` and `on_open_change` and place its confirmation and dismissal controls inside `AlertDialogActions`. Both `AlertDialogAction` and `AlertDialogCancel` close the dialog and call their optional `on_click` handler.
+
+```rust
+let mut open = use_signal(|| false);
+rsx! {
+    button { onclick: move |_| open.set(true), "Show confirmation" }
+    AlertDialog { open: open(), on_open_change: move |next| open.set(next),
+        AlertDialogTitle { "Continue?" }
+        AlertDialogDescription { "Confirm your choice." }
+        AlertDialogActions {
+            AlertDialogCancel { "Cancel" }
+            AlertDialogAction { "Continue" }
+        }
+    }
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Menu ordering and action values
+Version boundary: unversioned, documented as of 2026-12-20
+
+Set `index` on `ContextMenuItem` and `DropdownMenuItem` to order actions, or on `MenubarMenu` and `NavbarNav` to order the menus themselves. In all four families, the item-level `on_select` receives the item's string `value`.
+
+Source: dioxus-components-docs.md
+
+### Trigger-relative placement
+Version boundary: unversioned, documented as of 2026-12-20
+
+`PopoverContent`, `HoverCardContent`, and `TooltipContent` take a `ContentSide` (`Top`, `Right`, `Bottom`, or `Left`) and a `ContentAlign` (`Start`, `Center`, or `End`) to position content relative to their triggers.
+
+```rust
+PopoverRoot {
+    PopoverTrigger { "Options" }
+    PopoverContent { side: ContentSide::Bottom, align: ContentAlign::Start,
+        "Display options"
+    }
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Sheet placement and custom close elements
+Version boundary: unversioned, documented as of 2026-12-20
+
+Set the sheet edge with `"data-side": SheetSide::Left.as_str()` or another `SheetSide`, with right as the default. `SheetClose` normally renders a button, and its `as` callback can render another element by spreading the supplied attributes to retain the close handler.
+
+```rust
+Sheet {
+    open: open(),
+    "data-side": SheetSide::Left.as_str(),
+    SheetClose {
+        as: |attributes| rsx! { a { href: "#", ..attributes, "Close" } }
+    }
+}
+```
+
+Source: dioxus-components-docs.md
+
+### Sidebar state and collapse modes
+Version boundary: unversioned, documented as of 2026-12-20
+
+`SidebarProvider` supplies state and the Cmd/Ctrl+B toggle. Set the `Sidebar` collapse mode to `SidebarCollapsible::Offcanvas` to hide the rail, `Icon` to keep an icon strip, or `None` for a static sidebar.
 
 ```rust
 SidebarProvider {
@@ -278,92 +354,26 @@ SidebarProvider {
 }
 ```
 
-### Two-thumb sliders (ecosystem-sdk-components)
+Source: dioxus-components-docs.md
 
-Use `RangeSlider` for two endpoints. Its value is a `std::ops::Range<f64>`, with the thumb positions available as `.start` and `.end`.
+### Custom sidebar controls
+Version boundary: unversioned, documented as of 2026-12-20
+
+`SidebarTrigger`, `SidebarGroupLabel`, `SidebarGroupAction`, `SidebarMenuButton`, `SidebarMenuAction`, and `SidebarMenuSubButton` accept an `as` renderer. Spread its attributes into the custom element to keep merged attributes, state data, and handlers.
 
 ```rust
-RangeSlider {
-    default_value: 20.0..80.0,
-    on_value_change: |range: std::ops::Range<f64>| { /* read endpoints */ },
+SidebarMenuButton {
+    is_active: true,
+    as: |attrs| rsx! { a { href: "/inbox", ..attrs, "Inbox" } }
 }
 ```
 
-### Keyboard-accessible sortable lists (ecosystem-sdk-components)
+Source: dioxus-components-docs.md
 
-`DragAndDropList` supports vertical sorting with pointer, touch, or keyboard input. Pass the entries as `items` and use `is_removable: true` to allow removal.
+### Toast context and keyboard focus
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Selectable and removable tags (ecosystem-sdk-components)
-
-`TagGroup` supports single selection with `value: Some(value.into())` and an `on_value_change` callback. Inside `TagList`, give each `Tag` an index and value, and compose a `RemoveButton` inside a tag to make it removable.
-
-```rust
-TagGroup {
-    value: Some(value.into()),
-    on_value_change: move |next| value.set(next),
-    TagGroupLabel { "Labels" }
-    TagList {
-        TagGroupEmpty { "No tags" }
-        Tag { index: 0usize, value: "bug", "Bug" RemoveButton {} }
-    }
-}
-```
-
-## Dialogs, overlays, notifications, and lists
-
-### Controlled confirmation dialogs (ecosystem-sdk-components)
-
-`AlertDialog` renders its backdrop and panel, with `open` and `on_open_change` connecting it to application state. Both `AlertDialogAction` and `AlertDialogCancel` close the dialog and can invoke an `on_click` callback.
-
-```rust
-let mut open = use_signal(|| false);
-rsx! {
-    button { onclick: move |_| open.set(true), "Show confirmation" }
-    AlertDialog { open: open(), on_open_change: move |next| open.set(next),
-        AlertDialogTitle { "Confirm changes" }
-        AlertDialogDescription { "Apply the edits to this item?" }
-        AlertDialogActions {
-            AlertDialogCancel { "Cancel" }
-            AlertDialogAction { "Apply" }
-        }
-    }
-}
-```
-
-### Observing avatar image state (ecosystem-sdk-components)
-
-`ImageAvatar` takes fallback initials as children and reports image loading, success, and failure through `on_state_change: |state: AvatarState| { … }`. For a custom composition, put `AvatarImage` and `AvatarFallback` inside `Avatar`.
-
-### Anchored content placement (ecosystem-sdk-components)
-
-Set `side: ContentSide::…` and `align: ContentAlign::…` on `PopoverContent`, `HoverCardContent`, or `TooltipContent` to position it relative to its trigger. The popover uses `PopoverRoot` to wrap its trigger and content.
-
-```rust
-PopoverRoot {
-    PopoverTrigger { "Options" }
-    PopoverContent {
-        side: ContentSide::Bottom,
-        align: ContentAlign::Start,
-        p { "Display options" }
-    }
-}
-```
-
-### Sheet placement and close behavior (ecosystem-sdk-components)
-
-Set `"data-side": SheetSide::Left.as_str()` on `Sheet` to open from the left edge, or use `Top`, `Bottom`, or the default `Right`. When customizing `SheetClose` through `as`, spread the supplied attributes onto the element to retain the built-in close handler.
-
-```rust
-SheetClose {
-    as: |attributes| rsx! {
-        a { href: "#", ..attributes, "Close" }
-    }
-}
-```
-
-### Toast context and options (ecosystem-sdk-components)
-
-Place `ToastProvider` above the UI that sends toasts, then call `consume_toast()` from a descendant handler. Configure a toast with `ToastOptions`, and press F6 to move keyboard focus to the toast area.
+Wrap the calling UI with `ToastProvider` and obtain its API with `consume_toast()` to send a toast with `ToastOptions`. Users can focus toast messages with F6.
 
 ```rust
 ToastProvider {
@@ -371,27 +381,81 @@ ToastProvider {
         onclick: |_| {
             consume_toast().error(
                 "Save failed".to_string(),
-                ToastOptions::new()
-                    .description("Please try again.")
-                    .duration(std::time::Duration::from_secs(5))
-                    .permanent(false),
+                ToastOptions::new().description("Try again"),
             );
         },
-        "Show toast"
+        "Show error"
     }
 }
 ```
 
-### Rendering virtual list rows (ecosystem-sdk-components)
+Source: dioxus-components-docs.md
 
-`VirtualList` takes the total row `count`, an approximate `buffer` above and below the viewport, and a `render_item` callback that receives the absolute row index. It supports rows of varying height.
+## Avatars and lists
+
+### Observing avatar image state
+Version boundary: unversioned, documented as of 2026-12-20
+
+`ImageAvatar` takes fallback content as children and reports loading, loaded, and failed states through `on_state_change: |state: AvatarState| { /* … */ }`.
+
+Source: dioxus-components-docs.md
+
+### Sortable lists with touch and keyboard input
+Version boundary: unversioned, documented as of 2026-12-20
+
+`DragAndDropList` takes `items` for a vertically sortable list that supports drag and drop, touch, and keyboard input. Set `is_removable` to allow item removal.
+
+Source: dioxus-components-docs.md
+
+### Rendering virtual list rows by index
+Version boundary: unversioned, documented as of 2026-12-20
+
+`VirtualList` supports dynamic-height rows, takes the total `count`, and uses `buffer` as the approximate row count to render above and below the viewport. The `render_item` callback receives the absolute row index.
 
 ```rust
 VirtualList {
-    count: 2_000usize,
+    count: 2000usize,
     buffer: 8usize,
-    render_item: move |index: usize| rsx! {
-        article { key: "{index}", "Row {index}" }
+    render_item: |idx: usize| rsx! {
+        article { key: "{idx}", "Row {idx}" }
     },
 }
 ```
+
+Source: dioxus-components-docs.md
+
+## Prerelease 0.8.0-alpha.3
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+### Using components from the 0.8 branch
+Version boundary: Changed in 0.8.0-alpha.3
+
+`dx components list`, `add`, and `update` fail with `there is no TLS stream available` because the `git2` build used to clone the registry lacks HTTPS support. In both alpha.2 and alpha.3, `dx components add` also selects `dioxus-primitives` from the default branch, which targets Dioxus 0.7 and cannot resolve in a 0.8 project.
+
+Copy the needed components and theme stylesheet from the components repository's `0.8` branch, then add the matching primitives dependency. [Component sources](https://github.com/DioxusLabs/components/tree/0.8/preview/src/components) · [dx-components-theme.css](https://github.com/DioxusLabs/components/blob/0.8/preview/assets/dx-components-theme.css)
+
+```toml
+[dependencies]
+dioxus-primitives = { git = "https://github.com/DioxusLabs/components", branch = "0.8", default-features = false }
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+## Prerelease 0.8.0-alpha.4
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+### Timer crate and imports
+Version boundary: Changed in 0.8.0-alpha.4
+
+`use_interval`, `use_timeout`, `use_debounce`, and `sleep` move from `dioxus-sdk-time` to `dioxus-timers`, which uses browser timers on WASM and `tokio::time` elsewhere. Depend on `dioxus-timers` directly for this alpha because the published `dioxus` crate does not yet expose the `timers` re-export feature.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+### Registry cloning in `dx components`
+Version boundary: Changed in 0.8.0-alpha.4
+
+Prebuilt CLI binaries can clone HTTPS and SSH component registries. The crates.io source used by `cargo install dioxus-cli@0.8.0-alpha.4` lacks the fix, so prefer `cargo binstall` or `install.sh` to get the prebuilt binary.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>

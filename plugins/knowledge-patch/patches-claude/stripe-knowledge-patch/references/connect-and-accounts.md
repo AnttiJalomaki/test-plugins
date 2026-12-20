@@ -1,268 +1,246 @@
 # Connect, Accounts, and Financial Data
 
-## Represent accounts, customers, and roles
+- [Node SDK account, app, and financial resource changes](node-sdk.md#accounts-apps-and-financial-resources)
 
-### Accounts v2 configurations and response fields
+## Accounts, onboarding, and capabilities
 
-(billing-and-payments-v2)
+### Accounts v2 platform-specific properties
+Version boundary: Removed in 2025-09-30.preview
 
-An Account can gain roles without collecting the same identity information again. Use `configuration.merchant` for payment acceptance, with `card_payments` and `stripe_balance.payouts` (v1 `payouts`), and `configuration.recipient` for transfers, with `stripe_balance.stripe_transfers` (v1 `transfers`) required for indirect charges. [Account configurations](https://stripe.com/docs/connect/accounts-v2#use-the-accounts-v2-api-to-represent-connected-accounts)
+In public preview, the Accounts v2 object drops platform-specific properties that cannot be shared across operational contexts.
 
-Accounts v2 can return `null` for populated fields until you request them with `include`. Include `requirements` on create to see the account's default requirements. [Includable response values](https://stripe.com/api-includable-response-values)
+Source: <https://docs.stripe.com/changelog/clover>
 
-```bash
-curl https://api.stripe.com/v2/core/accounts \
-  -H "Authorization: Bearer ${API_SECRET_KEY}" \
-  -H "Stripe-Version: 2026-07-29.preview" \
-  --json '{
-    "contact_email": "merchant@example.com",
-    "display_name": "Example Merchant",
-    "dashboard": "full",
-    "identity": {"country": "us", "entity_type": "company", "business_details": {"registered_name": "Example Merchant"}},
-    "configuration": {"merchant": {"capabilities": {"card_payments": {"requested": true}}}},
-    "defaults": {"currency": "usd", "responsibilities": {"fees_collector": "stripe", "losses_collector": "stripe"}, "locales": ["en-US"]},
-    "include": ["configuration.merchant", "identity", "requirements"]
-  }'
-```
+### Closed Accounts v2 accounts
+Version boundary: Added in 2025-10-29.preview
 
-### Account-backed customers and v1 interoperability
+In public preview, the Accounts v2 API can retrieve and list closed accounts.
 
-(billing-and-payments-v2)
+Source: <https://docs.stripe.com/changelog/clover>
 
-Set `configuration.customer` and send `customer_account=acct_…` on customer-facing requests such as `POST /v1/setup_intents` and when creating invoices or subscriptions. Accounts v2 can manage accounts originally created with v1 and add that configuration. An Accounts v1 endpoint can also take a v2 account ID, return the v1 response shape, and apply updates to the corresponding properties of the same account. [Accounts as customers](https://stripe.com/docs/connect/accounts-v2#use-accounts-as-customers) · [Account migration](https://stripe.com/connect/accounts-v2/migrate-integration)
+### Accounts v2 for Connect
+Version boundary: Added in 2025-12-15.clover
 
-Keep Accounts v1 for connected-account OAuth, recipient service agreements, and capabilities such as `treasury`, `card_issuing_*`, and `legacy_payments`. Use Global payouts for cross-border payouts. [Accounts v2 limitations](https://stripe.com/docs/connect/accounts-v2)
+Connect platforms and marketplaces can use a unified Accounts v2 object to represent connected accounts and customers. The v1 APIs add a customer account property for interoperability with Accounts v2.
 
-### Public preview of Accounts v2 availability
+Source: <https://docs.stripe.com/changelog/clover>
 
-(2026-07-29.dahlia; public preview)
+### Accounts v2 availability
+Version boundary: Changed in 2026-04-22.preview
 
-Accounts v2 is available to all users in the April public preview, including those without a Connect platform. [Accounts v2 availability](https://docs.stripe.com/changelog/dahlia/2026-04-22/accounts-v2-expanded-availability)
+In public preview, all Stripe users can use the Accounts v2 API. Access previously required a Connect platform.
 
-### Public preview of Express account responsibility
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-(2026-07-29.dahlia; public preview)
+### Digital attestation in Accounts v2
+Version boundary: Added in 2026-05-27.dahlia
 
-Through either Accounts v1 or Accounts v2, Express connected accounts can use processor-owned pricing and negative balance liability. [Accounts v1 Express settings](https://docs.stripe.com/changelog/dahlia/2026-06-24/express-connected-accounts-v1-stripe-owned-pricing-negative-balance-liability) · [Accounts v2 Express settings](https://docs.stripe.com/changelog/dahlia/2026-06-24/express-connected-accounts-v2-stripe-owned-pricing-negative-balance-liability)
+Accounts v2 supports digital attestations for proof of registration and beneficial ownership verification.
 
-### Customer name fields
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-(2025-09-30.clover)
+### Errors for eventually due requirements
+Version boundary: unversioned, documented as of 2026-07-29
 
-Customers support separate business and individual names. Use those fields when your integration needs to distinguish the two. [Customer name fields](https://docs.stripe.com/changelog/clover/2025-09-30/customer-business-individual-names)
+In the July Dahlia public preview, the Accounts, Persons, and Capabilities APIs also return errors for eventually due requirements. Previously errors were limited to currently due and past-due requirements.
 
-### SEPA Debit account settings
-
-(sdk-stable-through-2026-08-10)
-
-Account updates now accept `settings.sepa_debit_payments` in the generated Node and Python parameters. [Node parameters](https://github.com/stripe/stripe-node/pull/2795) · [Python parameters](https://github.com/stripe/stripe-python/pull/1857)
-
-### Accounts v2 merchant payment capabilities
-
-(2026-11-stripe-release-notes)
-
-Account create and update requests and Account responses support `billie_payments`, `mb_way_payments`, `nz_bank_account_becs_debit_payments`, `paypay_payments`, and `pix_payments` under `configuration.merchant.capabilities`. Those names can also appear in `requirements` and `future_requirements` at `entries[].impact.restricts_capabilities[].capability` and as `updated_capability` in `EventsV2CoreAccountIncludingConfigurationMerchantCapabilityStatusUpdatedEvent`. [Merchant capability contracts](https://github.com/stripe/stripe-node/pull/2919)
-
-### Accounts v2 merchant payment settings
-
-(2026-11-stripe-release-notes)
-
-Account create and update requests and Account responses expose `configuration.merchant.paypay_payments` and `configuration.merchant.konbini_payments.additional_material`. [Merchant payment settings](https://github.com/stripe/stripe-node/pull/2919)
-
-## Onboard and verify connected accounts
-
-### Connect risk review descriptions
-
-(2025-09-30.clover)
-
-Account requirements can provide more specific status descriptions during legal, politically exposed person, and sanctions reviews. Use the returned descriptions in verification workflows. [Risk requirement descriptions](https://docs.stripe.com/changelog/clover/2025-09-30/expanded-risk-requirement-descriptions)
-
-### Connect business type validation
-
-(2025-09-30.clover)
-
-Connect adds a dedicated error code for business type validation. Include it in onboarding validation handling. [Business type error code](https://docs.stripe.com/changelog/clover/2025-09-30/business-type-error-code)
+Source: <https://docs.stripe.com/changelog/dahlia>
 
 ### Person political exposure
+Version boundary: Changed in 2025-03-31.basil
 
-(2025-03-31.basil)
+The Person object's political exposure property changes from a string to an enum.
 
-Treat the Person object's `political_exposure` as an enum when validating values. [Political exposure enum](https://docs.stripe.com/changelog/basil/2025-03-31/political-exposure-persons-api)
+Source: <https://docs.stripe.com/changelog/basil>
 
-### Connect capability requirements
+### Proof of registration in Account creation
+Version boundary: Removed in Node v22.4.0 and Python v15.4.0
 
-(2026-07-29.dahlia)
+The Account creation parameters drop `documents.proof_of_registration`. The field was limited-use and is being deprecated.
 
-The Capabilities API exposes risk requirements, so capability-level verification can inspect those requirements directly. [Capability risk requirements](https://docs.stripe.com/changelog/dahlia/2026-03-25/capabilities-api-risk-requirements)
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-### Public preview of eventually due requirement errors
+### Business addresses on Accounts
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-(2026-07-29.dahlia; public preview)
+Accounts v1 exposes `company.administrative_address` and `company.principal_place_of_business` on Account responses, create and update requests, and account token creation requests. Accounts v2 exposes `identity.business_details.additional_addresses` on Account responses and in account create, update, and token create requests.
 
-Accounts, Persons, and Capabilities responses can include validation errors for requirements that are eventually due. Handle those errors before the corresponding requirements become currently due. [Eventually due requirement errors](https://docs.stripe.com/changelog/dahlia/2026-07-29/shows-errors-for-eventually-due-requirements)
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-### Connected account external account collection
+### SEPA Direct Debit account settings
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-(2026-07-29.dahlia)
+Account update requests accept `settings.sepa_debit_payments`.
 
-The Account Sessions API lets eligible connected accounts complete onboarding without collecting external account information. [External account collection](https://docs.stripe.com/changelog/dahlia/2026-03-25/relaxed_external_account_collection_account_session)
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-### Connected account rejection
+### Accounts v2 capabilities and response inclusion
+Version boundary: unversioned, documented as of 2026-12-20
 
-(2026-07-29.dahlia)
+The `merchant` configuration contains `card_payments` and `stripe_balance.payouts` (v1 `payouts`), and the `recipient` configuration contains `stripe_balance.stripe_transfers` (v1 `transfers`), which indirect charges require. Adding configurations reuses identity information, and `include` in the account creation request returns properties that otherwise appear as `null` regardless of their actual values.
 
-Platforms can reject connected accounts that have balances and choose whether to pause their payouts. Use the unreject endpoint to reverse a rejection your platform initiated. [Reject accounts with balances](https://docs.stripe.com/changelog/dahlia/2026-07-29/reject-connected-accounts-with-non-zero-balances) · [Reverse a platform rejection](https://docs.stripe.com/changelog/dahlia/2026-07-29/unreject-connected-account-endpoint)
+```json
+{"include": ["configuration.merchant", "identity", "requirements"]}
+```
 
-### Accounts v2 links and rejection
+Source: <https://stripe.com/docs/connect/accounts-v2>
 
-(2026-10-stripe-release-notes)
+### Account IDs in customer and Accounts v1 requests
+Version boundary: unversioned, documented as of 2026-12-20
 
-Remove `configurations` from both the `account_onboarding` and `account_update` use cases in Accounts v2 link requests and response readers. V1 account rejection now types `reason` as an enum, and v2 capability handlers should account for `status: 'rejected'` and status detail codes such as `rejected_incomplete_verification` or `rejected_platform_terms_of_service`. [Account link and rejection changes](https://github.com/stripe/stripe-node/pull/2832)
+For requests that accept a Customer ID in `customer`, pass the ID of a v2 Account with the `customer` configuration in `customer_account`, as in `customer_account=acct_123` on `POST /v1/setup_intents`. You can manage accounts created with Accounts v1 through Accounts v2, including adding the `customer` configuration, and you can pass an Accounts v2 ID to an Accounts v1 endpoint, where the response uses the v1 shape and updates apply to the corresponding v2 properties.
 
-### Accounts v2 dashboard links
+Source: <https://stripe.com/docs/connect/accounts-v2>
 
-(2026-11-stripe-release-notes)
+### Features that require Accounts v1
+Version boundary: unversioned, documented as of 2026-12-20
 
-When creating a v2 Account Link, set `use_case.type` to `'account_dashboard'` and pass the dashboard options in `use_case.account_dashboard`. Both fields appear on the response for that use case. [Account Link use cases](https://github.com/stripe/stripe-node/pull/2919)
+You must use Accounts v1 for connected-account OAuth, recipient service agreements, and requesting or managing `treasury`, `card_issuing_*`, deprecated capabilities or payment methods, and certain payment methods in public or private preview. Use Global Payouts for cross-border payouts.
 
-### Singapore connected account addresses
+Source: <https://stripe.com/docs/connect/accounts-v2>
 
-(2026-07-29.dahlia)
+## Connected-account settings and lifecycle
 
-Accounts v1 and v2 support additional address fields for Singapore compliance. [Accounts v1 address fields](https://docs.stripe.com/changelog/dahlia/2026-07-29/accounts-v1-address-fields) · [Accounts v2 address fields](https://docs.stripe.com/changelog/dahlia/2026-07-29/accounts-v2-address-fields)
+### External account collection in Account Sessions
+Version boundary: Removed in 2026-03-25.dahlia
 
-### Connected account verification inputs
+Certain connected accounts no longer have to collect external account information through the Account Sessions API.
 
-(2026-10-stripe-release-notes)
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-V1 account creation and updates accept `company.physical_address` and `documents.proof_of_business_presence` in October Endive. Verification handlers can receive `invalid_address_cmra_address` and `invalid_address_registered_agent_address`, and Accounts v2 responses can return `alternatives` in both `requirements` and `future_requirements`. [Address validation errors](https://github.com/stripe/stripe-node/pull/2832) · [Verification fields](https://github.com/stripe/stripe-node/pull/2893)
+### KYC prerequisite for app distribution
+Version boundary: Removed in 2026-04-22.dahlia
 
-### Account creation document field removal
+Stripe Apps no longer require payments KYC onboarding for app distribution.
 
-(sdk-stable-through-2026-08-10)
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-Node 22.4.0 and Python 15.4.0 remove `documents.proof_of_registration` from the generated Account creation parameters. [Node types](https://github.com/stripe/stripe-node/pull/2795) · [Python types](https://github.com/stripe/stripe-python/pull/1857)
+### Connect balance and payout settings
+Version boundary: Added in 2025-09-30.clover
 
-### Smart Disputes in Account Sessions
+The Balance Settings API exposes account balance and payout settings.
 
-(2026-07-29.dahlia)
+Source: <https://docs.stripe.com/changelog/clover>
 
-An Account Session can enable Smart Disputes management in embedded components. [Smart Disputes management](https://docs.stripe.com/changelog/dahlia/2026-07-29/account-session-embedded-components-smart-disputes-management)
+### Connected-account rejection with a balance
+Version boundary: Changed in 2026-07-29.dahlia
 
-### Embedded tax settings and registrations
+The rejection endpoint accepts connected accounts with non-zero balances. The platform can control whether rejection pauses payouts.
 
-(2024-09-30.acacia)
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-Connect embedded components support managing tax settings and registrations for connected accounts.
+### Reversing a platform rejection
+Version boundary: Added in 2026-07-29.dahlia
 
-## Configure balances, payouts, reserves, and Treasury
+A Connect platform can use the API to reverse a rejection it applied to a connected account.
 
-### Balance Settings API
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-(2025-09-30.clover)
+### Smart Disputes in account sessions
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-Use the Balance Settings API to configure account balance and payout settings. [Balance Settings API](https://docs.stripe.com/changelog/clover/2025-09-30/balance-settings-ga)
+Account Session creation parameters and responses support `smart_disputes_management` under `components.<component>.features` for `disputes_list`, `payment_details`, `payment_disputes`, and `payments`.
 
-### Automatic balance transfers
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-(2026-07-29.dahlia)
+## Financial Connections
 
-Balance Settings supports rules that automatically transfer funds from your payments balance to a Financial Account. [Automatic transfer rules](https://docs.stripe.com/changelog/dahlia/2026-05-27/balance-settings-automatic-transfer-rules)
+### Financial Connections account filters
+Version boundary: Added in 2024-09-30.acacia
 
-### Connected account payout day boundaries
+Financial Connections Sessions can filter by account subcategory, such as checking, savings, or mortgage.
 
-(2026-07-29.dahlia)
+Source: <https://docs.stripe.com/changelog/acacia>
 
-Configure the start of day per connected account to change the day boundary used for payout timing. [Custom start of day](https://docs.stripe.com/changelog/dahlia/2026-05-27/custom-start-of-day)
+### Financial Connections Session client secrets
+Version boundary: Changed in 2025-11-17.clover
 
-### Reserve Hold release attribution
+The client secret on a Financial Connections Session is now optional.
 
-(2026-07-29.dahlia)
-
-Reserve Hold details identify which Reserve Releases drew funds and the amount drawn from the hold by each release. [Reserve Hold release details](https://docs.stripe.com/changelog/dahlia/2026-06-24/reserve-hold-reserve-release-details)
-
-### Reserve releases
-
-(2026-10-stripe-release-notes)
-
-Use `hold_expired` in place of `bulk_hold_expiry` when handling `Reserve.Release.reason`. Reserve holds, plans, and releases expose `destination`, and plans expose `manual_release` with new `manual_release` and `other` plan types and an `other` status. [Reserve changes](https://github.com/stripe/stripe-node/pull/2832)
-
-### Top-up funding and attribution
-
-(2026-07-29.dahlia)
-
-Fund Top-ups with a US bank account PaymentMethod and its payment method options. July Dahlia adds initiator information to Top-up responses. [US bank account Top-ups](https://docs.stripe.com/changelog/dahlia/2026-06-24/top-ups-payment-method-support-for-us-bank-accounts) · [Top-up initiator](https://docs.stripe.com/changelog/dahlia/2026-07-29/top-up-initiated-by-property)
-
-### Treasury wire tracking
-
-(2024-09-30.acacia)
-
-Treasury exposes CHIPS tracking details for outbound wire payments and transfers.
-
-### Treasury transfer failure and return details
-
-(2026-11-stripe-release-notes)
-
-Read `network_details` in `Treasury.InboundTransfer.failure_details` and in `returned_details` on `Treasury.OutboundPayment` and `Treasury.OutboundTransfer`. Inbound transfer test helpers accept `failure_details.network_details` when simulating a failure and `failure_details` when simulating a return. [Treasury failure and return fields](https://github.com/stripe/stripe-node/pull/2919)
-
-### Money Management transfers and payouts
-
-(2026-10-stripe-release-notes)
-
-October Endive adds `V2.MoneyManagement` operations for inbound transfers, outbound payments, and payout intents. On `PayoutIntent`, use the confirm, FX quote refresh, and recipient verification refresh operations, and use the typed notifications for payout states, posted or returned outbound payments, and inbound bank debit outcomes. [Money Management operations and events](https://github.com/stripe/stripe-node/pull/2893)
-
-### Recipient verification and transaction receipts
-
-(2026-10-stripe-release-notes)
-
-Use `V2.MoneyManagement.RecipientVerification` to create, retrieve, or acknowledge a verification. `V2.MoneyManagement.Transaction` exposes a `refresh_regulatory_receipt` operation, and `FinancialAddressCreditSimulation` exposes a credit operation. [Verification, receipts, and simulated credits](https://github.com/stripe/stripe-node/pull/2893)
-
-### Vaulted bank accounts and payout setup
-
-(2026-10-stripe-release-notes)
-
-`V2.Core.Vault.UsBankAccount` supports sending and confirming microdeposits, and both US and GB Vault bank accounts support archiving and unarchiving. Accounts v2 exposes `defaults.payout_methods` and recipient capabilities `bank_accounts` and `cards`; handle capability paths such as `bank_accounts.ach`, `bank_accounts.fps`, and `bank_accounts.sepa` in requirement impacts and recipient capability events. [Vault and payout settings](https://github.com/stripe/stripe-node/pull/2893)
-
-## Collect and monitor Financial Connections data
-
-### Financial Connections account subcategory filters
-
-(2024-09-30.acacia)
-
-Financial Connections Sessions can filter eligible accounts by subcategory, such as checking, savings, or mortgage. [Account subcategory filters](https://docs.stripe.com/changelog/acacia/2024-09-30/financial-connections-filters)
+Source: <https://docs.stripe.com/changelog/clover>
 
 ### Financial Connections Session configuration
+Version boundary: Added in 2026-07-29.dahlia
 
-(2026-07-29.dahlia)
+Financial Connections Sessions can combine explicit settings for payment eligibility filters, account limits, and manual entry mode.
 
-Configure payment eligibility filters, account limits, and manual entry mode together when creating a Financial Connections Session. [Session configuration](https://docs.stripe.com/changelog/dahlia/2026-07-29/financial-connections-advanced-session-config)
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-### Financial Connections filters and account numbers
+### Upcoming Financial Connections deactivations
+Version boundary: Added in 2026-06-24.dahlia
 
-(2026-10-stripe-release-notes)
+The Financial Connections Account object includes information about upcoming deactivations.
 
-Use `filters.country` when creating a Financial Connections Session. Remove `filters.countries` from create requests and response readers, and handle `pending` and `expired` in `FinancialConnections.Account.account_numbers[].status`. [Financial Connections contracts](https://github.com/stripe/stripe-node/pull/2832)
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-### Financial Connections payment method errors
+### Financial Connections deactivation notifications
+Version boundary: Added in 2026-07-29.dahlia
 
-(2025-09-30.clover)
+Four webhook events notify integrations 30 days before a Financial Connections Account or Authorization is expected to become inactive.
 
-Creating a PaymentMethod from a Financial Connections Account can return new failure codes. Review error handling for that creation path. [Payment method creation errors](https://docs.stripe.com/changelog/clover/2025-09-30/financial-connections-payment-method-error-codes)
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-### Financial Connections deactivation
+### Bank account token on Financial Connections Sessions
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-(2026-07-29.dahlia)
+Financial Connections Session responses expose `bank_account_token`.
 
-Read upcoming deactivation information on Financial Connections Accounts. Four new webhook events provide notice 30 days before an Account or Authorization is expected to become inactive. [Account deactivation data](https://docs.stripe.com/changelog/dahlia/2026-06-24/financial-connections-upcoming-deactivations) · [Deactivation notifications](https://docs.stripe.com/changelog/dahlia/2026-07-29/financial-connections-deactivation-event-notifications)
-
-### Financial Connections bank account token
-
-(sdk-stable-through-2026-08-10)
-
-Read `bank_account_token` on the Financial Connections Session response. [Node Session type](https://github.com/stripe/stripe-node/pull/2795) · [Python Session type](https://github.com/stripe/stripe-python/pull/1857)
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
 ### Financial Connections payment method support event
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-(sdk-stable-through-2026-08-10)
+Webhook endpoints can subscribe to `financial_connections.account.supported_payment_method_types_updated`. The snapshot event carries a Financial Connections Account.
 
-Subscribe to `financial_connections.account.supported_payment_method_types_updated` via `enabled_events` to receive a Financial Connections Account snapshot when its supported payment method types change. [Node event types](https://github.com/stripe/stripe-node/pull/2795) · [Python event types](https://github.com/stripe/stripe-python/pull/1857)
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
+
+## Treasury and financial accounts
+
+### Treasury wire tracking and debit failures
+Version boundary: Added in 2024-09-30.acacia
+
+Treasury exposes CHIPS tracking details for outbound wire payments and transfers. A `ReceivedDebit` failure value can identify an international transaction.
+
+Source: <https://docs.stripe.com/changelog/acacia>
+
+### Connected balance transfers to Financial Accounts
+Version boundary: Added in 2025-12-15.preview
+
+In public preview, a platform can transfer funds from a connected account's Balance to the platform's Financial Account. Use Received Credits to track the transfers.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Treasury top-up links
+Version boundary: Added in 2026-01-28.clover
+
+Treasury `ReceivedDebit` linked flows can identify the top-up that originated the debit.
+
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Automatic transfers to a Financial Account
+Version boundary: Added in 2026-05-27.dahlia
+
+Balance settings can configure automatic transfers from your payments balance to a Financial Account.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Top-ups funded by US bank accounts
+Version boundary: Added in 2026-06-24.dahlia
+
+The Top-ups API accepts a payment method and payment method options for US bank accounts. You can use a bank account from the Payment Methods API to fund a top-up.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Reserve Hold release details
+Version boundary: Added in 2026-06-24.dahlia
+
+A Reserve Hold identifies which Reserve Releases drew from it and the amount drawn by each release.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Top-up initiator
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
+
+Top-up responses expose `initiated_by`.
+
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>

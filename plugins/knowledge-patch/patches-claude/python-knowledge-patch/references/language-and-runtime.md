@@ -1,212 +1,106 @@
 # Language and runtime
 
-## Import execution and discovery
-
-### Lazy imports and eager overrides
-
-*(3.15.0b3)*
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Use `lazy import json` or `lazy from decimal import Decimal` at module scope to defer loading until the imported name is first used. Set `PYTHON_LAZY_IMPORTS=all` to opt into automatic lazy imports. `sys.lazy_modules` is a set, and beta 3 removes the `none` mode.
-
-*(whatsnew-3.15)*
-
-Set `__lazy_modules__` to a container of fully qualified module names to defer regular imports and their errors until first use. Call `sys.set_lazy_imports_filter()` with a callback `(importing, imported, fromlist)` that returns `False` for imports that must load eagerly.
-
-```python
-__lazy_modules__ = {"json"}
-import json
-```
-
-### Lazy imports and module attribute hooks
-
-*(2026-10-python-release-notes-1)*
-
-Module attribute lookup resolves an existing lazy import before consulting the module's `__getattr__()` fallback, so the hook can no longer shadow that import.
-
-### Imports across threads
-
-*(2026-10-python-release-notes-2)*
-
-Python 3.15.2 fixes spurious deadlocks and `ImportError` during concurrent first-time submodule imports. In a cross-thread circular import, `importlib.import_module()` can return a partially initialized module, matching the `import` statement.
-
-### Custom import finder discovery
-
-*(3.15.0b3)*
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Implement `discover()` in a custom `importlib.abc.MetaPathFinder` or `PathEntryFinder` to enumerate module or submodule names for imports backed by sources such as a database.
-
-### Legacy import loaders
-
-*(3.15.0b3)*
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-The import system and its loaders drop `load_module()`. Custom loaders should implement `exec_module()` and use the module spec for import metadata. Read the cached bytecode path from `module.__spec__.cached` because import no longer sets `module.__cached__`.
-
-### Missing distribution metadata
-
-*(3.15.0b3)*
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Handle `importlib.metadata.MetadataNotFound` when a distribution's metadata file is missing. Access through properties such as `Distribution.name` and `Distribution.requires` can surface the same exception.
-
-### Zstandard ZIP imports
-
-*(changelog-3-15)*
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-`zipimport` supports modules stored in ZIP entries compressed with Zstandard. Use a compression method supported by the oldest interpreter that needs to import the archive.
-
-### Malformed UTF-8 filenames in ZIP imports
-
-*(2026-10-python-release-notes-2)*
-
-`zipimport.zipimporter` now raises `zipimport.ZipImportError` for a filename flagged as UTF-8 whose bytes are invalid UTF-8.
-
-## Package resources and startup paths
-
-### Nested package resource paths
-
-*(whatsnew-3.13)*
-
-`importlib.resources` functions such as `read_text()` and `open_binary()` accept separate path components for nested resources. When supplying multiple components to a text helper, pass `encoding` and `errors` by keyword.
-
-```python
-from importlib.resources import read_text
-
-text = read_text("my_package", "templates", "report.txt", encoding="utf-8")
-```
-
-### Package anchors for resource lookup
-
-*(changelog-3-15)*
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-`importlib.resources.files()` drops the deprecated `package=` keyword. Pass the anchor positionally or use `files(anchor='mypackage')`.
-
-### Hidden `.pth` startup files
-
-*(3.13.0)*
-
-`site` skips `.pth` files whose names start with a dot or whose filesystem attributes mark them hidden.
-
-### Package startup configuration and migration
-
-*(3.15.0b3)*
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Use `<name>.start` files for package startup entry points alongside `<name>.pth` path files. To collect startup configuration across several directories before running it, create a `site.StartupState()`, call its `addsitedir()`, `addusersitepackages()`, or `addsitepackages()` methods, then call `process()`.
-
-*(whatsnew-3.15)*
-
-Put a no-argument entry point such as `mypkg.startup:initialize` in `mypkg.start`. A matching `.start` file suppresses executable `import` lines in `mypkg.pth` while the path entries still extend `sys.path`.
-
-### Startup path configuration
-
-*(changelog-3-15)*
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-A `._pth` file suppresses the user site-packages directory even if the file contains `import site`. Use `python -X pathconfig_warnings=0 app.py` to suppress warnings from module search path initialization.
-
-### Pre-site imports on debug builds
-
-*(3.13.0)*
-
-Run `PYTHON_PRESITE=package.module python` on a CPython debug build to import a module before `site` runs.
-
-## Syntax, comprehensions, and class behavior
-
-### Syntax checking with `-O`
-
-*(whatsnew-3.14)*
-
-Optimized builds now catch invalid syntax even inside assertions that optimization removes. For example, `python -O -c 'assert await 1'` raises `SyntaxError` because the `await` occurs outside an async function.
-
-### Signed literals in match patterns
-
-*(changelog-3-15)*
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-`case +1:` now accepts an explicit unary plus. Use a single sign on the imaginary part of a complex literal pattern, as in `case 1+1j:`.
-
-### Unpacking in comprehensions
-
-*(3.15.0b3)*
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Unpack each iteration's result directly in a comprehension. Use `[*chunk for chunk in [[1, 2], [3]]]` to flatten sequences or `{**part for part in [{"a": 1}, {"b": 2}]}` to merge mappings.
+## Language constructs and runtime behavior
 
 ### `locals()` in module and class comprehensions
+Version boundary: Changed in 3.13
 
-*(whatsnew-3.13)*
+Calling `locals()` inside a comprehension at module or class scope behaves as if the comprehension ran in a nested function. The result excludes the containing scope's locals, including when the comprehension runs through `exec()` or `eval()`.
 
-A comprehension at module or class scope has its own view of `locals()` again. To use the enclosing namespace, pass it through the outermost iterable, as in `[ns['value'] for ns in (locals(),)]` when the enclosing scope defines `value`.
+Source: <https://docs.python.org/3/3.13.html>
 
-### Partial objects used as methods
+### Unpacking in comprehensions
+Version boundary: Added in 3.15
 
-*(whatsnew-3.13)*
+Use `*` to flatten list and set comprehensions or generator expressions, including asynchronous generator expressions. Use `**` in a dictionary comprehension to merge mappings, with later values replacing earlier values for the same key.
 
-Using a `functools.partial` object as a method can emit `FutureWarning`. Declare the class attribute as `callback = staticmethod(partial(func, arg))` to preserve calls that pass only the explicitly supplied arguments.
+```python
+items = [*part for part in [[1, 2], [3]]]
+values = (*part for part in [[1, 2], [3]])
+merged = {**part for part in [{"x": 1}, {"x": 2}]}
+```
 
-### Slots on tuple subclasses
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
-*(whatsnew-3.15)*
+### Keyword-only defaults when constructing functions
+Version boundary: Added in 3.13.0a3
 
-Tuple subclasses, including subclasses of classes created by `collections.namedtuple()`, can declare nonempty `__slots__`. The special `__dict__` and `__weakref__` slots can now be declared on any class.
+Pass `kwdefaults` to `types.FunctionType` to supply defaults for the constructed function’s keyword-only parameters.
 
-### Callable exception-group predicates
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-*(3.13.0)*
+### Generation-1 garbage collection across patch releases
+Version boundary: Changed in 3.14.0
 
-`BaseExceptionGroup.split()` and `.subgroup()` accept callable instances and bound methods as predicates. For example, `group.split(selected_errors.__contains__)` separates exceptions found in a collection.
+In 3.14.0 through 3.14.4, `gc.collect(1)` performs an increment of collection. Python 3.14.5 restores the 3.13 generational collector, so `gc.collect(1)` again collects generation 1.
 
-### Regular expression prefix matching
+Source: <https://docs.python.org/3/3.14.html>
 
-*(3.15.0b3)*
+## Imports, startup files, and package metadata
+
+### Module attribute hooks and lazy imports
+Version boundary: Changed in 3.15.1
+
+A module's own lazy imports resolve before its module-level `__getattr__()` can shadow them.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Imports across threads
+Version boundary: Changed in 3.15.2
+
+First-time imports of package submodules can now proceed across threads when the imports are acyclic. In a cross-thread circular import, `importlib.import_module()` returns the partially initialized module, matching the `import` statement.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Source lookup for ZIP imports
+Version boundary: Changed in 3.15.1
+
+`linecache` can read a module's source using only its filename when the module was imported from a ZIP archive on `sys.path`.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Variables available to legacy `.pth` code
+Version boundary: Changed in 3.15.0b3
+
+`site` again supplies `sitedir` when executing `.pth` code, restoring compatibility with setuptools `-nspkg.pth` files. Python 3.15.0rc2 also restores `fullname` for `.pth` files generated before 3.15.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Missing distribution metadata
+Version boundary: Changed in 3.15
+
+`importlib.metadata.metadata()` and `Distribution.metadata` raise `MetadataNotFound` when a distribution metadata directory lacks its metadata file. Previously these reads returned an empty `PackageMetadata` object.
+
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
+
+## 3.15.0b3 (2026-06-23)
 
 > **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-Use `re.prefixmatch(pattern, text)` or `compiled.prefixmatch(text)` to match at the start of the input. The older `match()` spellings are soft-deprecated.
+### Lazy import settings
+Version boundary: Changed in 3.15.0b2
 
-## Interpreter flags and garbage collection
+`sys.lazy_modules` is a set. With `PYTHON_LAZY_IMPORTS=all`, imports work in code passed to `exec()` inside a function. Python 3.15.0b3 drops support for the `none` mode, including `-X lazy_imports=none`.
 
-### Interpreter flag snapshots
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-*(3.15.0b3)*
+### Package startup configuration
+Version boundary: Added in 3.15.0b1
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+PEP 829 adds `<name>.start` files alongside `<name>.pth` files to replace `import` lines in the latter. As of 3.15.0b2, use `site.StartupState` to gather startup files with `addsitedir()`, `addusersitepackages()`, or `addsitepackages()` before running their code with `process()`.
 
-`sys.set_int_max_str_digits()` and the embedding API `PyConfig_Set()` replace `sys.flags` when updating it. Read `sys.flags` again after changing the configuration to get the new values.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Byte comparison warning flags
+### Bytes comparison warnings
+Version boundary: Deprecated in 3.15.0a1
 
-*(changelog-3-15)*
+The `-b` and `-bb` command-line options are deprecated and are scheduled to have no effect in Python 3.17. The C API's `PyConfig.bytes_warning` field is deprecated and is scheduled for removal in 3.17.
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-The `-b` and `-bb` command-line options are deprecated and scheduled to stop taking effect in Python 3.17.
+### Replacing the interpreter flags object
+Version boundary: Changed in 3.15.0b3
 
-### Garbage collection across 3.14 releases
+`sys.set_int_max_str_digits()` and the C API's `PyConfig_Set()` replace `sys.flags` with a new object. Read `sys.flags` again after either call to see the updated flags.
 
-*(whatsnew-3.14)*
-
-Python 3.14.0–3.14.4 use an incremental collector with two generations, and `gc.collect(1)` runs an increment. Python 3.14.5 restores the three-generation collector from 3.13, where `gc.collect(1)` collects through generation 1.
-
-### Garbage collection statistics
-
-*(changelog-3-15)*
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-`gc.get_stats()` and the information passed to `gc.callbacks` expose `candidates` for the number of objects considered for collection and `duration` for the time spent collecting.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>

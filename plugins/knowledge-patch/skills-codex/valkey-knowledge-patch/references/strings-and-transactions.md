@@ -1,61 +1,74 @@
 # String writes, conditions, and transactions
 
-## Conditional writes and deletion
+## Conditional writes, deletes, and transactions
 
 ### Conditional SET with IFEQ
+Version boundary: Added in 8.1.0
 
-Source: `8.1.0`.
-
-`SET` with `IFEQ` writes the new value only if the current value equals the comparison value. With `GET`, it returns the previous value whether or not the comparison succeeds.
+Use `SET key value IFEQ comparison-value` to update a key only if its current value matches the comparison value. With `GET`, the command returns the existing value regardless of whether the comparison matches.
 
 ```text
-SET mode off
-SET mode on IFEQ off GET
+SET job:status pending
+SET job:status done IFEQ pending GET
 ```
 
-### Conditional string writes and deletes in 9.2
-
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-`SET mode standby IFNE maintenance` writes only when the current value differs from `maintenance`. `DELEX mode IFEQ standby` deletes a string key only when its value matches, and `DELEX` also accepts `IFNE` to delete on a mismatch.
+Source: <https://valkey.io/blog/valkey-8-1-0-ga>
 
 ### Conditional deletion with DELIFEQ
+Version boundary: Added in 9.0.0
 
-Source: `9.0.0`.
-
-`DELIFEQ key value` atomically deletes a key when its string value exactly matches the argument. It returns `1` on deletion, `0` for a missing key or a different string, and `WRONGTYPE` for a non-string key. Pass the token from the original acquisition when releasing a lock.
+`DELIFEQ key value` atomically compares the key’s string value and deletes the key on an exact match, which lets a lock holder release its own lock. The command returns `1` for deletion, `0` for a missing key or a mismatch, and `WRONGTYPE` for a non-string key.
 
 ```text
-DELIFEQ lock:report token-8342
+SET job:owner worker-17
+DELIFEQ job:owner worker-17
 ```
 
-### Conditional transaction execution in 9.2
+Source: <https://valkey.io/commands/delifeq/>
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+### Conditional string writes and deletes
+Version boundary: Added in 9.2.0
 
-`EXEC` accepts `IFEQ`, `IFNE`, `NX`, and `XX` conditions, allowing multi-key transactions to check values or key existence at execution time without a preceding `WATCH`.
+`SET` accepts `IFNE` to write only when the current value differs from the comparison value. `DELEX` accepts `IFEQ` and `IFNE` to delete a string key on a match or a mismatch, respectively.
+
+```text
+SET job:status pending
+SET job:status running IFNE done
+DELEX job:status IFEQ running
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Conditional transaction execution
+Version boundary: Added in 9.2.0
+
+`EXEC` accepts `IFEQ`, `IFNE`, `NX`, and `XX` conditions for optimistic locking in multi-key transactions without `WATCH`.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ## Atomic writes and expiration
 
 ### MSETEX atomic writes with expiration
+Version boundary: Added in 9.1.0
 
-Source: `9.1.0`.
-
-`MSETEX numkeys key value [key value ...]` writes all pairs atomically. Append one of `EX` or `PX` for a shared relative TTL, `EXAT` or `PXAT` for a shared Unix deadline, or `KEEPTTL` to preserve each key’s TTL. `EX` and `EXAT` use seconds, and `PX` and `PXAT` use milliseconds. `NX` requires every key to be absent and `XX` requires every key to exist. The integer reply is `1` when all writes succeed or `0` when the condition fails and no keys are written.
+`MSETEX numkeys key value [key value ...] [NX | XX] [EX seconds | PX milliseconds | EXAT unix-time-seconds | PXAT unix-time-milliseconds | KEEPTTL]` atomically sets all listed keys with a shared expiration or retains their existing TTLs with `KEEPTTL`. Choose at most one expiration option and at most one existence condition. `NX` requires every key to be absent, and `XX` requires every key to exist. Both RESP2 and RESP3 return integer `1` when all writes succeed or `0` when the condition fails and zero keys are written.
 
 ```text
-MSETEX 2 {session}:a user:1 {session}:b user:2 NX EX 3600
+MSETEX 2 {session}:user alice {session}:status active NX EX 3600
 ```
 
-### Atomic increments with expiration in 9.2
+Source: <https://valkey.io/commands/msetex/>
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+### Atomic increments with expiration
+Version boundary: Added in 9.2.0
 
-`INCREX` increments a string key by an integer or float and controls its expiration in the same command, with `NX` and `XX` existence conditions. Use `LBOUND` and `UBOUND` to set bounds and `SATURATE` to clamp the result to those bounds, or use `ENX` and `PERSIST` to control expiration.
+`INCREX` atomically applies an integer or floating-point increment and can set expiration in the same call. It supports `NX` and `XX` conditions, `LBOUND`, `UBOUND`, and `SATURATE` for bounded increments, and `ENX` and `PERSIST` for expiration control.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### Relative expiration overflow
+Version boundary: Changed in 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-Source: `2026-10-valkey-io-valkey-release-notes`.
+`SET`, `GETEX`, `RESTORE`, and `ValkeyModule_SetExpire` reject relative TTLs that would overflow when added to the current time.
 
-Versions 8.0.12, 8.1.11, 9.0.7, and 9.1.3 reject relative expiration times in `SET`, `GETEX`, `RESTORE`, and `ValkeyModule_SetExpire` when adding the TTL to the current time would overflow.
-
+Source: <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>

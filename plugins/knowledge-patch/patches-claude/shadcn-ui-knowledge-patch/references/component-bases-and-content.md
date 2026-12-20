@@ -1,78 +1,130 @@
 # Component Bases and Content
 
-## Component primitives and content
+## Component bases and styles
 
-### Registry installs adapt to the project's primitives
+### Base UI default
+Version boundary: unversioned, documented as of 2026-12-20
 
-The CLI detects the project's primitive library when installing components and applies the matching transformations, including for components from remote registries. The built-in wrappers expose the same local imports for both bases, such as `Dialog`, `DialogContent`, and `DialogTrigger` from `@/components/ui/dialog`.
+Base UI is the default for new `init` projects and component docs, appears first in `shadcn/create`, and is the fallback for registry-backed initialization unless the registry ships a `registry:base` config that pins a library. Existing projects keep their current base, and non-interactive `init` scripts that expect Radix should pass `-b radix`.
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### Choosing a component base
+Version boundary: unversioned, documented as of 2026-12-20
+
+Start a React Aria project with `pnpm dlx shadcn@latest init --base aria`. Use `base` for Base UI or `radix` for Radix.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+### Visual styles in `create`
+Version boundary: unversioned, documented as of 2026-12-20
+
+The initial styles in `create` change the generated component code, including spacing and structure.
+
+- Vega keeps the classic shadcn/ui look.
+- Nova reduces padding and margins for compact layouts.
+- Maia uses rounded shapes and generous spacing.
+- Lyra uses sharp, boxy shapes and pairs well with monospace fonts.
+- Mira is compact for dense interfaces.
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-12-shadcn-create>
 
 ### React Aria styles and presets
+Version boundary: unversioned, documented as of 2026-12-20
 
-React Aria is selectable in presets and `create` and supports Vega, Nova, Maia, Lyra, Mira, Luma, Rhea, and Sera. React Aria components get their state selectors and dependencies from the Aria registry.
+React Aria is available in `shadcn/create` and presets with all eight styles (Vega, Nova, Maia, Lyra, Mira, Luma, Rhea, and Sera). Its state selectors and dependencies are scoped to the Aria registry.
+
+Source: <https://ui.shadcn.com/docs/changelog>
+
+### Component installs adapt to the project's primitives
+Version boundary: unversioned, documented as of 2026-12-20
+
+When installing components, the CLI detects the project's primitive library and applies the matching transformations. The Base UI implementations keep the shared component abstraction and work with existing components, including those installed from remote registries.
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-12-shadcn-create>
+
+### Switch between Base UI and Radix examples
+Version boundary: unversioned, documented as of 2026-12-20
+
+Switch between Base UI and Radix in the component docs to compare the two implementations of each example.
+
+Source: <https://ui.shadcn.com/docs/changelog/2026-01-base-ui>
+
+## Components and typography
 
 ### Base UI Toast
+Version boundary: unversioned, documented as of 2026-12-20
 
-Base UI projects can install `toast` for status variants, actions, promise notifications, stacking, and swipe dismissal.
+The `toast` registry component is available for Base UI projects and supports actions, status types, promises, stacking, and swipe dismissal.
 
 ```sh
 pnpm dlx shadcn@latest add toast
 ```
 
-### Questionnaire
+Source: <https://ui.shadcn.com/docs/changelog>
 
-Install `questionnaire` for a multi-step form with single or multiple selection, freeform answers, optional skips, and native form serialization. It supports Base UI, React Aria, and Radix and is also available as an unstyled primitive in `@shadcn/react`.
+### Questionnaire
+Version boundary: unversioned, documented as of 2026-12-20
+
+Questionnaire supports multi-step forms with single or multiple selection, freeform answers, explicit skips for optional questions, controlled navigation, conditional questions, and native form serialization. It is available for Base UI, React Aria, and Radix across all eight styles, and as an unstyled `<Questionnaire />` primitive in `@shadcn/react`.
 
 ```sh
 pnpm dlx shadcn@latest add questionnaire
 ```
 
-### Typeset
+Source: <https://ui.shadcn.com/docs/changelog>
 
-Keep the Typeset stylesheet in the project and apply `typeset` to a container for HTML or rendered Markdown. It uses the project theme, adapts to the container size, and keeps earlier blocks stable as new content streams in. Set `--typeset-size`, `--typeset-leading`, and `--typeset-flow` on a container to tune type size, line height, and block spacing.
+### Typeset
+Version boundary: unversioned, documented as of 2026-12-20
+
+Generate a CSS file in the Typeset builder and wrap HTML or rendered Markdown in `.typeset` to style it using your theme and the container size. Adjust text size, line height, and block spacing per context, and append streamed blocks without restyling earlier blocks.
 
 ```css
-.typeset-chat {
+.typeset-docs {
   --typeset-size: 15px;
-  --typeset-leading: 1.6;
-  --typeset-flow: 1em;
+  --typeset-leading: 1.75;
+  --typeset-flow: 1.5em;
 }
 ```
 
 ```tsx
-<div className="typeset typeset-chat">{content}</div>
+<article className="typeset typeset-docs">{page}</article>
 ```
 
-## Scripted chat playback and interaction
+Source: <https://ui.shadcn.com/docs/changelog>
+
+## Scripted chat playback
 
 ### Deterministic chat playback
+Version boundary: unversioned, documented as of 2026-12-20
 
-`@shadcn/helpers/ai-sdk` can replay scripted conversations locally through the real `useChat` lifecycle. Seed `useChat` with `chat.get(0)` and pass `chat.transport()` to stream scripted turns, including delays, reasoning, and sources. For TanStack AI, `@shadcn/helpers/tanstack-ai` provides a `useChat` connection that streams AG-UI events.
+Play scripted conversations through the real `useChat` lifecycle with native messages and streaming events without a model, API route, network request, or API key. The AI SDK adapter supplies a transport, and `@shadcn/helpers/tanstack-ai` supplies a connection that streams AG-UI events.
 
-```tsx
+```ts
 import { useChat } from "@ai-sdk/react"
 import { createChat } from "@shadcn/helpers/ai-sdk"
 
 const chat = createChat()
-  .user("What changed?")
+  .user("Where is my order?")
   .sleep(500)
-  .assistant("This release adds keyboard shortcuts.")
+  .assistant("It shipped today.")
 
 const transport = chat.transport()
 
-export function usePreviewChat() {
+export function useDemoChat() {
   return useChat({ messages: chat.get(0), transport })
 }
 ```
 
-### User input and approvals in scripted chats
+Source: <https://ui.shadcn.com/docs/changelog>
 
-`createChat` from `@shadcn/helpers/ai-sdk` can pause a scripted `useChat` conversation. Call `writer.tool(name, { input })` to wait for a user-supplied tool result, then read `toolCall.output` in the next `.assistant()` callback.
+### User input and approvals in scripted AI SDK chats
+Version boundary: unversioned, documented as of 2026-12-20
 
-```js
-import { createChat } from "@shadcn/helpers/ai-sdk"
+A `createChat` script from `@shadcn/helpers/ai-sdk` can pause in the `useChat` lifecycle for user input requested with `writer.tool(name, { input })` and read the answer from `toolCall.output` in the next `.assistant()` callback. Set `needsApproval: true` to stream the scripted tool output only after approval and stream denial automatically, with `toolCall.approved` available to the next callback.
 
-const chat = createChat()
-  .user("Archive my drafts.")
+```ts
+chat
   .assistant(({ writer }) => {
     writer.tool("archiveDrafts", {
       input: { count: 3 },
@@ -81,8 +133,8 @@ const chat = createChat()
     })
   })
   .assistant(({ writer, toolCall }) => {
-    writer.text(toolCall?.approved ? "Archived 3 drafts." : "Kept the drafts.")
+    writer.text(toolCall?.approved ? "Archived 3 drafts." : "Archive declined.")
   })
 ```
 
-`needsApproval: true` waits for a decision. Approval streams the scripted tool output, and denial streams automatically.
+Source: <https://ui.shadcn.com/docs/changelog>

@@ -1,231 +1,370 @@
 # Server Rendering and Cache Lifetimes
 
-## Cache lifetimes and partial rendering
+## Streaming and prerendering
 
-### `cacheSignal` cancellation in Server Components
+### Legacy static Node stream renderer
+Version boundary: Removed in 19.0.0
 
-Source: `19.2`.
+React DOM Server removed `renderToStaticNodeStream()`. React 18.3.0 already emitted a deprecation warning for it.
 
-`cacheSignal()` returns a signal tied to the Server Components cache. It aborts when rendering finishes successfully, is aborted, or fails, so cached work can release resources as soon as the render stops using them.
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-```js
-import { cache, cacheSignal } from "react";
+### Static HTML streams wait for data
+Version boundary: Added in 19.0.0
 
-export const loadData = cache(async (url) => {
-  const response = await fetch(url, { signal: cacheSignal() });
-  return response.json();
-});
-```
-
-### Partial prerendering and resuming
-
-Source: `19.2`.
-
-Pass an abort signal to `prerender` to capture a static `prelude` and any `postponed` state. Serve the prelude as the shell, then pass the same tree and the saved state to `resume` to stream deferred content.
+Use `prerender` from `react-dom/static` for Web Streams or `prerenderToNodeStream` for Node.js streams. Both wait for all data to load before returning the static HTML stream, which you can send as a streaming response.
 
 ```jsx
-import { resume } from "react-dom/server";
-import { prerender } from "react-dom/static";
+import { prerender } from 'react-dom/static';
 
-const { prelude, postponed } = await prerender(<App />, {
-  signal: AbortSignal.timeout(100),
-});
-// Serve prelude and retain postponed for the later request.
-const continuation = postponed ? await resume(<App />, postponed) : null;
+async function renderPage() {
+  const { prelude } = await prerender(<p>Hello</p>);
+  return new Response(prelude, {
+    headers: { 'content-type': 'text/html' },
+  });
+}
 ```
 
-`react-dom/server` also exports `resumeToPipeableStream` for Node streams. For static HTML, `react-dom/static` exports `resumeAndPrerender` for Web Streams and `resumeAndPrerenderToNodeStream` for Node streams.
+Source: <https://react.dev/blog/2024/12/05/react-19>
 
-### Experimental Server Components prerendering
+### Resume a partial prerender
+Version boundary: Added in 19.2
 
-Source: `react-19.0.0-versions-part-001`.
+Pass an `AbortController` signal to `prerender`, serve the returned `prelude` as the shell, and save `postponed` to resume rendering later. Use `resume` to stream the remaining content or `resumeAndPrerender` from `react-dom/static` to get a static HTML `prelude`. The Node Streams equivalents are `resumeToPipeableStream` from `react-dom/server` and `resumeAndPrerenderToNodeStream` from `react-dom/static`.
 
-React 19.1 adds experimental `unstable_prerender` for prerendering Server Components on the server. [Server Components prerendering](https://github.com/facebook/react/pull/31724)
+```jsx
+import { resume } from 'react-dom/server';
+import { prerender } from 'react-dom/static';
+import App from './App.js';
+
+export function renderShell(signal) {
+  return prerender(<App />, { signal });
+}
+
+export function streamRemainingContent(postponed) {
+  return resume(<App />, postponed);
+}
+```
+
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
+
+### Suspense reveal timing during streaming SSR
+Version boundary: Changed in 19.2
+
+Streaming SSR briefly batches Suspense boundary reveals so content that becomes ready around the same time can appear together. React uses heuristics to stop batching and reveal content immediately, for example when total page load time approaches 2.5 seconds.
+
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
+
+### Suspense content that suspends again before hydration
+Version boundary: Changed in 19.2
+
+React hides the content of a dehydrated Suspense boundary if it suspends again and shows it when the boundary is ready again.
+
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
+
+### Web Streams APIs in Node.js
+Version boundary: Added in 19.2
+
+Node.js can use `renderToReadableStream` and `resume` from `react-dom/server`, and `prerender` and `resumeAndPrerender` from `react-dom/static`. React still strongly recommends the Node Streams APIs in Node.js, where Web Streams lack compression by default.
+
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
+
+### Streaming SSR chunk size
+Version boundary: Changed in 19.2.0
+
+Streaming server rendering now honors the `progressiveChunkSize` option. For example, pass `{ progressiveChunkSize: 16_384 }` as the options argument to `renderToPipeableStream`.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
 ### Browser-only rendering with `browser()`
+Version boundary: Added in 19.3.0
 
-Source: `2026-09-react-release-notes`.
-
-Call `use(browser())` inside a `<Suspense>` boundary to render its fallback on the server and run the gated component in the browser. React treats this handoff as intentional, and `react-dom/server` exposes an optional `onBrowserBailout` callback to observe it. [Browser API](https://github.com/react/react/pull/37143) · [Server callback](https://github.com/react/react/pull/37193)
+`browser()` from `react-dom` returns a usable that errors during server rendering and resolves in the browser, so `use(browser())` inside `<Suspense>` defers the subtree to the browser without reporting a recoverable error. The `react-dom/server` option `onBrowserBailout` lets you observe when this happens.
 
 ```jsx
-import { Suspense, use } from "react";
-import { browser } from "react-dom";
+import { Suspense, use } from 'react';
+import { browser } from 'react-dom';
 
-function BrowserLanguage() {
+function Hostname() {
   use(browser());
-  return <p>Browser language: {navigator.language}</p>;
+  return <p>{window.location.hostname}</p>;
 }
 
 export default function App() {
   return (
-    <Suspense fallback={<p>Loading language…</p>}>
-      <BrowserLanguage />
+    <Suspense fallback={<p>Loading hostname…</p>}>
+      <Hostname />
     </Suspense>
   );
 }
 ```
 
-### Partial Server Components streams
-
-Source: `2026-09-react-release-notes`.
-
-Flight clients can opt into consuming a partial stream with `createFromReadableStream(stream, { unstable_allowPartialStream: true })`. [Partial stream option](https://github.com/react/react/pull/35731)
-
-## Streaming, runtime entry points, and failures
-
-### Web Streams rendering on Node.js
-
-Source: `19.2`.
-
-Node.js now supports `renderToReadableStream` from `react-dom/server` and `prerender` from `react-dom/static`, alongside the Web Stream resume APIs. The original Node stream entry points are `renderToPipeableStream` and `prerenderToNodeStream`. Configure compression explicitly when serving compressed Web Stream responses.
-
-### Node SSR APIs on Bun
-
-Source: `2026-09-react-release-notes`.
-
-The Bun entry point for `react-dom/server` now exposes the full Node SSR API set, including `renderToPipeableStream`. [Bun SSR exports](https://github.com/react/react/pull/34193)
-
-### Streaming SSR chunk size
-
-Source: `react-19.0.0-versions-part-001`.
-
-React 19.2 enables the `progressiveChunkSize` option for server rendering. Specify the chunk size in bytes in the render options, for example `renderToReadableStream(<App />, { progressiveChunkSize: 32 * 1024 })`. [Chunk size option](https://github.com/facebook/react/pull/33027)
-
-### Suspense reveals during streaming SSR
-
-Source: `19.2`.
-
-React briefly batches nearby server-rendered Suspense reveals so several fallbacks can be replaced together. It can reveal content immediately as page load approaches the 2.5-second Largest Contentful Paint threshold.
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
 ### SSR shell errors and `onAllReady`
+Version boundary: Changed in 19.3.0
 
-Source: `2026-09-react-release-notes`.
+Server rendering no longer calls `onAllReady` after the shell errors.
 
-`renderToPipeableStream` skips `onAllReady` when rendering the shell fails. Handle that case in `onShellError` when waiting for all content before piping. [Shell error behavior](https://github.com/react/react/pull/36903)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
 ### Error metadata for SSR and hydration
+Version boundary: Changed in 19.0.0
 
-Source: `react-19.0.0-versions-part-001`.
+Streaming SSR passes a component stack to `onError(error, errorInfo)` as `errorInfo.componentStack`. React removes `errorInfo.digest` from the client-side `onRecoverableError` callback.
 
-React 19.0 adds `componentStack` to the metadata passed as the second argument of the server renderer's `onError` callback. The client root's `onRecoverableError` callback loses `errorInfo.digest`. [Server error metadata](https://github.com/facebook/react/pull/27761) · [Recovery metadata](https://github.com/facebook/react/pull/28222)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-## Stylesheets, scripts, and resource hints
+### Node SSR APIs on Bun
+Version boundary: Added in 19.3.0
+
+The Bun entry point for `react-dom/server` exposes all of the Node.js APIs, including `renderToPipeableStream`.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+## Resources and response headers
 
 ### Stylesheet precedence and reveal timing
+Version boundary: Added in 19
 
-Source: `19`.
+Set `precedence` to let React order stylesheets and include each linked sheet once. React waits for newly rendered external stylesheets before committing on the client and inserts stylesheets discovered late in an SSR stream into `<head>` before revealing the Suspense content that depends on them.
 
-React groups stylesheet links in `<head>` by `precedence`, ordering groups by first appearance. It waits for external stylesheets before revealing dependent content, even when a stylesheet is discovered after server streaming has begun.
+React places `/layout.css` with the other `default` sheet, before `/overrides.css`.
 
 ```jsx
-import { Suspense } from "react";
-
-export default function Article() {
+function Article() {
   return (
-    <Suspense fallback="Loading…">
+    <>
       <link rel="stylesheet" href="/base.css" precedence="default" />
       <link rel="stylesheet" href="/overrides.css" precedence="high" />
-      <link rel="stylesheet" href="/article.css" precedence="default" />
-      <article>Article content</article>
-    </Suspense>
+      <link rel="stylesheet" href="/layout.css" precedence="default" />
+      <article>Article text</article>
+    </>
   );
 }
 ```
 
-React places `/article.css` with `/base.css`, before `/overrides.css`.
+Source: <https://react.dev/blog/2024/12/05/react-19>
 
 ### Async script placement in server-rendered HTML
+Version boundary: Changed in 19
 
-Source: `19`.
+Render `<script async src="/widget.js" />` in the components that need it. React loads and executes the script once even when multiple components render it, and server rendering places it in `<head>` behind more critical resources such as stylesheets, fonts, and image preloads.
 
-React emits external async scripts in `<head>` during server rendering, even when a component in `<body>` declares them with `<script async src="/widget.js" />`. Multiple components can render the same script and React loads and executes it once.
+Source: <https://react.dev/blog/2024/12/05/react-19>
+
+### Resource hint order in `<head>`
+Version boundary: Added in 19.0.0
+
+React prioritizes resource hints in `<head>` for early loading. The calls below emit the DNS prefetch link first, then the preconnect link, then the stylesheet preload link.
+
+```jsx
+import { preconnect, prefetchDNS, preload } from 'react-dom';
+
+function Page() {
+  preload('https://cdn.example.com/theme.css', { as: 'style' });
+  preconnect('https://cdn.example.com');
+  prefetchDNS('https://images.example.com');
+  return <main>Home</main>;
+}
+```
+
+Source: <https://react.dev/blog/2024/12/05/react-19>
+
+### Responsive image preloads during SSR
+Version boundary: Changed in 19.1.0
+
+React DOM moves responsive image preloads from HTTP response headers into the HTML as links.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
 ### SSR response headers
+Version boundary: Added in 19.0.0
 
-Source: `react-19.0.0-versions-part-001`.
-
-React 19.0 adds `onHeaders` so streaming SSR can pass generated resource hints to the HTTP response. Starting with React 19.1, look in the HTML for responsive image preloads. [Header callback](https://github.com/facebook/react/pull/27641) · [Responsive image preloads](https://github.com/facebook/react/pull/32445)
+Use `onHeaders` to collect the headers React generates during server rendering and forward them in the response. This example uses the Web Streams renderer.
 
 ```jsx
-import { renderToReadableStream } from "react-dom/server";
+import { renderToReadableStream } from 'react-dom/server'
 
-async function renderPage(app) {
-  const headers = new Headers({ "content-type": "text/html; charset=utf-8" });
-  const stream = await renderToReadableStream(app, {
-    onHeaders(hints) {
-      hints.forEach((value, name) => headers.append(name, value));
+export async function renderPage() {
+  const headers = new Headers({ 'content-type': 'text/html' })
+  const stream = await renderToReadableStream(<img src="/hero.jpg" alt="" />, {
+    onHeaders(generated) {
+      generated.forEach((value, name) => headers.append(name, value))
     },
-  });
-  return new Response(stream, { headers });
+  })
+  return new Response(stream, { headers })
 }
 ```
 
-### Bootstrap script integrity and cross-origin loading
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-Source: `react-19.0.0-versions-part-001`.
+### SSR bootstrap script attributes
+Version boundary: Added in 19.0.0
 
-React 19.0 accepts script descriptors with `integrity` in the SSR `bootstrapScripts` and `bootstrapModules` options. Bootstrap scripts also support `crossOrigin` and receive the renderer's `nonce`. [Integrity support](https://github.com/facebook/react/pull/25104) · [Cross-origin support](https://github.com/facebook/react/pull/26844) · [Nonce support](https://github.com/facebook/react/pull/26738)
+Streaming SSR supports subresource integrity and cross-origin loading for bootstrap scripts and modules. Supply `integrity` and `crossOrigin` on a script descriptor and pass a CSP `nonce` as a render option.
 
 ```jsx
-import { renderToReadableStream } from "react-dom/server";
+import { renderToReadableStream } from 'react-dom/server'
 
-function renderPage(app, nonce, integrity) {
-  return renderToReadableStream(app, {
+export function renderPage(integrity, nonce) {
+  return renderToReadableStream(<main>Hello</main>, {
+    bootstrapModules: [{ src: '/entry.js', integrity, crossOrigin: 'anonymous' }],
     nonce,
-    bootstrapModules: [{ src: "/client.js", integrity, crossOrigin: "anonymous" }],
-  });
+  })
 }
 ```
 
-### CSP nonces on hoistable styles
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-Source: `19.2`.
+### CSP nonce on hoistable styles
+Version boundary: Added in 19.2
 
-Hoistable `<style>` elements accept a `nonce` prop for nonce-based Content Security Policy.
+React DOM supports a `nonce` on hoistable styles, allowing those styles to carry a Content Security Policy nonce.
 
-### Module resource priority and nonce
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
 
-Source: `2026-09-react-release-notes`.
+### Priority and nonce for module resources
+Version boundary: Added in 19.3.0
 
-`preloadModule()` now forwards `nonce`, and module resources support `fetchPriority`. For example, call `preloadModule("/editor.js", { nonce, fetchPriority: "high" })` from `react-dom`. [Module preload nonce](https://github.com/react/react/pull/36851) · [Module resource priority](https://github.com/react/react/pull/36835)
+Module resources support `fetchPriority`. React also forwards the `nonce` option in calls such as `preloadModule('/app.js', { nonce })` from `react-dom`.
 
-### CSP nonce on import maps
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-Source: `2026-09-react-release-notes`.
+### CSP nonces on import maps
+Version boundary: Added in 19.3.0
 
-Server-rendered import maps now carry the renderer's CSP nonce. [Import map nonce](https://github.com/react/react/pull/37339)
+Server-rendered import maps now support a `nonce` for Content Security Policy.
 
-## Server Components integrations and error transport
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Referrer policy in image preload headers
+Version boundary: Changed in 19.3.0
+
+Server rendering now preserves `referrerPolicy` when emitting image preloads in response headers.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+## Server Components rendering and transport
+
+### Cancel work when the render cache expires
+Version boundary: Added in 19.2
+
+In React Server Components only, pass `cacheSignal()` to work that should stop when the `cache()` lifetime ends. React aborts the signal when the render completes successfully, aborts, or fails.
+
+```jsx
+import { cache, cacheSignal } from 'react';
+
+const loadTitle = cache(async (url) => {
+  const response = await fetch(url, { signal: cacheSignal() });
+  return response.text();
+});
+
+export default async function Title({ url }) {
+  return <h1>{await loadTitle(url)}</h1>;
+}
+```
+
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
+
+### Experimental Server Components prerendering
+Version boundary: Added in 19.1.0
+
+The experimental `unstable_prerender` API prerenders React Server Components on the server.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
 ### Client context providers in Server Components
+Version boundary: Added in 19.3.0
 
-Source: `2026-09-react-release-notes`.
+A Server Component can render a context provider imported from a client module.
 
-A Server Component can import a context exported by a `"use client"` module and render its provider directly as `<ThemeContext value={theme}>…</ThemeContext>`. [Context provider support](https://github.com/react/react/pull/35675)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Missing `FormData` entries in Server Actions
+Version boundary: Changed in 19.0.7, 19.1.8, and 19.2.7
+
+These releases restore `FormData` entries that could go missing in Server Actions in 19.0.6, 19.1.7, and 19.2.6, respectively.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### Source locations in Server Components stack filters
+Version boundary: Changed in 19.2.0
+
+The Server Components `filterStackFrame` callback now receives the frame’s line and column numbers, so it can filter individual source locations.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
 ### Error fields in Server Components
+Version boundary: Added in 19.3.0
 
-Source: `2026-09-react-release-notes`.
+The Server Components transport supports `Error.cause` and `AggregateError.errors` when serializing errors.
 
-Server Components can transport `Error.cause` and `AggregateError.errors` when serializing errors. [Error cause](https://github.com/react/react/pull/35810) · [Aggregate errors](https://github.com/react/react/pull/36156)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Partial Server Components streams
+Version boundary: Added in 19.3.0
+
+Use the unstable Flight client option `unstable_allowPartialStream: true` to accept a partial Server Components stream.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Server Components render time origin
+Version boundary: Added in 19.3.0
+
+In development, pass `startTime` in the Server Components render options to override the request’s time origin.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+## Server Components library and bundler integration
+
+### Unbundled Webpack entry points
+Version boundary: Removed in 19.3.0
+
+The `react-server-dom-webpack/*.unbundled` entry points moved to the private `react-server-dom-unbundled` package.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Server Components in library exports
+Version boundary: Added in 19
+
+Libraries that ship Server Components can target React 19 as a peer dependency and expose a `react-server` export condition for frameworks that support the Full-stack React Architecture.
+
+Source: <https://react.dev/blog/2024/12/05/react-19>
+
+### Server Components bundler integration
+Version boundary: Added in 19.1.0
+
+Parcel projects can use `react-server-dom-parcel` to integrate Server Components. Server Components client builds also expose `registerServerReference` for registering server references.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
 ### Server Components bundler compatibility
+Version boundary: Added in 19.2.0
 
-Source: `react-19.0.0-versions-part-001`.
+The Webpack integration supports `.mjs` files, and Turbopack server references support async modules.
 
-React 19.2 adds `.mjs` support to the Webpack Server Components integration and lets Turbopack resolve Server References in async modules. [Webpack support](https://github.com/facebook/react/pull/33028) · [Turbopack support](https://github.com/facebook/react/pull/34531)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
 ### Turbopack chunk format
+Version boundary: Added in 19.3.0
 
-Source: `2026-09-react-release-notes`.
+The Server Components integration supports Turbopack’s experimental array format for chunks.
 
-The Turbopack Server Components integration accepts Turbopack's experimental array format for chunks. [Chunk format support](https://github.com/react/react/pull/37095)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-## Legacy server-rendering entry points
+## Older server rendering APIs
 
-### Legacy server-rendering entry points
+### Browser bundle for server rendering APIs
+Version boundary: Added in 0.14.3
 
-Source: `react-19.0.0-versions-part-002`.
+The Bower distribution includes `react-dom-server.js`, which exposes `renderToString` and `renderToStaticMarkup` for use in the browser.
 
-React 0.9 makes `React.renderComponentToString(element)` synchronous and requires server markup to mount a full-page `<html>` tree. React 0.10 adds `React.renderComponentToStaticMarkup(element)` for HTML that React cannot mount, and 0.12 renames the two methods to `renderToString` and `renderToStaticMarkup`. [Static markup API](https://reactjs.org/docs/top-level-api.html#react.rendercomponenttostaticmarkup)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### Synchronous server rendering
+Version boundary: Changed in 0.9.0
+
+`React.renderComponentToString` now returns the generated HTML synchronously. Read the return value directly where older server code used a callback.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>

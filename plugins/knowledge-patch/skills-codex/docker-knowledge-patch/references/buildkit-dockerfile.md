@@ -1,87 +1,100 @@
 # BuildKit and Dockerfile Frontend
 
-## Frontend selection and Dockerfile checks
+## Dockerfile frontend and classic builder
 
-### Bundled Dockerfile frontend (BuildKit 0.28.0)
+### Dockerfile ADD on filesystems without extended attributes
+Version boundary: Changed in 26.0.0
 
-BuildKit bundles Dockerfile frontend 1.22.0 for builds that use the built-in frontend.
+Dockerfile `ADD` can unpack an archive containing extended attributes even when the destination filesystem cannot store those attributes.
 
-### Pinning the upstream Dockerfile frontend (Dockerfile frontend 1.22.0)
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
-Use this syntax directive on the first line of the Dockerfile to select upstream frontend 1.22.0 explicitly.
+### Bundled Dockerfile frontend 1.22.0
+Version boundary: Changed in 0.28.0
 
-```dockerfile
-# syntax=docker.io/docker/dockerfile-upstream:1.22.0
-```
+BuildKit uses Dockerfile frontend v1.22.0 for builds that use its bundled frontend.
 
-### Copy checks respect negated ignore patterns (Dockerfile frontend 1.22.0)
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>
 
-The copy lint check now respects `!` patterns in `.dockerignore` that re-include files. Copying a re-included file no longer produces an ignored-file warning. [#6534](https://github.com/moby/buildkit/pull/6534)
+### Ignored-file warnings for negated patterns
+Version boundary: Changed in 1.22.0
 
-### Secret lint matching for build arguments and environment variables (Dockerfile frontend 1.22.0)
+The Dockerfile linter no longer warns that a `COPY` source is ignored when a negated `.dockerignore` pattern re-includes it.
 
-The `SecretsUsedInArgOrEnv` check uses revised matching conditions for `ARG` and `ENV` names, so upgrading can change which declarations trigger warnings. [#6501](https://github.com/moby/buildkit/pull/6501)
+Source: <https://github.com/moby/buildkit/releases/tag/dockerfile%2F1.22.0>
 
-### Invalid `.dockerignore` patterns in 0.28.1 (BuildKit 0.28.0)
+### Classic builder copies with user namespace remapping
+Version boundary: Changed in 29.9.1
 
-Starting in 0.28.1, invalid `.dockerignore` patterns no longer cause a panic during `COPY`.
+With `userns-remap` enabled, the classic builder's `COPY --from` can copy files whose owner is a non-root user.
 
-### Dockerfile ADD on filesystems without xattrs (Engine 26.0.0)
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-`ADD` can unpack an archive containing extended attributes onto a filesystem that cannot store them. The destination files on that filesystem omit those attributes.
+## Provenance and source metadata
 
-### BuildKit on Windows (Engine 27.0.1)
+### SLSA v1.0 provenance by default
+Version boundary: Changed in 0.28.0
 
-The CLI can use BuildKit on Windows when the daemon advertises support.
+Provenance attestations now default to SLSA v1.0. Set the attestation's `version` attribute to keep generating the previous SLSA v0.2 format.
 
-## Provenance formats and metadata
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>
 
-### SLSA v1.0 provenance by default (BuildKit 0.28.0)
+### Image provenance through source metadata
+Version boundary: Added in 0.28.0
 
-Exported provenance now uses the SLSA v1.0 format by default. Set the provenance attestation's `version` attribute to select SLSA v0.2 for consumers that still require it.
+A Source metadata request can pull an image's provenance attestation directly.
 
-### Provenance through source metadata (BuildKit 0.28.0)
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>
 
-Request image provenance attestations directly through a source metadata request.
+### Provenance invocation key casing
+Version boundary: Changed in 0.28.0
 
-### Provenance invocation key casing (BuildKit 0.28.0)
+The provenance attestation key changes from `InvocationID` to `InvocationId` to match SLSA. BuildKit and Buildx Go tooling handles the change, which may affect third-party tools that parse the JSON case-sensitively.
 
-Case-sensitive provenance JSON readers must look for `InvocationId` in new attestations and accept `InvocationID` when reading older attestations.
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>
 
-## LLB sources and artifact verification
+## LLB sources and verification
 
-### Raw blob sources in LLB (BuildKit 0.28.0)
+### Raw blob sources in LLB
+Version boundary: Added in 0.28.0
 
-Use `docker-image+blob://` for raw blobs in image registries and `oci-layout+blob://` for raw blobs in OCI layouts. Both are LLB source identifier schemes.
+LLB source identifiers use `docker-image+blob://` to access raw blobs in image registries and `oci-layout+blob://` to access raw blobs in OCI layouts.
 
-### Custom checksums for HTTP sources (BuildKit 0.28.0)
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>
 
-LLB HTTP sources can request checksums using algorithms other than the default SHA-256. A checksum request can also specify a suffix.
+### Custom checksums for LLB HTTP sources
+Version boundary: Added in 0.28.0
 
-### PGP verification for HTTP sources (BuildKit 0.28.0)
+The LLB API can request checksums for HTTP sources using algorithms other than the default SHA-256. A request can also specify a checksum suffix.
 
-LLB can verify HTTP sources using PGP signatures, extending signature verification to downloaded artifacts.
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>
 
-### Combined PGP public keys (BuildKit 0.28.0)
+### PGP verification for LLB HTTP sources
+Version boundary: Added in 0.28.0
+
+The LLB API can verify PGP signatures for HTTP sources as well as Git sources.
+
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>
+
+### Combined PGP public keys
+Version boundary: Added in 0.28.0
 
 PGP signature verification accepts combined public keys when defining the required signer.
 
-## Deployment and command completion
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>
 
-### Deployments without a dedicated cgroup namespace (BuildKit 0.28.0)
+## Cgroups and buildctl
 
-BuildKit can run in environments without a dedicated cgroup namespace, including Kubernetes deployments that share the host cgroup namespace.
+### Cgroup support without a separate namespace
+Version boundary: Changed in 0.28.0
 
-### Bash completion for `buildctl` (BuildKit 0.28.0)
+BuildKit's cgroup handling supports environments that lack their own cgroup namespace, including Kubernetes deployments with that setup.
 
-`buildctl` now supports Bash completion.
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>
 
-## Git sources and custom frontend security
+### Bash completion for buildctl
+Version boundary: Added in 0.28.0
 
-### Git source path validation in 0.28.1 (BuildKit 0.28.0)
+The `buildctl` binary supports Bash completion.
 
-BuildKit 0.28.1 tightens validation of Git source `#ref:subdir` fragments to keep file access within the checked-out repository. [GHSA-4vrq-3vrq-g6gg](https://github.com/moby/buildkit/security/advisories/GHSA-4vrq-3vrq-g6gg)
-
-### Custom frontend write isolation in 0.28.1 (BuildKit 0.28.0)
-
-BuildKit 0.28.1 fixes a vulnerability that let untrusted custom frontends write outside the BuildKit state directory. [GHSA-4c29-8rgm-jvjj](https://github.com/moby/buildkit/security/advisories/GHSA-4c29-8rgm-jvjj)
+Source: <https://github.com/moby/buildkit/releases/tag/v0.28.0>

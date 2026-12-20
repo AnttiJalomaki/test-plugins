@@ -1,162 +1,284 @@
 # Configuration, networking, and cache
 
-## Configuration composition and path resolution
+## Precedence, includes, and paths
 
-### Program values and non-mergeable lists
+### Relative paths in command-line configuration
+Version boundary: unversioned, documented as of 2026-12-20
 
-**Cargo 1.86.0.** When Cargo merges configuration layers, the higher-priority value replaces the entire program path and argument list for `registry.credential-provider`, `registries.*.credential-provider`, `target.*.runner`, `host.runner`, `credential-alias.*`, and `doc.browser`.
+Cargo resolves relative paths supplied by environment variables or `--config KEY=VALUE` from the working directory. With `--config <path>`, the base for paths defined in the file is two levels up from the file itself, so `build.target-dir = "out"` in `./cfg/ci.toml` points to `./out`.
 
-**Cargo 1.93.0.** For config lists that are replaced as a unit, `--config` now takes precedence over environment variables. Nested lists of this kind also replace the lower-priority value as a unit.
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-### Including configuration files
+### Configuration merging for programs and arguments
+Version boundary: Changed in 1.86.0
 
-**Cargo 1.93.0.** With nightly `-Zconfig-include`, set `optional = true` on an include to skip it silently when the file is absent.
+When merging configuration, Cargo takes the higher-precedence program path and its arguments as a single value. Affected keys include `registry.credential-provider`, `registries.*.credential-provider`, `target.*.runner`, `host.runner`, `credential-alias.*`, and `doc.browser`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### `--config` precedence for non-mergeable lists
+Version boundary: Changed in 1.93.0
+
+Non-mergeable list values passed via `--config` take precedence over environment variables. A nested non-mergeable list passed this way also replaces lower-priority values as a whole.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Optional configuration includes and path restrictions
+Version boundary: Changed in 1.93.0
+
+With unstable `-Zconfig-include`, set `optional = true` on an include entry to silently skip a missing file. Cargo rejects the single-string shorthand for `include` and glob or template syntax in `include.path`.
 
 ```toml
 include = [{ path = "local.toml", optional = true }]
 ```
 
-**Cargo 1.93.0.** With `-Zconfig-include`, use an array such as `include = ["common.toml"]` in place of the removed single-string shorthand. Include paths must be literal, without globs or templates.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.94.0.** The top-level `include` key in Cargo configuration now works on stable Cargo. Drop `-Zconfig-include` from commands that use it.
+### Stable configuration includes
+Version boundary: Changed in 1.94.0
 
-Include paths must end in `.toml` and resolve relative to the file containing the `include` key. Cargo processes nested includes recursively, gives later entries in the array precedence over earlier ones, and merges the including file's own settings last.
+The top-level `include` key can now load additional configuration files on stable Cargo. Drop `-Zconfig-include` when using it.
 
-Cargo 1.97 resolves a relative `[env]` path against the configuration file that defines the value when configurations are merged through `include`. It also normalizes `..` in included configuration paths. [#16957](https://github.com/rust-lang/cargo/pull/16957) [#16964](https://github.com/rust-lang/cargo/pull/16964)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Paths in command-line configuration files
+### Include path resolution and precedence
+Version boundary: unversioned, documented as of 2026-12-20
 
-Cargo resolves config-relative paths in a file supplied with `--config <path>` from the directory two levels above the file. For example, `directory = "vendor"` for a directory source in `/project/.config/ci.toml` points to `/project/vendor`.
-
-### Environment variable restrictions
-
-Set `CARGO_HOME`, `RUSTUP_HOME`, and `RUSTUP_TOOLCHAIN` in the invoking environment. Cargo rejects `CARGO_HOME` in its `[env]` table since 1.69 and rejects the two rustup variables there since 1.71. [#11644](https://github.com/rust-lang/cargo/pull/11644) [#12101](https://github.com/rust-lang/cargo/pull/12101) [#12107](https://github.com/rust-lang/cargo/pull/12107)
-
-### Build parallelism
-
-Cargo 1.72 accepts `jobs = "default"` in `[build]` to reset a job count inherited from other configuration. Since Cargo 1.64, a negative CLI value such as `cargo build --jobs=-2` subtracts from the available CPU count. [#12222](https://github.com/rust-lang/cargo/pull/12222) [#10844](https://github.com/rust-lang/cargo/pull/10844)
+Include paths must end in `.toml` and are relative to the file containing `include`. Cargo loads includes recursively from left to right, with later files taking precedence over earlier ones, then merges the including file’s own settings at highest precedence.
 
 ```toml
-[build]
-jobs = "default"
+include = ["defaults.toml", "team.toml"]
 ```
 
-Set `build.jobs` to a negative integer to subtract from the logical CPU count when setting the compiler process limit. On a machine with eight logical CPUs, this config allows six compiler processes.
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-```toml
-[build]
-jobs = -2
-```
+### Relative environment paths in included configuration
+Version boundary: Changed in 1.97.0
 
-### Built-in short aliases
+When merging configuration through `include`, Cargo resolves relative `[env]` paths using the configuration file that supplied the value.
 
-Cargo's `[alias]` configuration can replace its built-in short aliases `b`, `r`, `t`, and `c`. [#6259](https://github.com/rust-lang/cargo/pull/6259)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```toml
-[alias]
-c = "check --all-targets"
-```
+## Configured environment variables
 
-## Network transfers and TLS
+### Cargo home in configured environment variables
+Version boundary: Changed in 1.69.0
 
-### HTTPS proxy certificates
+Cargo rejects `CARGO_HOME` in the configuration file’s `[env]` table. Previously, a value there affected recursive Cargo calls while the original invocation ignored it.
 
-**Cargo 1.90.0.** Use `http.proxy-cainfo` in Cargo configuration to set the CA certificate bundle Cargo uses to verify an HTTPS proxy.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```toml
-[http]
-proxy-cainfo = "/path/to/proxy-ca.pem"
-```
+### Rustup variables in Cargo configuration
+Version boundary: Changed in 1.71.0
 
-### TLS version bounds
+Cargo rejects `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` in the configuration file’s `[env]` table.
 
-Set `http.ssl-version.min` and `http.ssl-version.max` in Cargo configuration to bound the TLS versions Cargo can negotiate. [#7308](https://github.com/rust-lang/cargo/pull/7308)
-
-```toml
-[http.ssl-version]
-min = "tlsv1.2"
-max = "tlsv1.3"
-```
-
-### HTTP retries and slow transfer limits
-
-**Cargo 1.89.0.** Cargo honors the registry's `Retry-After` header on HTTP 429 responses when scheduling retries.
-
-Cargo aborts and retries a transfer when its average speed stays below `http.low-speed-limit` for `http.timeout` seconds. The defaults are 10 bytes per second and 30 seconds.
-
-## SSH and Git fetching
-
-### Known-host patterns and revoked keys
-
-**Cargo 1.89.0.** Cargo supports `*` and `?` in SSH known-host patterns. A host field of `git?.example.com` matches `git1.example.com`.
-
-**Cargo 1.95.0.** Cargo now parses negated SSH known-host patterns correctly. In the host field, `*.example.com,!git.example.com` excludes `git.example.com` from that entry.
-
-Cargo 1.68 supports the `@revoked` marker in SSH known-hosts files and rejects marked keys even when another entry trusts them. [#11635](https://github.com/rust-lang/cargo/pull/11635) [#11889](https://github.com/rust-lang/cargo/pull/11889)
-
-### Git CLI fetching
-
-**Cargo 1.85.0.** With `net.git-fetch-with-cli = true`, Cargo sets `GIT_DIR` when invoking Git so dependency fetching works in bare repositories.
-
-**Cargo 1.92.0.** Cargo now retries failed `git fetch` operations when `net.git-fetch-with-cli = true`.
-
-**Cargo 1.93.0.** Shallow fetching with nightly `-Zgit` now also works when `net.git-fetch-with-cli = true` selects the Git CLI backend.
-
-### Skipping dependency submodules
-
-Since Cargo 1.63, `update = none` on a submodule's `.gitmodules` entry tells Cargo to skip fetching that submodule when checking out a Git dependency. [#10717](https://github.com/rust-lang/cargo/pull/10717)
-
-## Global cache maintenance
-
-### Dependency cache paths on upgrade
-
-**Cargo 1.85.0.** Cargo changed the hashes in its dependency cache paths. On upgrade it downloads registry indexes and `.crate` archives again and reclones Git dependencies.
-
-### Expiration and cleanup cadence
-
-**Cargo 1.88.0.** Cargo now removes network downloads from its global cache after three months without access and locally obtained files after one month without access. Cleanup is skipped with `--offline` or `--frozen`.
-
-Only Cargo 1.78 and newer record the accesses used for cleanup. If you also use older Cargo versions, set this in your Cargo configuration to keep entries accessed only by those versions from expiring.
-
-```toml
-[cache]
-auto-clean-frequency = "never"
-```
-
-Set `cache.auto-clean-frequency` to a duration such as `"1 week"` to control how often Cargo checks for entries to delete. The default is `"1 day"` and `"always"` checks on every eligible command.
-
-### Nightly cleanup configuration migration
-
-**Cargo 1.88.0.** With nightly `-Zgc`, migrate the old `[gc]` table to `[cache]` and put low-level cleanup settings under `[cache.global-clean]`.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
 ## Terminal output and progress
 
-### Terminal progress integration
+### Unicode terminal output configuration
+Version boundary: Added in 1.78.0
 
-**Cargo 1.87.0.** Enable `term.progress.term-integration` to send OSC 9;4 progress updates to compatible terminal emulators, which can display them in places such as the taskbar.
-
-```toml
-[term.progress]
-term-integration = true
-```
-
-**Cargo 1.92.0.** Cargo now sends OSC 9;4 progress updates to Ghostty when `term.progress.term-integration` is enabled.
-
-**Cargo 1.95.0.** With `term.progress.term-integration` enabled, Cargo detects whether iTerm supports OSC 9;4 progress updates.
-
-**Cargo 1.96.0.** With `term.progress.term-integration` enabled, Cargo now detects terminal progress support in Ptyxis.
-
-### Progress width
-
-**Cargo 1.87.0.** You can set `CARGO_TERM_PROGRESS_WIDTH` on its own. Cargo uses the default for `term.progress.when` when you leave it unset.
-
-### Unicode output and diagnostics
-
-Cargo 1.78 adds `term.unicode` to override automatic detection of Unicode terminal output. Use `false` for log consumers that need ASCII output. [#13337](https://github.com/rust-lang/cargo/pull/13337)
+Cargo detects whether it can render non-ASCII Unicode in its output. Set `term.unicode` in Cargo configuration to override detection.
 
 ```toml
 [term]
 unicode = false
 ```
 
-**Cargo 1.93.0.** Run `cargo +nightly -Zrustc-unicode check` to render Cargo diagnostics in rustc's Unicode style.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Build progress in terminal emulators
+Version boundary: Added in 1.87.0
+
+Set `term.progress.term-integration` to send build progress to the terminal emulator through ANSI OSC 9;4 sequences. The terminal can display this progress in places such as the taskbar.
+
+```toml
+[term.progress]
+term-integration = true
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Default progress mode with a custom width
+Version boundary: Changed in 1.87.0
+
+`term.progress.when` can take its default value when you set `CARGO_TERM_PROGRESS_WIDTH` on its own.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Ghostty progress integration
+Version boundary: Added in 1.92.0
+
+Cargo's `OSC 9;4` terminal progress integration now supports Ghostty.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### iTerm progress detection
+Version boundary: Changed in 1.95.0
+
+With `term.progress.term-integration`, Cargo detects whether iTerm supports ANSI `OSC 9;4` progress sequences.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Ptyxis progress integration
+Version boundary: Changed in 1.96.0
+
+With `term.progress.term-integration` enabled, Cargo now detects terminal progress support in Ptyxis.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Parallel build jobs
+
+### Resetting configured build parallelism
+Version boundary: Added in 1.72.0
+
+Set `build.jobs` to `"default"` to restore Cargo’s default parallelism after an earlier configuration sets a job count.
+
+```toml
+[build]
+jobs = "default"
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Negative build job counts
+Version boundary: unversioned, documented as of 2026-12-20
+
+A negative `build.jobs` value is added to the number of logical CPUs to set the compiler process limit. For example, `build.jobs = -2` sets a limit of six on a machine with eight logical CPUs. The configured value should not be zero.
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+
+## Git fetching and SSH
+
+### Skipping Git dependency submodules
+Version boundary: Changed in 1.63.0
+
+Cargo skips fetching a submodule of a Git dependency if that submodule sets `update = none` in the dependency’s `.gitmodules`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Git CLI fetching with bare repositories
+Version boundary: Changed in 1.85.0
+
+When `net.git-fetch-with-cli = true`, Cargo sets `GIT_DIR` so Git CLI fetching works with bare repositories.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### SSH known-hosts patterns
+Version boundary: Added in 1.89.0
+
+Cargo now supports `*` and `?` in SSH known-hosts host patterns, such as `git-?.example.com`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Reqwest Git backend for Cargo as a library
+Version boundary: Added in 1.90.0
+
+Applications that use Cargo as a library can now use `gix` with its `reqwest` backend.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Git CLI fetch retries
+Version boundary: Changed in 1.92.0
+
+Cargo now retries `git fetch` failures when `net.git-fetch-with-cli = true`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Shallow fetches with the Git CLI
+Version boundary: Added in 1.93.0
+
+The unstable `-Zgit` feature supports shallow fetches when using the Git CLI backend (`net.git-fetch-with-cli = true`).
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Negated SSH known-hosts patterns
+Version boundary: Changed in 1.95.0
+
+Cargo now parses negated host patterns in `net.known_hosts` correctly, so a known-hosts entry can exclude a host from a pattern match.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## HTTP requests, proxies, and TLS
+
+### Retry delays for registry rate limits
+Version boundary: Changed in 1.89.0
+
+When a registry responds with HTTP 429, Cargo honors the `Retry-After` header.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### HTTP proxy fallback order
+Version boundary: unversioned, documented as of 2026-12-20
+
+If Cargo’s `http.proxy` is unset, Cargo checks `http.proxy` in the global Git configuration before checking `HTTPS_PROXY` or `https_proxy` for HTTPS requests and `http_proxy` for HTTP requests.
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+
+### TLS certificates for HTTPS proxies
+Version boundary: Added in 1.90.0
+
+Set `http.proxy-cainfo` in Cargo configuration to use a CA certificate file for the proxy's TLS connection.
+
+```toml
+[http]
+proxy-cainfo = "/path/to/proxy-ca.pem"
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### TLS version bounds
+Version boundary: unversioned, documented as of 2026-12-20
+
+Cargo's `http.ssl-version` configuration can select a TLS version or set minimum and maximum versions.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Credentials
+
+### Credential file selection
+Version boundary: Changed in 1.68
+
+Cargo writes to `$CARGO_HOME/credentials.toml` by default. If that file and `$CARGO_HOME/credentials` both exist, Cargo reads and writes the extensionless file.
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+
+### Credential provider arguments containing spaces
+Version boundary: unversioned, documented as of 2026-12-20
+
+Entries in `registry.global-credential-providers` split paths and arguments on spaces. For a path or argument containing spaces, define the provider as an array in `[credential-alias]` and reference the alias in the list. Providers later in the list take precedence.
+
+```toml
+[credential-alias]
+local-store = ["/opt/Cargo Tools/credential-helper", "--store", "build jobs"]
+
+[registry]
+global-credential-providers = ["cargo:token", "local-store"]
+```
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+
+## Dependency cache and cleanup
+
+### Dependency cache path changes
+Version boundary: Changed in 1.85.0
+
+Cargo switched to a cross-platform hash for dependency cache paths, changing their hash suffixes. Upgrading triggers fresh downloads of registry indexes and `.crate` archives and fresh clones of Git dependencies.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Automatic global-cache cleanup
+Version boundary: Changed in 1.88.0
+
+Automatic global-cache cleanup is now stable and removes network downloads after three months without access and files obtained locally after one month, skipping runs with `--offline` or `--frozen`. Only Cargo 1.78 and newer track cache access, so if you also use older versions, you can set `cache.auto-clean-frequency = "never"` to avoid re-downloading crates accessed exclusively by those versions.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Garbage-collection configuration
+Version boundary: Changed in 1.88.0
+
+For the unstable `-Zgc` feature, the configuration table moves from `[gc]` to `[cache]`. Low-level settings now go under `[cache.global-clean]`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

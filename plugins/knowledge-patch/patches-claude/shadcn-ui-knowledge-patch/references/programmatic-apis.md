@@ -1,26 +1,36 @@
 # Programmatic APIs
 
-## Package and schema compatibility
+## Registry functions and schemas
 
-### Programmatic registry API migration
+### Programmatic registry functions
+Version boundary: Deprecated in 3.0
 
-Replace deprecated `fetchRegistry` with `getRegistry` and `resolveRegistryTree` with `resolveRegistryItems`. Import registry schemas from `shadcn/schema` instead of `shadcn/registry`. (Since 3.0.)
+Use `getRegistry` in place of `fetchRegistry` and `resolveRegistryItems` in place of `resolveRegistryTree`.
+
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
+
+### Registry schema imports
+Version boundary: Changed in 3.0
+
+Import registry schemas from `shadcn/schema`.
 
 ```ts
 import { registryItemSchema } from "shadcn/schema"
 ```
 
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
+
 ### Standalone registry package
+Version boundary: Added in 4.21.1
 
-Starting in 4.21.1, install `@shadcn/registry` to use the registry engine on its own. The CLI package depends on it and re-exports its APIs through `shadcn/registry` and `shadcn/schema`. (Release notes: `2026-10-shadcn-release-notes`.)
+`@shadcn/registry` is available as a standalone dependency for programmatic registry access. The `shadcn` CLI depends on it, and `shadcn/registry` and `shadcn/schema` re-export its APIs.
 
-```sh
-npm install @shadcn/registry
-```
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.1>
 
 ### Zod 4 registry schemas
+Version boundary: Changed in 4.22.0
 
-In 4.22.0, `shadcn/schema` and `@shadcn/registry/schema` export Zod 4 schemas, which are incompatible with Zod 3's `z.infer` and `z.array`. In projects still using Zod 3, import the exported types (`RegistryItem`, `RegistryItemFile`, `Config`) and compose schemas with their own methods. (Release notes: `2026-10-shadcn-release-notes`.)
+`shadcn/schema` and `@shadcn/registry/schema` export Zod 4 schemas, so Zod 3 projects should use the exported `RegistryItem`, `RegistryItemFile`, and `Config` types in place of `z.infer` and the schema's own methods in place of `z.array`. Read validation errors from `error.issues` in place of `error.errors` and expect Zod 4 message wording.
 
 ```ts
 import { registryItemSchema, type RegistryItem } from "shadcn/schema"
@@ -30,107 +40,120 @@ export function parseRegistryItems(input: unknown): RegistryItem[] {
 }
 ```
 
-Read validation errors from `error.issues` and expect Zod 4 message wording.
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.22.0>
 
-### Validation schemas for project config and item files
-
-Use `configSchema.safeParse(json)` from `shadcn/schema` to validate `components.json`, or `registryItemFileSchema.safeParse(json)` to validate an individual `files` entry. The package also exports `registryItemTypeSchema` for item types and `ConfigJson` for the project config type.
-
-## Fetch, resolve, install, and search
+## Registry access and installation
 
 ### Registry API configuration and caching
+Version boundary: unversioned, documented as of 2026-12-20
 
-Pass `{ config }` to registry fetch and resolve calls to use custom namespaces, or omit it to use the built-in registries. Responses are cached by resolved URL for the life of the process by default, so pass `{ useCache: false }` for fresh reads in a long-running process.
+Registry requests accept a partial project `config` and default to built-in registries. `getRegistriesConfig(cwd)` reads `components.json` when present and otherwise reads top-level `registries` from `package.json`.
+
+Responses are cached in memory by resolved URL for the lifetime of the process. Use `getRegistry("@shadcn", { useCache: false })` when a long-running process needs fresh data on each request.
+
+Source: <https://ui.shadcn.com/docs/registry/api-reference>
 
 ### Fetching items and resolving an install tree
+Version boundary: unversioned, documented as of 2026-12-20
 
-With the same list of qualified item names, `getRegistryItems(names, { config })` returns the requested items as an array, and `resolveRegistryItems(names, { config })` follows their registry dependencies and returns one merged object with fields such as `files`, `dependencies`, and `cssVars`.
+`getRegistryItems(names, { config })` returns the requested items as an array. Use `resolveRegistryItems(names, { config })` to walk their `registryDependencies` and return one merged install tree containing files, package dependencies, and CSS variables.
 
-### Catalogs with includes
+Source: <https://ui.shadcn.com/docs/registry/api-reference>
 
-`getRegistry` accepts a namespace, URL, or GitHub address and requires a flattened remote catalog. To resolve `include` from disk, call `loadRegistry({ cwd, registryFile: "registry.json" })` with the project directory and manifest filename.
+### Remote catalogs and includes
+Version boundary: unversioned, documented as of 2026-12-20
+
+`getRegistry` accepts a namespace, URL, or GitHub address and rejects served catalogs that still contain `include`. To read a local source manifest and resolve its includes, use `loadRegistry({ cwd: process.cwd(), registryFile: "registry.json" })`. The catalog it returns omits file contents.
+
+Source: <https://ui.shadcn.com/docs/registry/api-reference>
 
 ### Non-interactive registry installation
+Version boundary: unversioned, documented as of 2026-12-20
 
-Call `addRegistryItems` with an explicit config for non-interactive installation, and pass `overwrite: true` to replace existing files. A config with just `registries` works when all requested items and their dependencies are `registry:item` or `registry:file` entries whose files have explicit targets, while other installs require resolved project config with aliases and `resolvedPaths`.
+Supply `config` when calling `addRegistryItems`. A config with just `registries` is enough when every item and dependency is a `registry:item` or `registry:file` with explicit targets for all its files. Other installs require a full resolved project config with aliases and `resolvedPaths`. The config must contain every custom namespace the items or their dependencies reference.
+
+The call throws on failure and runs without prompting. It skips existing files unless `overwrite` is enabled and passes `--force` to npm for React 19 peer dependency conflicts.
 
 ```ts
 import { addRegistryItems, getRegistriesConfig } from "shadcn/registry"
 
 const cwd = process.cwd()
 const config = await getRegistriesConfig(cwd)
-await addRegistryItems(["@acme/agent"], { cwd, config, silent: true })
+await addRegistryItems(["@acme/agent"], { cwd, config, overwrite: false, silent: true })
 ```
 
-`getRegistriesConfig(cwd)` reads `components.json` when present and falls back to the top-level `registries` field in `package.json`.
+Source: <https://ui.shadcn.com/docs/registry/api-reference>
 
-### Search results and title matching
+## Registry search and errors
 
-`searchRegistries` returns `{ items, pagination }`, with an `addCommandArgument` for each match. Pass `continueOnError: true` to skip registries that fail to load.
+### Programmatic registry search
+Version boundary: unversioned, documented as of 2026-12-20
+
+`searchRegistries` accepts registry names and options including `query`, `types`, `limit`, and `offset`. Set `continueOnError: true` to skip registries that fail to load. The result contains `pagination` and `items`, and each match includes an `addCommandArgument` for installing it.
 
 ```ts
 import { searchRegistries } from "shadcn/registry"
 
-const { items, pagination } = await searchRegistries(["@shadcn"], {
+const { items } = await searchRegistries(["@shadcn"], {
   query: "button",
   types: ["registry:ui"],
-  limit: 25,
-  offset: 0,
   continueOnError: true,
 })
 ```
 
-`searchRegistries()` returns item titles and includes them in fuzzy matching. A query can match an item's title even when its registry name differs. (Since 4.16.1-4.18.0.)
+Source: <https://ui.shadcn.com/docs/registry/api-reference>
+
+### Registry item titles in search
+Version boundary: Changed in 4.16.2
+
+`searchRegistries` includes item titles in its results and uses them in fuzzy matching.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.16.2>
 
 ### Typed registry errors
+Version boundary: unversioned, documented as of 2026-12-20
 
-Registry failures extend `RegistryError` from `shadcn/registry` and can be handled with `RegistryErrorCode` or `instanceof` checks. Use subclasses such as `RegistryNotConfiguredError`, `RegistryMissingEnvironmentVariablesError`, and `RegistryItemNotFoundError` to give callers a recovery path specific to the failure.
+Registry functions throw subclasses of `RegistryError`. Handle them using `RegistryErrorCode` or `instanceof` checks against exports from `shadcn/registry`, such as `RegistryNotConfiguredError`, `RegistryMissingEnvironmentVariablesError`, or `RegistryItemNotFoundError`.
 
-## Source registry routes
+Source: <https://ui.shadcn.com/docs/registry/api-reference>
 
-### Serve dynamic registry routes
+## MCP server
 
-Import `loadRegistry()` and `loadRegistryItem(name)` from `shadcn/registry` to serve the registry index and individual items as JSON directly from the source registry.
+### MCP support for multiple registries
+Version boundary: Changed in 3.0
 
-```ts
-import { loadRegistry } from "shadcn/registry"
+The MCP server automatically works with all registries in a project, including when the project uses multiple registries. Run this command to add the server to your project.
 
-export async function GET() {
-  return Response.json(await loadRegistry())
-}
+```sh
+pnpm dlx shadcn@latest mcp init
 ```
 
-```ts
-import { loadRegistryItem } from "shadcn/registry"
-
-export async function GET(
-  _: Request,
-  { params }: { params: Promise<{ name: string }> }
-) {
-  const { name } = await params
-  return Response.json(await loadRegistryItem(name))
-}
-```
-
-## Presets and MCP
-
-### Programmatic preset codes
-
-Import `encodePreset` and `decodePreset` from `shadcn/preset`. Encoding fills omitted `PresetConfig` fields from `DEFAULT_PRESET_CONFIG`, and decoding returns a full config or `null` for a missing or invalid code.
-
-```ts
-import { decodePreset, encodePreset } from "shadcn/preset"
-
-const code = encodePreset({ style: "vega", baseColor: "stone", theme: "blue" })
-const preset = decodePreset(code)
-```
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
 
 ### MCP protocol and server API
+Version boundary: Changed in 4.23.0
 
-In 4.23.0, `shadcn mcp` uses MCP TypeScript SDK v2 (`@modelcontextprotocol/server`) and supports protocol `2026-07-28` alongside earlier versions. The server exported by `shadcn/mcp` is now an `McpServer`, with `server.registerTool(...)` for tools and `server.server.setRequestHandler(...)` for low-level request handlers. (Release notes: `2026-10-shadcn-release-notes`.)
+With MCP TypeScript SDK v2 (`@modelcontextprotocol/server`), `shadcn mcp` serves protocol `2026-07-28` alongside earlier versions, and the `shadcn/mcp` server export is now an `McpServer`. Use `createServer()` for a fresh instance per connection and replace calls to `server.setRequestHandler(...)` with `server.registerTool(...)` or `server.server.setRequestHandler(...)`.
 
 ```ts
 import { createServer } from "shadcn/mcp"
 
-const server = createServer() // Create a fresh instance per connection.
+const server = createServer()
 ```
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.23.0>
+
+## Preset codes
+
+### Programmatic preset codes
+Version boundary: unversioned, documented as of 2026-12-20
+
+`encodePreset` accepts a partial preset config and fills omitted fields from `DEFAULT_PRESET_CONFIG` before producing a version-prefixed, URL-safe code. `decodePreset` returns the full config or `null` for a missing or invalid code.
+
+```ts
+import { decodePreset, encodePreset } from "shadcn/preset"
+
+const preset = decodePreset(encodePreset({ style: "vega", theme: "blue" }))
+```
+
+Source: <https://ui.shadcn.com/docs/registry/api-reference>

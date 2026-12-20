@@ -1,32 +1,47 @@
 # Registry Consumption
 
-## Registry configuration
+## Registry configuration and authentication
 
-### Namespaced registries and dependencies
+### Registry namespace names
+Version boundary: unversioned, documented as of 2026-12-20
 
-Register a namespace in `components.json` as a URL template with `{name}` for the item name. Use `@registry/name` with `add` and in a registry item's `registryDependencies`, where the CLI can resolve dependencies from several registries in the same install, including the default `@shadcn` registry. (Since 3.0.)
+A namespace must start with `@`, followed by only alphanumeric characters, hyphens, or underscores, as in `@acme-ui` or `@my_company`.
+
+Source: <https://ui.shadcn.com/docs/registry/namespace>
+
+### Style-aware registry URLs and query parameters
+Version boundary: unversioned, documented as of 2026-12-20
+
+Registry URL templates require `{name}` for the item name and can use `{style}` for the project's configured style. In an object-form registry entry, `params` adds query parameters such as a registry's version selector, and the CLI expands `${VAR_NAME}` in both the URL and parameter values.
 
 ```json
 {
   "registries": {
-    "@acme": "https://acme.com/r/{name}.json"
+    "@acme-ui": {
+      "url": "https://registry.example.com/{style}/{name}.json",
+      "params": {
+        "version": "${REGISTRY_VERSION}"
+      }
+    }
   }
 }
 ```
 
-```json
-{
-  "name": "dashboard",
-  "type": "registry:block",
-  "registryDependencies": ["@shadcn/card", "@acme/button"]
-}
-```
+With the project style set to `new-york` and `REGISTRY_VERSION=v2`, `@acme-ui/card` resolves to `https://registry.example.com/new-york/card.json?version=v2`.
 
-Start and end the part after `@` with a letter or digit. Hyphens and underscores are allowed inside the name, as in `@acme-ui` and `@acme_ui`.
+Source: <https://ui.shadcn.com/docs/registry/namespace>
+
+### Registries in package.json
+Version boundary: Added in 4.18.0
+
+The CLI merges registry definitions from `package.json` and `components.json` and can add registries to `package.json` when `components.json` is absent. The `add`, `search`, `view`, and `init` commands resolve registries from `package.json` in memory without persisting those entries to `components.json`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.18.0>
 
 ### Private registry authentication
+Version boundary: Added in 3.0
 
-Use an object with `url` and `headers` for an authenticated entry in `components.json`. Registries support basic auth, bearer tokens, API keys in query parameters, and custom headers. The CLI reports missing variables referenced by the configuration and accepts values from `.env` or `.env.local`. (Since 3.0.)
+Configure private registries in `components.json` with basic auth, bearer tokens, API keys in query parameters, or custom headers. For a bearer token, reference an environment variable in the header value. The CLI names any missing variables, which you can set in `.env` or `.env.local`.
 
 ```json
 {
@@ -41,48 +56,57 @@ Use an object with `url` and `headers` for an authenticated entry in `components
 }
 ```
 
-### Style-aware URLs and query parameters
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
 
-Use `{style}` in the registry URL to select the project's configured style, and set `params` to send query parameters such as a version your registry server understands. The CLI expands `${VAR_NAME}` references in both `url` and `params`, so setting `REGISTRY_VERSION=v2` below sends `?version=v2`.
+### Private GitHub registry authentication
+Version boundary: unversioned, documented as of 2026-12-20
 
-```json
-{
-  "registries": {
-    "@acme_ui": {
-      "url": "https://registry.example.com/{style}/{name}.json",
-      "params": {
-        "version": "${REGISTRY_VERSION}"
-      }
-    }
-  }
-}
+For `add`, `view`, `list`, `search`, and `registry validate`, the CLI tries anonymous GitHub access first and uses your existing `gh` login for private reads. Where `gh` is unavailable, set `GH_TOKEN` or `GITHUB_TOKEN` (the changelog recommends a fine-grained personal access token scoped to the repository with **Contents: Read-only** access).
+
+```sh
+gh auth login
+pnpm dlx shadcn@latest add acme/internal-toolkit/auth-kit
 ```
 
-### Registries in package.json
+Source: <https://ui.shadcn.com/docs/changelog>
 
-The CLI merges registry definitions from `package.json` and `components.json`. `add`, `search`, `view`, and `init` resolve package-defined registries in memory without copying them into `components.json`, and the CLI can add registry entries to `package.json` when `components.json` is absent. (Since 4.16.1-4.18.0.)
+### SOCKS proxies for registry requests
+Version boundary: Added in 4.17.0
 
-## Discover, preview, and install
+Registry requests support SOCKS4 and SOCKS5 URLs in `ALL_PROXY` or `all_proxy`. Proxy selection checks those variables for a SOCKS URL first and ignores their non-SOCKS values, with `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` still used for HTTP and HTTPS proxy configuration.
 
-### Discovery commands and pagination
+```sh
+export ALL_PROXY=socks5://127.0.0.1:1080
+```
 
-Use `view` to inspect an item's code and dependencies before installing it, `search` to query one or more registries, and `list` to see all items from a registry. (Since 3.0.)
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.17.0>
+
+## Discovery and install previews
+
+### Registry discovery commands
+Version boundary: Added in 3.0
+
+Use `view` to inspect an item's code and dependencies before installing it, `search` to query one or more registries, and `list` to list all items from a registry.
 
 ```sh
 pnpm dlx shadcn view @acme/auth-system
-pnpm dlx shadcn search @acme @tweakcn -q dark
+pnpm dlx shadcn search @tweakcn -q "dark"
 pnpm dlx shadcn list @acme
 ```
 
-`search` and `list` display up to 100 items per registry by default. Page through results with `--limit` and `--offset`.
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
 
-```sh
-pnpm dlx shadcn@latest list @acme --limit 25 --offset 25
-```
+### Registry result pagination
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Read-only installation previews
+`search` and its alias `list` accept `--limit` to cap the results per registry (default 100) and `--offset` to skip items (default 0). For example, `pnpm dlx shadcn@latest search @shadcn --limit 20 --offset 20` skips the first 20 items.
 
-`add` has three read-only flags. `--dry-run` previews the install, `--diff` compares registry files with local copies to check for updates, and `--view` displays the registry payload. (Since 4.)
+Source: <https://ui.shadcn.com/docs/cli>
+
+### Preview registry installs and updates
+Version boundary: Added in 4
+
+Use `add --dry-run`, `add --diff`, or `add --view` to inspect a registry install before it writes files. Use `--diff` to check for registry updates against your local files.
 
 ```sh
 pnpm dlx shadcn@latest add button --dry-run
@@ -90,33 +114,18 @@ pnpm dlx shadcn@latest add button --diff
 pnpm dlx shadcn@latest add button --view
 ```
 
-Give `add --diff` or `add --view` a path to restrict the preview to a single file.
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-```sh
-pnpm dlx shadcn@latest add button --diff button.tsx
-```
+### File-level registry previews
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Private GitHub registries
+Pass a file path to `add --diff` to narrow the diff to that file, as in `pnpm dlx shadcn@latest add button --diff components/ui/button.tsx`. Pass the same path to `--view` to see the file contents.
 
-Use `owner/repo/item` with `add` or `view` and `owner/repo` with `list`, `search`, or `registry validate`. The CLI tries anonymous access first, then can use the credentials from `gh auth login` for a private repository.
+Source: <https://ui.shadcn.com/docs/cli>
 
-```sh
-gh auth login
-pnpm dlx shadcn@latest add acme/internal-toolkit/auth-kit
-```
+### Style filtering in bulk adds and the component picker
+Version boundary: Changed in 4.22.1
 
-In CI without `gh`, set `GH_TOKEN` or `GITHUB_TOKEN` to a token with read access to the repository. A fine-grained token needs read-only Contents permission.
+`shadcn add --all` and the component picker include only components available for the project's style.
 
-### Style filtering in bulk adds and the picker
-
-Starting in 4.22.1, `shadcn add --all` and the component picker include only components available for the project's style. (Release notes: `2026-10-shadcn-release-notes`.)
-
-## Network configuration
-
-### SOCKS proxies for registry requests
-
-Set `ALL_PROXY` or `all_proxy` to a `socks4://` or `socks5://` URL to proxy registry requests. The CLI ignores other schemes in those variables and falls back to the existing `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` settings when no SOCKS URL is configured. (Since 4.16.1-4.18.0.)
-
-```sh
-ALL_PROXY=socks5://127.0.0.1:1080 pnpm dlx shadcn@4.18.0 search @acme -q button
-```
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.22.1>

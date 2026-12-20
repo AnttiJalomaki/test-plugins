@@ -1,165 +1,270 @@
 # Custom Integration Development
 
-Guidance is grouped by task. Parenthesized labels attribute the source batch; changes from different releases keep their version-specific scope.
+- [Config flows and registries](#config-flows-and-registries)
+- [Integration and entity APIs](#integration-and-entity-apis)
+- [Actions events and selectors](#actions-events-and-selectors)
+- [Frontend and tooling](#frontend-and-tooling)
 
-## Contents
+## Config flows and registries
 
-- [APIs, storage and development tooling](#apis-storage-and-development-tooling)
+### FlowResult typed dictionary
+Version boundary: Removed in 2025.8
 
-- [Configuration, discovery and lifecycle](#configuration-discovery-and-lifecycle)
+The `FlowResult` typed dictionary drops its `result` key.
 
-- [Entities, services and presentation](#entities-services-and-presentation)
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-## APIs, storage and development tooling
+### Config entry unique IDs
+Version boundary: Changed in 2026.1.3
 
-### App build migration
+Config entries are migrated to string unique IDs.
 
-(2026.5) App maintainers should migrate their builds to Docker BuildKit. [BuildKit migration](https://developers.home-assistant.io/blog/2026/04/02/builder-migration)
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-### Backup agent API
+### Config entry listeners with flow reload methods
+Version boundary: Deprecated in 2026.6
 
-(2025.3) If your custom integration implements a backup agent, check it against the updated `BackupAgent` API. [Backup agent API changes](https://developers.home-assistant.io/blog/2025/03/04/backup-agent-api-changes)
+Using a config entry listener together with reloading methods in a config flow is deprecated.
 
-### Brand images in custom integrations
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-(2026.3) Custom integrations can package their own brand images. [Brands proxy API](https://developers.home-assistant.io/blog/2026/02/24/brands-proxy-api)
+### Advanced mode in data entry flows
+Version boundary: Deprecated in 2026.6
 
-### CalculatedState field removal
+Use of advanced mode in data entry flows is deprecated.
 
-(2025.12) Remove accesses to `CalculatedState.capability_attributes` in custom integrations. [CalculatedState change](https://developers.home-assistant.io/blog/2025/11/10/calculated-state-capability-attributes-removed)
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-### Custom integration deprecations
+## Integration and entity APIs
 
-(2026.5) The legacy Device Tracker platform API is deprecated. Update custom integrations that assign entity IDs whose domain prefix differs from the entity's actual domain, since those IDs are also deprecated. [Device Tracker API](https://developers.home-assistant.io/blog/2026/04/20/legacy-device-tracker-deprecation) · [Entity ID domains](https://developers.home-assistant.io/blog/2026/04/07/entity-id-mismatched-domain-deprecated)
+### Frozen UnitSystem
+Version boundary: Changed in 2025.4
 
-### Data Update Coordinator retry delays
+The `UnitSystem` dataclass is now frozen, so custom integrations cannot assign to its fields in place.
 
-(2025.12) A custom integration can specify a retry delay for a failed Data Update Coordinator refresh. [Coordinator Retry After](https://developers.home-assistant.io/blog/2025/11/17/retry-after-update-failed)
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
 
-### Device identification button category
+### Device entry suggested area
+Version boundary: Deprecated in 2025.9
 
-(2025.12) Device identification buttons are now classified as diagnostic entities. [Identification button category](https://developers.home-assistant.io/blog/2025/11/21/identify-buttons-diagnostic-category)
+The `DeviceEntry.suggested_area` attribute is deprecated and will be removed.
 
-### EDL21 dependency compatibility
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
 
-(2026-10-home-assistant-core-release-notes) Core 2026.10.3 constrains `bitstring` to versions below 5 because of a `pysml` incompatibility. Respect the `bitstring<5` constraint when managing dependencies for an EDL21 installation. [EDL21 dependency constraint](https://github.com/home-assistant/core/pull/186985)
+### Temperature interval conversion
+Version boundary: Deprecated in 2025.11
 
-### HTTP client header limits
+`TemperatureConverter.convert_interval` is deprecated.
 
-(2026-10-home-assistant-core-release-notes) Core 2026.10.4 raises its aiohttp client header limits to 64 KiB. Integrations using that client can accept larger response headers. [HTTP client header limit](https://github.com/home-assistant/core/pull/188329)
-
-### Integration development hooks
-
-(2026.2) The project switched its Git hook runner from `pre-commit` to `prek`. [Hook runner migration](https://developers.home-assistant.io/blog/2026/01/13/replace-pre-commit-with-prek/)
-
-### MQTT subscription status callback
-
-(2025.12) Custom integrations can use a status callback to track MQTT subscription status. [MQTT subscription status](https://developers.home-assistant.io/blog/2025/11/23/mqtt-subscribe-wait)
-
-### OAuth 2.0 token request errors
-
-(2026.3-update-2) Review exception handling around OAuth 2.0 token requests when updating a custom integration for 2026.3. The helper's error handling changed, and the 2026.3.2 changes to August and Yale show how integrations adapted their handlers. [OAuth helper changes](https://developers.home-assistant.io/blog/2026/02/19/oauth-token-request-error-handling) · [August migration](https://github.com/home-assistant/core/pull/165397) · [Yale setup](https://github.com/home-assistant/core/pull/165430)
-
-### Store serialization
-
-(2025.12) Custom integrations must opt in to serializing `Store` data in a worker thread. [Store serialization](https://developers.home-assistant.io/blog/2025/11/25/storage-helper-opt-in-serialize-in-executor)
-
-### String unique IDs for config entries
-
-(2026.1-update-2) Home Assistant 2026.1.3 migrates stored config entry unique IDs to strings. Compare migrated `unique_id` values as strings in custom integrations. [Config entry migration](https://github.com/home-assistant/core/pull/161370)
-
-### Temperature interval conversion deprecation
-
-(2025.11) `TemperatureConverter.convert_interval` is deprecated. [Temperature interval conversion](https://developers.home-assistant.io/blog/2025/11/04/convert-interval-deprecation/)
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
 ### Update coordinator retriggering
+Version boundary: Changed in 2025.11
 
-(2025.11) The update coordinator now supports retriggering a refresh. [Coordinator retriggering](https://developers.home-assistant.io/blog/2025/10/05/coordinator-retrigger)
+A custom integration can now retrigger an update through its update coordinator.
 
-## Configuration, discovery and lifecycle
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
 
-### Choose selector
+### MQTT subscription status callback
+Version boundary: Added in 2025.12
 
-(2026.1) Use the choose selector in an integration to let users pick among different input types. [Choose selector](https://www.home-assistant.io/blog/2026/01/07/release-20261/#other-noteworthy-changes)
+Custom integrations can supply a status callback for an MQTT subscription.
 
-### Config entry and flow compatibility
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
-(2025.3) Custom integrations can use config subentries. Check existing integrations for changes to config-entry state transitions and new checks on config flow unique IDs. [Config subentries](https://developers.home-assistant.io/blog/2025/02/16/config-subentries) · [State transitions](https://developers.home-assistant.io/blog/2025/02/19/new-config-entry-states) · [Unique ID checks](https://developers.home-assistant.io/blog/2025/03/01/config-flow-unique-id/)
+### Data Update Coordinator retry delays
+Version boundary: Added in 2025.12
 
-### Config flow reload listeners
+Custom integrations can use Retry After with the Data Update Coordinator to defer a retry.
 
-(2026.6) Using a config-entry listener together with config-flow reloading methods is deprecated. [Config flow listener deprecation](https://developers.home-assistant.io/blog/2026/05/07/config-entry-listener-together-with-reloading-methods)
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
-### Config subentry flow API
+### Store serialization in a worker thread
+Version boundary: Changed in 2025.12
 
-(2025.4) Review custom integrations that implement `ConfigSubentryFlow` against the API changes in this release. [ConfigSubentryFlow changes](https://developers.home-assistant.io/blog/2025/03/24/config-subentry-flow-changes)
+Serializing `Store` data in a worker thread now requires opting in.
 
-### Custom integration device areas
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
-(2025.9) `DeviceEntry.suggested_area` is deprecated and scheduled for removal. Update custom integrations that read this attribute. [Device registry deprecation](https://developers.home-assistant.io/blog/2025/08/01/suggested-area-removed-from-deviceentry/)
+### CalculatedState capability attributes
+Version boundary: Removed in 2025.12
 
-### Custom integration flow results
+The `capability_attributes` field has been removed from `CalculatedState`.
 
-(2025.8) Update custom integrations that rely on a `result` field on the base `FlowResult` TypedDict. The field has been removed from that type. [FlowResult type change](https://developers.home-assistant.io/blog/2025/07/31/result-removed-from-flowresult/)
-
-### Device tracker location accuracy type
-
-(2025.5) Custom integrations that set location accuracy on `TrackerEntity` should check the changed attribute type. [Device tracker API change](https://developers.home-assistant.io/blog/2025/04/24/device-tracker-accuracy)
-
-### Discovery model imports
-
-(2025.2) The DHCP, SSDP, USB, and Zeroconf `ServiceInfo` models moved. Update imports in custom integrations that use these discovery types. [ServiceInfo migration](https://developers.home-assistant.io/blog/2025/01/15/service-info)
-
-### Docker manifest discovery in hassfest
-
-(2026.8-2) Starting in 2026.8.2, hassfest discovers Docker `manifest.json` files only in documented locations. Move manifests from custom locations if hassfest needs to discover them. [Manifest discovery change](https://github.com/home-assistant/core/pull/178265)
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
 ### Labs listener deprecation
+Version boundary: Deprecated in 2026.3
 
-(2026.3) The Labs `async_listen` helper is deprecated. Update custom integrations that register Labs listeners using the helper. [Labs migration](https://developers.home-assistant.io/blog/2026/02/16/labs-async-listen-deprecation)
+The Labs `async_listen` helper is deprecated.
 
-### Target selector device filters
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
-(2025.11) Remove device filters from target selector definitions. [Target selector change](https://developers.home-assistant.io/blog/2025/10/14/device-filter-removed-from-target-selector)
+### Serial library migration
+Version boundary: Changed in 2026.5
 
-### Trigger initialization flag deprecation
+Home Assistant moved its serial handling from `pyserial` to the async-first `serialx`. Custom integrations that communicate over serial can migrate to `serialx` to support the new connection types, including ESPHome serial proxies.
 
-(2026.7) The `home_assistant_start` flag on `async_initialize_triggers` is deprecated for custom integrations. [Trigger initialization deprecation](https://developers.home-assistant.io/blog/2026/06/30/async-initialize-triggers-home-assistant-start-deprecated)
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
-### Webhook helper reconfiguration
+### Legacy device tracker platform API
+Version boundary: Deprecated in 2026.5
 
-(2026.3) Custom integrations that use the webhook helper can now support reconfiguration. [Webhook helper changes](https://developers.home-assistant.io/blog/2026/02/18/reconfiguration-support-for-webhook-helper)
+The legacy platform API for custom integrations that provide device trackers is deprecated.
 
-## Entities, services and presentation
-
-### Action description translation placeholders
-
-(2025.12) Service action translations can now use placeholders in descriptions. [Action translation placeholders](https://developers.home-assistant.io/blog/2025/11/27/service-translation-placeholders/)
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
 
 ### BrowseMediaSource domain
+Version boundary: Changed in 2026.6
 
-(2026.6) Supply `domain` when constructing a `BrowseMediaSource` in a custom integration. [Media source API change](https://developers.home-assistant.io/blog/2026/05/20/browse-media-source-root-class)
+Custom integration code that constructs a `BrowseMediaSource` must supply its domain.
 
-### Custom integration service helpers
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
 
-(2025.10) Passing `hass` to service helpers is deprecated. [Service helper deprecation](https://developers.home-assistant.io/blog/2025/09/22/deprecate-hass-argument-service-helpers)
+### Zeroconf discovery announcement
+Version boundary: Removed in 2026.7
 
-### Frozen unit systems
+The `_home-assistant._tcp` mDNS announcement omits `requires_api_password`. Third-party discovery clients that read it need to tolerate its absence.
 
-(2025.4) `UnitSystem` is now a frozen dataclass. Custom integrations that need different values must create a new unit system instead of assigning to fields. [UnitSystem change](https://developers.home-assistant.io/blog/2025/03/25/frozen-unit-system)
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
 
-### Icon translation ranges
+### Vacuum battery property removals
+Version boundary: Removed in 2026.8
 
-(2025.6) Custom integrations can use ranges in icon translations to select icons by value. [Range-based icons](https://developers.home-assistant.io/blog/2025/05/22/range-based-icons/)
+The `battery_level` vacuum property has been removed from LG ThinQ, Neato, Romy, Shark IQ, SwitchBot Cloud, Template, TP-Link, and Xiaomi Miio. Use the vacuum’s battery sensor in automations, scripts, and dashboards that relied on the property.
 
-### Platform entity service registration
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
 
-(2025.10) Custom integrations can use the updated registration API for platform entity services. [Entity service registration](https://developers.home-assistant.io/blog/2025/09/25/entity-services-api-changes/)
+### Base vacuum battery property
+Version boundary: Removed in 2026.9
 
-### Service translations in API responses
+Custom vacuum integrations can no longer report battery level through the base vacuum entity's `battery_level` property. Expose a separate battery sensor.
 
-(2025.11) WebSocket `get_services` and REST `/api/services` no longer return service translations. [Service API change](https://developers.home-assistant.io/blog/2025/10/24/service-web-api-changes)
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
 
-### Vacuum battery property removal
+## Actions events and selectors
 
-(2026.9) The base vacuum entity's `battery_level` property has been removed. Publish the reading from a separate battery sensor in custom vacuum integrations. [Vacuum entity change](https://github.com/home-assistant/core/pull/175682)
+### Integration entry selectors
+Version boundary: Changed in 2025.2.2
+
+The config entry selectors for Habitica, Nord Pool, and Transmission now list only entries for the respective integration.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Device selector model ID filter
+Version boundary: Added in 2025.4
+
+Blueprint device selectors can filter devices by model ID.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Object selector fields and multiple selections
+Version boundary: Added in 2025.7
+
+Object selectors in blueprints and integrations can define fields and allow multiple selections.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Service helper hass argument
+Version boundary: Deprecated in 2025.10
+
+For custom integrations, the `hass` argument in service helpers is deprecated.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Target selector device filter
+Version boundary: Removed in 2025.11
+
+The target selector dropped support for device filters.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Service API translations
+Version boundary: Removed in 2025.11
+
+The WebSocket `get_services` command and the REST `/api/services` endpoint dropped service translations from their responses.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Service action description placeholders
+Version boundary: Added in 2025.12
+
+Custom integrations can use placeholders in translations of service action descriptions.
+
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
+
+### Choose selector
+Version boundary: Added in 2026.1
+
+Integration developers can use the choose selector to let users pick among different input types in the UI.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Blueprint WebSocket permissions
+Version boundary: Changed in 2026.1.2
+
+Blueprint WebSocket commands now require administrator permissions.
+
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
+
+### Area selector ordering
+Version boundary: Added in 2026.3.2
+
+The area selector supports reordering selected areas.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Startup flag for integration triggers
+Version boundary: Deprecated in 2026.7
+
+The `home_assistant_start` flag of `async_initialize_triggers` is deprecated.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+## Frontend and tooling
+
+### Theme CSS tokens after Polymer removal
+Version boundary: Changed in 2025.5
+
+Home Assistant removes Polymer components and their `--paper-*` CSS variables. Update custom cards and themes to the replacement tokens where available, with new typography tokens in use in parts of the UI in this release.
+
+- Replace `--paper-item-icon-color` with `--state-icon-color` and `--code-font-family` with `--ha-font-family-code`.
+- For legacy `display1`, `headline`, `title`, `subhead`, and `body1` typography, use `--ha-font-family-body` and sizes `--ha-font-size-4xl`, `--ha-font-size-2xl`, `--ha-font-size-xl`, `--ha-font-size-l`, and `--ha-font-size-m`, respectively.
+- Use `--ha-font-weight-medium` for `title` and `--ha-font-weight-normal` for the other four. Use `--ha-line-height-condensed` for `display1` and `headline`, `--ha-line-height-normal` for the other three, and `--ha-font-smoothing` for their font smoothing tokens.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Range-based icon translations
+Version boundary: Added in 2025.6
+
+Custom integrations can use ranges in their icon translations.
+
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
+
+### Brand images in custom integrations
+Version boundary: Added in 2026.3
+
+Custom integrations can ship their own brand images.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Custom dashboard strategy registration
+Version boundary: Added in 2026.5
+
+Register a custom dashboard strategy from a custom integration or a frontend module to generate a dashboard dynamically.
+
+Source: <https://www.home-assistant.io/blog/2026/05/06/release-20265/>
+
+### Custom panel safe area
+Version boundary: Added in 2026.8.2
+
+Set `handle_safe_area: false` on a `panel_custom` panel to opt out of automatic safe-area handling.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### hassfest Docker manifest discovery
+Version boundary: Changed in 2026.8.2
+
+hassfest limits Docker `manifest.json` discovery to documented locations.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>

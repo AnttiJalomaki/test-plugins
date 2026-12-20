@@ -1,62 +1,70 @@
 # Activity and Effect Events
 
-## Activity visibility and hydration
+## Hidden content and server rendering
 
-### Activity pre-rendering and hydration
+### Activity pre-renders hidden content
+Version boundary: Added in 19.2
 
-*Source batch: `19.2-guide`.*
+An initially hidden `<Activity mode="hidden">` renders its children at lower priority without mounting their Effects. Pre-rendering can load `lazy` components and only fetches data from Suspense-enabled sources, such as a cached promise read with `use`. Activity does not detect data fetched in Effects.
 
-An initially hidden `<Activity>` can pre-render lazy components and warm Suspense-enabled data on the client. Fetches started in Effects wait until the boundary becomes visible. Server HTML omits the children of hidden boundaries, and even an always-visible `<Activity>` lets React hydrate its children separately and prioritize them when a user interacts.
+Source: <https://react.dev/reference/react/Activity>
 
-### Hidden Activity DOM behavior
+### Activity controls server markup and hydration
+Version boundary: Added in 19.2
 
-*Source batch: `19.2-guide`.*
+The server omits content inside `mode="hidden"` boundaries, and React schedules it to render on the client while the visible page hydrates. Visible Activity boundaries participate in selective hydration and React can prioritize a boundary if the user interacts with it.
 
-A hidden Activity that renders only bare text produces no DOM output. Retained DOM elements such as `<video>` can keep playing after they are hidden, so use a layout Effect cleanup when playback needs to stop as the UI hides.
+Source: <https://react.dev/blog/2025/04/23/react-labs-view-transitions-activity-and-more>
 
-```jsx
-import { useLayoutEffect, useRef } from "react";
+### DOM behavior in hidden Activities
+Version boundary: Added in 19.2
 
-function Video({ src }) {
-  const ref = useRef(null);
-  useLayoutEffect(() => {
-    const video = ref.current;
-    return () => video.pause();
-  }, []);
-  return <video ref={ref} controls src={src} />;
-}
-```
+A hidden Activity keeps its DOM elements, so a video can keep playing after it is hidden. To pause it on hide, capture the video node in a `useLayoutEffect` and pause it in the returned cleanup. A hidden Activity that renders only text produces no DOM output because there is no element on which to set `display: none`.
 
-### Hidden Activity boundaries
+Source: <https://react.dev/reference/react/Activity>
 
-*Source batch: `2026-09-react-release-notes`.*
+### Portals, metadata, and errors in hidden Activities
+Version boundary: Changed in 19.3.0
 
-Hiding an `<Activity>` now hides its portals, prevents metadata hoisting from its subtree, and keeps render errors inside the hidden boundary from reaching the visible UI. React 19.3 also adds Activity support to the Server Components renderer. [Portals](https://github.com/react/react/pull/35091) · [Metadata](https://github.com/react/react/pull/34983) · [Errors](https://github.com/react/react/pull/35074) · [Server Components](https://github.com/react/react/pull/34697)
+A hidden `<Activity>` now hides the contents of its portals and prevents metadata in its subtree from hoisting. Errors thrown inside it no longer escape to the visible UI.
 
-## Effect Events and Effect lifetimes
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-### Effect Event identity
+### Activity in Server Components
+Version boundary: Added in 19.3.0
 
-*Source batch: `19.2-guide`.*
+Server Components can render `<Activity>`.
 
-`useEffectEvent` returns a new function identity on every render, so omit it from dependency arrays. Keep calls local to the defining component or custom Hook, inside `useEffect`, `useLayoutEffect`, `useInsertionEffect`, or another Effect Event. An Effect can register a listener that calls the event later and reads the latest committed values.
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+## Effect Events and Strict Mode
+
+### Effect Event scope and identity
+Version boundary: unversioned, documented as of 2025-10-01
+
+An Effect Event reads the latest committed values when called and its identity intentionally changes on every render. Call it only from a local Effect, including `useLayoutEffect` and `useInsertionEffect`, or another local Effect Event. Keep it out of dependency arrays and do not pass it to other components or Hooks.
+
+Source: <https://react.dev/reference/react/useEffectEvent>
 
 ### Strict Mode Effects during hydration and Fast Refresh
+Version boundary: Changed in 19.3.0
 
-*Source batch: `2026-09-react-release-notes`.*
+In development, Strict Mode invokes Effects twice during hydration and after Fast Refresh. It no longer invokes Effects on children just because they moved.
 
-Strict Mode replays Effects in development during hydration and after Fast Refresh. Moving an already-mounted child by itself now preserves its Effects. [Hydration](https://github.com/react/react/pull/35961) · [Fast Refresh](https://github.com/react/react/pull/35962) · [Moved children](https://github.com/react/react/pull/36948)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-## Transition scheduling and suspended reads
+## Transitions and `use()`
 
 ### Independent transitions
+Version boundary: Changed in 19.3.0
 
-*Source batch: `2026-09-react-release-notes`.*
+React renders transitions independently, so a slow transition no longer blocks unrelated transitions from rendering.
 
-Unrelated transitions render independently. If one transition suspends, another can commit while the first is still pending. [Transition scheduling](https://github.com/react/react/pull/37290)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-### Conditional `use()` warning
+### Development warning for conditional `use()`
+Version boundary: Added in 19.3.0
 
-*Source batch: `2026-09-react-release-notes`.*
+React warns in development when a component appears to have been unblocked because it called `use()` conditionally.
 
-React warns in development when a suspended component appears to unblock by skipping a conditional `use()` call. Keep the read on any branch where rendering needs to wait for that value. [Conditional use warning](https://github.com/react/react/pull/37104)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>

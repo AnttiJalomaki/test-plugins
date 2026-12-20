@@ -1,205 +1,90 @@
 ---
 name: eslint-knowledge-patch
-description: ESLint
-version: "10.0.0"
-license: MIT
-metadata:
-  author: Nevaberry
+description: >-
+  Use when migrating to ESLint 10 or checking version-specific changes to
+  ESLint configuration, rules, tests, and integrations through 10.16.0.
 ---
 
+# ESLint knowledge patch
 
-# ESLint compatibility and migration
+## References
 
-Load this skill when migrating ESLint configuration, updating custom rules or
-parsers, maintaining lint integrations, or investigating changes to core-rule
-diagnostics, suggestions, and fixes.
+- [Configuration and Migration](references/configuration-and-migration.md)
+- [Rules, Tests, and Integrations](references/rules-tests-and-integrations.md)
 
-| Reference | Topics |
-| --- | --- |
-| [Configuration and Migration](references/configuration-and-migration.md) | Flat config migration and lookup, runtimes, dependency requirements, config helpers and types, rule settings, CLI failures, caching, bulk suppressions |
-| [Rules, Tests, and Integrations](references/rules-tests-and-integrations.md) | Removed APIs, rule metadata, parser scopes, source text, code paths, RuleTester, result consumers, diagnostics, TypeScript support, suggestions and fixes |
+## Breaking changes
 
-## Migrate legacy configuration and CLI usage
+### Supported Node.js versions
+Version boundary: Changed in 10.0.0
 
-ESLint 10 removes legacy configuration. Migrate `.eslintrc.*` and `.eslintignore`
-to flat config and replace `/* eslint-env */` comments, which now produce lint
-errors. ESLint ignores `ESLINT_USE_FLAT_CONFIG`.
+ESLint requires Node.js `^20.19.0 || ^22.13.0 || >=24`.
 
-The removed CLI flags are `--no-eslintrc`, `--env`,
-`--resolve-plugins-relative-to`, `--rulesdir`, and `--ignore-path`.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-Configuration lookup starts at each linted file's directory and searches upward
-for `eslint.config.*`. A single monorepo lint run can use multiple configuration
-files. Remove `v10_config_lookup_from_file`; this lookup is now the default.
+### Configuration lookup starts at each linted file
+Version boundary: Changed in 10.0.0
 
-## Update runtime and dependency requirements
+ESLint starts searching for `eslint.config.*` in the directory of each linted file, so a single run can use multiple configuration files. This is the default behavior and the `v10_config_lookup_from_file` flag has been removed.
 
-- ESLint 10 requires Node.js `^20.19.0 || ^22.13.0 || >=24`. Update CI and editor
-  runtimes using older releases in the Node.js 20 or 22 lines, or any Node.js 21
-  or 23 release.
-- If ESLint loads TypeScript configuration through `jiti`, use 2.2.0 or later.
-- ESLint 10.5.0 documents ICU support as a Node.js prerequisite. Use a Node.js
-  build with ICU enabled when selecting a custom runtime for ESLint.
-- The ESLint 10.0.3 documentation specifies TypeScript 5.3 as the minimum for
-  consumers of ESLint's type definitions.
-- ESLint 10.0.1 adds `eslint` as a peer dependency of `@eslint/js`. When installing
-  both packages, use an ESLint version within the preset's peer dependency range.
-- ESLint 10.14.0 raises its `minimatch` floor to `10.2.6` for the brace-expansion
-  security fix; ESLint 10.15.0 raises the floor to `11.0.1`. Update overrides that
-  pin ESLint's copy below the applicable floor.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-## Replace removed APIs and diagnostic fields
+### Legacy configuration files, flags, and comments
+Version boundary: Removed in 10.0.0
 
-In ESLint 10, `loadESLint()` always returns `ESLint`, and
-`new Linter({ configType: "eslintrc" })` throws. `Linter` drops `defineParser()`,
-`defineRule()`, `defineRules()`, and `getRules()`.
+ESLint no longer honors `.eslintrc.*`, `.eslintignore`, or `ESLINT_USE_FLAT_CONFIG`, and the CLI no longer accepts `--no-eslintrc`, `--env`, `--resolve-plugins-relative-to`, `--rulesdir`, or `--ignore-path`. ESLint reports `/* eslint-env */` comments as errors.
 
-The `eslint/use-at-your-own-risk` entry point drops `LegacyESLint` and
-`FileEnumerator`; its `shouldUseFlatConfig()` always returns `true`.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-| Removed rule context member | Replacement |
-| --- | --- |
-| `context.getCwd()` | `context.cwd` |
-| `context.getFilename()` | `context.filename` |
-| `context.getPhysicalFilename()` | `context.physicalFilename` |
-| `context.getSourceCode()` | `context.sourceCode` |
-| `context.parserOptions` | `context.languageOptions` or `context.languageOptions.parserOptions` |
-| `context.parserPath` | No replacement |
+### Legacy configuration APIs
+Version boundary: Removed in 10.0.0
 
-For `SourceCode`, replace `getTokenOrCommentBefore()` and
-`getTokenOrCommentAfter()` with `getTokenBefore()` and `getTokenAfter()` using
-`{ includeComments: true }`. Replace `isSpaceBetweenTokens()` with
-`isSpaceBetween()`. `getJSDocComment()` is removed without a replacement.
+`loadESLint()` always returns `ESLint`, and `new Linter({ configType: "eslintrc" })` throws because `"flat"` is the only supported value. `Linter` drops `defineParser()`, `defineRule()`, `defineRules()`, and `getRules()`, while `eslint/use-at-your-own-risk` drops `LegacyESLint` and `FileEnumerator` and its `shouldUseFlatConfig()` always returns `true`.
 
-Update consumers that read `LintMessage.nodeType` and remove `type` from expected
-`RuleTester` errors; ESLint 10 removes both fields.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-All `RuleFixer` methods accepting text validate that it is a string. Convert
-computed values to strings before passing them to a fixer. The `Program` range
-spans the entire source, including leading and trailing comments and whitespace;
-a fix replacing that range replaces those characters too.
+### Diagnostic node-type fields
+Version boundary: Removed in 10.0.0
 
-## Resolve deprecations and rule configuration changes
+Lint results no longer expose `LintMessage.nodeType`, and `RuleTester` error expectations no longer support `TestCaseError.type`.
 
-The `radix` rule deprecates its explicit `"always"` and `"as-needed"` option values.
-The `no-invalid-regexp` option schema requires unique entries in the configured
-flags array; remove duplicates to keep configuration valid.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-For `max-params`, `countThis` supersedes deprecated `countVoidThis`.
-Set `countThis: "never"` to exclude any TypeScript `this` parameter:
+### Deprecated rule context members
+Version boundary: Removed in 10.0.0
 
-```js
-export default [{ rules: { "max-params": ["error", { max: 2, countThis: "never" }] } }];
-```
+Replace `context.getCwd()`, `getFilename()`, `getPhysicalFilename()`, and `getSourceCode()` with `context.cwd`, `context.filename`, `context.physicalFilename`, and `context.sourceCode`, respectively. Replace `context.parserOptions` with `context.languageOptions` or `context.languageOptions.parserOptions` as appropriate, and remove uses of `context.parserPath`, which has no replacement.
 
-The recommended preset enables additional rules, so projects using it can see
-new diagnostics after upgrading.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-## Use flat config helpers and types
+### Deprecated `SourceCode` methods
+Version boundary: Removed in 10.0.0
 
-ESLint 10.4.0 exposes `includeIgnoreFile()` from `eslint/config` to load an ignore
-file into flat config:
+Replace `getTokenOrCommentBefore(node)` and `getTokenOrCommentAfter(node)` with `getTokenBefore(node, { includeComments: true })` and `getTokenAfter(node, { includeComments: true })`. Use `isSpaceBetween()` in place of `isSpaceBetweenTokens()` and remove uses of `getJSDocComment()`, which has no replacement.
 
-```js
-import { includeIgnoreFile } from "eslint/config";
-import { fileURLToPath } from "node:url";
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-export default [includeIgnoreFile(fileURLToPath(new URL(".gitignore", import.meta.url)))];
-```
+## Deprecations
 
-ESLint 10.8.0 exports `ConfigObject` from `eslint/config` for typing flat config
-objects. ESLint 10.16.0 exposes `ESLint.CalculatedConfig` for the configuration
-returned by `ESLint#calculateConfigForFile()`.
+### Explicit `radix` settings
+Version boundary: Deprecated in 10.0.0
 
-When a parser setting appears in both `languageOptions` and
-`languageOptions.parserOptions`, the value inside `parserOptions` takes
-precedence. ESLint 10.5.0 clarifies this in the configuration documentation.
+The `radix` rule deprecates the explicit option values `"always"` and `"as-needed"`.
 
-The ESLint 10.15.0 documentation recommends serializable values in rule options;
-for example, pass a string identifier that a custom rule can resolve to a callback.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-## Strengthen RuleTester assertions
+### TypeScript `this` parameters in `max-params`
+Version boundary: Added in 10.0.0
 
-Pass `assertionOptions` alongside `valid` and `invalid` in the third argument to
-`RuleTester#run()`:
+Use `"max-params": ["error", { max: 2, countThis: "never" }]` to exclude any TypeScript `this` parameter when counting parameters. The new `countThis` option supersedes the deprecated `countVoidThis`.
 
-- `requireMessage: true` requires every expected error to specify `message` or
-  `messageId`. The values `"message"` and `"messageId"` require that property.
-- `requireLocation: true` requires `line` and `column`, plus end coordinates when
-  the report provides them.
-- `requireData: true` requires `data` for a `messageId` whose template has
-  placeholders.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-```js
-ruleTester.run("no-identifiers", rule, {
-  valid: ["42"],
-  invalid: [{
-    code: "foo",
-    errors: [{
-      messageId: "forbidden", data: { name: "foo" },
-      line: 1, column: 1, endLine: 1, endColumn: 4
-    }]
-  }],
-  assertionOptions: { requireMessage: "messageId", requireLocation: true, requireData: true }
-});
-```
+## Common workflows
 
-## Update custom rules and parser integrations
-
-Custom rules can declare supported languages through `meta.languages`. Use the
-same identifiers selected by flat config's `language`, such as `json/json`.
-Use `meta.docs.dialects` to document supported dialects; ESLint documents this
-field as of 10.2.1.
-
-ESLint uses `ScopeManager#addGlobals()` to register globals. If a custom parser
-supplies its own scope manager, check that it implements the method.
-
-Espree 11.1.0 and ESLint Scope 9.1.0 ship their own type definitions. Migrate from
-`@types/espree` and `@types/eslint-scope` and check for type differences in integrations.
-
-ESLint 10.4.1 adds the missing `CodePath` and `CodePathSegment` types. ESLint
-10.2.1 models paths where a generator resumes after `yield`; custom rules using
-code-path events can observe this flow.
-
-ESLint 10.12.0 accepts tokens and comments as the first argument to
-`SourceCode#getText()`. For example, `context.sourceCode.getText(comment)` returns
-the comment text with its delimiters.
-
-## Account for changed diagnostics and fixes
-
-Using `<Card />` counts as a reference to `Card`: `no-unused-vars` recognizes an
-import used only in JSX, and `no-undef` can report a missing binding.
-
-`no-shadow-restricted-names` reports bindings shadowing `globalThis` by default.
-ES2026 globals include `Temporal`; `Temporal()` produces a diagnostic with
-`no-obj-calls` enabled. ESLint 10.13.0 also adds `globalThis` to that rule's checked
-built-in objects, so `globalThis()` produces a diagnostic when the rule is enabled.
-
-In ESLint 10.1.0, `no-var` can autofix `var` inside TypeScript module and namespace blocks
-(`TSModuleBlock` nodes). The rule withholds the fix when code uses the variable
-before its declaration.
-
-ESLint 10.8.1 accounts for automatic semicolon insertion in the `no-unused-labels`
-autofix and the `removeVar` suggestion from `no-unused-vars`, preserving statement
-boundaries when code is removed.
-
-ESLint 10.15.0 preserves inline `type` modifiers in `no-useless-rename` import
-autofixes and TypeScript type parameters in `prefer-arrow-callback` autofixes.
-
-See [Rules, Tests, and Integrations](references/rules-tests-and-integrations.md)
-for diagnostic location changes, additional rule checks, and editor suggestions.
-
-## Consume CLI and integration results
-
-ESLint 10.1.0 exposes bulk suppressions through its Node.js API. ESLint 10.4.1
-propagates delegated CLI command failures through ESLint's exit status.
-
-With `--cache`, a dependency change can leave stale lint results for an unchanged
-file. Omit `--cache` when fresh results from cross-file rules are needed.
-
-For custom formatters, read `context.color` from the second argument to
-`format(results, context)`: ESLint sets it to `true` for `--color` and `false` for
-`--no-color`.
-
-The `TimePass` type makes `parse` optional. Consumers of timing statistics should
-handle passes with no parse timing.
+- [Check version support and dependencies](references/configuration-and-migration.md#check-version-support-and-dependencies).
+- [Write flat config](references/configuration-and-migration.md#write-flat-config).
+- [Use the CLI and programmatic API](references/configuration-and-migration.md#use-the-cli-and-programmatic-api).
+- [Declare rule metadata and options](references/rules-tests-and-integrations.md#declare-rule-metadata-and-options) and [work with source, scope, and code paths](references/rules-tests-and-integrations.md#work-with-source-scope-and-code-paths).
+- [Test rules and integrate lint results](references/rules-tests-and-integrations.md#test-rules-and-integrate-lint-results).
+- Review core rule behavior for [identifiers, scope, and TypeScript](references/rules-tests-and-integrations.md#check-identifiers-scope-and-typescript), [control flow and callbacks](references/rules-tests-and-integrations.md#check-control-flow-and-callbacks), [calls and expressions](references/rules-tests-and-integrations.md#check-calls-and-expressions), and [properties and function names](references/rules-tests-and-integrations.md#check-properties-and-function-names).
+- [Review fixes and suggestions](references/rules-tests-and-integrations.md#review-fixes-and-suggestions).

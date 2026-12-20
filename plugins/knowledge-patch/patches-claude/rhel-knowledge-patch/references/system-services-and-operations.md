@@ -1,81 +1,112 @@
 # System Services and Operations
 
-## Migrate system services and configuration
+## Service configuration and defaults
 
-### Infrastructure service replacements (10.0)
+### Soft reboots
+Version boundary: Added in 10.1
 
-Migrate ISC DHCP servers to Kea and use NetworkManager's internal DHCP client in place of the removed `dhclient`. The `sendmail` and `redis` packages were removed in favor of Postfix and Valkey. The Grafana PCP data source is now named `PCP Valkey`.
+A systemd soft reboot restarts userspace and, in image mode, switches to a staged image update if one exists. It applies certain userspace updates while leaving the running kernel, kpatch state, and firmware initialization untouched. Updated kernel modules can mismatch the running kernel after a soft reboot.
 
-### systemd configuration and cgroup hierarchy (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Packaged systemd defaults are under `/usr/lib/systemd/`. Put local overrides under `/etc`. RHEL 10 uses cgroup v2 even with `systemd.legacy_systemd_cgroup_controller=yes` on the kernel command line, and System V service scripts are deprecated.
+### Postfix map backend
+Version boundary: Changed in 10.0
 
-### FTP package deprecations (10.0-update-2)
+Postfix defaults to LMDB, and its previous Berkeley DB backend is unavailable. Convert existing Berkeley DB maps when upgrading.
 
-RHEL 10 deprecates `ftp`, `lftp`, and `vsftpd` for removal in a future major release. Migrate file-transfer workflows to OpenSSH `sftp` or to WebDAV.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-## Configure mail and printing
+### Login session class for cron jobs
+Version boundary: Added in 10.2
 
-### Postfix database migration (10.0)
+Set `XDG_SESSION_CLASS=background-light` in a crontab to launch cron sessions without starting a `systemd --user` manager.
 
-Convert Berkeley DB maps such as `hash:` maps to LMDB, the new default backend, before relying on them after an upgrade. The `postfix` system role exports the detected backend as `postfix_default_database_type` for use in configuration values. Ansible 2.9 lacks support for using it in those values.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Postfix lookup changes (10.0-update-2)
+### vi command selection
+Version boundary: Changed in 10.2
 
-Postfix SMTP and LMTP clients support DNS SRV lookups, and PostgreSQL maps now default to UTF-8. For a lookup that still needs the old encoding, set `encoding = LATIN1` in its PostgreSQL map configuration.
+When both `vim-minimal` and `vim-enhanced` are installed, `vi` launches the minimal editor. Run `vim` to start the enhanced editor.
 
-### CUPS system crypto policy (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-`cupsd` and `libcups` now follow the system crypto policy by default. `SSLOptions NoSystem` overrides this behavior in `/etc/cups/cupsd.conf` for the daemon or `/etc/cups/client.conf` for clients.
+### PPD allowlist for foomatic-rip
+Version boundary: Changed in 10.2
 
-### Printing with third-party PPD files (10.2)
+The filter now rejects PPD values absent from the approved hash list. For new installations, scan PPD files with `foomatic-hash` and place approved hashes in `/etc/foomatic/hashes.d/`. For existing installations, review the automatically allowed values in `/var/tmp/foomatic.*`.
 
-For new installations using custom PPD values, scan the PPD with `foomatic-hash` and place the approved hashes in `/etc/foomatic/hashes.d/` so `foomatic-rip` accepts them. On existing installations, review automatically allowed values in `/var/tmp/foomatic.*`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Manage time synchronization and service logs
+## Logging, telemetry, and support reports
 
-### Running ptp4l as an unprivileged user (10.2)
+### Rsyslog state files after log moves
+Version boundary: Added in 10.1
 
-Add `user linuxptp` under `[global]` in `/etc/ptp4l.conf` and point any custom `uds_address` or `uds_ro_address` at sockets under `/run/ptp`. After updating the udev rules, reboot or retrigger udev for the PTP devices so the `clock` group can access them.
+Enable the `imfile` parameter `deleteStateOnFileMove` to clean up obsolete state files when monitored logs move or rotate. The release notes list both module-level and per-action settings.
 
-### Rsyslog input state and rate-limit counters (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Enable `deleteStateOnFileMove` at the `imfile` module or per-action level to remove stale state when a monitored file moves. `imuxsock` exposes the `ratelimit.discarded` counter for messages dropped by socket rate limiting.
+### OpenTelemetry metrics in PCP
+Version boundary: Added in 10.2
 
-## Build recovery media
+Use `pmdaopentelemetry` to ingest OTLP JSON from HTTP(S) endpoints, files, or executables. It manages the PCP metric namespace dynamically and supports regex rules for filtering metrics and labels.
 
-### ReaR recovery media defaults (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Replace deprecated `OUTPUT=IPL` on s390x with `OUTPUT=RAMDISK`. Adjust automation to use `kernel-$RAMDISK_SUFFIX` and `initramfs-$RAMDISK_SUFFIX.img`, where `RAMDISK_SUFFIX` defaults to the hostname. ISO builds now use the volume label `REAR-ISO`, which is configurable as `ISO_VOLID` in `/etc/rear/local.conf`.
+### Exporting PCP metrics as OpenTelemetry data
+Version boundary: Added in 10.2
 
-### ReaR recovery output (10.1)
+Send `Accept: application/json` to `pmproxy` at `/metrics` for OpenTelemetry `resourceMetrics` JSON. The default remains OpenMetrics text. `pcp2opentelemetry` exports live or archived PCP data in OpenTelemetry format.
 
-On `s390x`, the deprecated `OUTPUT=IPL` uses `vmlinuz-$kernel_version` and `initrd.cgz` again. On `aarch64`, ReaR supports ISO, USB, and PXE recovery media as a Technology Preview.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Troubleshoot hosts and inspect metrics
+### sos collect archive format
+Version boundary: Changed in 10.1
 
-### sos option migration (10.0)
+With `sos` 4.10, `sos collect` writes an uncompressed `.tar` archive in place of its previous `.tar.xz` or `.tar.bz2` output.
 
-Use hyphens in plugin option names, for example `sos report --plugin-option networking.namespace-pattern=blue`. In `sos collect`, an alternate cluster endpoint can be configured through `--cluster-option ocp.api-url=<url>`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### sos collection defaults (10.1)
+### Per-user SSH data in sos reports
+Version boundary: Changed in 10.1
 
-`sos collect` now produces uncompressed tar archives, and the SSH plugin omits user-level configuration by default. Use `sos report -k ssh.userconfs=on` to include it.
+The `sos` SSH plugin now omits per-user `.ssh` configuration by default. Set `ssh.userconfs=on` to include it.
 
-### `sos` core dump collection (10.1-update-2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-The `coredump` plugin collects the three most recent core dump files by default. Change the limit with `sos report -k coredump.dumps=5` or filter the `EXE` field from `coredumpctl list` with the case-insensitive regex option `coredump.executable`.
+## Disaster recovery and crash dumps
 
-### OpenTelemetry with Performance Co-Pilot (10.2)
+### ReaR recovery image names
+Version boundary: Changed in 10.0
 
-`pmdaopentelemetry` ingests OTLP JSON from HTTP endpoints, files, or executable scripts, and `pcp2opentelemetry` exports live or archived metrics. Request `/metrics` from `pmproxy` with `Accept: application/json` to receive OpenTelemetry `resourceMetrics` JSON.
+The default `ISO_VOLID` is now `REAR-ISO`. On IBM Z, `OUTPUT=IPL` is deprecated in favor of `OUTPUT=RAMDISK`, which writes `kernel-$RAMDISK_SUFFIX` and `initramfs-$RAMDISK_SUFFIX.img`. Set `RAMDISK_SUFFIX` in `/etc/rear/local.conf` to override its hostname default.
 
-### Model Context Protocol server (10.1-update-2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-The RHEL MCP server is a Developer Preview. It exposes system troubleshooting context, including logs and performance data, to MCP clients.
+### IBM Z IPL recovery filenames
+Version boundary: Changed in 10.1
 
-## Configure the web console
+With the deprecated ReaR `OUTPUT=IPL` method on IBM Z, recovery scripts can again expect the RHEL 9 filenames `vmlinuz-$kernel_version` and `initrd.cgz`.
 
-### Cockpit authentication and container TLS (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Remove `pam_cockpit_cert` from `/etc/pam.d/cockpit` if it is still configured. For containerized deployments, use `cockpit-tls` to terminate TLS and connect to `cockpit-ws`.
+### ReaR recovery images on ARM
+Version boundary: Added in 10.1
+
+Relax and Recover is available on `aarch64` as a Technology Preview. The preview provides ISO, USB, and PXE outputs.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Crash-dump configuration for image mode
+Version boundary: unversioned, documented as of 2025-11-11
+
+Default image-mode installations omit `crashkernel=` and therefore do not produce crash dumps. Set the `crashkernel=` kernel argument when building or installing the image to enable dumps.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Kdump to encrypted storage
+Version boundary: Added in 10.2
+
+On x86_64, run `kdumpctl setup-crypttab` to opt in to passing the LUKS volume key to the crash kernel so it can write `vmcore` to a LUKS-encrypted volume.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>

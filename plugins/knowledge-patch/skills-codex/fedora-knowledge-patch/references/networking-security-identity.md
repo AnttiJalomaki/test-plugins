@@ -1,64 +1,102 @@
 # Networking, Security Policy, and Identity
 
-## Network profiles and interface control
+## Network configuration
 
-### NetworkManager ifcfg migration (41)
+### NetworkManager ifcfg profiles
+Version boundary: Removed in Fedora 41
 
-Fedora 41 removes `NetworkManager-initscripts-ifcfg-rh`, `NetworkManager-dispatcher-routing-rules`, and `NetworkManager-initscripts-updown`. If automatic migration was disabled on Fedora 39 or 40, convert remaining profiles in `/etc/sysconfig/network-scripts` to NetworkManager keyfiles before upgrading. [Keyfile migration](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)
+NetworkManager drops `NetworkManager-initscripts-ifcfg-rh`, `NetworkManager-dispatcher-routing-rules`, and `NetworkManager-initscripts-updown`. If automatic migration was disabled on Fedora 39 or 40, convert any remaining profiles in `/etc/sysconfig/network-scripts` to NetworkManager keyfiles before upgrading.
 
-### Legacy network-scripts removal (41)
+Source: <https://fedoraproject.org/wiki/Changes/RemoveIfcfgSupportInNM>
 
-Removing `network-scripts` takes out `network.service`, `ifup`, and `ifdown`. Update automation to use commands such as `nmcli connection up PROFILE` and `nmcli connection down PROFILE` for NetworkManager, or `networkctl up IFACE` and `networkctl down IFACE` for systemd-networkd.
+### Legacy network-scripts
+Version boundary: Removed in Fedora 41
 
-### Workstation IPv6 reverse-path filtering (42)
-
-Fedora Workstation sets `IPv6_rpfilter=loose` in `/etc/firewalld/firewalld.conf` so connectivity checks work on multihomed systems. Upgrading keeps a locally customized configuration.
-
-## Cryptographic policy and CA trust paths
-
-### OpenSSL SHA-1 signature policy (41)
-
-The default policy blocks both creation and verification of SHA-1 signatures. For legacy interoperability, `runcp FEDORA40 command args` from the Copr `crypto-policies-extra` tool applies the older policy to one process, and `sudo update-crypto-policies --set FEDORA40` selects it system-wide. [Per-process compatibility tool](https://copr.fedorainfracloud.org/coprs/asosedkin/crypto-policies-extras/)
-
-### Legacy CA trust bundles are removed (44)
-
-Fedora removes `/etc/pki/tls/cert.pem` and the legacy `ca-certificates.crt`, `ca-bundle.crt`, and `ca-bundle.trust.crt` files under `/etc/pki/tls/certs/`, including access through their `/etc/ssl` aliases. Use the TLS library's default trust store or set `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` where a PEM file path is required. [Affected paths](https://fedoraproject.org/wiki/Changes/droppingOfCertPemFile#Scope)
-
-For an application that still requires the old paths, an administrator can restore them until the next `ca-certificates` update or reinstall. [Temporary restoration](https://fedoraproject.org/wiki/Changes/droppingOfCertPemFile#Temporary_fix)
+`network-scripts` provided `network.service` and the legacy `ifup` and `ifdown` commands. Replace calls to those commands in local scripts with `nmcli connection up` or `nmcli connection down` for NetworkManager, or `networkctl up` or `networkctl down` for systemd-networkd.
 
 ```sh
-sudo update-ca-trust extract --rhbz2387674
+nmcli connection up "$profile"
+nmcli connection down "$profile"
 ```
 
-## FIPS provisioning and boot policy
+Source: <https://fedoraproject.org/wiki/Changes/NetworkScriptsRemoval>
 
-### FIPS provisioning (42)
+### Workstation IPv6 reverse-path filtering
+Version boundary: Changed in Fedora 42
 
-Fedora removes `fips-mode-setup`, so provision a new system with `fips=1` on the Anaconda kernel command line or use the Image Builder customization below. For bootc builds, install `crypto-policies-scripts`, run `update-crypto-policies --no-reload --set FIPS`, and put `kargs = ["fips=1"]` in a TOML file under `/usr/lib/bootc/kargs.d/`. [Provisioning options](https://web.archive.org/web/2025/https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_fips_mode_setup_has_been_removed_from_fedora)
+Workstation defaults to `IPv6_rpfilter=loose` in `/etc/firewalld/firewalld.conf` so connectivity checks can work on multihomed systems. An upgrade applies the new value if the file was unmodified and retains customized configurations.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#workstation-firewalld-loose>
+
+## Cryptographic policy and certificate trust
+
+### OpenSSL rejects SHA-1 signatures by default
+Version boundary: Changed in Fedora 41
+
+OpenSSL blocks both the creation and verification of SHA-1 signatures by default. Software that relies on those signatures needs to move away from SHA-1.
+
+Source: <https://fedoraproject.org/wiki/Changes/OpenSSLDistrustSHA1SigVer>
+
+### OpenSSL ENGINE support
+Version boundary: Deprecated in Fedora 41
+
+Fedora disables building packages against the OpenSSL ENGINE API while preserving its ABI. Applications using engines should migrate to OpenSSL providers.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#deprecate-openssl-engine>, <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Deprecate_Openssl_engine_support>
+
+### FIPS provisioning without fips-mode-setup
+Version boundary: Removed in Fedora 42
+
+Provision FIPS mode with `fips=1` on Anaconda's kernel command line or with the Image Builder customization below. For bootc disk images, install `crypto-policies-scripts`, run `update-crypto-policies --no-reload --set FIPS` during the build, and ship a TOML file containing `kargs = ["fips=1"]` under `/usr/lib/bootc/kargs.d/`.
 
 ```toml
 [customizations]
 fips = true
 ```
 
-### FIPS policy follows the boot flag (42)
+Switching after installation is discouraged because installation and first boot may already have made choices incompatible with FIPS mode. If post-install activation is necessary and `/boot` is a separate partition, pass `boot=UUID=<boot-partition-uuid>` along with `fips=1`. On upgrade, a system booted in FIPS mode automatically gets the FIPS policy if it was configured with a different policy.
 
-Booting with `fips=1` automatically applies the FIPS crypto policy, including on upgraded systems that previously ran with a different policy. For test systems switched after installation, a separate `/boot` partition also requires `boot=UUID=<boot-partition-uuid>`, and existing LUKS and SSH keys can retain choices made before FIPS was enabled. [Change page](https://fedoraproject.org/wiki/Changes/RemoveFipsModeSetup#Detailed_Description)
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_fips_mode_setup_has_been_removed_from_fedora>, <https://fedoraproject.org/wiki/Changes/RemoveFipsModeSetup>
 
-## SSSD, SSH, PAM, and login history
+### OpenSSL certificate bundle paths
+Version boundary: Removed in Fedora 44
 
-### SSSD service user (41)
+The detailed change records removal of `/etc/pki/tls/cert.pem` so OpenSSL defaults to the hashed certificate directory, and the ChangeSet lists the overall change as in progress. Software that uses that path, its `/etc/ssl/cert.pem` alias, or the legacy `ca-certificates.crt`, `ca-bundle.crt`, and `ca-bundle.trust.crt` bundles under `/etc/pki/tls/certs/` should prefer the TLS library defaults or use `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` if an explicit bundle is required.
 
-SSSD defaults to running as `sssd`, with privileged operations delegated to helper processes. Set the service user through systemd configuration if a deployment requires `root`, which still drops root capabilities from the main service.
+End users can temporarily restore the bundles until `ca-certificates` is updated or reinstalled. The change strongly discourages using this option in spec files or automation.
 
-### SSSD SSH known hosts (41)
+```sh
+update-ca-trust extract --rhbz2387674
+```
 
-The removal of `sss_ssh_knownhostsproxy` requires updating SSH configurations that invoke it. Use the replacement `sss_ssh_knownhosts` to supply host keys through `KnownHostsCommand`.
+Source: <https://fedoraproject.org/wiki/Changes/droppingOfCertPemFile>, <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Dropping_of_cert.pem_file>
 
-### SSH-agent PAM authentication package removed (42)
+## Identity and authentication
 
-Fedora 42 removes `pam_ssh_agent_auth`. Review PAM stacks and sudo authentication that reference `pam_ssh_agent_auth.so` before upgrading.
+### SSSD service user
+Version boundary: Changed in Fedora 41
 
-### lastlog2 and PAM (43)
+SSSD defaults to the `sssd` account, selected through its systemd service configuration. Even when configured to run as `root`, SSSD drops root capabilities except for a few privileged helpers.
 
-Fedora migrates existing `/var/log/lastlog` records to the SQLite-backed `lastlog2` database on upgrade and provides a `lastlog` symlink to the new command. Update custom PAM stacks to use `pam_lastlog2.so`, which records logins for the new database. [Login history migration](https://fedoraproject.org/wiki/Changes/Migrate_to_lastlog2)
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#SSSD>
+
+### SSSD SSH known-hosts command
+Version boundary: Removed in Fedora 41
+
+`sss_ssh_knownhostsproxy` was removed. Use `sss_ssh_knownhosts` and consult its man page when updating the SSH client configuration.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#_removal_of_the_sss_ssh_knownhostsproxy_tool>
+
+### SSH-agent PAM authentication
+Version boundary: Removed in Fedora 42
+
+Fedora no longer ships `pam_ssh_agent_auth`, so PAM configurations that reference the module lose that authentication mechanism.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#pam-ssh-agent-auth-removed>
+
+### Last-login records and PAM
+Version boundary: Changed in Fedora 43
+
+`lastlog2` and `pam_lastlog2` replace the old command and PAM module, and a `lastlog` symlink preserves the command name. The upgrade imports existing records from `/var/log/lastlog` into the new SQLite database, with PAM recording subsequent logins.
+
+Source: <https://fedoraproject.org/wiki/Changes/Migrate_to_lastlog2>

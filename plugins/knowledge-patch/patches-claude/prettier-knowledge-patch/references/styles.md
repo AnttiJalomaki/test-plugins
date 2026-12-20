@@ -1,10 +1,12 @@
-# CSS, SCSS, and Less formatting
+# CSS and SCSS formatting
 
-## Utilities, custom properties, and CSS values
+## CSS declarations and selectors
 
-### Tailwind CSS v4 functional utilities (Prettier 3.6.0)
+### Tailwind CSS v4 functional utilities
 
-Prettier preserves the wildcard in a theme lookup such as `--value(--tab-size-*)` when formatting a functional `@utility` rule.
+Version boundary: Added in 3.6.0
+
+Prettier preserves the wildcard in Tailwind CSS v4 `@utility` declarations and their `--value()` arguments.
 
 ```css
 @utility tab-* {
@@ -12,44 +14,30 @@ Prettier preserves the wildcard in a theme lookup such as `--value(--tab-size-*)
 }
 ```
 
-### CSS custom properties with a leading comma (Prettier 3.7.0)
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-Prettier can format a custom property such as `--l: , #000;` without crashing.
+### CSS attribute selector case flags
 
-### Interpolation within a CSS token (Prettier 3.6.0)
+Version boundary: Changed in 3.7.0
 
-When formatting CSS-in-JS, Prettier preserves adjacent text and interpolations such as `var(--font-size-h${level})`. Prettier 3.5 could insert a space and break the custom property reference.
+Prettier keeps the case-sensitive `s` and `S` flags and the uppercase case-insensitive `I` flag outside the quoted value, as in `[type="a" s]`, `[type="a" S]`, and `[type="a" I]`.
 
-### CSS typed attributes in 3.9.5
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-Prettier keeps the `+` multiplier adjacent to the type name in declarations such as `border-radius: attr(br type(<length>+));`.
+### CSS repetition markers in `type()`
 
-## Selectors and CSS Modules
+Version boundary: Changed in 3.9.5
 
-### CSS attribute selector flags (Prettier 3.7.0)
+Prettier keeps the `+` repetition marker adjacent to the type, as in `border-radius: attr(br type(<length>+));`. A space before `+` would make that CSS invalid.
 
-Prettier treats `s`, `S`, and uppercase `I` as flags outside the value in attribute selectors. For example, `[type=a S]` becomes `[type="a" S]`.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-### CSS Modules export names (Prettier 3.7.0)
+## SCSS conditionals
 
-Prettier preserves case in nested entries inside `:export`, such as `myColor` in `:export { nest: { myColor: blue; } }`.
+### SCSS `if()` trailing commas
 
-## SCSS mixins and conditionals
+Version boundary: Changed in 3.8.3
 
-### SCSS quoted mixin arguments (Prettier 3.7.0)
+Prettier prints SCSS conditionals such as `if(sass(false): 1; else: -1)` without adding a trailing comma before the closing parenthesis.
 
-Prettier preserves spaces around parentheses inside quoted arguments such as `@include bar("A (B)");`.
-
-### SCSS lists in mixin arguments (Prettier 3.7.0)
-
-Prettier keeps the space before a parenthesized item in lists such as `@include transition(min-height ($spacer/2) ease-in-out);`. Joining `min-height` to the opening parenthesis would turn it into a function call.
-
-### SCSS `if()` trailing commas in 3.8.3
-
-Prettier keeps the CSS-style SCSS `if()` syntax valid by omitting the trailing comma after the last branch, as in `$value: if(sass(false): 1; else: -1);`.
-
-## Less variables
-
-### Less variable names (Prettier 3.7.0)
-
-Prettier preserves the case of variables declared with function values, such as `@fooBackground: linear-gradient(red, blue);`, so references using the original spelling still resolve.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>

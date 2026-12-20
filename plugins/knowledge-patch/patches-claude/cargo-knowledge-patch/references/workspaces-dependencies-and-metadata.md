@@ -1,172 +1,250 @@
 # Workspaces, dependencies, and metadata
 
-## Workspace selection and dependency editing
+## Workspace selection and feature unification
 
-### Missing packages in workspace selections
+### Explicit features alongside all features
+Version boundary: Changed in 1.60.0
 
-**Cargo 1.86.0.** When you combine `--workspace` with `--package`, Cargo errors if a package named by `--package` is missing.
+Cargo honors `--features` alongside `--all-features`, so the same command can also enable an explicit feature from another package.
 
-### Symlinked manifests in cargo add
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.89.0.** `cargo add` now edits the linked `Cargo.toml` while preserving the symlink.
+### Default features on inherited dependencies
+Version boundary: Changed in 1.69.0
 
-### Named path bases and patch precedence
+If the workspace dependency sets `default-features = false`, a member that inherits the dependency and explicitly sets `default-features = true` enables its default features.
 
-**Cargo 1.85.0.** The unstable `path-bases` feature allows named bases for path dependencies in `[patch]` entries in virtual workspace manifests.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-A configured registry name can key a `[patch]` table. For a registry named `internal`, this resolves its `widget` package from a local checkout. [#6456](https://github.com/rust-lang/cargo/pull/6456)
+### Missing package selections with `--workspace`
+Version boundary: Changed in 1.86.0
+
+Cargo now errors if a package named with `--package` is missing when `--workspace` is also passed.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Workspace feature unification
+Version boundary: Added in 1.86.0
+
+The unstable `-Z feature-unification` flag enables the `resolver.feature-unification` configuration option, which controls how Cargo unifies features across a workspace.
+
+```console
+cargo +nightly build -Z feature-unification
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Per-package feature unification
+Version boundary: Added in 1.90.0
+
+The unstable `-Zfeature-unification` feature supports unifying dependency features separately for each package.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Dependency declarations and resolution
+
+### Dependency resolution with incompatible Rust versions
+Version boundary: Changed in 1.84
+
+With `resolver.incompatible-rust-versions = "fallback"`, Cargo considers dependencies with incompatible `package.rust-version` values only when no compatible version matches. Override this with `--ignore-rust-version`, by setting a dependency requirement above all compatible versions, or by selecting the version with `cargo update --precise`.
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+
+### Path bases in virtual manifest patches
+Version boundary: Added in 1.85.0
+
+With the unstable `path-bases` feature, dependency entries in `[patch]` can use path bases in a virtual workspace manifest.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Dependency patches in Cargo configuration
+Version boundary: unversioned, documented as of 2026-12-20
+
+Cargo configuration accepts manifest-style `[patch]` tables. A configuration patch takes precedence over a `Cargo.toml` patch for the same dependency, and relative dependency paths resolve relative to the configuration file that declares them.
 
 ```toml
-[patch.internal]
-widget = { path = "../widget" }
+[patch.crates-io]
+foo = { path = "local/foo" }
 ```
 
-A `[patch]` entry in Cargo configuration takes precedence over a patch for the same dependency in `Cargo.toml`. This lets a local configuration select its own checkout.
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-## Dependency features and graphs
+### Symlinked manifests in `cargo add`
+Version boundary: Changed in 1.89.0
 
-### Workspace and per-package feature unification
+`cargo add` preserves the symlink when it edits a symlinked `Cargo.toml`.
 
-**Cargo 1.86.0.** On nightly, `-Z feature-unification` enables the `resolver.feature-unification` configuration key, which controls how Cargo unifies dependency features across workspace members.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```console
-cargo +nightly -Z feature-unification build
-```
+### Publication cutoff for lockfile resolution
+Version boundary: Added in 1.93.0
 
-**Cargo 1.90.0.** Nightly `-Zfeature-unification` now supports unifying dependency features separately for each package, so workspace members can use different feature sets for the same dependency.
+The unstable `cargo generate-lockfile --publish-time` flag excludes packages published after the specified time from dependency resolution. The flag is useful only once the registry index includes the `pubtime` field.
 
-### Additional features with all-features
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Since Cargo 1.60, `--features` is still applied alongside `--all-features`. For a package that depends on `serde`, this builds with all of the package's features and with the dependency's `derive` feature. [#10337](https://github.com/rust-lang/cargo/pull/10337)
+### Git dependencies with alternate registries
+Version boundary: Added in 1.96.0
 
-```console
-cargo build --all-features --features serde/derive
-```
-
-### Workspace dependency trees
-
-**Cargo 1.85.0.** Use `--depth workspace` to show only dependencies that are members of the current workspace.
-
-```console
-cargo tree --depth workspace
-```
-
-### Public dependency selection and tree edges
-
-**Cargo 1.92.0.** With `-Zpublic-dependency`, `cargo add` takes public dependencies into account when choosing a version.
-
-**Cargo 1.87.0.** On nightly, use `--depth public` with `-Zpublic-dependency` to show public dependencies in `cargo tree`.
-
-```console
-cargo +nightly -Zpublic-dependency tree --depth public
-```
-
-**Cargo 1.92.0.** With `-Zpublic-dependency`, `--edges public` replaces `--depth public` for displaying public dependencies.
-
-```console
-cargo +nightly -Zpublic-dependency tree --edges public
-```
-
-### Proc-macro exclusions and tree formatting
-
-**Cargo 1.90.0.** When `cargo tree --edges` combines `no-proc-macro` with other edge kinds, subsequent edge selectors preserve the proc-macro exclusion.
-
-**Cargo 1.93.0.** `cargo tree --format` now accepts long-form placeholder names. See `cargo help tree` for the format variables.
-
-Cargo 1.55 adds `{lib}` to `cargo tree --format` for scripts that need the library target name alongside the package. [#9663](https://github.com/rust-lang/cargo/pull/9663)
-
-```console
-cargo tree --format '{p} {lib}'
-```
-
-### Artifact dependency propagation and compatibility
-
-**Cargo 1.93.0.** With nightly `-Zbindeps`, Cargo no longer propagates artifact dependencies to proc macros or build dependencies.
-
-Unreleased nightly Cargo removes compatibility mode for artifacts under `-Zbindeps`. [#17016](https://github.com/rust-lang/cargo/pull/17016)
-
-## Metadata queries
-
-### Build targets and directory metadata
-
-**Cargo 1.87.0.** `cargo metadata` now ignores `CARGO_BUILD_TARGET`.
-
-**Cargo 1.88.0.** With nightly `-Zbuild-dir`, `cargo metadata` reports the intermediate build directory in its `build_directory` field.
-
-### Host-platform filtering
-
-**Cargo 1.93.0.** Pass `host-tuple` to `cargo metadata --filter-platform` to filter the dependency graph for the current host.
-
-```console
-cargo metadata --format-version 1 --filter-platform host-tuple
-```
-
-### Public dependency status
-
-Since Cargo 1.83, nightly `cargo metadata` reports whether dependencies are public or private when run with `-Zpublic-dependency`. [#14504](https://github.com/rust-lang/cargo/pull/14504)
-
-## Lockfiles and version selection
-
-### Relocating lockfiles
-
-**Cargo 1.94.0.** With nightly `-Zlockfile-path`, set `resolver.lockfile-path` in Cargo configuration to select a lockfile location. This key replaces the `--lockfile-path` CLI option, which is slated for removal.
+A dependency can combine `git` and an alternate `registry` in one manifest entry. Cargo can use the Git source during development and the named registry for the published dependency.
 
 ```toml
-[resolver]
-lockfile-path = "/tmp/my-project/Cargo.lock"
+[dependencies]
+widget = { version = "1.2", git = "https://example.com/widget.git", registry = "my-registry" }
 ```
 
-**Cargo 1.95.0.** Nightly `-Zlockfile-path` has removed its `--lockfile-path` CLI option. Use `resolver.lockfile-path` in Cargo configuration, which `cargo fix` and `cargo install` now honor.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.96.0.** With nightly `-Zlockfile-path`, `cargo install` now ignores `resolver.lockfile-path`.
+### Dependency cooldowns
+Version boundary: Added in 1.100.0
 
-`resolver.lockfile-path` works on stable Cargo 1.97. Drop `-Zlockfile-path` when using this setting to keep the lockfile outside a read-only source tree. [#16694](https://github.com/rust-lang/cargo/pull/16694)
-
-A path set through `resolver.lockfile-path` must end with the filename `Cargo.lock`.
-
-### Breaking updates and precise version selection
-
-Cargo 1.81 introduces the unstable `cargo update --breaking` option for upgrading dependencies across semver-incompatible version boundaries. [#13979](https://github.com/rust-lang/cargo/pull/13979)
-
-```console
-cargo +nightly update -Zunstable-options --breaking
-```
-
-Stable Cargo 1.80 and later let `cargo update -p <crate> --precise <version>` select a specific yanked release. Nightly Cargo also supports explicitly selecting prereleases with `-Zprecise-pre-release`, implemented in Cargo 1.79. [#13974](https://github.com/rust-lang/cargo/pull/13974) [#13626](https://github.com/rust-lang/cargo/pull/13626)
-
-```console
-cargo +nightly update -Zprecise-pre-release -p example-crate --precise 2.0.0-beta.1
-```
-
-### Publication cutoffs and dependency cooldowns
-
-**Cargo 1.93.0.** Nightly `cargo generate-lockfile` accepts `--publish-time` to exclude package versions published after the given time. The cutoff is useful once the registry index supplies `pubtime`.
-
-(2026-11-cargo-release-notes)
-
-Cargo 1.100 can defer selecting recently published versions using `registry.global-min-publish-age` in `.cargo/config.toml`. The cooldown applies only to versions whose index entries contain `pubtime`, and `cargo install` bypasses it for both the installed crate and its dependencies. [Release notes](https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/#cargo-min-publish-age-a-k-a-dependency-cooldowns)
+Opt in through `.cargo/config.toml` to have Cargo skip versions published more recently than the configured minimum age and report versions it held back. Versions without `pubtime` in the registry index are never held back.
 
 ```toml
 [registry]
 global-min-publish-age = "3 days"
 ```
 
-To select a newer release immediately, override the cooldown for a single precise update. The selected version stays in `Cargo.lock` until an update re-resolves it.
+You can override the cooldown for a single update. The selected version stays in `Cargo.lock` until a later `cargo update` re-resolves it.
 
-```console
+```sh
 CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update clap --precise 4.6.9
 ```
 
-## Vendoring dependencies
+`cargo install` ignores the cooldown for both the installed crate and its dependencies. Pin the installed version with `cargo install foo@1.2.3` if needed.
 
-### Archive fidelity and nested Git files
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
 
-**Cargo 1.89.0.** `cargo vendor` extracts registry dependencies directly from their crate archives to preserve the original files. Vendoring also retains files with `.rej` and `.orig` suffixes.
+## Dependency trees and public dependencies
 
-**Cargo 1.94.0.** `cargo vendor` now filters Git attributes and ignore files in subdirectories as well as at the dependency root. This avoids checksum failures when the vendored code is committed to a Git repository.
+### Public dependency trees
+Version boundary: Added in 1.87.0
 
-### Multiple Git revisions and hidden entries
+Run `cargo +nightly -Zpublic-dependency tree --depth public` to display public dependencies using the unstable `public-dependency` feature.
 
-Since Cargo 1.68, `cargo vendor` emits a separate source-replacement entry for each Git revision it vendors from the same repository. Keep the entries for all revisions in the generated configuration. [Cargo 1.68 changes](https://github.com/rust-lang/cargo/compare/f6e737b1...rust-1.68.0)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-When refreshing an existing vendor directory, `cargo vendor` preserves entries whose names start with a dot. [#7242](https://github.com/rust-lang/cargo/pull/7242)
+### Procedural macro filtering in `cargo tree`
+Version boundary: Changed in 1.90.0
+
+`cargo tree` now keeps the `no-proc-macro` filter in effect when other edge kinds follow it, as in `cargo tree --edges no-proc-macro,normal`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Public dependency version selection
+Version boundary: Changed in 1.92.0
+
+With unstable `-Zpublic-dependency`, `cargo add` now takes public dependencies into account when choosing a version.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Public dependency tree filter
+Version boundary: Changed in 1.92.0
+
+With unstable `-Zpublic-dependency`, `--edges public` replaces `--depth public` for displaying public dependencies.
+
+```console
+cargo +nightly -Zpublic-dependency tree --edges public
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Long variable names in dependency tree formats
+Version boundary: Added in 1.93.0
+
+`cargo tree --format` accepts long forms of its template variables alongside the abbreviated forms.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Lockfiles
+
+### Lockfile format for new projects
+Version boundary: Changed in 1.41.0
+
+New `Cargo.lock` files use a format that should make source-control merges easier. Projects with an existing lockfile in the old format continue to use that format.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Exact dependency versions from the lockfile
+Version boundary: Changed in 1.75.0
+
+When the lockfile already specifies a dependency version, Cargo uses that exact version, including any SemVer build metadata after `+`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Lockfile path in Cargo configuration
+Version boundary: Added in 1.94.0
+
+With unstable `-Zlockfile-path`, set `resolver.lockfile-path` in Cargo configuration. This key replaces the `--lockfile-path` CLI option, which will be removed in a future release.
+
+```toml
+[resolver]
+lockfile-path = "/path/to/Cargo.lock"
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Lockfile path CLI removal and command support
+Version boundary: Removed in 1.95.0
+
+The unstable `--lockfile-path` CLI option has been removed. With `-Zlockfile-path`, `cargo fix` and `cargo install` now honor the configured lockfile path.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Configured lockfile paths during installation
+Version boundary: Changed in 1.96.0
+
+`cargo install` now ignores `resolver.lockfile-path` even with unstable `-Zlockfile-path` enabled.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Stable lockfile path configuration
+Version boundary: Changed in 1.97.0
+
+Stable Cargo now honors `resolver.lockfile-path` when resolving dependencies. This lets a build write its lockfile outside a read-only source tree.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Metadata and unit graphs
+
+### Library-less dependencies in metadata
+Version boundary: Changed in 1.35
+
+`cargo metadata` omits dependencies without a library from `resolve.nodes.deps`. Older output represented them with a null entry.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Build target environment variable in `cargo metadata`
+Version boundary: Changed in 1.87.0
+
+`cargo metadata` now ignores `CARGO_BUILD_TARGET`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Build directory in metadata
+Version boundary: Added in 1.88.0
+
+The JSON output of `cargo metadata` has a `build_directory` field for the intermediate build directory.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Package IDs in unit graphs
+Version boundary: Changed in 1.88.0
+
+The unstable unit graph output now uses Package ID Specification syntax for package IDs.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Host target filtering in `cargo metadata`
+Version boundary: unversioned, documented as of 2026-01-22
+
+Use `cargo metadata --filter-platform host-tuple` to filter for the host target triple.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Local package default in `cargo info`
+Version boundary: Changed in 1.94.0
+
+`cargo info` now defaults to inspecting the local package when no registry is explicitly specified.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

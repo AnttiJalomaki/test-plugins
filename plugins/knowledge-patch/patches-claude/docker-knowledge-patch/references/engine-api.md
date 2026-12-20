@@ -1,233 +1,277 @@
 # Engine API Compatibility and Deprecations
 
-## Client compatibility and removed response fields
+## API compatibility, schema, and streaming
 
-### Daemon minimum API and older clients (Engine/CLI 25.0.0 notes)
+Related rules in the skill
 
-Engine 25.0.0 deprecates API versions below 1.24; clients targeting an API version below 1.24 should move to v1.24 or later.
+- [Minimum daemon API version](../SKILL.md#minimum-daemon-api-version)
 
-Engine 29.0 raised the daemon minimum to API v1.44. Engine 29.3.0 lowers it to v1.40, restoring server-side compatibility with Docker 19.03 API clients.
+### OpenAPI 3.2 for the Engine API
+Version boundary: Changed in 29.10.0
 
-### Removal of `VirtualSize` from image responses (Engine/CLI 25.0.0 notes)
+Engine API v1.57 uses OpenAPI 3.2 as the source format in `api/openapi.yaml` and still publishes a generated Swagger 2.0 spec in `api/swagger.yaml` for existing tooling. The transition copy at `api/docs/v1.57-swagger.yaml` is pinned to v1.57, and tooling that uses per-version Swagger 2.0 files should switch to the OpenAPI 3.2 specifications because future API versions won't get per-version Swagger copies.
 
-Engine API v1.44 removes `VirtualSize` from both `GET /images/json` and `GET /images/{id}/json` responses.
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Deprecated and removed image configuration fields (Engine/CLI 27.0.1 notes)
+### HTTP status codes in JSON streaming errors
+Version boundary: Changed in 29.10.0
 
-Engine 27.0.1 deprecates the image-inspect `Config` fields `Hostname`, `Domainname`, `AttachStdin`, `AttachStdout`, `AttachStderr`, `Tty`, `OpenStdin`, `StdinOnce`, `Image`, `NetworkDisabled`, `MacAddress`, and `StopTimeout`; stop relying on them.
+JSON streaming errors include HTTP status codes so Engine API clients can classify failures reported within a stream.
 
-In API v1.50 and later, these container-only fields are absent even when using the same daemon that returns their zero values to older clients. API v1.45 also drops `Container` and `ContainerConfig` from image inspection, leaving `Config` as the image configuration.
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Optional fields in image and container inspection
+### Native gRPC on the API socket
+Version boundary: Added in 29.2.0
 
-API v1.52 omits unset image `Config.Cmd`, `Entrypoint`, `Env`, `Labels`, `OnBuild`, `User`, `Volumes`, and `WorkingDir`, and omits empty top-level `Parent`, `Comment`, `DockerVersion`, and `Author`. Container inspection also omits empty `Config.OnBuild`, so clients should treat absent fields as empty and allow for older API responses that include them.
+The daemon accepts native gRPC connections on its listening socket.
 
-### Missing image creation timestamps (Engine/CLI 26.0.0 notes)
+Source: <https://docs.docker.com/engine/release-notes/#2920>
 
-When an image config lacks a creation timestamp, `GET /images/{id}/json` omits `Created` at API v1.44 and later. API v1.43 and earlier return `0001-01-01T00:00:00Z` in that case.
+### Legacy gRPC and session endpoints
+Version boundary: Deprecated in Engine API v1.53
 
-### Container addresses in network inspection data
+`POST /grpc` and `POST /session` are deprecated and will be removed in a future API version.
 
-API v1.52 removes the legacy top-level `NetworkSettings` address fields, including `IPAddress`, `Gateway`, and `MacAddress`, as well as `Bridge`, `HairpinMode`, and the link-local and secondary IP fields. Read per-network addresses in `NetworkSettings.Networks`.
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-### Container aliases and DNS names
+### Event stream media types
+Version boundary: Added in Engine API v1.52
 
-From API v1.45, per-network `Aliases` in container inspect reflects the submitted aliases. Read `DNSNames`, introduced in v1.44, for the full list of DNS names on that network, including the container's short ID.
+`GET /events` negotiates `application/x-ndjson` or `application/json-seq` through the `Accept` header. API v1.53 adds `application/jsonl`.
 
-### Kernel memory settings removed from the API
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-API v1.42 ignores `KernelMemory` on container create and update, and the CLI drops `--kernel-memory` in v29.0. API v1.52 ignores `KernelMemoryTCP` on container update and removes it from container inspect and `GET /info`.
+## Events
 
-### Disk usage response migration
+### Image creation events for untagged builds
+Version boundary: Changed in 27.0.1
 
-API v1.52 adds `ImagesUsage`, `ContainersUsage`, `VolumesUsage`, and `BuildCacheUsage` to `GET /system/df`, with `?verbose=1` for details. The legacy `LayersSize`, `Images`, `Containers`, `Volumes`, and `BuildCache` fields appear only in non-verbose v1.52 responses and disappear in v1.53.
+`GET /events` emits an image `create` event when an image is built, including when the build leaves the image untagged.
 
-### Daemon firewall and component information fields (Engine/CLI 28.0.0 notes)
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-In Engine 28.0.0, `GET /info` always reports `BridgeNfIptables` and `BridgeNfIp6tables` as `false`. Its release guidance slated API v1.49 to omit both fields, along with `Expected` from `ContainerdCommit`, `RuncCommit`, and `InitCommit`.
+### Legacy fields in the event stream
+Version boundary: Removed in Engine API v1.52
 
-The API compatibility guidance identifies v1.50 as the version that omits `BridgeNfIptables` and `BridgeNfIp6tables`. `GET /info` exposes `FirewallBackend` in API v1.49.
+`GET /events` stops emitting the legacy `status`, `id`, and `from` fields, which clients could still receive after their original removal in v1.22.
 
-### Non-distributable artifact configuration (Engine/CLI 28.0.0 notes)
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-`--allow-nondistributable-artifacts` and `allow-nondistributable-artifacts` in `daemon.json` now have no effect and produce a deprecation warning. The `AllowNondistributableArtifactsCIDRs` and `AllowNondistributableArtifactsHostnames` fields in `GET /info` are always `null` at API v1.48 and earlier for this daemon.
+### Restart information in container exit events
+Version boundary: Added in 29.10.0
 
-API v1.49 omits `RegistryConfig.AllowNondistributableArtifactsCIDRs` and `RegistryConfig.AllowNondistributableArtifactsHostnames` from `GET /info`.
+The `restarting` attribute on container `die` events indicates whether the container is going to restart.
 
-### Deprecated gRPC and session endpoints
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-API v1.53 deprecates `POST /grpc` and `POST /session`. Integrations using these endpoints should account for their future removal.
+## Container creation, inspection, and update
 
-### OpenAPI 3.2 and Engine API v1.57 (2026-11-docker-release-notes)
+### Read-only mount defaults for older API clients
+Version boundary: Changed in 26.0.0
 
-Engine 29.10.0 ships API v1.57 and uses OpenAPI 3.2 at `api/openapi.yaml` to generate the Swagger 2.0 compatibility spec at `api/swagger.yaml`. The final per-version Swagger 2.0 copy is `api/docs/v1.57-swagger.yaml`, so use OpenAPI 3.2 for tooling that needs specifications pinned to later API versions.
+For API versions below v1.44, read-only mounts default to non-recursive mode, which applies the read-only setting only to the top-level mount.
 
-## Container creation, resources, and inspection
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
-### Initial umask for Unix containers
+### Tmpfs mount options in the Engine API
+Version boundary: Added in 27.0.1
 
-API v1.56 accepts `HostConfig.Umask` on `POST /containers/create` and applies it to the entrypoint, exec processes, and health checks. Omit the field to inherit the runtime default.
+`POST /containers/create` and `POST /services/create` accept an `Options` field in `TmpfsOptions`. For container creation, this is `HostConfig.Mounts[].TmpfsOptions.Options`.
 
-### Update per-device block I/O settings on a live container
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-API v1.55 makes `POST /containers/{id}/update` honor `BlkioWeightDevice`, `BlkioDeviceReadBps`, `BlkioDeviceWriteBps`, `BlkioDeviceReadIOps`, and `BlkioDeviceWriteIOps`. Omit a field or send `null` to preserve its rules, or send an empty array such as `{"BlkioDeviceReadBps":[]}` to clear that resource's rules.
+### Writable cgroups on container creation
+Version boundary: Added in 28.0.0
 
-### Configure MAC addresses on network attachments
-
-API v1.52 removes the container-wide `Config.MacAddress` from `POST /containers/create`, so set the address in the per-network endpoint settings. API v1.54 also applies `EndpointConfig.MacAddress` in `POST /networks/{id}/connect`, which previously ignored it.
+To mount a container's cgroups writable, pass `writable-cgroups=true` in `HostConfig.SecurityOpt` in the body of `POST /containers/create`.
 
 ```json
-{"Container":"app","EndpointConfig":{"MacAddress":"02:42:ac:11:00:42"}}
+{
+  "Image": "alpine",
+  "HostConfig": {
+    "SecurityOpt": ["writable-cgroups=true"]
+  }
+}
 ```
 
-### Set annotations during container creation
-
-From API v1.43, pass `HostConfig.Annotations` to attach arbitrary key-value metadata to a container and pass it to the runtime at start.
-
-### Container annotations in list results (Engine/CLI 27.0.1 notes)
-
-Container list responses now include container annotations.
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
 ### Filter containers by annotation
+Version boundary: Added in 29.8.0
 
-API v1.56 adds an `annotation` filter to `GET /containers/json`. Pass a key to match any value or `key=value` for an exact match.
+Use the `annotation` filter with `docker ps` or the Engine API's `GET /containers/json` to select containers by their annotations.
 
 ```sh
-curl --unix-socket /var/run/docker.sock --get   --data-urlencode 'filters={"annotation":["com.example.team=ops"]}'   http://localhost/v1.56/containers/json
+docker ps --filter 'annotation=com.example.role=worker'
 ```
 
-### Explicit port bindings for an ephemeral host port
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-API v1.52 warns on container creation when a `HostConfig.PortBindings` entry has an empty list. To preserve automatic host-port allocation when start-time backfilling is removed, pass an explicit binding, for example `{"80/tcp":[{"HostIp":"","HostPort":""}]}` as the value of `PortBindings`.
+### Container listings with unavailable sizes
+Version boundary: Changed in 29.9.1
 
-### Container stats platform field
+`docker ps -s` and Engine API container listings requested with sizes can return the list even when the size of one container cannot be computed.
 
-API v1.52 adds `os_type` to `GET /containers/{id}/stats` so clients can select the right platform-specific interpretation.
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Match a locally cached platform at container creation
+### Empty port-binding lists
+Version boundary: Deprecated in Engine API v1.52
 
-From API v1.41, `POST /containers/create?platform=linux/arm64` returns `404` if the requested image variant is missing locally. Without an explicit platform, the daemon can use a locally cached image for another platform and include a warning in the response.
+`POST /containers/create` warns when a `PortBindings` list is empty because filling it at container start with a binding whose `HostIP` and `HostPort` are empty is deprecated. A future API version will drop empty lists altogether.
 
-## Image manifests, attestations, identities, and usage
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-### Read image attestations through the Engine API
+### TCP kernel-memory limit field
+Version boundary: Removed in Engine API v1.52
 
-`GET /v1.55/images/myimage:latest/attestations?statement=true` returns a JSON array of in-toto attestation entries with their verbatim statements. By default entries contain only the descriptor and predicate type, repeat `type` to select predicate type URIs, and use at most one `platform` value to select a variant instead of the daemon host's platform.
+`KernelMemoryTCP` is omitted from container inspect and `GET /info`, and container updates ignore it. Older API versions still accept it on update, but it may have no effect depending on the kernel and OCI runtime.
 
-### Trusted image identity in inspection and listings
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-API v1.53 adds `Identity` with trusted identity and origin information to `GET /images/{name}/json`. On v1.54, `GET /images/json?identity=true` returns manifest summaries with `Identity` on individual manifests when available.
+### Per-device I/O limits on container update
+Version boundary: Changed in Engine API v1.55
 
-### Image descriptors and opt-in manifest summaries (Engine/CLI 28.0.0 notes)
+`POST /containers/{id}/update` applies `BlkioWeightDevice`, `BlkioDeviceReadBps`, `BlkioDeviceWriteBps`, `BlkioDeviceReadIOps`, and `BlkioDeviceWriteIOps`. Omit a field or pass `null` to preserve its rules, or pass `[]` to clear the rules for that resource type.
 
-Pass `manifests=true` to populate `Manifests` on `GET /images/json` from v1.47 or on image inspect from v1.48. In API v1.48, image inspection can return index entries such as platform variants and build attestations in `Manifests`.
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-With the containerd image store in Engine 28.0.0, image list and inspect return the target OCI `Descriptor`, and container list and inspect return `ImageManifestDescriptor` for the platform manifest used to create each container.
+## Network fields and requests
 
-### Inspect or delete selected image platforms
+### Duplicate network names
+Version boundary: Changed in Engine API v1.44
 
-Since API v1.49, `GET /images/{name}/json` accepts one JSON-encoded OCI `platform` object, mutually exclusive with `manifests`. With v1.50, `DELETE /images/{name}` accepts `platforms`, an array of JSON-encoded OCI platform objects, to scope content deletion.
+`POST /networks/create` always rejects duplicate names, so `CheckDuplicate` is deprecated. The behavior applies to every requested API version on a daemon that supports v1.44.
 
-### Count containers using each image
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-In API v1.51, `GET /images/json` populates `Containers` with the count of containers using each image, replacing the former `-1` sentinel.
+### Container short IDs in network aliases
+Version boundary: Removed in Engine API v1.45
 
-### Untagged image list entries
+Container inspect's per-network `Aliases` contains only the aliases supplied at creation. Use `DNSNames` when you need the short container ID or the other names the container takes on that network.
 
-From API v1.43, image listings use empty arrays for missing `RepoTags` and `RepoDigests`, replacing the literal `<none>:<none>` and `<none>@<none>` placeholders. In v1.44, read `Size` in place of `VirtualSize` in disk-usage image records as well.
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-### Selective disk usage and shared image size
+### Container-wide MAC address on creation
+Version boundary: Removed in Engine API v1.52
 
-From API v1.42, repeat `type` on `GET /system/df` to limit the calculation, for example `?type=image&type=build-cache`. Request `GET /images/json?shared-size=true` to populate `SharedSize` for each image.
+`POST /containers/create` no longer sets a container-wide address from `Config.MacAddress`, so set the address in the per-network endpoint settings. `POST /networks/{id}/connect` applies `EndpointSettings.MacAddress` starting in v1.54, after ignoring the field introduced in v1.44.
 
-### Build cache records with multiple parents
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-API v1.42 replaces each build cache record's `Parent` in `GET /system/df` with a `Parents` array of record IDs. This API version also removes the old top-level `BuilderSize` field.
+### Top-level fields in container network inspection
+Version boundary: Removed in Engine API v1.52
 
-### Builder cache pruning query migration and thresholds (Engine/CLI 28.0.0 notes)
+`GET /containers/{id}/json` drops the deprecated top-level `NetworkSettings` fields, including `Bridge`, `IPAddress`, `Gateway`, and `MacAddress`. Read per-network addresses and gateways from `NetworkSettings.Networks`.
 
-Use `reserved-space` on `POST /build/prune` starting with Engine API v1.48. The legacy HTTP query key is `keep-storage`, which the API history lists for removal in v1.52. API v1.48 adds `max-used-space` and `min-free-space`.
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-For the Buildx CLI, `docker buildx prune --reserved-space 10gb --min-free-space 20gb` sets a cache floor and a free disk space target.
+## Image inspection, transfer, and disk usage
 
-## Events, progress, and stream decoding
+Related rules in the skill
 
-### Event stream formats and fields
+- [Platform selection for image load, save, and history](../SKILL.md#platform-selection-for-image-load-save-and-history)
 
-With API v1.52, send `Accept: application/x-ndjson` for newline-delimited objects or `Accept: application/json-seq` for RFC 7464 framing. API v1.53 also accepts `application/jsonl`, and consumers using v1.52 or later should read `Action` and `Actor` since the event payload drops `status`, `id`, and `from`.
+### VirtualSize in image API responses
+Version boundary: Removed in 25.0.0
 
-### JSON progress streams (Engine/CLI 28.0.0 notes)
+The Engine API removes `VirtualSize` from the responses to `GET /images/json` and `GET /images/{id}/json`.
 
-Read `errorDetail` and `progressDetail` when decoding streaming JSON from operations such as pull, push, and build. The legacy `error` and `progress` fields are deprecated and may be empty or omitted in a future API version.
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
-### Status codes in JSON streaming errors (2026-11-docker-release-notes)
+### Missing creation timestamps in image inspect
+Version boundary: Changed in 26.0.0
 
-Engine 29.10.0 includes HTTP status codes in JSON streaming errors so API clients can classify failures from the stream.
+When the image config lacks `Created`, `GET /images/{id}/json` omits the field. For API v1.43 and earlier, the response fills it with `0001-01-01T00:00:00Z`.
 
-### Image creation events for untagged builds (Engine/CLI 27.0.1 notes)
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
-`GET /events` emits an image `create` event for builds that produce a new image, including images built without a tag.
+### Non-standard fields in image inspect
+Version boundary: Deprecated in 27.0.1
 
-### Restart intent in container events (2026-11-docker-release-notes)
+The image inspect response's `Config` deprecates `Hostname`, `Domainname`, `AttachStdin`, `AttachStdout`, `AttachStderr`, `Tty`, `OpenStdin`, `StdinOnce`, `Image`, `NetworkDisabled`, `MacAddress`, and `StopTimeout`. These fields are outside the image configuration and will be removed in future API versions.
 
-Engine 29.10.0 adds a `restarting` attribute to container `die` events. Event consumers can use it to identify when the daemon will restart the container.
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-### Decode attach and log streams by content type
+### Image manifests and descriptors in the Engine API
+Version boundary: Added in 28.0.0
 
-API v1.42 labels multiplexed attach, exec, and log output as `application/vnd.docker.multiplexed-stream` and raw output as `application/vnd.docker.raw-stream`. For WebSocket attach, use `?stdin=1&stdout=1&stderr=1` to request all three streams explicitly, matching the behavior of older API versions that ignore these flags.
+`GET /images/{name}/json` exposes image-index entries such as platform manifests and build attestations in `Manifests`. With a multi-platform image store, image list and inspect populate `Descriptor` for the image target, and container list and inspect populate `ImageManifestDescriptor` for the platform manifest used to create the container.
 
-## Daemon discovery, debug endpoints, and runtime devices
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-### Containerd connection details (Engine/CLI 27.0.1 notes)
+### Image inspection by platform
+Version boundary: Added in Engine API v1.49
 
-`GET /info` returns a `Containerd` field with the API socket location and the namespaces the daemon uses for containers and plugins.
+`GET /images/{name}/json` accepts a JSON-encoded OCI platform as the `platform` query parameter. `platform` and `manifests` are mutually exclusive.
 
-### Node Resource Interface status
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-API v1.53 exposes Node Resource Interface information in `GET /info` under `NRI` when NRI is enabled.
+### Multiple platforms in image save and load requests
+Version boundary: Added in Engine API v1.52
 
-### Discover CDI configuration and devices
+Repeat the `platform` query parameter on `GET /images/{name}/get` or `POST /images/load` to select multiple variants in the same request. Each value is a JSON-encoded OCI platform object.
 
-API v1.44 adds `CDISpecDirs` to `GET /info`, returning an empty list when experimental mode is disabled on that release. API v1.50 adds `DiscoveredDevices`, an array of `DeviceInfo` entries currently populated by the CDI driver.
+```http
+GET /v1.52/images/app/get?platform=%7B%22os%22%3A%22linux%22%2C%22architecture%22%3A%22amd64%22%7D&platform=%7B%22os%22%3A%22linux%22%2C%22architecture%22%3A%22arm64%22%7D HTTP/1.1
+Host: localhost
+```
 
-### Versioned debug endpoints
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-From API v1.48, the debug endpoints also accept versioned paths, such as `GET /v1.48/debug/vars` and `GET /v1.48/debug/pprof/profile`.
+### Disk usage response and verbose mode
+Version boundary: Changed in Engine API v1.52
 
-### Ping headers for builder selection and Swarm status
+`GET /system/df` returns `ImagesUsage`, `ContainersUsage`, `VolumesUsage`, and `BuildCacheUsage` summaries, with `?verbose=1` for details. API v1.52 also returns the legacy `LayersSize`, `Images`, `Containers`, `Volumes`, and `BuildCache` fields and leaves them unpopulated when `verbose` is used, while v1.53 omits them.
 
-On daemons supporting API v1.42, `GET` and `HEAD /_ping` advertise the daemon's builder recommendation in `Builder-Version` (`1` for classic, `2` for BuildKit). The optional `Swarm` response header can identify an `active/worker` or `active/manager` without another request.
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-### Native gRPC on the API listener
+### Empty fields in image inspection
+Version boundary: Changed in Engine API v1.52
 
-Engine 29.2.0 accepts native gRPC connections directly on the daemon's API listener.
+`GET /images/{name}/json` omits unset `Config.Cmd`, `Entrypoint`, `Env`, `Labels`, `OnBuild`, `User`, `Volumes`, and `WorkingDir`. It also omits empty top-level `Parent`, `Comment`, `DockerVersion`, and `Author` fields.
 
-## Swarm services, jobs, networks, and volumes
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-### Swarm OOM score adjustment (Engine/CLI 27.0.1 notes)
+### Image identity in inspect and list responses
+Version boundary: Added in Engine API v1.53
 
-`POST /services/create` and `POST /services/{id}/update` accept `OomScoreAdj` for a service's containers.
+`GET /images/{name}/json` includes an `Identity` field with trusted identity and origin information. Starting in v1.54, the `identity` query parameter on `GET /images/json` includes manifest summaries that may contain a per-manifest `Identity` field.
 
-### Swap controls for Swarm services
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-API v1.52 takes `SwapBytes` and `MemorySwappiness` in the resource requirements for service creation and updates. Service and task responses also expose both settings.
+### Image attestation API
+Version boundary: Added in Engine API v1.55
 
-### Swarm security profile and network fields
+Use `GET /images/{name}/attestations` to list an image's in-toto attestation statements. Repeat `type` to filter by predicate type URI, supply at most one `platform` to override the daemon host platform, and set `statement=true` to include the verbatim statement body alongside its descriptor and predicate type.
 
-API v1.44 accepts `Seccomp` and `AppArmor` in `TaskTemplate.ContainerSpec.Privileges` for service creation and updates. Use `TaskTemplate.Networks` in those requests in place of the deprecated top-level `Networks` field.
+Source: <https://docs.docker.com/reference/api/engine/version-history/>
 
-### Inspect Swarm job progress
+## Build cache, daemon info, and Swarm resources
 
-In API v1.41, `ServiceSpec.Mode` supports `ReplicatedJob` and `GlobalJob`, with `JobStatus` on the service and `JobIteration` on its tasks. Request `GET /services?status=true` to include desired, running, and completed task counts in `ServiceStatus`.
+### Build-prune space parameters
+Version boundary: Changed in 28.0.0
 
-### Cluster volumes through Swarm managers
+`POST /build/prune` renames the `keep-bytes` query parameter to `reserved-space` and adds `max-used-space` and `min-free-space`.
 
-In API v1.42, create a cluster volume on a manager with `ClusterVolumeSpec` in `POST /volumes/create` and update it with `PUT /volumes/{name}`. Read its cluster-specific details under `ClusterVolume` in volume responses.
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-### Opt in to pruning named volumes
+### Containerd configuration in daemon info
+Version boundary: Added in 27.0.1
 
-From API v1.42, `POST /volumes/prune` defaults to unused anonymous volumes. To also prune unused named volumes, pass `{"all":["true"]}` as the JSON-encoded `filters` query value.
+`GET /info` returns a `Containerd` field with the containerd API socket location and the namespaces the daemon uses for containers and plugins.
 
-### Network address allocation statistics
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-`GET /networks/{id}` in API v1.52 reports subnet IPAM allocation statistics in `Status`.
+### Bridge netfilter status fields
+Version boundary: Deprecated in 28.0.0
+
+The `BridgeNfIptables` and `BridgeNfIp6tables` fields of `GET /info` always report `false` and will be omitted in API v1.49.
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
+
+### Swap and swappiness in Swarm service resources
+Version boundary: Added in Engine API v1.52
+
+Swarm service creation and updates accept `SwapBytes` and `MemorySwappiness` in resource requirements. The service and task list and inspect responses also return these fields.
+
+Source: <https://docs.docker.com/reference/api/engine/version-history/>

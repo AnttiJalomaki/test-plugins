@@ -1,240 +1,242 @@
 # Units and Activation
 
-## Auxiliary scope API migration
+## Unit configuration and dependencies
 
-### Services can move workers to an auxiliary scope (256-release-notes)
+### Optional mount dependencies
+Version boundary: Added in v256
 
-The manager's D-Bus method `StartAuxiliaryScope()` moves processes out of a service into a scope that survives stopping or restarting that service. The new scope inherits the source unit's cgroup settings, including its resource limits.
+`WantsMountsFor=/srv/cache` in `[Unit]` pulls in the mounts needed for that path using `Wants=`. Mount dependencies added for `WorkingDirectory=-…`, `PrivateTmp=yes`, and `crypttab` entries with `nofail` now use the same optional dependency behavior.
 
-### The auxiliary scope API is deprecated (257)
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-`org.freedesktop.systemd1.StartAuxiliaryScope()` is deprecated because cgroup accounting cannot reliably move with the processes. Avoid depending on the method for new service integration.
+### Generators can detect soft-reboot generations
+Version boundary: Added in v257
 
-### The auxiliary scope API was removed (258-release-notes)
+The manager sets `$SYSTEMD_SOFT_REBOOTS_COUNT` for generator processes to the number of soft reboots since the kernel started.
 
-V258 removes `org.freedesktop.systemd1.StartAuxiliaryScope()`. Callers that still offload workers through this method need to manage their lifetime through a separate unit.
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-## Command environment expansion
+### Mount units can skip unsupported kernel options
+Version boundary: Added in v258
 
-### Scoped commands can pin environment expansion (256-release-notes)
+Set `Options=x-systemd.graceful-option=usrquota` in a tmpfs unit's `[Mount]` section to use `usrquota` only when the running kernel supports it. The pseudo-option applies to kernel mount options only.
 
-In v256, `systemd-run --scope` leaves environment references in command arguments literal by default. A future release will enable expansion by default, so scripts that pass literal references can set `--expand-environment=no` explicitly.
+Source: systemd-v258-news.md
 
-### Transient scopes now expand environment references by default (258)
+### Basic units can come from the manager binary
+Version boundary: Added in v262
 
-`systemd-run --scope` now expands command-line environment references by default, like transient services. Pass `--expand-environment=no` to preserve literal references in arguments.
+PID 1 can load its embedded copies of basic units such as `basic.target`, `sysinit.target`, and `multi-user.target` if it cannot load unit files from disk. On-disk units and masks take precedence. A container can use systemd as PID 1 without installing those unit files.
 
-### UnsetEnvironment is applied after command expansion (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-`Exec*=` arguments can expand variables listed in `UnsetEnvironment=` before those variables are removed from the child process environment. Check units that previously relied on a whole-word `$VAR` reference disappearing.
+### Architecture-qualified CPU conditions
+Version boundary: Added in v262
 
-## Transient command option compatibility
+`ConditionCPUFeature=` supports arm64 ELF hardware capabilities and accepts architecture-qualified feature names, for example `ConditionCPUFeature=arm64.bti` in `[Unit]`.
 
-### Transient unit option compatibility (258.10-261.2)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-`systemd-run --scope` rejects `--no-block` and `--ignore-failure`, and `--wait` rejects `--remain-after-exit`. JSON output is rejected for scopes, trigger units, forwarded standard I/O, and verbose logging.
+## Service execution and reloads
 
-## Reload readiness, hooks, and refresh
+### The double-exclamation command prefix is ignored
+Version boundary: Removed in v258
 
-### Notify-reload services must handle the reload signal at readiness (2026-09-systemd-systemd-release-notes)
+Systemd ignores the former ambient-capability compatibility prefix `!!` on `ExecStart=` and related directives.
 
-A `Type=notify-reload` service must catch or block its `ReloadSignal=` before sending `READY=1`. The manager fails startup with a protocol error if the signal still has its default handling.
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-### Services can run commands after reload completes (259)
+### Services can reset their restart backoff
+Version boundary: Added in v258
 
-Set `ExecReloadPost=/usr/bin/logger reload-complete` in `[Service]` to run a command once the service's configuration reload has completed.
+Send `sd_notify(0, "RESTART_RESET=1")` from a service to reset its automatic restart counter. This resets its progress through the delays configured by `RestartSteps=` and `RestartMaxDelaySec=`.
 
-### Services can refresh credentials and extensions on reload (260)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Set `RefreshOnReload=yes` in `[Service]` to refresh extensions and credentials when the service is reloaded.
+### Systemd-notify can wait for a child to report readiness
+Version boundary: Added in v258
 
-## Restart debugging, backoff, and jitter
+Use `systemd-notify --fork /usr/local/bin/example-daemon` to start a program that sends sd_notify messages. The wrapper waits for `READY=1` and exits while the child continues running.
 
-### Failed services can restart in debug mode (257)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Set `Restart=on-failure` and `RestartMode=debug` in `[Service]` to retry failed invocations with `DEBUG_INVOCATION=1` and a temporary `LogLevelMax=debug`.
+### Services can run commands after reloading
+Version boundary: Added in v259
 
-### A service can reset its restart backoff (258-release-notes)
+Set `ExecReloadPost=` in `[Service]` to run a command once the service's configuration reload has completed.
 
-After recovering, a service can send `sd_notify(0, "RESTART_RESET=1")` to reset the automatic restart counter used by `RestartSteps=` and `RestartMaxDelaySec=`.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-### Automatic service restarts can add jitter (2026-09-systemd-systemd-release-notes)
+### Oneshot services reject cgroup exit tracking
+Version boundary: unversioned, documented as of 2026-07-23
 
-`RestartRandomizedDelaySec=` adds a uniformly distributed delay on top of `RestartSec=` and any exponential backoff. For example, spread retries over 5 to 20 seconds with this service configuration.
+`Type=oneshot` services reject `ExitType=cgroup`.
 
-```ini
-[Service]
-Restart=on-failure
-RestartSec=5s
-RestartRandomizedDelaySec=15s
-```
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
 
-## Editing and enabling units
+### Notify-reload services must handle the reload signal at readiness
+Version boundary: Changed in v262
 
-### Unit edits from standard input (256-release-notes)
+A `Type=notify-reload` service must catch or block `ReloadSignal=` before sending `READY=1`. Otherwise startup fails with a protocol error.
 
-Use `systemctl edit --stdin` to create a drop-in from a script. It chooses the drop-in path, creates any needed directories, and reloads the manager.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-```sh
-printf '[Service]
-Restart=on-failure
-' | systemctl edit --stdin demo.service
-```
+### UnsetEnvironment applies after command-line expansion
+Version boundary: Changed in v262
 
-### Getty instances need explicit enablement (260)
+`ExecStart=` and related directives can expand variables listed in `UnsetEnvironment=`. The variables are then removed from the executed process's environment. Units relying on whole-word `$VAR` arguments disappearing need updating.
 
-`getty@.service` now has an `[Install]` section and needs explicit enablement. Run `systemctl enable getty@tty2.service` to enable it on tty2.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-## Activation conditions
+### Random delay for automatic service restarts
+Version boundary: Added in v262
 
-### Unit conditions can check systemd and glibc versions (258-release-notes)
+Set `RestartRandomizedDelaySec=15s` in `[Service]` to add a uniformly distributed delay of up to 15 seconds on top of `RestartSec=` and any restart backoff.
 
-Use a condition such as `ConditionVersion=systemd >= 258` in `[Unit]`. `ConditionVersion=` can test the running kernel, systemd, or glibc, and the older `ConditionKernelVersion=` remains supported.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-### Units can check for a socket at a path (260-release-notes)
+### Service units can receive live update sessions
+Version boundary: Added in v262
 
-In `[Unit]`, set `ConditionPathIsSocket=/run/example.sock` to skip activation if the path does not refer to a socket. Use `AssertPathIsSocket=/run/example.sock` to fail the start job in that case.
+`LUOSession=` lets systemd create Live Update Orchestrator sessions for a service and pass them through the file descriptor store.
 
-### Unit conditions can match architecture-qualified CPU features (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-`ConditionCPUFeature=arm64.bti` tests the ARM64 BTI feature. ARM64 feature detection uses ELF hardware capabilities, and the `ARCH.FEATURE` syntax disambiguates feature names on mixed fleets.
+## Socket activation
 
-## Unit data paths and mount dependencies
+### Socket unit hooks can receive descriptors
+Version boundary: Added in v256
 
-### Unit paths can use the data directory specifier (256-release-notes)
+Set `PassFileDescriptorsToExec=yes` in a unit's `[Socket]` section to pass the sockets via `$LISTEN_FDS` to `ExecStartPost=`, `ExecStopPre=`, and `ExecStopPost=`. A start hook can then configure the already allocated sockets.
 
-The unit-file specifier `%D` expands to `$XDG_DATA_HOME` in the user manager and `/usr/share/` in the system manager. For example, `Environment=APP_DATA=%D/demo` points the service at a directory under the appropriate data root.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-### Mount dependencies can be weak (256)
+### Per-UID connection limits on Unix sockets
+Version boundary: Changed in v256
 
-`WantsMountsFor=/srv/data` adds a weak dependency on the mounts for that path. Systemd uses weak mount dependencies for `WorkingDirectory=-…`, `PrivateTmp=yes`, and `nofail` entries in `crypttab`.
+In an `Accept=yes` socket unit using `AF_UNIX`, `MaxConnectionsPerSource=8` limits concurrent connections to eight per source UID. Systemd obtains the UID via `SO_PEERCRED`.
 
-### Mount and swap units accept fstab identifiers (256-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-Use `What=UUID=…` or `What=LABEL=…` in a `.mount` or `.swap` unit to identify its backing device by filesystem UUID or label.
+### Descriptor names on per-connection sockets
+Version boundary: Changed in v257
 
-### Fstab mounts can pull in optional units (257-release-notes)
+For a socket with `Accept=yes`, `FileDescriptorName=client` now names the passed connection descriptor `client`. Previously these sockets always passed the name `connection`.
 
-Add `x-systemd.wants=cache.service` to the mount's options in `/etc/fstab` to give its generated `.mount` unit a `Wants=` dependency on `cache.service`.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-### Mount options can depend on kernel support (258)
+### Unix stream socket activation sets REMOTE_ADDR
+Version boundary: Changed in v257
 
-In the options field of an fstab mount or in a mount unit's `Options=`, use `x-systemd.graceful-option=usrquota` to request a kernel mount option when supported. Systemd drops unsupported options marked this way, and the mechanism applies only to kernel options.
+A per-connection service activated by an `AF_UNIX` stream socket now receives the peer’s Unix socket address in `$REMOTE_ADDR`. This extends the variable beyond IP sockets.
 
-## Job transactions and manager APIs
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-### Multi-unit jobs use a single transaction (2026-09-systemd-systemd-release-notes)
+### Socket activation can defer conflicting starts
+Version boundary: Added in v258
 
-The manager's D-Bus `EnqueueUnitJobMany()` queues start, stop, restart, or reload jobs together. With a supporting manager, `systemctl` and `portablectl` use it so ordering dependencies between named units are honored regardless of their command-line order.
+Set `DeferTrigger=yes` and `DeferTriggerMaxSec=30s` in `[Socket]` to give the socket up to 30 seconds to retry a conflicting activation. The trigger uses the new `lenient` job mode, which rejects a transaction that would stop a running unit and lets the socket retry activation when a unit stops.
 
-### Marked jobs have a dedicated systemctl verb (260)
+Source: systemd-v258-news.md
 
-Use `systemctl enqueue-marked` in place of the deprecated `--marked` option. `Markers=` now accepts `needs-start` and `needs-stop`, and Varlink clients can set those markers with `SetProperties()` and submit them with `EnqueueMarkedJobs()`.
+### Socket activation identifies the recipient by pidfd inode
+Version boundary: Added in v259
 
-### The service manager expands its Varlink API (259)
+The `LISTEN_FDS` protocol now includes `LISTEN_PIDFDID`, the inode ID of the intended recipient's pidfd. A process can check its own pidfd inode ID as well as `LISTEN_PID` to distinguish a recycled PID from the original process.
 
-The manager exposes service execution settings, supports cgroup and invocation ID filters on `Unit.List()`, and offers `Reload()` and `Reexecute()` through Varlink as well as D-Bus.
+Source: systemd-v259-news.md
 
-## Transient descriptors, roots, terminals, and triggers
+## Transient units and auxiliary scopes
 
-### Transient services can start with additional file descriptors (257-release-notes)
+### Auxiliary scopes survive service restarts
+Version boundary: Added in v256
 
-When invoking the manager's `StartTransientUnit()` D-Bus method, use the `ExtraFileDescriptor=` property to pass additional descriptors to the service at activation.
+The manager's `StartAuxiliaryScope()` D-Bus method moves selected service processes into a scope that keeps running when the original service stops or restarts. The new scope copies the originating unit's cgroup properties, retaining its limits.
 
-### A transient service can take its root as a descriptor (259)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-When creating a transient service, pass an open directory descriptor in `RootDirectoryFileDescriptor=` to use that directory as the service root.
+### StartAuxiliaryScope D-Bus method
+Version boundary: Deprecated in v257
 
-### Transient services can start in a selected root directory (259)
+`org.freedesktop.systemd1.StartAuxiliaryScope()` is deprecated and may be removed in a future release. Cgroup accounting data cannot be reliably migrated with the processes moved into the auxiliary scope.
 
-Use `systemd-run --root-directory=/srv/root /usr/bin/true` to start a service in that root. Both `systemd-run` and `run0` accept `--same-root-dir` to use the caller's root, with `-R` available in `systemd-run`.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-### PTY forwarding can wait for activation (258)
+### Transient services can receive extra descriptors
+Version boundary: Added in v257
 
-Use `systemd-run --pty-late` to start forwarding the terminal after the unit activates, leaving the terminal available for password prompts during activation. Interactive `run0` uses this mode by default.
+Set the `ExtraFileDescriptor=` unit property on a transient service created with the manager’s `StartTransientUnit()` D-Bus method to pass additional file descriptors to service processes at activation.
 
-### Explicit names for transient trigger units (258.10-261.2)
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-`systemd-run --unit=` accepts the trigger unit's suffixed name. With a trigger, `--no-block` queues the start and returns without waiting for the trigger unit to start.
+### The auxiliary scope D-Bus method is gone
+Version boundary: Removed in v258
 
-```sh
-systemd-run --no-block --unit=example.timer --on-active=5min /usr/bin/true
-```
+The manager no longer exports `org.freedesktop.systemd1.StartAuxiliaryScope()`.
 
-## Calendar timer scheduling
+Source: systemd-v258-news.md
 
-### Calendar timers can skip immediate reactivation (257-release-notes)
+### Transient scopes expand environment variables by default
+Version boundary: Changed in v258
 
-Set `DeferReactivation=yes` in `[Timer]` with `OnCalendar=`. If an event comes due while the service is still running, the service waits for the next calendar event after it finishes.
+`systemd-run --scope` now expands environment variables in command arguments by default. To pass a literal variable reference, use a command such as `systemd-run --scope --expand-environment=no /usr/bin/echo '$HOME'`.
 
-### Calendar timers can use a stable randomized offset (258)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Set `RandomizedOffsetSec=` to spread scheduled runs over a window with a stable offset. For example, stagger a weekly job over three days.
+### Transient trigger names and nonblocking starts
+Version boundary: Changed in v261.2, v260.4, v259.8, v258.10
 
-```ini
-[Timer]
-OnCalendar=weekly
-RandomizedOffsetSec=3d
-```
+`systemd-run` accepts explicit trigger unit names and honors `--no-block` when starting trigger units.
 
-### Calendar expressions with conflicting dates (258.10-261.2)
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
 
-`systemd-analyze calendar` and `systemd-run` warn when the weekday in a calendar expression conflicts with its specified date.
+### Incompatible systemd-run options are rejected
+Version boundary: Changed in v261.2, v260.4, v259.8, v258.10
 
-## Socket descriptors and peer identity
+`systemd-run --scope` rejects `--no-block` and `--ignore-failure`, and `--wait` rejects services configured to remain after exit. JSON output is rejected for scopes and trigger units and when forwarding standard I/O or using verbose logs.
 
-### Socket hooks can receive listening file descriptors (256)
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
 
-Set `PassFileDescriptorsToExec=yes` in `[Socket]` to pass the unit's descriptors to `ExecStartPost=`, `ExecStopPre=`, and `ExecStopPost=` through the usual `LISTEN_FDS` protocol.
+## Jobs, diagnostics, and timers
 
-### Accepted sockets pass descriptor names and UNIX peer addresses (257)
+### Timers can use a stable randomized offset
+Version boundary: Added in v258
 
-`FileDescriptorName=` now names the descriptor passed by an `Accept=yes` socket unit. For a UNIX stream connection, the activated service also receives the peer address in `REMOTE_ADDR`.
+Set `RandomizedOffsetSec=6h` in a unit's `[Timer]` section to add a randomized but stable offset to its scheduled elapse time.
 
-### Accepted socket instances carry connection identifiers (258-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-For `Accept=yes`, the service instance name includes the Linux socket cookie and, on UNIX sockets, the peer's pidfd inode ID. The service also receives the decimal socket cookie in `SO_COOKIE` for log correlation.
+### Varlink unit listings can filter by invocation
+Version boundary: Added in v259
 
-### UNIX sockets can control descriptor passing (258-release-notes)
+The service manager's Varlink `Unit.List()` method can filter by cgroup or invocation ID.
 
-In `[Socket]`, set `PassPIDFD=yes` to request `SO_PASSPIDFD` for an `AF_UNIX` socket. `AcceptFileDescriptors=` controls `SO_PASSRIGHTS`, which governs acceptance of file descriptors sent by peers.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-### Socket activation can validate the pidfd identity (259)
+### The manager exposes transactions with ordering cycles
+Version boundary: Added in v259
 
-When `LISTEN_PIDFDID` accompanies `LISTEN_PID`, validate it against the receiving process's pidfd inode ID as well as checking the PID. This distinguishes the intended receiver even if a PID has been recycled.
+Read the manager's `TransactionsWithOrderingCycle` D-Bus property to inspect transactions with ordering cycles. Messages about a job activation transaction now carry its per-system unique 64-bit transaction ID as an additional log field.
 
-## Socket connection limits, protocols, and activation conflicts
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-### UNIX socket connection limits apply per UID (256)
+### Marked jobs have a dedicated systemctl command
+Version boundary: Added in v260
 
-For an `Accept=yes` UNIX socket unit, `MaxConnectionsPerSource=8` caps simultaneous connections from each peer UID, as reported by `SO_PEERCRED`.
+Use `systemctl enqueue-marked` in place of the deprecated `--marked` option. `Markers=` now accepts `needs-start` and `needs-stop`, and is currently the sole property writable through the Varlink counterpart of `SetProperties()`.
 
-### Socket units can listen with Multipath TCP (257-release-notes)
+Source: systemd-v260-news.md
 
-Set `SocketProtocol=mptcp` in `[Socket]` to use Multipath TCP for an IP stream listener.
+### Calendar tools warn about weekday and date conflicts
+Version boundary: Changed in v261.2, v260.4, v259.8, v258.10
 
-### Socket activation can wait out conflicts (258)
+`systemd-analyze` and `systemd-run` warn when a calendar expression specifies a weekday that conflicts with its date.
 
-With `DeferTrigger=yes` in `[Socket]`, activation uses the `lenient` job mode, which rejects transactions that would stop an active unit. The socket retries when units stop, up to the timeout set by `DeferTriggerMaxSec=`.
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
 
-## Service network binding
+### Start, stop, restart, and reload jobs can share a transaction
+Version boundary: Added in v262
 
-### Service sockets can bind to an interface (260)
+The manager's D-Bus `EnqueueUnitJobMany()` method queues jobs for multiple units in one transaction so ordering dependencies apply regardless of the order the units were named. `systemctl` and `portablectl` use it when available and fall back to per-unit calls with older managers or in unsupported cases.
 
-Set `BindNetworkInterface=vrf-blue` in `[Service]` to bind sockets created by the service to that interface, including a VRF device.
-
-## Child readiness and live-update sessions
-
-### Systemd-notify can wait for a child's readiness (258)
-
-Use `systemd-notify --fork` before a command that sends `READY=1`. The wrapper waits for that notification, then exits and leaves the child running.
-
-### Services can request live-update sessions (2026-09-systemd-systemd-release-notes)
-
-`LUOSession=` asks systemd to create Live Update Orchestrator sessions and pass them through the file descriptor store. With LUO available, `systemd-analyze time` also reports timing across kexec and live-update cycles.
-
-## Manager crash action
-
-### PID 1 crash action (256-release-notes)
-
-Set `CrashAction=reboot` in the `[Manager]` section of `systemd.conf`, or pass `systemd.crash_action=reboot` on the kernel command line. The action setting supersedes the older `systemd.crash_reboot=` switch.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>

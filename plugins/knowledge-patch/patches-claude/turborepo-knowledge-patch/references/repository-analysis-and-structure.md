@@ -1,218 +1,519 @@
 # Repository analysis and structure
 
-## Inspect package and task graphs
+## Repository queries and package listings
 
-### Stable queries and GraphQL schema
+### Query schema flag
+Version boundary: Added in 2.5.0
 
-`turbo query` is now stable. Run `turbo query` by itself to open GraphiQL, or use `turbo query --file=my-query.gql` to run a saved query against the package and task graphs. (2.9.0)
+Inspect the query schema with `turbo query --schema`.
 
-Run `turbo query --schema` to print the GraphQL schema for repository queries. (2.5.0)
+Source: <https://turborepo.dev/blog/turbo-2-5>
 
-### Package listings and details
+### Package listings
+Version boundary: Changed in 2.5.0
 
-`turbo query ls` lists packages and accepts `--affected` or a `--filter` selector. Pass a package name, as in `turbo query ls web`, to inspect its dependencies and tasks. Use `--output=json` for scripts. (2.9.0)
+`turbo ls` includes package paths and graduates from the experimental phase.
 
-```bash
-turbo query ls --filter='./apps/*' --output=json
-```
+Source: <https://turborepo.dev/blog/turbo-2-5>
 
-`turbo ls` now includes package paths in its output. (2.5.0)
+### Dependents in package listings
+Version boundary: Changed in 2.6.0
 
-`turbo ls --output=json` includes package dependents. (2.6.0)
+The JSON output of `turbo ls` includes package dependents.
 
-The experimental label in `ls` help now applies only to the `--output` flag. (2.10.10)
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-### Native tasks and single-package queries
+### External dependencies in repository queries
+Version boundary: Added in 2.8.0
 
-Task listings now include native tasks, such as Cargo and uv tasks. [#13889](https://github.com/vercel/turborepo/pull/13889) (2026-09-turbo-release-notes-1)
+Repository queries through `turbo query` can inspect external dependencies.
 
-`turbo query` detects single-package mode automatically and reports task metadata for non-script entrypoints. Affected and filtered listings also populate their task graphs. [#14351](https://github.com/vercel/turborepo/pull/14351) · [#14350](https://github.com/vercel/turborepo/pull/14350) · [#14366](https://github.com/vercel/turborepo/pull/14366) (2026-10-turbo-release-notes)
+Source: <https://turborepo.dev/blog/2-8>
 
-### External dependencies, task plans, and metadata
+### Stable repository queries
+Version boundary: Changed in 2.9.0
 
-The repository query API can return external package dependencies. (2.8.0)
+`turbo query` is stable. Run it without arguments to open GraphiQL, pass an inline query such as `turbo query '{ packages { items { name } } }'`, or load a query with `turbo query --file=my-query.gql`.
 
-`turbo query` exposes a compact task plan. [#14068](https://github.com/vercel/turborepo/pull/14068) (2026-09-turbo-release-notes-2)
+Source: <https://turborepo.dev/blog/2-9>
 
-`turbo query` exposes each task's resolved `experimentalCI` configuration. [#13264](https://github.com/vercel/turborepo/pull/13264) (2026-09-turbo-release-notes-2)
+### Querying affected tasks and packages
+Version boundary: Added in 2.9.0
 
-Starting in 2.11.4, scripts that parsed the version banner can read the version directly from the `turbo query` JSON payload. [#14229](https://github.com/vercel/turborepo/pull/14229) (2026-09-turbo-release-notes-2)
+`turbo query affected` returns JSON with affected tasks. Use `turbo query affected --tasks build` to select affected build tasks or `turbo query affected --packages` to return affected packages. GraphQL exposes task-level change detection through `affectedTasks`.
 
-In 2.11.11, task results from `turbo query` expose each task's hash and log file. [#14995](https://github.com/vercel/turborepo/pull/14995) · [#14996](https://github.com/vercel/turborepo/pull/14996) (2026-11-turbo-release-notes)
+Source: <https://turborepo.dev/blog/2-9>
 
-### Experimental package boundaries
+### Querying package details
+Version boundary: Added in 2.9.0
 
-Use `turbo boundaries` to find imports of files outside a package's directory and imports of packages missing from its declared dependencies. (2.4.0)
+`turbo query ls` lists packages, and `turbo query ls web` shows the dependencies and tasks for `web`. Use `turbo query ls --affected` or `turbo query ls --filter='./apps/*'` to narrow the list, and add `--output=json` for machine-readable output.
 
-Package names can serve as tags in experimental boundary rules. Boundary checks also resolve `tsconfig` path aliases. (2.5.0)
+Source: <https://turborepo.dev/blog/2-9>
 
-`turbo boundaries` can parse imports that use import attributes. (2.7.0)
+### Deprecated commands
+Version boundary: Deprecated in 2.9.0
 
-`turbo boundaries` detects circular package dependencies and resolves `.js` import specifiers to `.ts` files in TypeScript. As of 2.10.6, it also checks dynamic imports. (2.10.0)
+Use `turbo query affected` in place of `turbo-ignore`. The functionality of `turbo scan` is obsolete. Both deprecated commands warn when used.
 
-`turbo boundaries` skips `node_modules` and ignores relative imports that resolve there. Starting in 2.11.3, it also skips files ignored by Git. [#13191](https://github.com/vercel/turborepo/pull/13191) · [#13284](https://github.com/vercel/turborepo/pull/13284) · [#14137](https://github.com/vercel/turborepo/pull/14137) (2026-09-turbo-release-notes-2)
+Source: <https://turborepo.dev/blog/2-9>
 
-### Cycles and peer dependencies
+### Experimental `turbo ls --output` flag
+Version boundary: Changed in 2.10.10
 
-A package dependency cycle is allowed as long as the resulting task graph is acyclic. Independent tasks in two mutually dependent packages can run. If both packages configure `build` with `"dependsOn": ["^build"]`, the resulting build-task cycle still fails validation. (2.9.0)
+The experimental label for `turbo ls` now applies only to its `--output` flag.
 
-A package-graph cycle error now suggests sets of dependency edges to remove. Removing every edge in any one suggested set breaks the reported cycle. (2.4.0)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
 
-Turborepo excludes `peerDependencies` from package graph edges. A peer declaration alone no longer provides an edge for `^` task dependencies. (2.10.0)
+### Virtual tasks in affected queries
+Version boundary: Changed in 2.10.12
 
-## Select affected tasks and filter scope
+Affected task queries include virtual tasks in their results.
 
-### Affected queries and virtual tasks
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.12>
 
-`turbo query affected` emits JSON for CI and replaces the deprecated `turbo-ignore`. By default it returns affected tasks. Use `--tasks` to select task names or `--packages` to return affected packages. The GraphQL API also exposes `affectedTasks` for task-level change detection. (2.9.0)
+### Task plans in repository queries
+Version boundary: Added in 2.11.0
 
-```bash
-turbo query affected --tasks build
-turbo query affected --packages
-```
+`turbo query` can return a compact task plan.
 
-The task results from `turbo query affected` now include affected virtual tasks. (2.10.12)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-### Task inputs and cross-toolchain detection
+### Resolved CI settings in repository queries
+Version boundary: Added in 2.11.0
 
-Set `futureFlags.affectedUsingTaskInputs` to `true` to make `--affected` select tasks using their `inputs` globs. A change to the root `package.json` also stops acting as an automatic repository-wide trigger for `--affected`. (2.9.0)
+`turbo query` exposes the resolved `experimentalCI` configuration for tasks.
 
-Repository affected detection now works across toolchain boundaries in mixed-toolchain repositories. (2.10.10)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-Task-level affected detection matches package configuration files and directory inputs. For `Cargo.lock` changes, Turborepo attributes the changes to the crates whose dependencies changed. [#14804](https://github.com/vercel/turborepo/pull/14804) · [#14656](https://github.com/vercel/turborepo/pull/14656) (2026-10-turbo-release-notes)
+### Version in query JSON
+Version boundary: Changed in 2.11.4
 
-### Global changes and dependency scope
+If a script consumes `turbo query` JSON, read the version from the JSON payload. Turborepo no longer prints the separate version banner with JSON output.
 
-Starting in 2.11.3, changes in an internal dependency of the root package count as global changes. In 2.11.4, affected detection honors `!` exclusions in `globalDependencies`, so files under `config/local/` are excluded from the global match in this example. [#14156](https://github.com/vercel/turborepo/pull/14156) · [#14164](https://github.com/vercel/turborepo/pull/14164) (2026-09-turbo-release-notes-2)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
 
-```json
-{
-  "globalDependencies": ["config/**", "!config/local/**"]
-}
-```
+### Queries for single-package repositories and non-script tasks
+Version boundary: Changed in 2.11.6
 
-In 2.11.12, affected detection gives `globalDependencies` matches precedence over package and lockfile mapping. Changes to the root `.gitattributes` select all tasks in affected runs. [#15007](https://github.com/vercel/turborepo/pull/15007) · [#15010](https://github.com/vercel/turborepo/pull/15010) (2026-11-turbo-release-notes)
+`turbo query` infers single-package mode and returns task metadata for non-script entrypoints.
 
-Turborepo 2.11.12 narrows task selection for lockfile changes in task-level affected detection. In 2.11.13, root JavaScript dependencies are scoped to JavaScript tasks and root tasks. [#14963](https://github.com/vercel/turborepo/pull/14963) · [#15053](https://github.com/vercel/turborepo/pull/15053) (2026-11-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>
 
-### Renames and uv lockfile changes
+### Task hashes and log files in queries
+Version boundary: Added in 2.11.11
 
-Affected detection treats both the old path and the new path of a renamed file as changed. (2.4.0)
+`turbo query` can return a task's hash and log file.
 
-Turborepo `2.10.13-canary.1` scopes the effect of `uv.lock` changes to the workspace packages affected by the lockfile diff. [#13850](https://github.com/vercel/turborepo/pull/13850) (github-releases)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-### Combining filters with affected detection
+## Affected detection and scope filters
 
-`--affected` and `--filter` can be used together. Turborepo selects the intersection for both `turbo run` and `turbo query ls`. (2.10.0)
+### Renamed paths in affected detection
+Version boundary: Changed in 2.4.0
 
-```bash
-turbo run build --affected --filter=web
-turbo query ls --affected --filter=web
-```
+Affected detection treats both the old and new paths of a renamed file as changed.
 
-Set `futureFlags.filterUsingTasks` to `true` to resolve `--filter` at task level. Git-range selectors use task `inputs`, and `...` selectors traverse the task graph. An explicit `package#task` argument includes its package in the filtered scope. (2.9.0)
+Source: <https://turborepo.dev/blog/turbo-2-4>
 
-Git selectors accept two-dot ranges, as in `turbo run build --filter='[main..HEAD]'`. (2.10.0)
+### Directory filters
+Version boundary: Changed in 2.8.0
 
-### Directory filters, exclusions, and diagnostics
+Turborepo applies an explicit directory filter without injecting a package name.
 
-An explicit directory filter takes precedence over the package inferred from the current directory. (2.8.0)
+Source: <https://turborepo.dev/blog/2-8>
 
-If a filter excludes a requested task, Turborepo skips it without raising an error for its omission. (2.5.0)
+### Task-level change detection and filtering
+Version boundary: Added in 2.9.0
 
-In 2.11.11, task exclusions apply when resolving task dependencies. In 2.11.12, unbraced location filters preserve exclude-self behavior. [#14860](https://github.com/vercel/turborepo/pull/14860) · [#14976](https://github.com/vercel/turborepo/pull/14976) (2026-11-turbo-release-notes)
+Enable these flags independently under `futureFlags` in `turbo.json`.
 
-Scope selectors such as `--filter` validate the base path of directory globs and reject invalid bases. [#14300](https://github.com/vercel/turborepo/pull/14300) (2026-09-turbo-release-notes-3)
+- `affectedUsingTaskInputs` makes `--affected` select at task granularity using `inputs` globs.
+- `watchUsingTaskInputs` makes `turbo watch` rerun only tasks whose `inputs` match changed files.
+- `filterUsingTasks` makes `--filter` use task `inputs` globs for Git-range filters and traverse the task graph for `...` selectors.
 
-When affected-task detection encounters an invalid glob, the error now shows the offending pattern. (2.10.12)
+Source: <https://turborepo.dev/blog/2-9>
+
+### Root package changes in affected runs
+Version boundary: Changed in 2.9.0
+
+A change to the root `package.json` no longer automatically marks the entire repository affected under `--affected`.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Combining affected and filtered scopes
+Version boundary: Changed in 2.10.0
+
+`--affected` and `--filter` can be used together to intersect the two scopes. For example, `turbo run build --affected --filter=web` selects `web` only if affected, and `turbo query ls --affected --filter=web` applies the same intersection to package listings.
+
+Source: <https://turborepo.dev/blog/2-10>
+
+### Two-dot Git ranges in filters
+Version boundary: Added in 2.10.0
+
+Filter selectors accept a two-dot Git range, as in `turbo run build --filter='[main..HEAD]'`.
+
+Source: <https://turborepo.dev/blog/2-10>
+
+### Just-in-time inputs in affected detection
+Version boundary: Changed in 2.10.6
+
+Task-level affected detection checks changed files against the globs in just-in-time input objects.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.6>
+
+### Affected detection across toolchains
+Version boundary: Added in 2.10.10
+
+Repository-level affected detection can account for changes across toolchains in the same repository.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
 
 ### Remote base refs in GitHub Actions
+Version boundary: Added in 2.10.8
 
-An opt-in future flag lets Turborepo resolve remote base refs for Git comparisons in GitHub Actions. (2.10.8)
+In GitHub Actions, Turborepo can resolve remote base refs when the corresponding future flag is enabled.
 
-## Discover repository structure programmatically
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
 
-### Workspace discovery and lockfile metadata
+### Invalid globs in affected task detection
+Version boundary: Changed in 2.10.12
 
-Set `skipPackageGraph: true` in the options to `Workspace.find` from `@turbo/repository` when you only need workspace discovery. [#13929](https://github.com/vercel/turborepo/pull/13929) (2026-09-turbo-release-notes-1)
+Affected task detection identifies the invalid glob in its diagnostic.
 
-`@turbo/repository` exposes a flat list of lockfile packages with package metadata. When a package manager declaration is absent, the library falls back to lockfile detection. [#13859](https://github.com/vercel/turborepo/pull/13859) · [#13862](https://github.com/vercel/turborepo/pull/13862) · [#13275](https://github.com/vercel/turborepo/pull/13275) (2026-09-turbo-release-notes-2)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.12>
 
-Static repository discovery can return candidate affected packages. For Cargo and uv, Turborepo can infer candidates from static package inputs. [#14085](https://github.com/vercel/turborepo/pull/14085) · [#14090](https://github.com/vercel/turborepo/pull/14090) (2026-09-turbo-release-notes-2)
+### Affected detection for uv lockfile changes
+Version boundary: Changed in 2.10.13
+
+Affected detection can mark individual workspace members when `uv.lock` changes.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
 ### Packages sharing a directory
+Version boundary: Changed in 2.11.0
 
-Turborepo infers all packages that share the current directory and considers all co-located owners of a changed file during affected detection. Each package gets separate task logs. [#14074](https://github.com/vercel/turborepo/pull/14074) · [#14075](https://github.com/vercel/turborepo/pull/14075) · [#14077](https://github.com/vercel/turborepo/pull/14077) (2026-09-turbo-release-notes-2)
+When multiple packages share the current directory, Turborepo infers all of them. Affected detection can attribute changes to every package that owns the changed path, and task logs stay separate for each package.
 
-## Prune workspaces for deployment
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-### Production, Git ignore, and global files
+### Static affected-package discovery
+Version boundary: Added in 2.11.0
 
-Pass `--production` to `turbo prune` to omit development dependencies when preparing a deployment workspace. This also prunes Bun workspace development dependencies declared with `workspace:*`. [#13190](https://github.com/vercel/turborepo/pull/13190) · [#13369](https://github.com/vercel/turborepo/pull/13369) · [#13694](https://github.com/vercel/turborepo/pull/13694) (2026-09-turbo-release-notes-2)
+Static repository discovery can produce affected-package candidates. Turborepo can infer which Cargo and uv packages are affected from their static package inputs.
 
-```bash
-turbo prune web --production
-```
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-Use `--use-gitignore` to respect `.gitignore` when copying files into the pruned workspace. (2.4.0)
+### Root dependency changes in affected detection
+Version boundary: Changed in 2.11.3
 
-```bash
-turbo prune web --use-gitignore
-```
+Affected detection treats changes to the root package's internal dependencies as global changes.
 
-Set `futureFlags.pruneIncludesGlobalFiles` to `true` to copy files matching `globalDependencies` into the `turbo prune` output. (2.9.0)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.3>
 
-### JSONC, task dependencies, and environment modes
+### Negated global dependencies in affected detection
+Version boundary: Changed in 2.11.4
 
-The root `turbo.jsonc` is a default global dependency for `--affected`, and `turbo prune` copies it into the pruned workspace. (2.5.0)
+Affected detection honors negated globs in `globalDependencies` when deciding whether a changed file affects the entire repository.
 
-Package queries and `turbo prune` can account for task dependencies when selecting packages. [#14081](https://github.com/vercel/turborepo/pull/14081) (2026-09-turbo-release-notes-2)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
 
-`turbo prune` preserves each task's environment mode in the pruned configuration. [#14087](https://github.com/vercel/turborepo/pull/14087) (2026-09-turbo-release-notes-2)
+### Directory glob validation in filters
+Version boundary: Changed in 2.11.5
 
-### Bun workspace configuration and patches
+Turborepo validates the base path of a directory glob in a scope selector passed to `--filter`.
 
-Run `turbo prune web` to create a partial Bun workspace for `web`. Pruning requires Bun 1.2 or later and its text-based lockfile. (2.5.0)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
 
-`turbo prune` copies `bunfig.toml` into the pruned workspace and handles Bun's `patchedDependencies`. (2.7.0)
+### Cargo lockfile changes in affected detection
+Version boundary: Changed in 2.11.9
 
-### pnpm workspace injection and dependencies
+Affected detection attributes `Cargo.lock` changes to the crates whose dependencies changed.
 
-`turbo prune` handles pnpm's `injectWorkspacePackages` setting when generating a partial workspace. (2.6.0)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
-`turbo prune` now supports pnpm repositories with per-workspace lockfiles. (2.9.0)
+### Task-level affected inputs
+Version boundary: Changed in 2.11.10
 
-From 2.10.7, `turbo prune` preserves pnpm workspace-root dependencies and aliased dependencies. (2.10.0)
+Task-level affected detection matches changes to package configuration files and directory inputs.
 
-### Yarn build metadata and patch resolutions
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
 
-`turbo prune` supports Yarn Berry dependencies with build metadata. (2.4.0)
+### Lockfile changes in affected detection
+Version boundary: Changed in 2.11.11
 
-`turbo prune` preserves Yarn patch resolutions with `npm:` selectors and supports npm patches. For pnpm it preserves unrecognized lockfile settings and drops unused catalog snapshots from the pruned lockfile. [#14337](https://github.com/vercel/turborepo/pull/14337) · [#14434](https://github.com/vercel/turborepo/pull/14434) · [#14423](https://github.com/vercel/turborepo/pull/14423) · [#14376](https://github.com/vercel/turborepo/pull/14376) (2026-10-turbo-release-notes)
+Lockfile comparisons honor the selected head ref, and Turborepo scopes `patchedDependencies` changes in pnpm v9 lockfiles to consuming packages and pnpm `overrides` changes to affected packages. In 2.11.12, task-level affected detection narrows task selection for lockfile changes.
 
-## Develop microfrontends locally
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>, <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
 
-### Proxy configuration and routing
+### Global inputs in affected runs
+Version boundary: Changed in 2.11.12
 
-Put `microfrontends.json` in the parent app and run `turbo dev`. In this example, the proxy at `http://localhost:3024` sends `/docs` and its subpaths to port 3001 and all other requests to port 3000. (2.6.0)
+Affected detection checks `globalDependencies` before mapping changes to packages or lockfiles. A change to the root `.gitattributes` selects all tasks in affected runs.
 
-```json
-{
-  "$schema": "https://turborepo.dev/microfrontends/schema.json",
-  "applications": {
-    "web": {
-      "development": { "local": 3000 }
-    },
-    "docs": {
-      "development": { "local": 3001 },
-      "routing": [{ "paths": ["/docs", "/docs/:path*"] }]
-    }
-  }
-}
-```
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
 
-If `@vercel/microfrontends` is installed in the repository, Turborepo automatically uses the proxy provided by that package for local development. (2.6.0)
+### Exclude-self location filters
+Version boundary: Changed in 2.11.12
 
-The installed microfrontend proxy package supports placing `microfrontends.json` at the workspace root. (2.7.0)
+Location filters preserve exclude-self behavior when the location is unbraced.
 
-Negative lookaheads in microfrontend routes now match the same paths in the local proxy as in production. [#13496](https://github.com/vercel/turborepo/pull/13496) (2026-10-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
+
+## Package boundaries and dependency graphs
+
+### Experimental package boundaries
+Version boundary: Added in 2.4.0
+
+Run `turbo boundaries` to detect imports of files outside the importing package's directory and imports of packages absent from its dependencies.
+
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Package-cycle diagnostics
+Version boundary: Changed in 2.4.0
+
+When the package graph contains a cycle, the diagnostic suggests alternative sets of directed dependency edges to remove. Removing every edge in any one suggested set breaks the reported cycle.
+
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Experimental package boundary rules and imports
+Version boundary: Added in 2.5.0
+
+Experimental boundary checks support package rules, package names as tags, TypeScript path aliases, and import attributes.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
+
+### Task graph cycle validation
+Version boundary: Changed in 2.9.0
+
+Package dependency cycles are allowed as long as the task graph is acyclic. In two mutually dependent packages, a task with no task dependencies can run, while a `build` task with `"dependsOn": ["^build"]` in both packages creates a task cycle and fails.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Package boundary checks
+Version boundary: Changed in 2.10.0
+
+`turbo boundaries` detects circular package dependencies and can resolve TypeScript imports with a `.js` extension to the corresponding `.ts` files.
+
+Source: <https://turborepo.dev/blog/2-10>
+
+### Peer dependencies in the package graph
+Version boundary: Changed in 2.10.0
+
+Turborepo excludes peer dependency declarations when building the package graph.
+
+Source: <https://turborepo.dev/blog/2-10>
+
+### Dynamic imports in boundary checks
+Version boundary: Changed in 2.10.6
+
+`turbo boundaries` checks dynamic imports.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.6>
+
+### Git-ignored files in boundary checks
+Version boundary: Changed in 2.11.3
+
+`turbo boundaries` skips files ignored by Git.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.3>
+
+## Pruning workspaces
+
+### Git-aware pruning
+Version boundary: Added in 2.4.0
+
+`turbo prune` can respect `.gitignore` through the `--use-gitignore` flag.
+
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Yarn Berry pruning with build metadata
+Version boundary: Changed in 2.4.0
+
+`turbo prune` supports Yarn Berry's `built` dependency metadata.
+
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Pruning Bun workspaces
+Version boundary: Added in 2.5.0
+
+Run `turbo prune web` to create a partial monorepo for `web` in a Bun v1.2+ repository with a text lockfile.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
+
+### pnpm workspace injection during pruning
+Version boundary: Changed in 2.6.0
+
+`turbo prune` supports pnpm's `injectWorkspacePackages` setting.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Pruning Bun configuration and patches
+Version boundary: Changed in 2.7.0
+
+`turbo prune` copies `bunfig.toml` into the pruned workspace and handles Bun's `patchedDependencies`.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Global files in pruned workspaces
+Version boundary: Added in 2.9.0
+
+Set `futureFlags.pruneIncludesGlobalFiles` to `true` so `turbo prune` copies files matching `globalDependencies` globs into the output directory.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Deprecated prune scope flag
+Version boundary: Deprecated in 2.9.0
+
+Pass the package as a positional argument, as in `turbo prune web`, to replace `turbo prune --scope=web`.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Pruning pnpm workspaces with separate lockfiles
+Version boundary: Changed in 2.9.0
+
+`turbo prune` supports pnpm workspaces that use per-workspace lockfiles.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Pruning pnpm workspace dependencies
+Version boundary: Changed in 2.10.7
+
+`turbo prune` preserves pnpm workspace-root dependencies and aliased dependencies.
+
+Source: <https://github.com/vercel/turborepo/commit/ee509650ddcb3ab8aa8f5c20e64eef28879fc39b>
+
+### Bun lockfiles and pruning
+Version boundary: Changed in 2.10.10
+
+Turborepo accepts Bun lockfiles with `lockfileVersion: 3`. For Bun workspaces, `turbo prune` preserves object-valued `overrides`, `trustedDependencies`, workspace binaries, and Git dependency integrity metadata.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
+
+### Production pruning
+Version boundary: Added in 2.11.0
+
+Run `turbo prune web --production` to prune for a production install. For Bun workspaces, production pruning drops workspace dev dependencies, including those declared with wildcard ranges.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Task-aware package selection
+Version boundary: Added in 2.11.0
+
+Package queries and pruning can use task selection to determine which packages to include.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Task environment modes in pruned workspaces
+Version boundary: Changed in 2.11.0
+
+Pruning preserves the environment modes configured for tasks.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Yarn patches in pruned workspaces
+Version boundary: Changed in 2.11.6
+
+`turbo prune` preserves Yarn patch resolutions whose selectors use the `npm:` protocol.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>
+
+### npm and pnpm pruning
+Version boundary: Changed in 2.11.8
+
+Pruned npm workspaces support npm patches and omit optional peers from the pruned lockfile. Pruned pnpm lockfiles preserve unrecognized settings and omit unused catalog snapshots.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>
+
+## Workspace discovery and repository metadata
+
+### Workspace globs with a leading `./`
+Version boundary: Changed in 2.8.0
+
+Turborepo normalizes workspace globs with a leading `./`, such as `./packages/*`.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Cargo-only repositories
+Version boundary: Added in 2.10.6
+
+Experimental Cargo support covers Cargo-only repositories and infers Cargo workspace tasks. It also provides crate-scoped verification tasks.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.6>
+
+### uv workspace support
+Version boundary: Added in 2.10.8
+
+Turborepo can discover uv workspaces, run native uv tasks, watch workspace changes, and prune uv workspaces. It also hashes uv lockfile dependency closures.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
+
+### Experimental native Go workspaces
+Version boundary: Added in 2.10.13
+
+Turborepo can discover Go workspaces, track Go changes, and plan pruning for Go workspaces. It provides native Go task tables with input and output contracts, and task caching accounts for external dependency resolution and the Go toolchain environment.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Cargo root packages
+Version boundary: Added in 2.10.13
+
+Turborepo can discover Cargo packages declared in the root `Cargo.toml`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### uv workspace metadata
+Version boundary: Changed in 2.10.13
+
+Turborepo uses uv workspace metadata when resolving workspace membership.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Workspace discovery without a package graph
+Version boundary: Added in 2.10.13
+
+Pass the `skipPackageGraph: true` option to `Workspace.find` in `@turbo/repository` to discover the workspace without building its package graph.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Package-manager discovery in `@turbo/repository`
+Version boundary: Changed in 2.11.0
+
+When a repository does not declare a package manager, `@turbo/repository` falls back to detecting it from the lockfile.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Cargo workspace commands
+Version boundary: Added in 2.11.0
+
+Experimental Cargo workspace support includes `turbo watch` and `turbo prune`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Cargo workspace package name
+Version boundary: Changed in 2.11.0
+
+With experimental Cargo workspace support, you must declare a name for the workspace package.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Repository lockfile metadata
+Version boundary: Added in @turbo/repository 0.0.1-canary.25
+
+The repository library exposes a flat list of lockfile packages for uses such as dependency metrics. Version 0.0.1-canary.26 expands the metadata available for those packages.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Secondary Go workspace files
+Version boundary: Changed in 2.11.4
+
+In experimental Go workspaces, Turborepo rejects secondary `go.work` files only when Go reads them for workspace members.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
+
+### uv workspace exclusions
+Version boundary: Changed in 2.11.11
+
+A uv workspace keeps members nested under excluded directories.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>

@@ -1,127 +1,165 @@
 # Stream, mail, and protocol modules
 
+## HTTP wire protocol and validation
+
+- [HTTP/2 and HTTP/3 request header validation](../SKILL.md#http2-and-http3-request-header-validation)
+
+### Matching `Host` and `:authority` in HTTP/2
+Version boundary: Changed in 1.28.1
+
+1.28.1 corrects HTTP/2 request handling when `Host` and `:authority` have equal values. The regression began in 1.17.9.
+
+Source: nginx-1.28.1-changelog-stable-1.28.md
+
+### HTTP/3 `Host` headers with a port
+Version boundary: Changed in 1.28.1
+
+1.28.1 corrects how HTTP/3 handles `Host` headers that include a port.
+
+Source: nginx-1.28.1-changelog-stable-1.28.md
+
+### Host and port validation
+Version boundary: Changed in 1.29.4
+
+NGINX validates host and port according to RFC 3986 in the request line, the `Host` header field, and the `:authority` pseudo-header field.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Host syntax in HTTP requests
+Version boundary: Changed in freenginx 1.29.1
+
+The `Host` request header undergoes stricter syntax checks. In the request line, hostnames can contain underscores and IPv6 addresses can include zone identifiers.
+
+Source: nginx-freenginx-1.29.1-freenginx-changelog.md
+
+### Line endings in chunked bodies
+Version boundary: Changed in 1.29.4
+
+NGINX treats a lone LF as an error when it is used as a line terminator in a chunked request or response body.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Extensible HTTP/2 priorities
+Version boundary: Added in 1.31.7
+
+HTTP/2 supports the extensible prioritization scheme defined in RFC 9218. Version 1.31.8 corrects parsing of large integers in `Priority` on 32-bit platforms.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.7>, <https://github.com/nginx/nginx/releases/tag/release-1.31.8>
+
+### Unknown flags in HTTP/2 SETTINGS frames
+Version boundary: Changed in 1.31.9
+
+NGINX ignores unknown flags in HTTP/2 SETTINGS frames.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
+
 ## Stream listeners and PROXY protocol
 
-### PROXY protocol v2 for stream and mail upstreams (since 1.31.4)
+### PROXY protocol v2 in stream and mail
+Version boundary: Added in 1.31.4
 
-The `proxy_protocol` directive in the stream and mail modules now supports PROXY protocol v2 when connecting to an upstream.
+The `proxy_protocol` directive in the stream and mail modules now supports PROXY protocol version 2.
+
+Source: <https://nginx.org/en/CHANGES>
 
 ### PROXY protocol TLV selectors
+Version boundary: Added in 1.23.2
 
-On a `listen ... proxy_protocol` listener, `$proxy_protocol_tlv_alpn` and `$proxy_protocol_tlv_0x01` both read the ALPN field, and `$proxy_protocol_tlv_ssl_version` and `$proxy_protocol_tlv_ssl_0x21` both read the nested TLS version. `$proxy_protocol_tlv_ssl_verify` is `0` when the client presented a certificate and it was verified successfully.
+With `listen 8080 proxy_protocol;`, read TLVs by name or by a hexadecimal type prefixed with `0x`, as in `$proxy_protocol_tlv_alpn` or `$proxy_protocol_tlv_0x01`. Use the `ssl_` prefix for nested SSL TLVs, as in `$proxy_protocol_tlv_ssl_version` or `$proxy_protocol_tlv_ssl_0x21`, and the special `$proxy_protocol_tlv_ssl_verify` is `0` if a client certificate was presented and verified, and nonzero otherwise.
 
-### Stream listener handoff
-
-1.25.5 adds stream virtual servers and `ngx_stream_pass_module`. Use `pass 127.0.0.1:8080;` in a stream server to hand the connection to another configured listener.
-
-### Stream listener socket options
-
-Starting in 1.25.5, `listen` in a `stream` server accepts `deferred`, `accept_filter`, and `setfib` on platforms that support those socket options. For example, use `listen 9000 deferred;` on Linux to defer acceptance until data arrives.
+Source: <https://nginx.org/en/docs/http/ngx_http_core_module.html#variables>
 
 ### Optional stream content handler
+Version boundary: Changed in 1.27.1
 
-Starting in 1.27.1, a stream server can omit its content handler, such as `proxy_pass`.
+A `stream` server can omit its content handler, such as `proxy_pass`.
 
-## Mail authentication and backend commands
+Source: <https://nginx.org/en/CHANGES>
 
-### SMTP XCLIENT encoding
+### Stream listener socket parameters
+Version boundary: Added in 1.25.5
 
-As of 1.28.1, the SMTP proxy uses xtext encoding in `XCLIENT` commands sent to the backend.
+The stream module’s `listen` directive accepts `deferred`, `accept_filter`, and `setfib`. For example, `listen 12345 deferred;` configures deferred accept on a stream listener.
 
-### TLS protocol and cipher in mail authentication
+Source: <https://nginx.org/en/CHANGES>
 
-Starting in 1.21.2, the mail proxy sends `Auth-SSL-Protocol` and `Auth-SSL-Cipher` to its authentication server.
+## Mail proxy commands and authentication
 
-### SMTP authentication to the backend
+### SMTP `XCLIENT` encoding
+Version boundary: Changed in 1.28.1
 
-Starting in 1.19.4, `proxy_smtp_auth on;` enables SMTP authentication to the backend from the mail proxy.
+NGINX now uses xtext encoding in the `XCLIENT` command it sends to the SMTP backend.
 
-### IMAP LOGIN capabilities
+Source: nginx-1.28.1-changelog-stable-1.28.md
 
-1.27.3 adds support for SmarterMail's untagged `CAPABILITY` response during IMAP `LOGIN` when using the mail proxy.
+### SHA-256 fingerprint in mail authentication requests
+Version boundary: Added in freenginx 1.27.4
+
+The mail proxy sends the client certificate's SHA-256 fingerprint to its authentication server in the `Auth-SSL-Fingerprint-SHA256` request header.
+
+Source: nginx-freenginx-1.27.4-freenginx-changelog.md
+
+### Client hostname escaping in the SMTP proxy
+Version boundary: Changed in freenginx 1.29.7
+
+When the SMTP proxy uses `resolver`, it now escapes the client hostname in requests to the authentication server and in the `XCLIENT` command.
+
+Source: nginx-freenginx-1.29.7-freenginx-changelog.md
+
+### SmarterMail IMAP login compatibility
+Version boundary: Added in 1.27.3
+
+The mail proxy supports SmarterMail’s IMAP `LOGIN` mode with an untagged `CAPABILITY` response.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### TLS details in mail authentication requests
+Version boundary: Added in 1.21.2
+
+The mail proxy passes the TLS protocol and cipher to its authentication server in `Auth-SSL-Protocol` and `Auth-SSL-Cipher`.
+
+Source: <https://nginx.org/en/CHANGES>
 
 ### SMTP greeting after XCLIENT
+Version boundary: Changed in 0.7.34
 
-Starting in 0.7.34, the mail proxy sends `HELO` or `EHLO` to the SMTP backend after sending `XCLIENT`.
+The mail proxy sends an `HELO` or `EHLO` command to the SMTP backend after sending `XCLIENT`.
 
-### SMTP AUTH LOGIN with an initial username
+Source: <https://nginx.org/en/CHANGES>
 
-Starting in 0.7.34, the mail proxy accepts a username as an initial response in the SMTP `AUTH LOGIN` command, for example `AUTH LOGIN dXNlcg==`.
+### Mail AUTH LOGIN with a username
+Version boundary: Added in 0.7.34
 
-### Waiting on mail authentication
+The mail proxy accepts the `AUTH LOGIN` variant that includes the username as an initial response in the same command.
 
-Starting in 0.5.0, an IMAP or POP3 authentication service can respond with `Auth-Status: WAIT` to have the proxy retry the authentication lookup.
+Source: <https://nginx.org/en/CHANGES>
 
-### Mail authentication request escaping
+### WAIT responses from mail authentication servers
+Version boundary: Added in 0.5.0
 
-Starting in 0.6.8, the mail proxy escapes spaces and percent signs in values sent to its authentication server. Account for that encoding when reading credentials on the authentication endpoint.
+An IMAP or POP3 authentication server can return `Auth-Status: WAIT` to defer its authentication decision.
 
-### Legacy mail configuration names
+Source: <https://nginx.org/en/CHANGES>
 
-0.5.15 renames the `imap` configuration block to `mail` and the POP3 `auth` directive to `pop3_auth`. For example, use `pop3_auth plain;` for the POP3 authentication setting.
-
-## Memcached responses and key encoding
-
-### Memcached response length limit
-
-Starting in 1.31.5, the maximum supported Memcached response length includes the protocol end marker.
-
-### Memcached byte ranges
-
-1.9.0 adds byte-range support for responses served by `ngx_http_memcached_module`.
-
-### Conditional memcached handler
-
-Starting in 0.6.23, `memcached_pass` can select a content handler inside an `if` in a location.
-
-```nginx
-location /cache/ {
-    set $memcached_key $uri;
-    if ($request_method = GET) {
-        memcached_pass 127.0.0.1:11211;
-    }
-}
-```
-
-### Memcached key encoding
-
-Starting in 0.5.9, the Memcached handler takes its key from `$memcached_key`. NGINX escapes spaces from 0.6.5 and percent signs from 0.6.8 when sending the key, so populate Memcached with keys that use the same encoding.
-
-## freenginx: mail authentication and connection management
-
-### SHA-256 fingerprints in mail authentication
-
-In freenginx:
-
-Starting in 1.27.4, the mail proxy passes the client certificate's SHA-256 fingerprint to the authentication server in the `Auth-SSL-Fingerprint-SHA256` header.
+## Mail proxy connection controls
 
 ### Mail proxy rate limiting
+Version boundary: Added in freenginx 1.29.0
 
-In freenginx:
+The mail proxy module now accepts `limit_rate` and `limit_rate_after`.
 
-The mail proxy accepts `limit_rate` and `limit_rate_after` starting in 1.29.0.
+Source: nginx-freenginx-1.29.0-freenginx-changelog.md
 
-```nginx
-limit_rate 32k;
-limit_rate_after 64k;
-```
+### Lingering close for mail proxy connections
+Version boundary: Added in freenginx 1.29.0
 
-### Mail proxy lingering close
+The mail proxy module now supports `lingering_close`, `lingering_time`, and `lingering_timeout`.
 
-In freenginx:
+Source: nginx-freenginx-1.29.0-freenginx-changelog.md
 
-Starting in 1.29.0, use `lingering_close`, `lingering_time`, and `lingering_timeout` to control how the mail proxy reads pending client data when closing a connection.
+### Mail proxy connection limiting
+Version boundary: Added in freenginx 1.29.0
 
-```nginx
-lingering_close on;
-lingering_time 30s;
-lingering_timeout 5s;
-```
+The mail proxy module now supports limiting connections.
 
-### Mail proxy connection limits
-
-In freenginx:
-
-The mail proxy supports concurrent connection limits starting in 1.29.0.
-
-Batch attributions: `1.28.0`, `1.31.4`, `2026-09-nginx-nginx-release-notes`.
+Source: nginx-freenginx-1.29.0-freenginx-changelog.md

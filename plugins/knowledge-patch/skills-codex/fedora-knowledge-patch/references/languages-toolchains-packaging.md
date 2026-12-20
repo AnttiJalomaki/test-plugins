@@ -1,215 +1,285 @@
 # Languages, Toolchains, and Packaging Workflows
 
-## Build-system macros and common RPM build changes
+## Python and Django
 
-### CMake generator, executable names, and policy compatibility
+### User-installed pip packages after the Python 3.13 upgrade
+Version boundary: Changed in Fedora 41
 
-**44:**
+After upgrading from Fedora 40, use the old Python 3.12 interpreter to export the pinned package list and reinstall it for the new default interpreter.
 
-Fedora's `%cmake` macro now generates Ninja build files by default. Update spec steps that invoke `make` directly on the generated build tree. [Generator change](https://fedoraproject.org/wiki/Changes/CMake_ninja_default)
+```sh
+sudo dnf install python3.12
+python3.12 -m ensurepip --user
+python3.12 -m pip freeze > installed.txt
+python3 -m pip install --user -r installed.txt
+```
 
-**44:**
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/developers/#_notes_on_migrating_user_installed_pip_packages>
 
-Use `cmake` and the `%cmake*` macros in specs. Fedora removes `/usr/bin/cmake3`, retains `cmake3` as an RPM provide and the `%cmake3` macro aliases, and ships `/usr/bin/cmake4` as a symlink without a corresponding RPM provide or macro family. [CMake packaging](https://fedoraproject.org/wiki/Changes/CMake4.0#Detailed_Description)
+### Python 2.7 package retirement
+Version boundary: Removed in Fedora 41
 
-For projects that relied on pre-3.5 policy compatibility, update affected declarations throughout the build, including CMake files shipped in development packages. `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` can temporarily unblock a build. [CMake migration](https://fedoraproject.org/wiki/Changes/CMake4.0#Migration)
+Fedora retires `python2.7` without a replacement package. PyPy is the only remaining Python 2 implementation, and RPMs that require `python2.7` at build time or runtime must address that dependency to stay in Fedora.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Retire_Python_2.7>
+
+### Python 3.8 package retirement
+Version boundary: Removed in Fedora 42
+
+The `python3.8` package is retired without a replacement. Fedora retains `python3.6` for developers targeting RHEL 8.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#retire-python-3-8>
+
+### Pytest 8 compatibility
+Version boundary: Changed in Fedora 41
+
+Fedora upgrades its packaged pytest to version 8, which removes deprecated functions and can break test suites that worked with earlier releases.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Pytest_8>
+
+### Setuptools test command
+Version boundary: Removed in Fedora 42
+
+Fedora's `python3-setuptools` update to 74 removes `setup.py test`. Package builds that invoked it must use another runner, such as `unittest` or `pytest`.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#setuptools-74>
+
+### pytest-runner package
+Version boundary: Deprecated in Fedora 42
+
+Packages using `python3-pytest-runner` are encouraged to invoke `pytest` directly. When migrating, remove `pytest-runner` from `setup_requires` and move test dependencies out of `tests_require` into Fedora's test dependency declarations.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#deprecate-python-pytest-runner>
+
+### Legacy Python RPM build macros
+Version boundary: Deprecated in Fedora 43
+
+Fedora deprecates `%py3_build`, `%py3_install`, `%py3_build_wheel`, and their `%py_*` variants. Python RPMs should use a `pyproject.toml` build and the corresponding `%pyproject` macros.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Deprecate_RPM_Macros_for_setup.py-based_Python_Builds>
+
+### python-nose retirement
+Version boundary: Removed in Fedora 43
+
+Fedora retires the `python-nose` package without a replacement. Builds that still depend on it need to move to another test runner to keep running tests.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Retire_python-nose>
+
+### python-async-timeout deprecation
+Version boundary: Deprecated in Fedora 43
+
+Fedora deprecates the `python3-async-timeout` package and says packages should use the standard-library `asyncio.Timeout` available since Python 3.11.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Deprecate_python-async-timeout>
+
+### Fedora packages using Python Mock
+Version boundary: Changed in Fedora 44
+
+Fedora 44 calls for removing remaining uses of the deprecated `python-mock` package from Fedora packages, with the goal of retiring it.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
+
+### Versioned Django packages
+Version boundary: Changed in Fedora 42
+
+Django 5.1 ships as `python3-django`. Fedora uses one source RPM per Django major version and reserves unsuffixed binary names for the major first shipped with a Fedora release. Other streams use major-only suffixes such as `python3-django5`.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#django-5>
+
+### Default Django stream
+Version boundary: Changed in Fedora 44
+
+The distribution's default Django stack moves from 5.x to 6.x.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Django_6.x>
+
+### ROCm support in Fedora PyTorch
+Version boundary: Added in Fedora 41
+
+Fedora's ROCm 6.2 packages add support for AI workloads and integrate with Fedora's PyTorch, which moves to version 2.4.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#ROCm_6.2>, <https://fedoraproject.org/wiki/Releases/41/ChangeSet#PyTorch_2.4>
+
+## Java and Maven
+
+### Java library runtime dependencies
+Version boundary: Changed in Fedora 41
+
+Java library RPMs may omit their JRE requirement, so installing a library can leave the Java runtime uninstalled.
+
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#Drop_Mandatory_Requires_on_JRE>
+
+### Legacy OpenJDK packages
+Version boundary: Removed in Fedora 42
+
+Fedora retires `java-1.8.0-openjdk`, `java-11-openjdk`, and `java-17-openjdk`. Users who still need those releases should install `adoptium-temurin-java-repository` to enable the third-party repository, then install the matching `temurin-8-jdk`, `temurin-11-jdk`, or `temurin-17-jdk` package, or its `-jre` counterpart.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#third-party-legacy-jdks>
+
+### OpenJDK selection for package builds
+Version boundary: Changed in Fedora 43
+
+Fedora drops the single system JDK for package builds. The preferred build JDK is `java-25-openjdk`, with packages that fail to build against it moving to `java-21-openjdk`.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#java-25-openjdk_as_preferred_JDK_in_F43_and_removal_of_concept_of_system_JDK>
+
+### Parallel Maven 4 installation
+Version boundary: Added in Fedora 43
+
+Apache Maven 4 is available as a parallel-installable alternative to Maven 3.
+
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Maven_4>
+
+### OpenJDK 21 packages
+Version boundary: Removed in Fedora 44
+
+Fedora removes `java-21-openjdk` a release earlier than originally scheduled.
+
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#java-21-openjdk_removal_sooner_then_originally_scheduled>
+
+## LLVM, CMake, and assemblers
+
+### LLVM 18 compatibility packages
+Version boundary: Changed in Fedora 41
+
+Fedora moves the default LLVM suite to 19 and adds `clang18`, `llvm18`, `lld18`, `compiler-rt18`, and `libomp18` for packages that still need version 18. The version 17 compatibility packages are retired.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/developers/#llvm-19>
+
+### LLVM 20 layout and compatibility packages
+Version boundary: Changed in Fedora 42
+
+LLVM packages use the install prefix `/usr/lib64/llvm$VERSION/` and provide symlinks in the standard `/usr` locations. The update changes library SONAMEs, with `llvm19` provided for version 19 dependencies, and moves `llvm-bolt`, `polly`, `libcxx`, and `mlir` into the `llvm` source RPM.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#llvm-20>
+
+### CMake policy compatibility and RPM names
+Version boundary: Changed in Fedora 44
+
+Fedora upgrades from CMake 3.31 to 4.2, which rejects `cmake_minimum_required` declarations with only a lower bound below 3.5. Update all affected declarations to cover a tested policy range.
 
 ```cmake
 cmake_minimum_required(VERSION 3.12...4.0)
 ```
 
-### Package-specific compiler flags (43)
+`-DCMAKE_POLICY_VERSION_MINIMUM=3.5` can unblock builds temporarily and can hide failures in CMake files shipped by `-devel` packages. Specs can use `%cmake` or the `%cmake3*` aliases, and the RPM provides are `cmake` and `cmake3`. Fedora removes `/usr/bin/cmake3` and provides `/usr/bin/cmake4` as a temporary symlink to `/usr/bin/cmake`.
 
-Set a spec-local `%_pkg_extra_*flags` macro to append flags to Fedora’s defaults for that package. [Build flags change](https://fedoraproject.org/wiki/Changes/Package-specific_RPM_Macros_For_Build_Flags)
+Source: <https://fedoraproject.org/wiki/Changes/CMake4.0>
 
-```spec
-%global _pkg_extra_cflags -Wextra
-```
+### Ninja default for the RPM CMake macro
+Version boundary: Changed in Fedora 44
 
-### Static library debuginfo (43)
+Fedora's `%cmake` RPM macro now generates Ninja build files by default in place of Makefiles.
 
-Fedora RPM builds now preserve usable debuginfo in static archives by default. Remove any explicit stripping of `.a` files if the linked code needs to remain debuggable. [Static library change](https://fedoraproject.org/wiki/Changes/StaticLibraryPreserveDebuginfo)
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#CMake:_Use_ninja_generator_by_default>
 
-### Separate dtrace build dependency (41)
+### YASM deprecation
+Version boundary: Deprecated in Fedora 43
 
-`/usr/bin/dtrace` moved out of `systemtap-sdt-devel`. If an RPM build invokes the tool, add `BuildRequires: /usr/bin/dtrace` to its spec.
+Fedora deprecates YASM and calls for building packages with NASM.
 
-### acpica-tools drops s390x (41-update-2)
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Deprecate_YASM>
 
-Fedora 41 removes big-endian support from `acpica-tools` and drops its s390x build. Update s390x package dependencies and build jobs that require these ACPI utilities. [Change set](https://fedoraproject.org/wiki/Releases/41/ChangeSet#acpica-tools:_Remove_Big_Endian_Support)
+## Rust and Go
 
-## Native toolchains and library compatibility
+### PyO3 versions for Rust Python extensions
+Version boundary: Removed in Fedora 42
 
-### LLVM compatibility packages (41)
+Fedora retires the PyO3 0.19 through 0.21 packages. Fedora packages with native Python extensions written in Rust now build against PyO3 0.22 or later.
 
-With LLVM 19 as the default, packages that still need version 18 can use `clang18`, `llvm18`, `lld18`, `compiler-rt18`, and `libomp18`. Fedora 40's LLVM 17 compatibility packages are retired.
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#retire-py03>
 
-### LLVM 20 installation layout (42)
+### zbus and zvariant compatibility crates
+Version boundary: Removed in Fedora 42
 
-LLVM 20 package files move under `/usr/lib64/llvm20/` on 64-bit systems, with binary and library symlinks in the usual `/usr` locations. Use the `llvm19` compatibility package for consumers tied to the previous library sonames.
+Fedora retires the packages for `zbus` 1 and `zvariant` 2. Dependent RPMs must move to supported versions such as `zbus` 4 or 5 or be retired.
 
-### LLVM 22 across the toolchain (44-update-2)
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#retire-zbus-1>
 
-Fedora 44 moves the LLVM suite to version 22, including Clang and LLD. [Fedora 44 change set](https://fedoraproject.org/wiki/Releases/44/ChangeSet#LLVM_22)
+### Rust GTK 3 bindings
+Version boundary: Deprecated in Fedora 42
 
-### GNU toolchain versions (44-update-2)
+The `gtk3-rs` packages are deprecated, preventing new Fedora packages from depending on them. Removal is planned for a later release.
 
-The Fedora 44 toolchain change specifies GCC 16.1, binutils 2.46, glibc 2.43, and GDB 16.3. [Fedora 44 change set](https://fedoraproject.org/wiki/Releases/44/ChangeSet#GNU_Toolchain_Update_(gcc_16.1,_binutils_2.46,_glibc_2.43,_gdb_16.3))
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#deprecate-gtk3-rs>
 
-### Boost 1.90.0 for C++ builds (44-update-2)
+### Older Rust GTK bindings
+Version boundary: Removed in Fedora 43
 
-Fedora 44 ships Boost 1.90.0 as its system Boost release. [Fedora 44 change set](https://fedoraproject.org/wiki/Releases/44/ChangeSet#Boost_1.90_upgrade)
+Fedora retires the RPMs for `gtk3-rs`, `gtk-rs-core` 0.18, and `gtk4-rs` 0.7.
 
-### TagLib 2 breaks API and ABI compatibility (44)
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Retire_gtk3-rs,_gtk-rs-core_v0.18,_and_gtk4-rs_v0.7>
 
-Fedora replaces TagLib 1.13 with 2.x. Port code that uses the changed API and rebuild consumers against the new library. [TagLib change](https://fedoraproject.org/wiki/Changes/TagLib2)
+### Rust bindgen compatibility with LLVM 22
+Version boundary: Changed in Fedora 44
 
-### cmark 0.31 (44-update-2)
+Fedora moves packages that depend on the Rust `bindgen` crate to the 0.72 series or newer. Use at least 0.72.1 for compatibility with LLVM 22.
 
-Fedora 44 updates the `cmark` package and library to version 0.31.1 or later. [Fedora 44 change set](https://fedoraproject.org/wiki/Releases/44/ChangeSet#cmark_0.31)
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Bump_Minimum_Rust_Bindgen_to_v0.72>
 
-### OpenSSL ENGINE build compatibility (41)
+### Vendored dependencies for Go RPMs
+Version boundary: Changed in Fedora 43
 
-Fedora 41 disables building packages that use the OpenSSL ENGINE API while preserving its binary ABI. Port build-time ENGINE dependencies to OpenSSL providers.
+The Fedora 43 ChangeSet specifies vendored dependencies as the preferred default for Go application builds. It calls for Go Vendor Tools to make reproducible vendor archives, scan dependency licenses, and generate a cumulative SPDX expression.
 
-## Java runtimes and build dependencies
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Golang_Packages_Vendored_By_Default>
 
-### Java runtime dependencies (41)
+## Node.js
 
-Java library RPMs may now omit a runtime dependency. If your RPM launches Java, declare the runtime dependency explicitly.
+### Node.js 20 compatibility package
+Version boundary: Changed in Fedora 41
 
-### Legacy OpenJDK packages move to Temurin (42)
+The default `/usr/bin/node` is Node.js 22. Applications that still require Node.js 20 need to depend on `nodejs20` and invoke `/usr/bin/node20`.
 
-Fedora retires `java-1.8.0-openjdk`, `java-11-openjdk`, and `java-17-openjdk` and adjusts generic `java` and `java-devel` RPM dependencies for multiple JDK providers. To keep a legacy JDK or JRE, install `adoptium-temurin-java-repository` and the matching `temurin-8-jdk`, `temurin-11-jdk`, or `temurin-17-jdk`, using the corresponding `-jre` package for a runtime only.
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/developers/#nodejs-22>
 
-### Java 25 and version-specific build dependencies (43)
+### Node.js symlinks managed by RPMs
+Version boundary: Changed in Fedora 44
 
-Fedora prefers `java-25-openjdk` and drops the single system JDK model. Builds that still need Java 21 can select `java-21-openjdk` for the corresponding toolchain. [Java packaging change](https://fedoraproject.org/wiki/Changes/Java25AndNoMoreSystemJdk)
+Select the versions behind `/usr/bin/node` and `/usr/bin/npm` by swapping the corresponding `nodejsXX-bin` and `nodejsXX-npm-bin` RPMs. These packages take over management of the symlinks.
 
-### Fedora removes OpenJDK 21 (44)
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Use_of_swappable_-bin_packages_for_managing_NodeJS_symlinks>
 
-`java-21-openjdk` leaves Fedora in release 44. Update build requirements and provision a separate Java 21 distribution for workloads that still need that major release. [OpenJDK 21 removal](https://fedoraproject.org/wiki/Changes/Java21RemovedEarlierThenScheduled)
+## Other language and library packaging
 
-## Python runtimes, test suites, and RPM macros
+### PHP requires 64-bit build targets
+Version boundary: Removed in Fedora 41
 
-### CPython 2.7 removal (41)
+Fedora drops support for 32-bit PHP builds.
 
-Fedora 41 retires `python2.7`, leaving PyPy as the packaged Python 2 implementation. RPMs that build against or invoke CPython 2.7 need to migrate to Python 3.
+Source: <https://fedoraproject.org/wiki/Releases/41/ChangeSet#PHP_64-bit_only>
 
-### Python 3.8 retirement (42)
+### Tcl/Tk 8 compatibility packages
+Version boundary: Changed in Fedora 42
 
-Fedora 42 removes `python3.8` without a replacement package. The `python3.6` compatibility package remains available for testing software that targets EL 8.
+Tcl/Tk 9 becomes the default and introduces major incompatibilities. Applications that still require version 8 can use `tcl8` and `tk8`.
 
-### Pytest 8 for Fedora package builds (41-update-2)
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/developers/#tcl-tk-9>
 
-Fedora 41 ships pytest 8. Check test suites and plugins for deprecated APIs that pytest 8 removed when switching to the system pytest. [Change set](https://fedoraproject.org/wiki/Releases/41/ChangeSet#Pytest_8)
+### Build dependencies for alternate Ruby implementations
+Version boundary: Changed in Fedora 44
 
-### Setuptools test command and `pytest-runner` (42)
+`ruby-build` splits implementation-specific build dependencies into subpackages such as `ruby-build-jruby` and `ruby-build-truffleruby`. Select the subpackage for the implementation you build.
 
-`python3-setuptools` 74 removes `setup.py test` from Fedora package builds, and `python3-pytest-runner` is deprecated. Drop `pytest-runner` from `setup_requires` and declare test dependencies for the RPM build, then invoke `pytest` directly in `%check`. [Python packaging guidelines](https://web.archive.org/web/20260203010849/https://docs.fedoraproject.org/en-US/packaging-guidelines/Python/#_test_dependencies_2)
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Split_ruby-build>
 
-### Legacy Python build macros deprecated (43)
+### RPM macros for R packages
+Version boundary: Added in Fedora 44
 
-Fedora deprecates `%py3_build`, `%py3_install`, and `%py3_build_wheel` and their `%py_*` equivalents. Move spec files from the legacy `setup.py` workflow to the `%pyproject_*` build and install macros. [Python packaging change](https://fedoraproject.org/wiki/Changes/DeprecateSetuppyMacros)
+Fedora's revised R packaging guidelines introduce RPM macros to automate work previously handled in individual package specs.
 
-### python-nose retirement (43)
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
 
-Fedora 43 removes `python-nose` without a drop-in replacement. Port test suites that depend on nose before rebuilding them against the system Python. [Package retirement](https://fedoraproject.org/wiki/Changes/RetirePythonNose)
+### Haskell profiling libraries by architecture
+Version boundary: Changed in Fedora 44
 
-### Fedora retires python-mock (44)
+The move to GHC 9.10 and Stackage LTS 24 also calls for building Haskell profiling libraries only on `x86_64` and `aarch64`, with `ghc` itself exempt from that restriction.
 
-Port Fedora packages that require the external `python-mock` package to the Python standard library's `unittest.mock`. [Mock retirement](https://fedoraproject.org/wiki/Changes/RemovePythonMockUsage)
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet>
 
-## Django stream selection
+### TagLib API and ABI
+Version boundary: Changed in Fedora 44
 
-### Versioned Django packages and the unversioned default
+Fedora moves `taglib` from 1.13 to 2.x, with both API and ABI breaks. Dependent packages need to be rebuilt or ported for the new version.
 
-**42:**
-
-Fedora 42 starts with Django 5.1 under the unsuffixed `python3-django` name. Other major streams use source and binary RPM suffixes for the major version only, following the `python-django5` and `python3-django5` patterns.
-
-**44:**
-
-The unversioned Django package moves from 5.x to 6.x. Review deployments and RPM dependencies that assumed the default was Django 5. [Django change](https://fedoraproject.org/wiki/Changes/Django_6.x)
-
-## Rust bindings and packaged crates
-
-### Rust Python bindings require newer PyO3 (42)
-
-Fedora retires the PyO3 0.19, 0.20, and 0.21 packages. Build packaged Rust-backed Python extensions with PyO3 0.22 or later.
-
-### Older zbus and zvariant crates retired (42)
-
-Fedora 42 retires zbus 1 and zvariant 2 packages. Port Fedora packages that depend on those versions to a supported series such as zbus 4 or 5.
-
-### Rust GTK binding deprecation and retirement
-
-**42:**
-
-The Fedora `gtk3-rs` packages are deprecated, which prevents adding new Fedora packages that depend on them.
-
-**43:**
-
-Fedora 43 retires the GTK 3 bindings (`gtk3-rs`), `gtk-rs-core` 0.18, and `gtk4-rs` 0.7. Update packaged applications that depend on these binding versions. [Package retirements](https://fedoraproject.org/wiki/Changes/Retire_gtk3-rs,_gtk-rs-core_v0.18,_and_gtk4-rs_v0.7)
-
-### Rust bindgen compatibility with LLVM 22 (44)
-
-Fedora's Rust packages need bindgen 0.72.1 or later when generating bindings with LLVM 22. Update crate constraints that pin an older bindgen release. [Bindgen change](https://fedoraproject.org/wiki/Changes/Bump_Minimum_Rust_Bindgen_To_v0.72)
-
-### Rust coreutils and Nushell crate versions (44-update-2)
-
-The Fedora 44 change targets `rust-coreutils` and its associated crates at 0.5.x, up from 0.0.27, and `rust-nu` at 0.109.2 or newer, up from 0.99.1. [Fedora 44 change set](https://fedoraproject.org/wiki/Releases/44/ChangeSet#Upgrade_uutils-coreutils_to_0.5_and_nushell_to_0.109.2+)
-
-## JavaScript and PHP runtimes
-
-### Node.js 20 compatibility (41)
-
-The default `node` is Node.js 22. Applications that need Node.js 20 can depend on `nodejs20` and invoke `/usr/bin/node20` explicitly.
-
-### Node.js command links use swappable RPMs (44)
-
-Choose the default `/usr/bin/node` and `/usr/bin/npm` through the corresponding `nodejsXX-bin` and `nodejsXX-npm-bin` RPMs. Switch the selected packages when automation needs a different default version. [Node.js package selection](https://fedoraproject.org/wiki/Changes/NodejsAlternativesSystem)
-
-### PHP builds require 64-bit targets (41-update-2)
-
-Fedora 41 drops 32-bit PHP builds. PHP deployments and RPM builds that need the Fedora PHP packages require a 64-bit target. [Change set](https://fedoraproject.org/wiki/Releases/41/ChangeSet#PHP_64-bit_only)
-
-### PHP 8.5 as the system PHP (44-update-2)
-
-The Fedora 44 PHP stack moves to 8.5.x. [Fedora 44 change set](https://fedoraproject.org/wiki/Releases/44/ChangeSet#PHP_8.5)
-
-## Go, Ruby, Tcl/Tk, R, and Haskell packaging
-
-### Vendored dependencies for Go RPMs (43)
-
-The Fedora 43 Go packaging change specifies vendoring as the preferred default for Go applications. Go Vendor Tools generates reproducible vendor archives and a combined SPDX expression for their dependencies. [Go packaging change](https://fedoraproject.org/wiki/Changes/GolangPackagesVendoredByDefault)
-
-### Go 1.26 in `golang` (44-update-2)
-
-Fedora 44's `golang` package supplies Go 1.26 to builds that use the system compiler. [Fedora 44 change set](https://fedoraproject.org/wiki/Releases/44/ChangeSet#Golang_1.26)
-
-### ruby-build packages split by implementation (44)
-
-Install the matching subpackage, such as `ruby-build-jruby` or `ruby-build-truffleruby`, when you need the build dependencies for that Ruby implementation. [ruby-build split](https://fedoraproject.org/wiki/Changes/SplitRubyBuild)
-
-### Ruby 4.0 replaces Ruby 3.4 (44-update-2)
-
-The system Ruby moves from 3.4 in Fedora 43 to 4.0 in Fedora 44. Use Ruby 4.0 when building and testing packages against Fedora 44's Ruby. [Fedora 44 change set](https://fedoraproject.org/wiki/Releases/44/ChangeSet#Ruby_4.0)
-
-### Tcl/Tk 8 compatibility packages (42)
-
-Fedora’s default Tcl and Tk move to the incompatible version 9 series. Use the `tcl8` and `tk8` compatibility packages for software that still needs version 8.
-
-### R packaging gains RPM macros (44)
-
-Fedora's updated R packaging guidelines provide RPM macros to automate steps previously handled by package-specific spec code. Use the new guidelines when maintaining R RPMs. [R packaging change](https://fedoraproject.org/wiki/Changes/Adopt_new_R_Packaging_Guidelines)
-
-### Haskell profiling libraries are restricted by architecture (44)
-
-The GHC 9.10 and Stackage LTS 24 update limits packaged Haskell profiling libraries to `x86_64` and `aarch64`, with GHC's own profiling libraries excepted. [Haskell packaging](https://fedoraproject.org/wiki/Changes/Haskell_GHC_9.10_and_Stackage_24)
-
-## GNOME Shell extension packaging
-
-### GNOME Shell extension RPM dependency generator (42)
-
-Use `gnome-shell-extension-rpm-macros` when packaging a GNOME Shell extension. The generator reads compatibility from `metadata.json` and emits the corresponding GNOME Shell version dependencies, so update the declared versions when porting extensions.
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#TagLib_2>

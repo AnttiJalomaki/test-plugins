@@ -1,22 +1,11 @@
 # Carts, orders, and workflows
 
-## Checkout validation and ownership
+## Carts and checkout
 
-### Shipping required at checkout
+### Cart workflow validation hooks
+Version boundary: Added in 2.3.0
 
-(2026-11-medusajs-medusa-release-notes)
-
-From 2.23.1, cart completion requires a shipping method for every line item whose variant is linked to a shipping profile. Custom checkouts must collect the required shipping methods before completing the cart. [Checkout shipping validation](https://github.com/medusajs/medusa/pull/17936)
-
-### Cart customer ownership
-
-(2026-10-medusajs-medusa-release-notes)
-
-Cart operations now enforce customer ownership checks. Use the owning customer's identity when working with a customer-owned cart. [Cart ownership validation](https://github.com/medusajs/medusa/pull/17402)
-
-### Cart workflow validation hooks (2.3.0)
-
-Every cart workflow exposes a `validate` hook before the operation runs. Throw from the hook to reject the operation.
+Every cart workflow has a `validate` hook for running custom validation before the operation.
 
 ```ts
 import { completeCartWorkflow } from "@medusajs/medusa/core-flows"
@@ -28,204 +17,310 @@ completeCartWorkflow.hooks.validate(({ cart }) => {
 })
 ```
 
-### Published products in carts (2.11.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.3.0>
 
-`addToCartWorkflow` now accepts variants only from published products. [Product status check](https://github.com/medusajs/medusa/pull/13182)
+### Cart credit lines
+Version boundary: Added in 2.6.0
 
-### Zero-balance checkout (2.7.0)
+The Cart Module, cart types, and core workflows support cart credit lines.
 
-Cart completion can proceed without a payment when the remaining balance is zero. [Optional payment](https://github.com/medusajs/medusa/pull/11872)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.6.0>
 
-### Cart lookup status code (2.11.0)
+### Zero-priced custom line items
+Version boundary: Changed in 2.6.0
 
-A cart lookup now returns HTTP `404` when the cart is missing. [Cart response](https://github.com/medusajs/medusa/pull/13622)
+Core workflows accept `0` as the unit price for a custom line item.
 
-## Cart line items and balances
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.6.0>
 
-### Cart credit lines (2.6.0)
+### Checkout with a zero balance
+Version boundary: Changed in 2.7.0
 
-The Cart Module and cart workflows now support credit lines that reduce the cart balance.
+Checkout workflows allow a cart with a balance of `0` to complete without a payment.
 
-### Zero-priced custom line items (2.6.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-Pass `unit_price: 0` when adding a free custom line item. Cart workflows now accept zero as an explicit unit price.
+### Retryable cart completion
+Version boundary: Changed in 2.8.0
 
-### Custom prices for unpriced variants (2.13.0)
+`completeCartWorkflow` sets `idempotent: false`, so a failed completion can be retried on the same cart after correcting it. The cart ID is still passed as `transactionId` to allow only one workflow execution at a time for that cart.
 
-A cart can accept an item with an explicit custom price even when no price is available for its variant. [Custom-price behavior](https://github.com/medusajs/medusa/pull/14528)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
 
-### Generated line-item titles (2.8.0)
+### Cart completion payment compensation
+Version boundary: Changed in 2.8.0
 
-Generated line items now use the product title for `title` and the variant title for `subtitle`. Update storefront and integration code that reads those fields.
+`completeCartWorkflow` runs all first-party checks before authorizing payment. If completion fails with an active session, compensation recreates the Medusa payment session so new payment details can be attached, and can void an off-band authorization or refund a payment.
 
-## Workflow execution, retries, and retention
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
 
-### Cart completion, idempotency, and transaction IDs
+### Generated line-item titles and subtitles
+Version boundary: Changed in 2.8.0
 
-(2.8.0)
+Generated line items now take `title` from the product title and `subtitle` from the variant title.
 
-`completeCartWorkflow` set `idempotent: false` in 2.8.0, so a failed execution could be retried on the same cart after correcting the failure. Keep passing the cart ID as `transactionId` to allow only one in-flight completion for that cart.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
 
-(2.10.0)
+### Published products in carts
+Version boundary: Changed in 2.11.0
 
-With `idempotent: true`, the workflow engine deduplicates executions while they are in progress and retains completed executions only when you explicitly set `retentionTime`. All cart workflows now enable idempotency to prevent concurrent cart mutations.
+`addToCartWorkflow` only accepts items from published products.
 
-(2.8.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
-A stored, non-idempotent workflow can run again with the same transaction ID once the engine considers the prior execution done. [Workflow reruns](https://github.com/medusajs/medusa/pull/12362)
+### Cart lookup status
+Version boundary: Changed in 2.11.0
 
-### Workflow execution retention (2.5.0)
+A cart lookup returns HTTP `404` when the cart is missing.
 
-The workflow engine deletes executions that exceed their configured `retentionTime` in an hourly job. Specify `retentionTime` in seconds. The upgrade backfills `workflow_execution.retention_time` from existing execution options. If a value configured in milliseconds causes a PostgreSQL integer-cast error, run the migration manually with the corrected value.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
-### Workflow step results in context (2.7.0)
+### Query parameters for SDK line-item deletion
+Version boundary: Added in 2.11.0
 
-Workflow steps can access results from other steps through the workflow execution context. [Step result access](https://github.com/medusajs/medusa/pull/11907)
+The JavaScript SDK's `deleteLineItem` accepts query parameters for the delete request.
 
-### Locking in sub-workflows (2.11.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
-Core Flows sub-workflows skip locking by default. [Sub-workflow locking](https://github.com/medusajs/medusa/pull/13594)
+### Captured payment sessions at checkout
+Version boundary: Changed in 2.13.0
 
-### Workflow execution date filters (2.10.0)
+Cart completion can process payment sessions that already have status `captured`.
 
-The TypeScript filters for workflow executions now accept `created_at`. [Workflow execution filters](https://github.com/medusajs/medusa/pull/13295)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
 
-### Retry settings for awaiting workflow steps
+### Custom prices for unpriced variants
+Version boundary: Changed in 2.13.0
 
-(2026-10-medusajs-medusa-release-notes)
+You can add a variant to a cart at a custom price even when the variant has no prices.
 
-Use `retryIntervalAwaiting` and `maxAwaitingRetries` to set the retry interval and retry limit for an asynchronous workflow step while it is awaiting completion. [Awaiting step retry settings](https://github.com/medusajs/medusa/pull/17406)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
 
-## Order reads, identifiers, and transfers
+### Shipping required at checkout
+Version boundary: Changed in 2.23.1
 
-### Order items in list responses
+Cart completion requires shipping for every line item whose variant is linked to a shipping profile. Checkout fails if the cart lacks a shipping method for those items.
 
-(2026-11-medusajs-medusa-release-notes)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.23.1>
 
-From 2.22.6, the order-list workflow returns line items only when the caller explicitly requests `items`. [Order list fields](https://github.com/medusajs/medusa/pull/17719)
+## Draft orders
 
-### Order fulfillment and payment filters (2.6.0)
+### Draft order API and workflows
+Version boundary: Added in 2.7.0
 
-Remove `fulfillment_status` and `payment_status` from order list requests and code that builds their typed filters.
+Draft orders have dedicated API endpoints and core workflows, with JavaScript SDK support.
 
-### Custom order display IDs (2.12.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-Set the Order Module's `generateCustomDisplayId(order, sharedContext)` option to generate a `custom_display_id` at order creation. To display it in the Admin order table, enable `view_configurations` and add a column for the field.
+### Draft Order plugin installed by default
+Version boundary: Changed in 2.10.0
 
-```ts
-// medusa-config.ts
-import { randomUUID } from "node:crypto"
-import { defineConfig } from "@medusajs/framework/utils"
+The Draft Order plugin is installed by default and lets merchants create, edit, and finalize draft orders with custom pricing, line items, and shipping methods in Admin. On Medusa 2.4.0 through 2.9.x, the plugin requires explicit installation and registration.
 
-export default defineConfig({
-  featureFlags: { view_configurations: true },
-  modules: [{
-    resolve: "@medusajs/medusa/order",
-    options: {
-      generateCustomDisplayId: async () => `WEB-${randomUUID()}`,
-    },
-  }],
-})
-```
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
 
-### Email updates on order transfers (2.14.0)
+### Draft order shipping price overrides
+Version boundary: Changed in 2.22.1
 
-An order customer transfer request can update the original order's `email` when transferring the order. [Order transfer email](https://github.com/medusajs/medusa/pull/14234)
+Updating a draft order's shipping method price sets `is_custom_amount` on the shipping method.
 
-### Order utility workflow exports (2.8.0)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>
 
-Order utility workflows are available from the public Core Flows exports for use in custom workflows. [Workflow exports](https://github.com/medusajs/medusa/pull/12380)
+### Draft order quantities above 100
+Version boundary: Changed in 2.23.1
 
-### Order credit lines (2.7.0)
+Draft orders can contain line items with quantities above 100.
 
-Order flows now support creating order credit lines and expose hooks for extending their creation. [Order credit lines](https://github.com/medusajs/medusa/pull/11569)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.23.1>
 
-### Completed order cancellation (2.14.0)
+## Order changes, returns, and refunds
 
-Cancellation now rejects completed orders. [Order cancellation guard](https://github.com/medusajs/medusa/pull/14874)
+### Payments on order cancellation
+Version boundary: Changed in 2.2.0
 
-## Order edits and adjustment versions
+Canceling an order immediately cancels its uncaptured payments. For captured payments, Medusa attempts to refund the amount captured.
 
-### Order line-item adjustment migration (2.12.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.2.0>
 
-Run migrations with data scripts enabled after upgrading. The data migration sets each existing order line-item adjustment's new `version` column to the latest version of its order, and order previews now compute virtual adjustments. [Order adjustment changes](https://github.com/medusajs/medusa/pull/13306)
+### Order return workflow result
+Version boundary: Changed in 2.6.0
+
+The workflow that creates an order return now returns the created return.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.6.0>
+
+### Order credit-line creation
+Version boundary: Added in 2.7.0
+
+Medusa supports creating credit lines on orders and provides hooks for extending that operation.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
+
+### Manual order refunds
+Version boundary: Added in 2.11.0
+
+Admin can issue an ad-hoc order refund without returned items, regardless of the order's difference due. Medusa creates a corresponding order credit line, and the refund drawer can use a custom Refund Reason managed in Admin. Run the required schema migration before using the feature.
 
 ```sh
 npx medusa db:migrate
 ```
 
-### Versioned shipping adjustments (2.14.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
-Order flows now create versioned shipping-method adjustments so shipping discounts can be recorded against the relevant order version. [Shipping adjustment versioning](https://github.com/medusajs/medusa/pull/14482)
+### Order line-item adjustment migration
+Version boundary: Changed in 2.12.0
 
-### Item metadata in order changes (2.14.0)
+Run migrations after upgrading. Along with the schema changes, a data migration sets each existing order line-item adjustment's new `version` column to the latest version of its order.
 
-An `item_update` order change action can update the line item's `metadata`. [Item update action](https://github.com/medusajs/medusa/pull/14570)
+```sh
+npx medusa db:migrate
+```
 
-### Line actions for repeated variants (2.14.0)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
 
-Core flows consider price and metadata when resolving an action among multiple line items that share a variant. [Line action matching](https://github.com/medusajs/medusa/pull/14834)
+### Custom order display IDs
+Version boundary: Added in 2.12.0
 
-### Shipping methods on canceled order changes
+Orders can have a `custom_display_id` alongside their auto-incrementing integer `display_id`. The Order Module's `generateCustomDisplayId(order, sharedContext)` callback receives an `OrderTypes.CreateOrderDTO` and a `Context` at order creation. To display the generated field in Admin, enable `view_configurations` and add it as a column in the order table.
 
-(2026-11-medusajs-medusa-release-notes)
+```ts
+// medusa-config.ts
+defineConfig({
+  modules: [
+    {
+      resolve: "@medusajs/medusa/order",
+      options: {
+        generateCustomDisplayId: async () => `WEB-${crypto.randomUUID()}`,
+      },
+    },
+  ],
+  featureFlags: {
+    view_configurations: true,
+  },
+})
+```
 
-Canceling an order change removes shipping methods added by that change. [Shipping method removal](https://github.com/medusajs/medusa/pull/17968)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
 
-## Draft orders
+### Versioned shipping method adjustments
+Version boundary: Changed in 2.14.0
 
-### Draft Order plugin (2.10.0)
+Shipping method adjustments are versioned, and the order flows can create versioned shipping method adjustments.
 
-The Draft Order plugin is installed by default starting in 2.10.0 and requires explicit installation and registration on 2.4.0 through 2.9.x. In Admin, you can create, edit, and finalize draft orders with custom pricing, line items, and shipping methods.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
-### Draft order workflows and API (2.7.0)
+### Order email on customer transfers
+Version boundary: Added in 2.14.0
 
-Draft orders have dedicated backend workflows and API endpoints, with JS SDK support. [Draft order APIs](https://github.com/medusajs/medusa/pull/11805)
+An order customer-transfer request can also update the original order's `email`.
 
-### Draft orders for customers without email
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
-(2026-09-medusajs-medusa-release-notes)
+### Completed order cancellation
+Version boundary: Changed in 2.14.0
 
-From 2.21.2, the Admin draft-order form supports selecting a customer without an email address. [Draft-order customer selection](https://github.com/medusajs/medusa/pull/16952)
+The Order Module rejects cancellation of completed orders.
 
-### Draft order quantities
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
-(2026-11-medusajs-medusa-release-notes)
+### Order item metadata in change actions
+Version boundary: Added in 2.14.0
 
-The Draft Order plugin accepts item quantities above 100. [Draft order quantity limit](https://github.com/medusajs/medusa/pull/18012)
+An `item_update` order change action can update the item's metadata.
 
-### Custom shipping amounts on draft orders
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
-(2026-10-medusajs-medusa-release-notes)
+### Line actions for multiple items of the same variant
+Version boundary: Changed in 2.14.0
 
-Updating the price of a draft order shipping method sets `is_custom_amount` on that shipping method. [Draft shipping price update](https://github.com/medusajs/medusa/pull/17450)
+When several line items refer to the same variant, line-action resolution considers price and metadata to distinguish the items.
 
-### Shipping promotions on draft order edits
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
-(2026-11-medusajs-medusa-release-notes)
+### Return refund amount persistence
+Version boundary: Changed in 2.22.1
 
-Draft order edits now apply eligible shipping promotions. [Draft order shipping promotions](https://github.com/medusajs/medusa/pull/17996)
+The return workflows persist `refund_amount` when creating and completing a return.
 
-## Returns
-
-### Return workflow result (2.6.0)
-
-Read the created return from the order-return creation workflow's result.
-
-### Storefront return request timestamp
-
-(2026-09-medusajs-medusa-release-notes)
-
-From 2.21.1, a return created through the storefront has `requested_at` set at creation. [Return timestamp](https://github.com/medusajs/medusa/pull/16436)
-
-### Return refund amounts
-
-(2026-10-medusajs-medusa-release-notes)
-
-Creating or completing a return now persists its `refund_amount`. [Return refund persistence](https://github.com/medusajs/medusa/pull/17448)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>
 
 ### Returnable quantities
+Version boundary: Changed in 2.22.1
 
-(2026-10-medusajs-medusa-release-notes)
+The Order Module and Admin prevent returns that exceed the returnable quantity.
 
-A return cannot include more than an item's returnable quantity. [Return quantity validation](https://github.com/medusajs/medusa/pull/17431)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>
+
+### Shipping methods on canceled order changes
+Version boundary: Changed in 2.23.1
+
+Canceling an order change removes the shipping methods added by that change.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.23.1>
+
+## Order queries
+
+### Order totals with paginated cross-module filters
+Version boundary: Changed in 2.22.1
+
+Paginated order queries that filter across modules count the orders matching those filters.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>
+
+### Line items in order lists
+Version boundary: Changed in 2.22.6
+
+Order lists omit line items by default. Request the items explicitly when listing orders that need to include them.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.6>
+
+## Workflow execution, retries, and locking
+
+### Workflow execution retention
+Version boundary: Changed in 2.5.0
+
+An hourly job deletes workflow executions past their configured retention time, and the migration backfills existing executions that already have that option set. Set `retentionTime` in seconds. Values supplied in milliseconds can cause a PostgreSQL integer cast error during the upgrade, in which case you can run the migration manually with the correct retention time.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
+
+### Accessing workflow step results
+Version boundary: Added in 2.7.0
+
+Workflow code can access step results through the execution context.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
+
+### Reusing workflow transaction IDs
+Version boundary: Changed in 2.8.0
+
+A stored, non-idempotent workflow can run again with the same `transactionId` once the previous execution is considered done.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
+
+### Workflow idempotency and execution retention
+Version boundary: Changed in 2.10.0
+
+For workflows with `idempotent: true`, Medusa retains completed executions in the database only when a retention time is explicitly configured. All cart workflows now enable `idempotent` to prevent concurrent cart mutations.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
+
+### Locking in sub-workflows
+Version boundary: Changed in 2.11.0
+
+Core workflows skip locking by default when run as sub-workflows.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
+
+### Redis workflow engine options type
+Version boundary: Changed in 2.21.2
+
+In the workflow engine module's options type, `RedisWorkflowsOptions` belongs under the `redis` property.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.21.2>
+
+### Retries while an asynchronous workflow step is awaiting
+Version boundary: unversioned, documented as of 2026-10-23
+
+Use `retryIntervalAwaiting` and `maxAwaitingRetries` to control the retry interval and limit for an awaiting asynchronous workflow step.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>

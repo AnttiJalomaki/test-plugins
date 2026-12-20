@@ -1,369 +1,527 @@
 # CLI, Configuration, SEA, and Releases
 
-## Startup arguments and configuration
+## Command-line options, configuration, and watch mode
 
-### Empty OpenSSL configuration setting
+### Optional environment files in watch mode
+Version boundary: Changed in 23.7.0
 
-*Source batch: `nodejs-26.6.0-changelog-part-001`.*
+When running `node --watch --env-file-if-exists=.env app.js`, watch mode reloads the optional environment file on restart.
 
-An explicitly empty `OPENSSL_CONF` skips OpenSSL configuration loading. On a POSIX shell, `OPENSSL_CONF= node app.js` applies that setting to one invocation. [OpenSSL configuration](https://github.com/nodejs/node/pull/64949)
+Source: <https://nodejs.org/en/blog/release/v23.7.0#commits>
 
-### JSON startup configuration
+### Experimental JSON configuration files
+Version boundary: Added in 23.10.0
 
-**Experimental JSON configuration files — `23.10.0`.**
-
-Use `--experimental-default-config-file` to load `node.config.json` from the working directory, or `--experimental-config-file=path` to select a file explicitly. Put CLI option names under `nodeOptions` without their leading `--`.
+Put CLI options under `nodeOptions`. Use `--experimental-default-config-file` to load `node.config.json` or `--experimental-config-file` to specify its path. Node.js loads user-provided configuration without sanitizing or validating it, so only use trusted files.
 
 ```json
 {
   "$schema": "https://nodejs.org/dist/v23.10.0/docs/node-config-schema.json",
   "nodeOptions": {
-    "test-coverage-lines": 80,
-    "test-coverage-branches": 60
+    "test-coverage-lines": 80
   }
 }
 ```
 
 ```sh
 node --experimental-default-config-file --test --experimental-test-coverage
-node --experimental-config-file=./node.config.json --test --experimental-test-coverage
+node --experimental-config-file=node.config.json --test --experimental-test-coverage
 ```
 
-**Namespaced JSON configuration — `24.2.0`.**
+Source: <https://nodejs.org/en/blog/release/v23.10.0#introducing---experimental-config-file>
 
-The experimental JSON configuration file now supports option namespaces. Use the `node-config-schema.json` for the installed release to check where each option belongs.
+### Namespaced configuration options
+Version boundary: Added in 24.2.0
 
-**Test mode in JSON configuration in 24.13.1 — `24.13.0`.**
+The experimental JSON configuration file now supports grouping options by namespace.
 
-The `--test` flag can now be enabled through the JSON configuration file. [Test flag configuration](https://github.com/nodejs/node/pull/60798)
+Source: <https://nodejs.org/en/blog/release/v24.2.0#other-notable-changes>
 
-**JSON configuration for test and permission modes — `25.4.0`.**
+### Watch mode restart signal
+Version boundary: Added in 24.4.0
 
-Rename the top-level `testRunner` key to `test`. A `test` or `permission` namespace in the JSON file enables the corresponding mode and holds its options, such as `test-concurrency` or `allow-fs-read`. [Mode activation and namespace rename](https://github.com/nodejs/node/pull/60798) · [Permission configuration](https://github.com/nodejs/node/pull/60746)
+Use `node --watch --watch-kill-signal=SIGINT app.js` to send `SIGINT` to the running process when watch mode restarts it. The flag also works with the test runner's watch mode.
 
-```json
-{
-  "test": {
-    "test-concurrency": 2
-  }
-}
-```
+Source: <https://nodejs.org/en/blog/release/v24.4.0#notable-changes>
 
-**Config file flag without a path — `24.19.0`.**
+### Disabling default-enabled options in JSON configuration
+Version boundary: Changed in 24.5.0
 
-The `--experimental-config-file` CLI flag now accepts the bare form `node --experimental-config-file`, with the configuration path omitted. [Optional configuration path](https://github.com/nodejs/node/pull/61610)
+The experimental JSON configuration loader now honors `false` for boolean flags that default to `true`.
 
-**Release candidate JSON configuration — `26.7.0`.**
-
-The JSON configuration file feature exposed by `--experimental-config-file` is now marked release candidate. [Configuration file stability](https://github.com/nodejs/node/pull/64516)
-
-**Unknown fields in JSON configuration — `24.20.0`.**
-
-Loading `node.config.json` now fails if it contains unknown fields. Remove unsupported keys and correct misspelled option names before upgrading. [Configuration validation](https://github.com/nodejs/node/pull/62992)
-
-**Configuration shared across Node.js versions — `nodejs-26.6.0-changelog-part-002`.**
-
-In 26.2.0, a single `node.config.json` can support multiple Node.js versions. This allows projects that run on multiple release lines to share a configuration file. [Multi-version configuration](https://github.com/nodejs/node/pull/63033)
-
-### Long strings from `node --print`
-
-*Source batch: `24.14.0`.*
-
-`node --print` emits long string results in full, including for commands such as `node -p '"x".repeat(20000)'`. [CLI output change](https://github.com/nodejs/node/pull/61497)
-
-### Removed default module type flag
-
-*Source batch: `23.4.0`.*
-
-Remove `--experimental-default-type` from startup arguments. Set `"type": "module"` or `"type": "commonjs"` in `package.json`, or use `.mjs` and `.cjs` for individual files.
-
-### Removed startup flags
-
-*Source batch: `23.0.0`.*
-
-Remove `--no-experimental-fetch`, `--no-experimental-global-webcrypto`, `--no-experimental-global-customevent`, and `--trace-atomics-wait` from startup arguments and `NODE_OPTIONS`.
-
-### Stable startup snapshots in 24.13.1
-
-*Source batch: `24.13.0`.*
-
-The `--build-snapshot` and `--build-snapshot-config` flags for generating V8 startup snapshots are now stable. [Startup snapshot flags](https://github.com/nodejs/node/pull/60954)
-
-### Stable warning suppression flag
-
-*Source batch: `26.7.0`.*
-
-The `--disable-warning` CLI flag is now stable. [Warning flag stability](https://github.com/nodejs/node/pull/64742)
-
-## Environment files and watch mode
-
-### Changed filenames in watch mode
-
-*Source batch: `26.4.0`.*
-
-When `node --watch` restarts a process after a file change, the restart message now names the file that triggered it. [Watch restart output](https://github.com/nodejs/node/pull/63781)
-
-### Environment files with package scripts
-
-*Source batch: `26.6.0`.*
-
-Supply environment variables through the parent environment for scripts launched with `node --run`. To load an environment file via Node, use `node --env-file=.env app.js` with a JavaScript entry point. [Environment file scope](https://github.com/nodejs/node/pull/64442)
-
-### Equals signs in environment values in 24.0.0
-
-*Source batch: `nodejs-24.20.0-changelog-part-004`.*
-
-`util.parseEnv()` preserves additional equals signs in values. For example, `parseEnv('TOKEN=a=b').TOKEN` returns `'a=b'`. [Environment value parsing](https://github.com/nodejs/node/pull/57421)
-
-### Multiple environment files in watch mode
-
-*Source batch: `25.2.0`.*
-
-Watch mode now handles repeated `--env-file` flags when reloading the environment. [Watch-mode fix](https://github.com/nodejs/node/pull/60605)
-
-```sh
-node --watch --env-file=.env --env-file=.env.local app.js
-```
-
-### Optional environment files in watch mode
-
-*Source batch: `23.7.0`.*
-
-Watch mode reloads the file passed to `--env-file-if-exists` on restart. For example, run `node --watch --env-file-if-exists=.env app.js` to pick up edits to an existing optional environment file.
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
 ### Stable `.env` file support
+Version boundary: Changed in 24.10.0
 
-*Source batch: `24.10.0`.*
+Support for `.env` files is now stable.
 
-Built-in `.env` file support is now stable.
+Source: <https://nodejs.org/en/blog/release/v24.10.0#commits>
 
-### Watch mode in JSON configuration
+### Long strings in `node --print`
+Version boundary: Changed in 24.14.0
 
-*Source batch: `25.1.0`.*
+`node --print` now prints long strings in full.
 
-Put watch-mode options under the top-level `watch` namespace in `node.config.json`. [Watch configuration](https://github.com/nodejs/node/pull/60178)
+Source: nodejs-24.14.0-changelog-v24.md
+
+### Worker entry files in watch mode
+Version boundary: Changed in 24.16.0
+
+Node.js watch mode tracks worker entry files, so editing one can trigger a restart.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Empty `--experimental-config-file`
+Version boundary: Changed in 24.19.0
+
+Node.js now accepts an empty `--experimental-config-file`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
+
+### Unknown fields in JSON configuration
+Version boundary: Changed in 24.20.0
+
+Node.js throws on unrecognized fields when loading `node.config.json`.
+
+Source: <https://nodejs.org/en/blog/release/v24.20.0>
+
+### Watch mode configuration namespace
+Version boundary: Added in 25.1.0
+
+The experimental JSON configuration file now supports a top-level `watch` namespace for watch-mode settings.
+
+Source: <https://nodejs.org/en/blog/release/v25.1.0#notable-changes>
+
+### Multiple environment files in watch mode
+Version boundary: Changed in 25.2.0
+
+Watch mode now handles multiple environment files when restarting the process.
+
+Source: <https://nodejs.org/en/blog/release/v25.2.0#commits>
+
+### Stable snapshot flags
+Version boundary: Changed in 25.4.0
+
+The startup snapshot flags `--build-snapshot` and `--build-snapshot-config` and the diagnostic flag `--heapsnapshot-near-heap-limit` are now stable.
+
+Source: <https://nodejs.org/en/blog/release/v25.4.0#notable-changes>
+
+### Test and permission settings in JSON configuration
+Version boundary: Changed in 25.4.0
+
+In the experimental JSON configuration file, rename `testRunner` to `test`. Including the namespace implicitly enables test mode. The configuration file also accepts Permission Model settings, including the `permission` flag.
 
 ```json
 {
-  "watch": {
-    "watch-preserve-output": true
-  }
+  "test": {}
 }
 ```
 
-```sh
-node --experimental-config-file=./node.config.json --watch app.js
-```
+Source: <https://nodejs.org/en/blog/release/v25.4.0#commits>
 
-### Watch-mode recovery after ES module syntax errors
+### Watch mode recovery after syntax errors
+Version boundary: Changed in 25.5.0
 
-*Source batch: `25.5.0`.*
+If an ES module has a syntax error, `node --watch` can restart the process after the file is corrected.
 
-An ES module syntax error no longer prevents `node --watch` from restarting the application when the source changes. [Watch-mode restart](https://github.com/nodejs/node/pull/61232)
+Source: <https://nodejs.org/en/blog/release/v25.5.0#commits>
 
-### Watch-mode restart signal
+### Maximum heap size flag
+Version boundary: Added in 25.9.0
 
-*Source batch: `24.4.0`.*
+Set the maximum heap size on the command line with `node --max-heap-size=1024 app.js`.
 
-Pass `--watch-kill-signal` to select the signal watch mode sends to stop the running process before restarting it.
+Source: <https://nodejs.org/en/blog/release/v25.9.0#other-notable-changes>
 
-```sh
-node --watch --watch-kill-signal=SIGINT app.js
-```
+### Changed filenames in watch mode
+Version boundary: Changed in 26.4.0
 
-### Worker entry files in watch mode in 24.16.0
+Watch mode now prints the name of the changed file that triggers a restart.
 
-*Source batch: `nodejs-24.20.0-changelog-part-002`.*
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
 
-`node --watch` tracks worker entry files and can restart the application when one changes. [Worker file tracking](https://github.com/nodejs/node/pull/62368)
+### JSON configuration file stability
+Version boundary: Changed in 26.7.0
 
-## Single-executable applications
+Node.js configuration file support is now a release candidate.
 
-### Build single-executable applications with one command
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
 
-*Source batch: `25.5.0`.*
+### Stable warning suppression flag
+Version boundary: Changed in 26.7.0
 
-Pass a JSON file with `main` and `output` to `node --build-sea`. The command generates the executable directly. [SEA build command](https://github.com/nodejs/node/pull/61167)
+The `--disable-warning` CLI flag is now stable.
 
-```sh
-echo 'console.log("Hello")' > hello.js
-echo '{ "main": "hello.js", "output": "sea" }' > sea-config.json
-node --build-sea sea-config.json
-./sea
-```
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
 
-### Code caching for single-executable ES modules
+### Environment files and package scripts
+Version boundary: unversioned, documented as of 2026-08-03
 
-*Source batch: `25.9.0`.*
+`node --run` does not apply `--env-file` to the package script it runs.
 
-Single-executable applications can now enable `useCodeCache` for an ES module entry point. [SEA code cache](https://github.com/nodejs/node/pull/62158)
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
 
-### Inspector flags for single-executable applications
+## REPL, TTY, and terminal styling
 
-*Source batch: `24.8.0`.*
+### Forced color when output is redirected
+Version boundary: Changed in 23.1.0
 
-A generated single-executable application accepts inspector flags directly on its command line, for example `./app --inspect`.
+`FORCE_COLOR` now forces color output in non-TTY environments, including when output goes through a pipe.
 
-### Listing bundled assets in 24.8.0
+Source: nodejs-23.1.0-changelog-v23.md
 
-*Source batch: `nodejs-24.20.0-changelog-part-003`.*
+### Stable terminal text styling
+Version boundary: Changed in 23.5.0
 
-Call `getAssetKeys()` from `node:sea` inside a single-executable application to enumerate the keys of its embedded assets. [Asset key enumeration](https://github.com/nodejs/node/pull/59661)
+`util.styleText()` is now stable.
 
-```js
-const { getAssetKeys } = require('node:sea');
-console.log(getAssetKeys());
-```
+Source: nodejs-23.5.0-changelog-v23.md
 
-### Runtime flags for single-executable applications
+### Color checks for arrays of styles
+Version boundary: Changed in 23.8.0
 
-*Source batch: `24.7.0`.*
+`util.styleText()` now applies its color check when the first argument is an array of styles.
 
-Set `execArgv` in the build configuration to bake in Node.js flags. `execArgvExtension` controls runtime additions. The default `"env"` reads `NODE_OPTIONS`, `"cli"` uses `--node-options`, and `"none"` disables runtime additions.
+Source: <https://nodejs.org/en/blog/release/v23.8.0#commits>
+
+### Disposable readline interfaces
+Version boundary: Added in 23.10.0
+
+A readline interface now supports synchronous disposal through `Symbol.dispose`.
+
+Source: <https://nodejs.org/en/blog/release/v23.10.0#commits>
+
+### Multiline input editing in the REPL
+Version boundary: Added in 24.1.0
+
+You can move the cursor vertically and edit earlier lines of a multiline command while entering it in the REPL.
+
+Source: <https://nodejs.org/en/blog/release/v24.1.0#commits>
+
+### REPL completion on proxies and getters
+Version boundary: Changed in 24.2.0
+
+The REPL skips proxies and getters during tab completion.
+
+Source: <https://nodejs.org/en/blog/release/v24.2.0#commits>
+
+### Unstyled text with `util.styleText()`
+Version boundary: Added in 24.2.0
+
+Pass `'none'` to return text without adding terminal formatting, as in `util.styleText('none', 'Ready')`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Empty `NO_COLOR`
+Version boundary: Changed in 24.4.0
+
+The `node:tty` color checks now treat an empty `NO_COLOR` value as if the variable were unset.
+
+Source: <https://nodejs.org/en/blog/release/v24.4.0#commits>
+
+### Nested terminal text formatting
+Version boundary: Changed in 24.5.0
+
+`util.styleText()` now preserves the surrounding format when styles are nested.
+
+Source: <https://nodejs.org/en/blog/release/v24.5.0#commits>
+
+### UTF-8 output streams
+Version boundary: Added in 24.6.0
+
+`node:fs` exports `Utf8Stream`, a UTF-8 output stream ported from SonicBoom.
+
+Source: <https://nodejs.org/en/blog/release/v24.6.0#notable-changes>
+
+### Hexadecimal terminal colors
+Version boundary: Added in 24.16.0
+
+`util.styleText()` accepts hexadecimal colors for styling terminal text.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Custom REPL error handling
+Version boundary: Added in 25.9.0
+
+Applications that embed the Node.js REPL can customize how it handles errors.
+
+Source: <https://nodejs.org/en/blog/release/v25.9.0#other-notable-changes>
+
+### REPL syntax highlighting
+Version boundary: Added in 26.8.0
+
+The Node.js REPL supports basic syntax highlighting.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### TTY raw modes
+Version boundary: Added in 26.8.0
+
+The TTY API supports the `raw-vt` and `io` raw modes.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+## Single executable applications
+
+### Built-in single executable application warning
+Version boundary: Changed in 23.9.0
+
+Setting `"disableExperimentalSEAWarning": true` in a single executable application’s config now also suppresses the warning from the built-in `node:sea` module.
+
+Source: <https://nodejs.org/en/blog/release/v23.9.0#commits>
+
+### Node.js flags in single executable applications
+Version boundary: Added in 24.7.0
+
+Set `execArgv` to an array of Node.js flags in the single executable application config. `execArgvExtension` controls additional flags at runtime. Use `"env"` (the default) to allow `NODE_OPTIONS`, `"cli"` to allow `--node-options`, or `"none"` to disallow additional flags.
 
 ```json
 {
-  "main": "./app.js",
-  "output": "./app.blob",
+  "main": "app.js",
+  "output": "sea.blob",
   "execArgv": ["--no-warnings"],
   "execArgvExtension": "cli"
 }
 ```
 
-With this configuration, run the generated executable as `./app --node-options="--max-old-space-size=4096" user-arg`.
-
-### Single-executable applications on Intel macOS
-
-*Source batch: `nodejs-24.20.0-changelog-part-001`.*
-
-The 24.18.0 single-executable application support list excludes Intel macOS (`darwin-x64`). [SEA platform support](https://github.com/nodejs/node/pull/63181)
-
-### Single-executable built-in warning suppression
-
-*Source batch: `23.9.0`.*
-
-In a single-executable application configuration, `disableExperimentalSEAWarning: true` now also suppresses the warning from loading `node:sea` in the generated executable.
-
-```json
-{
-  "main": "app.js",
-  "output": "sea-prep.blob",
-  "disableExperimentalSEAWarning": true
-}
+```sh
+./sea --node-options="--max-old-space-size=4096" user-arg
 ```
 
-## Release support and security
+Source: <https://nodejs.org/en/blog/release/v24.7.0#nodejs-execution-argument-support-in-single-executable-applications>
 
-### Alpha releases for compatibility testing
+### Listing embedded assets in single executable applications
+Version boundary: Added in 24.8.0
 
-*Source batch: `release-schedule`.*
+Call `sea.getAssetKeys()` to list the keys of the application's embedded assets.
 
-From October through March, use signed, tagged, CITGM-tested Alpha releases such as `27.0.0-alpha.1` in library compatibility CI. Alpha releases can introduce breaking changes between builds, may omit commits from `main`, and follow a flexible cadence. [Alpha channel](https://nodejs.org/en/blog/announcements/evolving-the-nodejs-release-schedule#about-the-alpha-channel)
+Source: <https://nodejs.org/en/blog/release/v24.8.0#commits>
 
-### Annual major releases and LTS
+### Inspector flags in single executable applications
+Version boundary: Added in 24.8.0
 
-*Source batch: `release-schedule`.*
+Single executable applications support inspector command-line flags.
 
-Starting with 27.x, Node.js schedules one major each April, with the major number matching the release year and every line entering LTS in October. The six-month Current phase and 30 months of LTS with security fixes give each line 36 months from its first Current release to end of life. [New schedule](https://nodejs.org/en/blog/announcements/evolving-the-nodejs-release-schedule#new-schedule)
+Source: <https://nodejs.org/en/blog/release/v24.8.0#commits>
 
-### Krypton LTS
+### Build single executable applications directly with Node.js
+Version boundary: Added in 25.5.0
 
-*Source batch: `24.11.0`.*
+`node --build-sea` takes a JSON config and writes the executable in one step. Set `main` to the entry script and `output` to the executable path. The existing workflow using `--experimental-sea-config` and Postject remains supported for now.
 
-Node.js 24.11.0 starts the Krypton LTS line, with updates scheduled through April 2028. The upgrade from 24.10.0 changes only release metadata, including `process.release.lts`, which reports `'Krypton'`. [Release notes](https://nodejs.org/en/blog/release/v24.11.0#notable-changes)
+```sh
+echo 'console.log("Hello")' > hello.js
+echo '{"main":"hello.js","output":"sea"}' > sea-config.json
+node --build-sea sea-config.json
+./sea
+```
 
-### Node.js 26 and 27 transition
+Source: <https://nodejs.org/en/blog/release/v25.5.0#streamlined-building-process-of-single-executable-applications-sea>
 
-*Source batch: `release-schedule`.*
+### Code cache for single executable ES module entry points
+Version boundary: Added in 25.9.0
 
-The published milestones for Node.js 26, the final line on the previous schedule, are October 2026 for LTS, October 2027 for maintenance, and April 2029 for end of life. Node.js 27 is scheduled to start Alpha in October 2026, ship `27.0.0` in April 2027, enter LTS in October 2027, and reach end of life in April 2030. [Node.js 26 schedule](https://nodejs.org/en/blog/announcements/evolving-the-nodejs-release-schedule#nodejs-26-schedule-existing-model) · [Node.js 27 schedule](https://nodejs.org/en/blog/announcements/evolving-the-nodejs-release-schedule#nodejs-27-schedule-new-model) · [Current support schedule](https://github.com/nodejs/Release/blob/HEAD/schedule.json)
+A single executable application can use the code cache with an ES module entry point.
 
-### Node.js 26.13.1 security update
+Source: <https://nodejs.org/en/blog/release/v25.9.0#other-notable-changes>
 
-*Source batch: `2026-11-node.js-release-notes`.*
+### macOS x64 single executable support
+Version boundary: unversioned, documented as of 2026-06-23
 
-Node.js 26.13.1 (Lithium LTS) contains security fixes for HTTP/2, TLS, HTTP and HTTPS, the Permission Model, and zlib. [Release notes](https://nodejs.org/en/blog/release/v26.13.1#notable-changes)
+Single executable application support excludes `darwin-x64`.
+
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
+
+## Release schedule and lifecycle
+
+### Node.js 24 enters LTS
+Version boundary: Changed in 24.11.0
+
+Node.js 24.x enters Long Term Support as Krypton and will receive updates through the end of April 2028. The `process.release` metadata reflects its LTS status.
+
+Source: <https://nodejs.org/en/blog/release/v24.11.0#notable-changes>
 
 ### Release signing key
+Version boundary: Added in 26.5.0
 
-*Source batch: `26.5.0`.*
+Future Node.js releases may be signed with Stewart X Addison’s GPG key, fingerprint `655F3B5C1FB3FA8D1A0CA6BDE4A7D232B936D2FD`.
 
-Future releases may be signed with the OpenPGP key whose fingerprint is `655F3B5C1FB3FA8D1A0CA6BDE4A7D232B936D2FD`. Include this fingerprint when maintaining a keyring for release verification. [Release key announcement](https://nodejs.org/en/blog/release/v26.5.0#new-release-key)
+Source: <https://nodejs.org/en/blog/release/v26.5.0>
 
-### Security fixes in 24.4.1
+### Version string correction
+Version boundary: Changed in 26.8.1
 
-*Source batch: `24.4.0`.*
+`node --version` reported an alpha version in 26.8.0. The out-of-band 26.8.1 release corrects that output.
 
-Upgrade to 24.4.1 or later for the V8 hash-flooding fix (CVE-2025-27209) and the Windows path normalization fix for reserved device names (CVE-2025-27210).
+Source: <https://nodejs.org/en/blog/release/v26.8.1>
 
-### Version reporting fixed in 26.8.1
+### Annual major releases and LTS
+Version boundary: Changed in 27.x
 
-*Source batch: `26.8.0`.*
+Starting with Node.js 27.x, one major enters Current each April, with its major number matching that calendar year, and every major moves to LTS in October. Each line has six months in Current and 30 months in LTS, for 36 months from the first Current release to end of life, with overlap between LTS lines.
 
-`node --version` reported an alpha version in 26.8.0. Use 26.8.1 if version checks depend on the reported release. [26.8.1 release note](https://nodejs.org/en/blog/release/v26.8.1#notable-changes)
+Source: <https://nodejs.org/en/blog/announcements/evolving-the-nodejs-release-schedule>
 
-## Bundled dependencies
+### Alpha releases for compatibility testing
+Version boundary: Added in 27.x
 
-### Bundled dependency versions
+The October–March Alpha phase allows semver-major changes and uses SemVer prerelease versions such as `27.0.0-alpha.1` for signed, tagged, CITGM-tested builds that ship on a flexible cadence and may omit changes from `main`. Library authors should test Alpha releases early in CI for compatibility with upcoming breaking changes, and the channel is not intended for production use.
 
-**Bundled dependency versions — `24.17.0`.**
+Source: <https://nodejs.org/en/blog/announcements/evolving-the-nodejs-release-schedule>
 
-Node.js 24.17.0 bundles nghttp2 1.69.0, OpenSSL 3.5.7, llhttp 9.4.2, and Undici 7.28.0. [nghttp2](https://github.com/nodejs/node/commit/66e6203c1c) · [OpenSSL](https://github.com/nodejs/node/commit/684bae568f) · [llhttp](https://github.com/nodejs/node/commit/cb2aed980c) · [Undici](https://github.com/nodejs/node/commit/cf44df3996)
+### Node.js 26 and 27 transition dates
+Version boundary: Changed in 27.x
 
-**Bundled dependency versions — `2026-11-node.js-release-notes`.**
+Node.js 26 is the last line on the previous schedule, with LTS in October 2026, Maintenance in October 2027, and end of life in April 2029. The published schedule puts 27.x at Alpha in October 2026, Current in April 2027, LTS in October 2027, and end of life in April 2030, with current dates tracked in the Release repository’s `schedule.json`.
 
-Node.js 26.13.1 bundles Brotli 1.2.1, llhttp 9.4.4, SQLite 3.54.1, and Undici 8.12.4.
+Source: <https://nodejs.org/en/blog/announcements/evolving-the-nodejs-release-schedule>
 
-### Bundled HTTP client
+## Bundled dependencies and data
 
-*Source batch: `26.0.0`.*
+### Bundled llhttp and Undici versions
+Version boundary: Changed in 22.23.2
 
-The built-in HTTP client used by `fetch()` now bundles Undici 8.0.2. [Undici update](https://github.com/nodejs/node/pull/62384)
+Node.js now bundles llhttp 9.4.3 and Undici 6.28.0.
 
-### Bundled HTTP dependencies
+Source: <https://raw.githubusercontent.com/nodejs/node/v22.23.2/doc/changelogs/CHANGELOG_V22.md>
 
-*Source batch: `22.23.2`.*
+### Time-zone data 2025a
+Version boundary: Changed in 23.8.0
 
-This release bundles llhttp 9.4.3 and Undici 6.28.0. [llhttp update](https://github.com/nodejs/node/commit/4b12ac38a1) · [Undici update](https://github.com/nodejs/node/commit/3fd0aa51d0)
+The bundled time-zone data uses permanent UTC−03:00 for Paraguay starting in spring 2024 and improves historical data for the Philippines before 1991.
 
-### Bundled npm, SQLite, and TLS roots
+Source: <https://nodejs.org/en/blog/release/v23.8.0#timezone-data-has-been-updated-to-2025a>
 
-*Source batch: `24.18.0`.*
+### OpenSSL 3.5.1 in release builds
+Version boundary: Changed in 24.5.0
 
-The release ships npm 11.16.0 and SQLite 3.53.1 and updates the bundled TLS trust store to the NSS 3.123.1 roots. [npm](https://github.com/nodejs/node/pull/63602) · [SQLite](https://github.com/nodejs/node/pull/63217) · [TLS roots](https://github.com/nodejs/node/pull/63527)
+Node.js release builds now ship with OpenSSL 3.5.1.
 
-### Bundled npm, SQLite, and Undici
+Source: <https://nodejs.org/en/blog/release/v24.5.0#upgrade-to-openssl-35>
 
-*Source batch: `24.19.0`.*
+### Bundled npm version
+Version boundary: Changed in 24.8.0
 
-24.19.0 ships npm 11.17.0 and SQLite 3.53.3. The 24.18.1 update brings the Undici version used by built-in `fetch()` to 7.29.0. [npm](https://github.com/nodejs/node/pull/63857) · [SQLite](https://github.com/nodejs/node/pull/64180) · [Undici](https://github.com/nodejs/node/pull/64713)
+Node.js ships npm 11.6.0.
 
-### Bundled OpenSSL version
+Source: <https://nodejs.org/en/blog/release/v24.8.0#commits>
 
-*Source batch: `24.5.0`.*
+### Bundled npm version
+Version boundary: Changed in 24.10.0
 
-Node.js 24.5.0 ships with OpenSSL 3.5.1.
+Node.js ships npm 11.6.1.
+
+Source: <https://nodejs.org/en/blog/release/v24.10.0#commits>
 
 ### Bundled package tooling
+Version boundary: Changed in 24.11.1
 
-*Source batch: `24.11.0`.*
+Node.js ships npm 11.6.2 and Corepack 0.34.2.
 
-24.11.1 ships npm 11.6.2 and Corepack 0.34.2. [npm update](https://github.com/nodejs/node/pull/60168) · [Corepack update](https://github.com/nodejs/node/pull/60550)
+Source: <https://nodejs.org/en/blog/release/v24.11.1#commits>
 
-### Bundled package tooling in 24.13.1
+### Bundled npm version
+Version boundary: Changed in 24.14.0
 
-*Source batch: `24.13.0`.*
+Node.js ships npm 11.9.0.
 
-The distribution ships npm 11.8.0 and Corepack 0.34.6. [npm update](https://github.com/nodejs/node/pull/61466) · [Corepack update](https://github.com/nodejs/node/pull/61510)
+Source: nodejs-24.14.0-changelog-v24.md
 
-### Bundled TLS roots, npm, and SQLite
+### Bundled dependency versions
+Version boundary: Changed in 24.17.0
 
-*Source batch: `26.7.0`.*
+Node.js now bundles nghttp2 1.69.0, OpenSSL 3.5.7, llhttp 9.4.2, and Undici 7.28.0.
 
-The bundled TLS trust store now uses the NSS 3.125 roots. This release also ships npm 11.19.0 and SQLite 3.53.4. [TLS roots](https://github.com/nodejs/node/pull/64746) · [npm](https://github.com/nodejs/node/pull/64883) · [SQLite](https://github.com/nodejs/node/pull/64745)
+Source: <https://nodejs.org/en/blog/release/v24.17.0>
+
+### Bundled npm and SQLite versions
+Version boundary: Changed in 24.18.0
+
+Node.js now bundles npm 11.16.0 and SQLite 3.53.1.
+
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
 
 ### Bundled Undici version
+Version boundary: Changed in 24.18.1
 
-*Source batch: `26.3.1`.*
+Node.js 24 now bundles Undici 7.29.0.
 
-The Undici version used by built-in `fetch()` is now 8.5.0. [Undici update](https://github.com/nodejs/node/commit/8d36d522b2)
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
+
+### Bundled SQLite version
+Version boundary: Changed in 24.19.0
+
+Node.js now bundles SQLite 3.53.3.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
+
+### Bundled npm version
+Version boundary: Changed in 25.8.2
+
+Node.js ships npm 11.11.1.
+
+Source: <https://nodejs.org/en/blog/release/v25.8.2#commits>
+
+### Bundled npm version
+Version boundary: Changed in 25.9.0
+
+Node.js ships npm 11.12.1.
+
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>
+
+### Bundled Undici version
+Version boundary: Changed in 26.3.1
+
+Node.js now bundles Undici 8.5.0 for its built-in `fetch()`.
+
+Source: <https://nodejs.org/en/blog/release/v26.3.1>
+
+### Bundled npm and SQLite versions
+Version boundary: Changed in 26.4.0
+
+This release bundles npm 11.17.0 and SQLite 3.53.2.
+
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
+
+### Bundled npm version
+Version boundary: Changed in 26.6.0
+
+This release bundles npm 11.18.0.
+
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
+
+### Bundled time-zone data
+Version boundary: Changed in 26.6.0
+
+This release updates the bundled time-zone data to 2026c.
+
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
+
+### Bundled npm version
+Version boundary: Changed in 26.7.0
+
+Node.js bundles npm 11.19.0.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
+
+### Bundled SQLite version
+Version boundary: Changed in 26.7.0
+
+Node.js bundles SQLite 3.53.4.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
+
+### Bundled Undici version
+Version boundary: Changed in 26.8.0
+
+Node.js bundles Undici 8.10.0 for its built-in `fetch()`.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### Bundled dependency versions
+Version boundary: Changed in 26.13.1
+
+Node.js now bundles Brotli 1.2.1, llhttp 9.4.4, SQLite 3.54.1, and Undici 8.12.4.
+
+Source: <https://nodejs.org/en/blog/release/v26.13.1>

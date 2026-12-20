@@ -1,116 +1,130 @@
 # Protocol Revisions and Schemas
 
-Each entry is scoped to its attributed revision; later revision changes are stated explicitly.
+## Discovery, lifecycle, and capabilities
 
-## Manage request lifecycle and capabilities
+### Stateless request metadata
+Version boundary: Changed in 2026-07-28
 
-### Required lifecycle support (`2025-06-18`)
-
-Clients and servers must support MCP lifecycle management, including initialization, capability negotiation, and session control.
-
-### Stateless requests and server discovery (`2026-07-28`)
-
-The stable `2026-07-28` revision removes `initialize` and `notifications/initialized`. Send `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in every request's `params._meta`, with optional but recommended `io.modelcontextprotocol/clientInfo`. Servers should include `io.modelcontextprotocol/serverInfo` in result metadata and return `UnsupportedProtocolVersionError` on a version mismatch.
-
-```json
-{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
-```
-
-Servers must implement `server/discover` to advertise supported protocol versions, capabilities, and identity. Clients may call it before other operations to select a version or use it as a compatibility probe over stdio.
-
-### Multi round-trip requests (`2026-07-28`)
-
-A server that needs roots, sampling, or elicitation returns an `InputRequiredResult` with `resultType: "input_required"` and the requests in `inputRequests`. Retry the original operation with the answers in `inputResponses`. Successful results require a `resultType` discriminator, with `"complete"` for ordinary results. Clients must treat omitted discriminators from earlier revisions as `"complete"`.
-
-### Capability extensions (`2026-07-28`)
-
-Advertise optional protocol extensions in the `extensions` field of `ClientCapabilities` and `ServerCapabilities`.
-
-### Roots, Sampling, and Logging deprecation (`2026-07-28`)
-
-Avoid adding Roots, Sampling, or Logging to new implementations. Pass file or directory inputs via tool arguments, resource URIs, or server configuration. Integrate directly with a model API for sampling and use stderr over stdio or OpenTelemetry for logging.
-
-## Validate schemas and tool results
-
-### Additional interface metadata (`2025-06-18`)
-
-Schema validators targeting this revision must accept `_meta` on the additional interface types that declare it.
-
-### Default JSON Schema dialect and standalone parameter schemas (`2025-11-25`)
-
-Use JSON Schema 2020-12 to interpret MCP schemas that omit an explicit dialect.
-
-MCP defines request parameter schemas separately from RPC method definitions, so tooling can validate a request's `params` independently.
-
-### Structured tool result compatibility (`2025-06-18-compat`)
-
-When a tool declares `outputSchema`, the server must return conforming `structuredContent` and the client should validate it. For older clients, also return the serialized JSON in a text block in `content`.
+The `initialize` and `notifications/initialized` handshake is gone. Every request carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `_meta`, clients should include `io.modelcontextprotocol/clientInfo`, servers should include `io.modelcontextprotocol/serverInfo` in result `_meta`, and version mismatches return `UnsupportedProtocolVersionError`.
 
 ```json
 {
-  "content": [{"type": "text", "text": "{\"rows\":42}"}],
-  "structuredContent": {"rows": 42}
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/list",
+  "params": {
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+    }
+  }
 }
 ```
 
-### Tool schemas, structured results, and fractional values (`2026-07-28`)
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-Tool `inputSchema` and `outputSchema` accept any JSON Schema 2020-12 keywords, and `structuredContent` accepts any JSON value. Validators must account for the revision's `$ref` resolution requirements and resource bounds for schema composition keywords.
+### Server discovery
+Version boundary: Added in 2026-07-28
 
-The generated `schema.json` accepts fractional numeric `minimum`, `maximum`, and `default` values.
+Servers must implement `server/discover` to advertise supported protocol versions, capabilities, and identity. Clients may call it before any other request to select a version, or use it as a backward-compatibility probe over stdio.
 
-## Handle tool resources and errors
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-### Linked and embedded resources from tools (`2025-06-18-compat`)
+### Capability extensions
+Version boundary: Added in 2026-07-28
 
-Use the `uri` from a `resource_link` result to fetch or subscribe to the resource directly. The linked URI may be absent from `resources/list`.
+`ClientCapabilities` and `ServerCapabilities` now include an `extensions` field for optional extensions outside the core protocol.
 
-Servers that return embedded `resource` items in tool results should implement the `resources` capability.
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-### Tool input validation errors (`2025-11-25`)
+### Mandatory lifecycle support
+Version boundary: Changed in 2025-06-18
 
-Report invalid tool arguments as tool execution errors so the model can correct the input and retry.
+Support for the lifecycle operation changed from SHOULD to MUST.
 
-```json
-{"isError": true, "content": [{"type": "text", "text": "The limit must be greater than zero."}]}
-```
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/changelog>
 
-### Resource-not-found error (`2026-07-28`)
+### Implementation descriptions
+Version boundary: Added in 2025-11-25
 
-Update missing-resource handling from JSON-RPC error `-32002` to `-32602` (`Invalid Params`).
+During initialization, `Implementation` can carry an optional human-readable `description` aligned with the registry's `server.json` format.
 
-### Error-code allocation (`2026-07-28`)
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
 
-Use `-32000` through `-32019` for implementation-defined server errors and reserve `-32020` through `-32099` for MCP, with existing SDK usage grandfathered. The stable codes are `-32020` for `HeaderMismatch`, `-32021` for `MissingRequiredClientCapability`, and `-32022` for `UnsupportedProtocolVersion`. The schema now includes `HeaderMismatchError`.
+## Metadata and logging
 
-## Cache lists and resource results
+See [Roots, Sampling, and Logging](../SKILL.md#roots-sampling-and-logging).
 
-### Cacheable results and deterministic tool ordering (`2026-07-28`)
+### Removed methods and request-scoped logging
+Version boundary: Removed in 2026-07-28
 
-`tools/list`, `prompts/list`, `resources/list`, `resources/read`, and `resources/templates/list` results require `ttlMs` and `cacheScope`. Use `ttlMs` as a freshness hint in milliseconds and `cacheScope` (`"public"` or `"private"`) to determine whether a shared cache may store the result. List-change notifications complement these hints.
+`ping`, `logging/setLevel`, and `notifications/roots/list_changed` are removed. Clients set the log level per request with `io.modelcontextprotocol/logLevel` in `_meta`, and servers must not emit `notifications/message` for requests that omit it.
 
-```json
-{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[],"ttlMs":30000,"cacheScope":"private"}}
-```
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-Servers should return `tools/list` entries in a deterministic order so clients can reliably cache the list.
+### Metadata on additional interfaces
+Version boundary: Added in 2025-06-18
 
-## Display identity and carry trace context
+Additional interface types can carry `_meta`. The revision specifies how to use the field.
 
-### Display titles (`2025-06-18`)
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/changelog>
 
-Use `title` for the human-readable display label on interfaces that provide it. Use `name` as the programmatic identifier in protocol calls.
+### Trace context metadata
+Version boundary: Added in 2026-07-28
 
-### Icons and implementation descriptions (`2025-11-25`)
+The OpenTelemetry propagation convention uses `traceparent`, `tracestate`, and `baggage` as `_meta` keys.
 
-Servers can supply icons for tools, resources, resource templates, and prompts so clients can display them alongside those items.
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
 
-Set the optional `description` field on `Implementation` to provide human-readable context during initialization.
+## Schema definitions
 
-```json
-{"serverInfo": {"name": "reports", "version": "1.0.0", "description": "Access published reports."}}
-```
+### Display titles in the schema
+Version boundary: Added in 2025-06-18
 
-### Trace context metadata (`2026-07-28`)
+The `title` field provides a human-friendly display name and lets `name` serve as the programmatic identifier.
 
-Propagate OpenTelemetry context using the `_meta` keys `traceparent`, `tracestate`, and `baggage`.
+Source: <https://modelcontextprotocol.io/specification/2025-06-18/changelog>
+
+### Icon metadata
+Version boundary: Added in 2025-11-25
+
+Servers can expose icons as metadata on tools, resources, resource templates, and prompts.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
+
+### Default JSON Schema dialect
+Version boundary: Changed in 2025-11-25
+
+MCP schema definitions default to the JSON Schema 2020-12 dialect.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
+
+### Standalone request parameter schemas
+Version boundary: Changed in 2025-11-25
+
+Request payloads now have standalone parameter schemas that can be referenced independently of their JSON-RPC method definitions.
+
+Source: <https://modelcontextprotocol.io/specification/2025-11-25/changelog>
+
+### Fractional schema values
+Version boundary: Changed in 2026-07-28
+
+`schema.json` now accepts fractional `minimum`, `maximum`, and numeric `default` values where the TypeScript definitions use `number`.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+## JSON-RPC errors
+
+### JSON-RPC error-code allocation
+Version boundary: Changed in 2026-07-28
+
+`-32000` through `-32019` are implementation-defined, with existing SDK usage grandfathered, and `-32020` through `-32099` are reserved for MCP. `HeaderMismatch` is `-32020`, `MissingRequiredClientCapability` is `-32021`, and `UnsupportedProtocolVersion` is `-32022`, and the schema now includes `HeaderMismatchError`.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>
+
+### Resource-not-found error
+Version boundary: Changed in 2026-07-28
+
+A missing resource now returns JSON-RPC `-32602` (Invalid Params) in place of `-32002`.
+
+Source: <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/2026-07-28/docs/specification/2026-07-28/changelog.mdx>

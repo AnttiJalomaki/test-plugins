@@ -1,431 +1,453 @@
 # Core HTTP and runtime behavior
 
-## Configuration migrations and validation
-
-### Sticky upstream module build option
-
-**NGINX 1.31.0:** Run `./configure --without-http_upstream_sticky_module` to disable the HTTP upstream sticky module at build time. The previous `--without-http_upstream_sticky` option is deprecated.
-
-### Zero buffer sizes
-
-1.31.7 rejects `0` in affected buffer-size directives. Replace any zero sizes flagged during configuration validation with positive values.
-
-### Windows IOCP removal
-
-Windows builds of 1.31.8 remove the `iocp` event module. If the `events` block explicitly selects `iocp`, remove that selection to use the default event method.
-
-### Worker group initialization
-
-Starting in 1.31.9, an `initgroups()` failure is fatal during worker initialization. Check supplementary group lookup for the configured worker account if workers fail to start after upgrading.
-
-### Worker connection limit
-
-0.2.0 renames `connections` to `worker_connections` and makes the value a count of connections per worker, replacing the socket descriptor number limit. For example, use `events { worker_connections 1024; }`.
-
-### Combining access checks
-
-0.6.25 replaces `satisfy_any` with `satisfy`. Migrate `satisfy_any on;` to `satisfy any;` to allow a request when any configured access check permits it.
-
-### Server names in generated redirects
-
-0.6.25 replaces the special `server_name *` setting with `server_name_in_redirect`. For example, `server_name_in_redirect on;` uses the primary configured name in NGINX-generated absolute redirects. Remove `optimize_server_names` when upgrading to 0.7.1.
-
-### Open-file cache revalidation
-
-0.6.23 renames `open_file_cache_retest` to `open_file_cache_valid`. For example, `open_file_cache_valid 30s;` sets the revalidation interval for cached file information.
-
-### Legacy access log formats
-
-0.5.0 removes `%name` fields from `log_format`. Use dollar-prefixed variables and account for the earlier renames of `$time_gmt` to `$time_local` in 0.3.12 and `$apache_bytes_sent` to `$body_bytes_sent` in 0.3.10, for example `log_format legacy '$time_local $body_bytes_sent';`.
-
-### Explicit server certificate paths
-
-0.7.14 removes the default paths for `ssl_certificate` and `ssl_certificate_key`. Set both paths explicitly when upgrading a TLS server that relied on those defaults.
-
-## Request headers, authority, cookies, and body reads
-
-### HTTP/2 and HTTP/3 request headers
-
-**NGINX 1.31.0:** NGINX now rejects HTTP/2 and HTTP/3 requests containing `Connection`, `Proxy-Connection`, `Keep-Alive`, `Transfer-Encoding`, or `Upgrade`. It accepts `TE` only with the value `trailers`.
-
-### Host headers in HTTP/2 and HTTP/3
-
-1.28.1 fixes HTTP/2 requests that supply matching `Host` and `:authority` values, and HTTP/3 requests whose `Host` includes a port.
-
-### Host and port validation
-
-1.29.4 validates host and port syntax against RFC 3986 in the request line, `Host`, and `:authority`.
-
-### Explicit request authority ports and subrequests
-
-Since 1.29.3, `$request_port` takes the explicit port from the URI authority first and then from `Host`. `$is_request_port` supplies a colon only when that port is present.
-
-```nginx
-proxy_set_header Host $host$is_request_port$request_port;
-```
-
-Starting in 1.29.8, subrequests can use `$request_port` and `$is_request_port`.
-
-### Request header count limit
-
-1.29.8 adds `max_headers` to cap the number of request headers. For example, `max_headers 100;` sets a limit of 100.
-
-### Chunked message line endings
-
-Starting in 1.29.4, chunked request and response bodies require CRLF line terminators. A bare LF is an error.
-
-### Headers without a colon
-
-1.31.9 stops processing header lines that lack a colon.
-
-### Chunked request body flood detection
-
-1.31.9 adds flood detection while reading chunked request bodies.
-
-### Early client request body reads
-
-1.31.5 adds `client_body_early_read` to control early reading of the client request body.
-
-### Cookie parsing and named-cookie lookup
-
-Starting in 1.29.6, `$cookie_*` treats commas as part of cookie values. Check maps or routing rules that consume values containing commas when upgrading.
-
-Starting in 1.31.9, `$cookie_*` can find a named cookie that follows a cookie without a name.
-
-### HTTP/2 extensible priorities
-
-Starting in 1.31.7, HTTP/2 clients can use RFC 9218 priority signals to guide response scheduling.
-
-### Unknown HTTP/2 SETTINGS flags
-
-1.31.9 ignores unknown flags on HTTP/2 SETTINGS frames.
-
-### Repeated header fields
-
-Since 1.23.0, NGINX combines same-name header fields for FastCGI, SCGI, and uWSGI backends and Perl's `$r->header_in()`. The HTTP header and trailer variables, including `$http_*`, `$sent_http_*`, and `$upstream_http_*`, also return combined values.
-
-### Assignable header variables
-
-Starting in 0.5.20, `set` can override the values read from `$http_*`, `$sent_http_*`, and `$upstream_http_*` variables. For example, `set $http_x_tenant default;` overrides the variable that represents the incoming `X-Tenant` header.
-
-## Routing, redirects, access checks, and subrequests
+## Request routing, access checks, and subrequests
 
 ### Predicate locations
+Version boundary: Added in 1.31.5
 
-1.31.5 adds predicate locations for conditional location selection.
+Predicate locations let NGINX use conditions when selecting a location for a request.
 
-### Server name captures on a dedicated listener
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.5>
 
-0.7.44 makes captures in a regular-expression `server_name` work even when its server is the only one configured for that address and port.
+### Early request body reads
+Version boundary: Added in 1.31.5
 
-### Location matching on macOS and Cygwin
+The `client_body_early_read` directive makes the request body available early enough to use it for routing.
 
-Starting in 0.7.7, prefix location matching on macOS and Cygwin is case-insensitive for single-byte locales.
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.5>
+
+### HTTP JSON parser
+Version boundary: Added in 1.31.5
+
+NGINX adds `ngx_http_json_module` for JSON parsing.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.5>
 
 ### Missing Basic authentication password file
+Version boundary: Changed in 0.7.42
 
-Starting in 0.7.42, a missing file configured by `auth_basic_user_file` produces HTTP 403. Earlier releases returned HTTP 500.
+If the file specified by `auth_basic_user_file` is missing, NGINX returns `403 Forbidden`. Earlier releases returned `500` in this case.
 
-### POST requests for static files
-
-Starting in 0.7.11, the static file handler returns 405 for a POST only when the requested file exists.
-
-### Real IP on reused connections
-
-Starting in 0.7.10, `ngx_http_realip_module` applies the configured client address replacement independently to each request on a keepalive connection.
-
-### Named error handlers and request methods
-
-Starting in 0.6.27, an `error_page` redirect to a named location preserves the request method. For example, `error_page 502 = @fallback;` allows the fallback to handle the original method. 0.7.12 fixes cases where an `error_page` redirect dropped the request body.
-
-### Named handlers for post-request actions
-
-Starting in 0.6.27, use `post_action @cleanup;` to run a named location after request processing. The action's response stays internal, and from 0.6.23 a client disconnect recorded as 499 skips the action.
-
-### Client disconnects and error_page
-
-Starting in 0.4.3, client disconnects recorded as status 499 bypass `error_page` handling.
-
-### X-Accel-Redirect methods, content types, and targets
-
-Starting in 0.3.48, an `X-Accel-Redirect` to a URI keeps `HEAD` and converts other request methods to `GET`. Starting in 0.3.58, the redirected response inherits the `Content-Type` supplied by the initial upstream response.
-
-Starting in 1.5.9, send an escaped URI such as `X-Accel-Redirect: /files/report%20final.pdf`. Starting in 1.7.8, a backend can also select a named location with `X-Accel-Redirect: @fallback`.
-
-### Subrequest nesting limit
-
-Starting in 1.9.5, the subrequest limit applies to nesting depth. Sibling subrequests each have their own remaining depth allowance.
+Source: <https://nginx.org/en/CHANGES>
 
 ### Access checks on subrequests
+Version boundary: Changed in 0.2.0
 
-Starting in 0.2.0, subrequests skip the access and Basic authentication checks performed by `ngx_http_access_module` and `ngx_http_auth_basic_module`.
+NGINX skips the address-based access checks from `ngx_http_access_module` and the HTTP Basic authentication checks from `ngx_http_auth_basic_module` when processing subrequests.
 
-### Non-cacheable variables in index entries
+Source: <https://nginx.org/en/CHANGES>
 
-1.31.9 fixes evaluation of non-cacheable variables used in `index` entries.
+### Buffer sizing for in-memory subrequests
+Version boundary: Added in 1.13.10
 
-## Response headers, files, maps, and filters
+`subrequest_output_buffer_size 8k;` sets the buffer size only for subrequest response bodies stored in memory, such as those from SSI `include` with `set`. The default is one memory page, either 4K or 8K depending on the platform.
 
-### Header and trailer inheritance controls
+Source: <https://nginx.org/en/docs/http/ngx_http_core_module.html#subrequest_output_buffer_size>
 
-Starting in 1.29.3, use `add_header_inherit merge;` to keep inherited `add_header` entries alongside entries added in the current block. Use `add_trailer_inherit merge;` for trailers.
+### Subrequest nesting limit
+Version boundary: Changed in 1.9.5
 
-### Setting and clearing Last-Modified
+NGINX applies the subrequest limit to the depth of nested subrequests. The previous limit on simultaneous subrequests was removed.
 
-Starting in 0.6.7, `add_header Last-Modified ...` can replace the existing field. `add_header Last-Modified '';` clears the field starting in 0.6.18, with the behavior restored in 0.7.45 after a regression.
+Source: <https://nginx.org/en/CHANGES-1.30>
 
-### Fully allocated split-client distributions
+### Responses from post_action
+Version boundary: Changed in 0.3.24
 
-Starting in 1.31.2, `split_clients` can assign every request using explicit percentages that total 100%.
+NGINX withholds the response generated by `post_action` from the client.
 
-```nginx
-split_clients $request_id $variant {
-    50% a;
-    50% b;
-}
-```
+Source: <https://nginx.org/en/CHANGES-1.30>
 
-### Wildcard includes in geo maps
+## HTTP headers, variables, and request bodies
 
-Starting in 1.29.8, a `geo` block can load several mapping files with `include /etc/nginx/geo/*.conf;`.
+### Header and trailer inheritance
+Version boundary: Added in 1.29.3
 
-### Noncacheable geo values
+The `add_header_inherit` and `add_trailer_inherit` directives control how `add_header` and `add_trailer` settings are inherited from the enclosing configuration level.
 
-Starting in 1.29.3, put `volatile;` inside a `geo` block to reevaluate the result on subsequent reads of the variable.
+Source: <https://nginx.org/en/CHANGES>
 
-### GeoIP2 modules, databases, and coordinate validation
+### Request port variables
+Version boundary: Added in 1.29.3
 
-**NGINX:** Mainline 1.31.7 adds native GeoIP2 modules for both `http` and `stream`.
+NGINX exposes the request port through `$request_port` and provides the companion variable `$is_request_port`. Both are available in subrequests as of 1.29.8.
 
-**NGINX:** 1.31.9 rejects out-of-range coordinates returned by MMDB lookups.
+Source: <https://nginx.org/en/CHANGES>
 
-**freenginx:** Starting in 1.29.4, `ngx_http_geoip_module` and `ngx_stream_geoip_module` support MaxMind DB (MMDB) files for GeoIP2. This release adds the `geoip_set` directive.
+### Host and port validation
+Version boundary: Changed in 1.29.4
 
-### External XSLT entities
+NGINX validates host and port according to RFC 3986 in the request line, the `Host` header field, and the `:authority` pseudo-header field.
 
-**freenginx:** Beginning with 1.29.3, `ngx_http_xslt_filter_module` disables loading external character entities declared in the internal DTD subset by default. Enable it for transformations that require those entities.
+Source: <https://nginx.org/en/CHANGES>
 
-```nginx
-xml_external_entities on;
-```
+### Host syntax in HTTP requests
+Version boundary: Changed in freenginx 1.29.1
 
-**NGINX:** Mainline adopts the external-entity default and the `xml_external_entities` opt-in in 1.31.3.
+The `Host` request header undergoes stricter syntax checks. In the request line, hostnames can contain underscores and IPv6 addresses can include zone identifiers.
 
-### EXSLT in XSLT stylesheets
+Source: nginx-freenginx-1.29.1-freenginx-changelog.md
 
-Starting in 0.7.21, the HTTP XSLT module supports EXSLT extensions in stylesheets.
+### Line endings in chunked bodies
+Version boundary: Changed in 1.29.4
 
-### Byte ranges for precompressed files
+NGINX treats a lone LF as an error when it is used as a line terminator in a chunked request or response body.
 
-1.23.4 adds byte-range support to `ngx_http_gzip_static_module`, so it can serve ranges from precompressed files.
+Source: <https://nginx.org/en/CHANGES>
 
-### Range requests for empty files
+### Commas in cookie variables
+Version boundary: Changed in 1.29.6
 
-Since 1.13.2, a byte range starting at offset zero on an empty file returns `200`. Before that release it returned `416`.
+Commas in the `Cookie` request header no longer act as separators when NGINX evaluates `$cookie_...` variables.
 
-### Degradation gzip mask
+Source: <https://nginx.org/en/CHANGES>
 
-0.8.53 adds `gzip_disable degradation;` for disabling gzip when the degradation module reports a degraded state.
+### HTTP header count limit
+Version boundary: Added in 1.29.8
 
-### HTTP JSON module
+The `max_headers` directive sets a limit on the number of HTTP headers.
 
-1.31.5 introduces `ngx_http_json_module`.
+Source: <https://nginx.org/en/CHANGES>
 
-### File modification dates on WebDAV PUT
+### Header lines without a colon
+Version boundary: Changed in 1.31.9
 
-Starting in 0.4.0, a WebDAV PUT request can supply a `Date` header to set the uploaded file's modification time.
+NGINX no longer processes header lines that lack a colon.
 
-### WebDAV COPY and MOVE restrictions and alias handling
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
 
-**NGINX 1.31.0:** `ngx_http_dav_module` now rejects `COPY` and `MOVE` when the source and destination are the same resource or have a parent-child collection relationship.
+### Cookie variables after a nameless cookie
+Version boundary: Changed in 1.31.9
 
-**NGINX:** 1.31.7 validates WebDAV `COPY` and `MOVE` destinations in `alias` locations. In 1.31.8, a destination mapping error leaves the request URI unchanged.
+The `$cookie_...` variables can find a named cookie that follows a cookie without a name.
 
-**freenginx:** 1.29.7 fixes a worker crash that could occur when `ngx_http_dav_module` handled `COPY` or `MOVE` in an `alias` location.
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
 
-## SSI and embedded Perl
+### Flood detection for chunked request bodies
+Version boundary: Changed in 1.31.9
 
-### SSI response capture limit
+NGINX applies flood detection when reading chunked request bodies.
 
-Since 1.13.10, the `set` parameter on an SSI `include` can capture an arbitrary subrequest response in a variable. Set `subrequest_output_buffer_size` to control the maximum captured response size.
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
 
-### Entity escaping in SSI echo
+### Repeated HTTP header lines
+Version boundary: Changed in 1.23.0
 
-Starting in 0.6.14, SSI `echo` uses entity escaping by default. To choose another encoding, set the command's `encoding` parameter, as in `<!--# echo var="document_uri" encoding="url" -->`.
+NGINX combines same-name header lines when passing them to FastCGI, SCGI, and uWSGI backends and when reading them through Perl’s `$r->header_in()`. The same applies to the `$http_…`, `$sent_http_…`, `$sent_trailer_…`, `$upstream_http_…`, and `$upstream_trailer_…` variables.
 
-### SSI include fallback
+Source: <https://nginx.org/en/CHANGES>
 
-Starting in 0.3.55, use a named SSI `block` as the `stub` for an `include`. SSI renders that fallback when the included subrequest returns an empty result or encounters an error.
+### Assignable header variables
+Version boundary: Added in 0.5.20
 
-```html
-<!--# block name="fallback" -->Unavailable<!--# endblock -->
-<!--# include virtual="/fragment" stub="fallback" -->
-```
+The `set` directive can assign to `$http_…`, `$sent_http_…`, and `$upstream_http_…` variables, as in `set $http_x_route local;`.
 
-### Waiting for an SSI subrequest
+Source: <https://nginx.org/en/CHANGES>
 
-Starting in 0.3.44, `<!--# include virtual="/fragment" wait="yes" -->` suspends SSI processing until that subrequest finishes.
+### Clearing the Last-Modified header
+Version boundary: Added in 0.6.18
 
-### Perl handlers in limit_except
+`add_header Last-Modified "";` removes the `Last-Modified` response header.
 
-Starting in 0.5.4, `perl` can select a handler inside `limit_except`, as in `limit_except GET { perl 'sub { return 403; }'; }`.
+Source: <https://nginx.org/en/CHANGES-1.30>
 
-### Perl variables absent from configuration
+## Early Hints and client connections
 
-Starting in 0.5.3, the Perl handler can use `$r->variable()` with names that have no declaration in the NGINX configuration. For example, `$r->variable("my_value", "example")` stores a value for the current request.
+### Early Hints from proxy and gRPC backends
+Version boundary: Added in 1.29.0
 
-### Reading request bodies from Perl
+The `early_hints` directive controls whether NGINX forwards HTTP 103 Early Hints responses from proxy and gRPC backends to clients. Version 1.29.1 fixes a case where the 103 response could be buffered when using HTTP/2 and `early_hints`.
 
-Starting in 0.4.0, a Perl content handler initiates request body reading by calling `$r->has_request_body(\&handle_body)`, where `handle_body` runs after the body is available.
+Source: <https://nginx.org/en/CHANGES>
 
-### Internal redirects from embedded Perl
+### Variable conditions for Early Hints
+Version boundary: Added in 1.29.0
 
-Starting in 1.17.2, `$r->internal_redirect()` expects an escaped URI and can also target a named location. For example, use `$r->internal_redirect("/files/report%20final.pdf");` or `$r->internal_redirect("@fallback");`.
+`early_hints` forwards a 103 response if at least one argument evaluates to a nonempty string other than `0`. For example, `early_hints $http2 $http3;` checks either protocol variable.
 
-## Listeners, connection lifetime, and logging
+Source: <https://nginx.org/en/docs/http/ngx_http_core_module.html#early_hints>
 
-### Minimum client keepalive timeout
+### Minimum client keepalive time during shutdown
+Version boundary: Added in 1.27.4
 
-Since 1.27.4, `keepalive_min_timeout` protects a reusable client connection from early server-side closure, including during graceful worker shutdown. It defaults to `0` and can be set in `http`, `server`, or `location`.
+`keepalive_min_timeout 10s;` prevents NGINX from closing a client keepalive connection during that period for connection reuse or graceful worker shutdown. The default is `0`.
 
-```nginx
-keepalive_min_timeout 10s;
-```
+Source: <https://nginx.org/en/docs/http/ngx_http_core_module.html#keepalive_min_timeout>
 
-### Multipath TCP listeners
+### TCP resets for `return 444`
+Version boundary: Changed in 1.15.2
 
-Since 1.29.7, `listen ... multipath` enables Multipath TCP on a listener. Adding or removing the parameter also enables `SO_REUSEPORT` on the socket.
+With `reset_timedout_connection on;`, NGINX also sends a TCP reset for connections closed by `return 444;`. Timed-out keepalive connections still close normally.
 
-```nginx
-listen 8080 multipath;
-```
+Source: <https://nginx.org/en/docs/http/ngx_http_core_module.html#reset_timedout_connection>
 
-### TCP keepalive on macOS listeners
+### Burst size for response rate limiting
+Version boundary: Changed in freenginx 1.29.0
 
-**NGINX 1.29.0:** On macOS, the `listen` directive now accepts `so_keepalive` to control TCP keepalive on listening sockets.
+`limit_rate` now enforces the response rate using a leaky bucket. `limit_rate_after` specifies the allowed size of a traffic burst.
 
-```nginx
-listen 8080 so_keepalive=on;
-```
-
-### Lingering close after pipelined requests
-
-Starting in 1.23.4, HTTP connections that used pipelining get a lingering close under the default `lingering_close on` policy.
-
-### Connection age in access logs
-
-`$connection_time` gives the elapsed connection time in seconds with millisecond resolution and is available since 1.19.10.
-
-### Method-specific access logs
-
-Starting in 0.6.14, a location can set `access_log` inside `limit_except`. For example, `limit_except GET { access_log logs/changes.log combined; }` selects that log for requests outside GET and HEAD.
-
-### Worker shutdown signal in daemon mode
-
-Since 1.1.1, a master process running in daemon mode can use `SIGWINCH` to gracefully shut down its workers. The signal has no such effect for a foreground master.
-
-### Startup error logging
-
-Starting in 0.7.53, NGINX creates the log selected by `--error-log-path` at the beginning of startup and writes startup errors and warnings to both the error log and standard error.
-
-## Builds, configuration paths, and runtime management
-
-### GCC builds with HTTP/2 or HTTP/3
-
-1.28.0 fixes GCC 15 builds with `ngx_http_v2_module` or `ngx_http_v3_module`. It also fixes HTTP/3 builds using GCC 14 or newer with `-O3 -flto`.
-
-### Native Windows release build
-
-The native Windows binary release is built with Windows SDK 10 starting with 1.28.1.
-
-### NetBSD 10.0 builds
-
-1.28.1 restores the ability to build on NetBSD 10.0.
-
-### musl builds
-
-1.27.5 restores the ability to build against musl libc.
-
-### libatomic builds
-
-1.27.0 fixes builds with GCC 14 and `--with-libatomic`. 1.27.4 fixes building libatomic from source with `--with-libatomic=DIR`.
-
-### Homebrew on Apple Silicon
-
-1.25.5 adds support for building with Homebrew on Apple Silicon.
-
-### Binary compatibility for third-party modules using script codes
-
-**NGINX 1.31.4:** 1.31.4 restores binary compatibility with third-party modules that use NGINX script codes. The regression was introduced in 1.31.3.
-
-### Control API and runtime fixes
-
-1.31.5 introduces a control API for managing NGINX.
-
-1.31.6 fixes inheritance of the Control API socket during a live binary upgrade.
-
-In 1.31.9, single-process mode emits a Control API warning only when the API is enabled.
-
-### Current working directory as the runtime prefix
-
-Starting in 0.7.53, building with `./configure --prefix=` makes NGINX use the directory it is launched from as its runtime prefix.
-
-### Paths relative to nginx.conf
-
-Starting in 0.6.7, relative paths in `include`, `auth_basic_user_file`, `perl_modules`, `ssl_certificate`, `ssl_certificate_key`, and `ssl_client_certificate` resolve from the directory containing the main configuration file.
-
-### Relative paths in module configuration
-
-**freenginx:** 1.29.3 corrects relative-path handling in `working_directory`, `google_perftools_profiles`, `geoip_country`, `geoip_city`, `geoip_org`, and `xml_entities`.
-
-### Optional configuration includes
-
-Starting in 0.6.30, an unmatched `include` glob succeeds. For example, `include conf.d/*.conf;` allows that directory to start empty.
-
-### Unquoted braced variables in directive arguments
-
-Starting in 1.13.8, a directive argument can start with an unquoted `${name}` reference. For example, `proxy_set_header X-Backend-Group ${hostname}-blue;` appends a suffix to the hostname.
-
-### Online executable upgrades from 0.1.x
-
-0.6.7 provides `make upgrade1` for upgrading a running 0.1.x installation.
-
-## freenginx HTTP behavior
-
-### JavaScript and Markdown MIME defaults
-
-**freenginx:** In the bundled MIME mappings for 1.27.4, `.js` and `.mjs` map to `text/javascript`, and `.md` and `.markdown` map to `text/markdown`. Both media types are now included in the default `charset_types` list.
-
-### Response rate limiting and burst size
-
-**freenginx:** In 1.29.0, `limit_rate` uses a leaky bucket, and `limit_rate_after` sets the allowed burst size.
-
-```nginx
-limit_rate 256k;
-limit_rate_after 512k;
-```
-
-### Minimum HTTP transfer rates
-
-**freenginx:** 1.29.0 adds `send_min_rate` for sending responses to clients and `client_body_min_rate` for receiving request bodies.
-
-```nginx
-send_min_rate 1k;
-client_body_min_rate 1k;
-```
+Source: nginx-freenginx-1.29.0-freenginx-changelog.md
 
 ### Request timing across system clock changes
+Version boundary: Changed in freenginx 1.29.0
 
-**freenginx:** Starting in 1.29.0, `$request_time` continues to report the correct elapsed time when the system clock changes during a request.
+`$request_time` continues to report the correct elapsed time when the system clock changes during a request.
 
-### Host header validation
+Source: nginx-freenginx-1.29.0-freenginx-changelog.md
 
-**freenginx:** 1.29.1 applies stricter syntax checks to the `Host` request header.
+### Minimum HTTP transfer rates
+Version boundary: Added in freenginx 1.29.0
 
-### Hostnames in the request line
+Use `send_min_rate` to set a minimum rate for sending responses and `client_body_min_rate` to set a minimum rate for reading client request bodies.
 
-**freenginx:** 1.29.1 fixes request-line host parsing to accept underscores in hostnames and zone identifiers in IPv6 addresses.
+Source: nginx-freenginx-1.29.0-freenginx-changelog.md
 
-## Source attribution
+### Send timeouts under TCP memory pressure on Linux
+Version boundary: Changed in freenginx 1.29.0
 
-Release-note batches: 1.28.0, 1.29.0, 1.31.0, 1.31.4, 2026-09-nginx-nginx-release-notes, 2026-10-nginx-nginx-release-notes, 2026-11-nginx-nginx-release-notes. Individual fix versions are stated in the guidance above.
+This release works around a Linux condition where `send_timeout` could fail to take effect when the kernel reached its TCP memory limit.
+
+Source: nginx-freenginx-1.29.0-freenginx-changelog.md
+
+## WebDAV
+
+### WebDAV source and destination checks
+Version boundary: Changed in 1.31.0
+
+`ngx_http_dav_module` rejects `COPY` and `MOVE` requests when the source and destination are the same resource or have a parent-child collection relationship.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### WebDAV destination validation in `alias` locations
+Version boundary: Changed in 1.31.7
+
+NGINX validates WebDAV `COPY` and `MOVE` destinations in locations configured with `alias`. Version 1.31.8 restores the original request URI when WebDAV destination mapping fails.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.7>, <https://github.com/nginx/nginx/releases/tag/release-1.31.8>
+
+### WebDAV `COPY` and `MOVE` in `alias` locations
+Version boundary: Changed in freenginx 1.29.7
+
+This release fixes a possible worker crash when `ngx_http_dav_module` handles `COPY` or `MOVE` in a location configured with `alias`.
+
+Source: nginx-freenginx-1.29.7-freenginx-changelog.md
+
+## MIME types, filters, and static files
+
+### JavaScript and Markdown MIME defaults
+Version boundary: Changed in freenginx 1.27.4
+
+The bundled MIME mappings assign `text/javascript` to `.js` and `.mjs` and `text/markdown` to `.md` and `.markdown`. The default `charset_types` list now includes both media types.
+
+Source: nginx-freenginx-1.27.4-freenginx-changelog.md
+
+### Gzip alerts with zlib-ng
+Version boundary: Changed in freenginx 1.27.5
+
+This release works around the `gzip filter failed to use preallocated memory` alerts that appeared when using zlib-ng.
+
+Source: nginx-freenginx-1.27.5-freenginx-changelog.md
+
+### Mainline XSLT external entity loading
+Version boundary: Changed in 1.31.3
+
+Mainline disables external entity loading in `ngx_http_xslt_filter_module` and adds `xml_external_entities` to control it.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### External entities in the XSLT filter
+Version boundary: Changed in freenginx 1.29.3
+
+The HTTP XSLT filter disables loading external character entities declared in the internal DTD subset by default. `xml_external_entities` can enable loading them.
+
+Source: nginx-freenginx-1.29.3-freenginx-changelog.md
+
+### Byte ranges for precompressed files
+Version boundary: Added in 1.23.4
+
+`ngx_http_gzip_static_module` supports byte-range requests when serving precompressed files.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### JPEG metadata removal by the image filter
+Version boundary: Changed in 0.8.31
+
+`ngx_http_image_filter_module` always strips EXIF and other application-specific data when that data takes up more than 5% of the JPEG file.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### POST requests for static files
+Version boundary: Changed in 0.7.11
+
+For a `POST` to a static file, NGINX returns `405 Method Not Allowed` only if the requested file exists.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### Includes inside types blocks
+Version boundary: Added in 0.5.17
+
+A `types` block can include a file containing MIME type mappings. For example, `types { include extra-types.conf; }` can load a file containing `application/wasm wasm;`.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### Non-cacheable variables in index filenames
+Version boundary: Changed in 1.31.9
+
+The `index` directive correctly handles non-cacheable variables in index filenames.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
+
+## Geolocation and geo variables
+
+### Native GeoIP2 modules
+Version boundary: Added in 1.31.7
+
+NGINX adds native GeoIP2 modules for both HTTP and stream.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.7>
+
+### GeoIP2 support in the HTTP and stream GeoIP modules
+Version boundary: Added in freenginx 1.29.4
+
+The existing `ngx_http_geoip_module` and `ngx_stream_geoip_module` can use GeoIP2 databases in MaxMind DB (MMDB) format. This release also adds the `geoip_set` directive.
+
+Source: nginx-freenginx-1.29.4-freenginx-changelog.md
+
+### GeoIP coordinates from MMDB
+Version boundary: Changed in 1.31.9
+
+NGINX rejects out-of-range coordinates returned by MMDB lookups.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
+
+### Volatile `geo` variables
+Version boundary: Added in 1.29.3
+
+The `geo` directive accepts the `volatile` parameter to make its variable non-cacheable.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Wildcard includes inside `geo`
+Version boundary: Added in 1.29.8
+
+The `include` directive inside a `geo` block accepts wildcard paths such as `include /etc/nginx/geo/*.conf;`.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Overriding geo variables
+Version boundary: Changed in 0.2.2
+
+The `set` directive can override a variable created by `geo`. For example, `set $region local;` in a location overrides a `$region` variable defined by `geo`.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+## Embedded Perl
+
+### Embedded Perl internal redirects
+Version boundary: Changed in 1.17.2
+
+`$r->internal_redirect()` expects an escaped URI, as in `$r->internal_redirect('/files/monthly%20report.pdf');`. It can also switch to a named location with `$r->internal_redirect('@fallback');`.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Perl handlers in limit_except
+Version boundary: Added in 0.5.4
+
+The `perl` directive can appear inside `limit_except` in a location, as in `limit_except GET { perl 'sub { return 204; }'; }`.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Perl variables absent from configuration
+Version boundary: Changed in 0.5.3
+
+Embedded Perl can use `$r->variable()` with variables that do not exist in the NGINX configuration. For example, `$r->variable('internal_note', 'checked');` sets the variable without a preceding declaration.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Reading request bodies in embedded Perl
+Version boundary: Changed in 0.4.0
+
+An embedded Perl handler must call `$r->has_request_body` to start reading the request body.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+## Control API and reloads
+
+### Control API
+Version boundary: Added in 1.31.5
+
+The Control API can show the in-memory configuration and trigger a reload through HTTP requests.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.5>
+
+### Control API sockets during binary upgrades
+Version boundary: Changed in 1.31.6
+
+NGINX fixes Control API socket inheritance during a binary upgrade.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.6>
+
+### Control API socket setup errors
+Version boundary: Changed in 1.31.8
+
+The Control API logs errors that occur while setting up accepted sockets.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.8>
+
+### Control API warning in single-process mode
+Version boundary: Changed in 1.31.9
+
+In single-process mode, NGINX emits the Control API warning only if the API is enabled.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
+
+## Configuration paths, logging, and process lifecycle
+
+### Zero values in buffer-size directives
+Version boundary: Changed in 1.31.7
+
+NGINX rejects zero values in buffer-size directives.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.7>
+
+### Supplementary group initialization failures
+Version boundary: Changed in 1.31.9
+
+NGINX treats a failure to initialize supplementary groups with `initgroups()` as fatal.
+
+Source: <https://github.com/nginx/nginx/releases/tag/release-1.31.9>
+
+### Relative paths in configuration directives
+Version boundary: Changed in freenginx 1.29.3
+
+This release corrects relative path handling in `working_directory`, `google_perftools_profiles`, `geoip_country`, `geoip_city`, `geoip_org`, and `xml_entities`.
+
+Source: nginx-freenginx-1.29.3-freenginx-changelog.md
+
+### Runtime directory as the installation prefix
+Version boundary: Added in 0.7.53
+
+Building with `./configure --prefix=` makes NGINX use the directory from which it was started as its prefix.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### Paths relative to nginx.conf
+Version boundary: Changed in 0.6.7
+
+Relative paths in `include`, `auth_basic_user_file`, `perl_modules`, `ssl_certificate`, `ssl_certificate_key`, and `ssl_client_certificate` resolve from the directory containing `nginx.conf`. For example, `include conf.d/site.conf;` reads from the `conf.d` directory beside `nginx.conf`.
+
+Source: <https://nginx.org/en/CHANGES>
+
+### `SIGWINCH` in daemon mode
+Version boundary: Changed in 1.1.1
+
+`SIGWINCH` works only when NGINX runs in daemon mode.
+
+Source: <https://nginx.org/en/CHANGES-1.30>
+
+### Root checks for variable access log paths
+Version boundary: Changed in 0.7.6
+
+When the `access_log` path contains variables, NGINX always checks whether the request's root directory exists before writing the log.
+
+Source: <https://nginx.org/en/CHANGES-1.30>

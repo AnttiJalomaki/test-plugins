@@ -1,307 +1,462 @@
 # Images, Storage, and Extensions
 
-## Image mount option precedence
+## Image discovery, imports, and mount stacks
 
-### Duplicate image mount options will change precedence (259)
+### Versioned image directories
+Version boundary: Added in v256
 
-V259 announces that v260 will use the last definition for a partition repeated in `RootImageOptions=` or in the mount options of `ExtensionImages=` and `MountImages=`. V259 uses the first definition, so remove duplicates from units that need the same behavior on both releases.
+`systemd-vpick` selects the newest eligible version by filename from a `.v/` directory. Consumers including `systemd-nspawn`, `systemd-dissect`, `systemd-portabled`, and unit settings such as `RootImage=` can take the directory directly. For example, `RootImage=/var/lib/machines/myapp.raw.v/` selects `myapp_2.0.raw` over `myapp_1.0.raw` when both are eligible.
 
-## Versioned paths and hidden images
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-### Versioned paths can select the newest file or image (256)
+### User services and containers can mount DDIs
+Version boundary: Added in v256
 
-A `.v/` directory holds versioned names such as `app_1.conf` and `app_2.conf`. Run `systemd-vpick --suffix=.conf app.v/` to resolve the newest matching file. Unit settings such as `RootImage=` and `ExtensionImages=` and programs such as `systemd-nspawn` can accept a versioned directory directly.
+`systemd-dissect` can access Discoverable Disk Images (DDIs) unprivileged, user services can use `RootImage=`, and unprivileged `systemd-nspawn --image=` can boot a suitable DDI. `systemd-mountfsd` requires Verity information for the image or interactive polkit authentication.
 
-### Hidden machine images default to read-only (259)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-Machined exposes disk images with names beginning with a dot as read-only by default. Keep writes in a separate writable copy when using a hidden image as a download cache.
+### Image transfers beyond machine images
+Version boundary: Added in v256
 
-## Disk dissection, Verity metadata, copying, and sizes
+`importctl` uses `systemd-importd` to transfer system extension, configuration extension, and portable service images as well as machine images. It exposes `pull-tar`, `pull-raw`, `import-tar`, `import-raw`, `import-fs`, `export-tar`, `export-raw`, `list-transfers`, and `cancel-transfer`.
 
-### Disk dissection discovers Verity metadata (258-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-When no Verity hash or signature is supplied, the DDI dissector looks for it in the image. For an explicit `/usr` Verity configuration, `systemd-dissect` accepts `--usr-hash=` and `--usr-hash-sig=`.
+### Images can be downloaded declaratively at boot
+Version boundary: Added in v257
 
-### Userspace Verity verification is configurable (256-release-notes)
+`systemd-import-generator` creates image download jobs from the kernel command line or system credentials. It can fetch system or configuration extensions, portable services, nspawn containers, and vmspawn VMs at boot.
 
-Set `systemd.allow_userspace_verity=` on the kernel command line or `SYSTEMD_ALLOW_USERSPACE_VERITY=` in the environment to control verification against `/etc/verity.d/` keys when activating disk images.
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-### Image inspection reports sizes (258.10-261.2)
+### An initrd download can supply the root block device
+Version boundary: Added in v258
 
-From v259.8 in this batch, `systemd-dissect` includes the image size in JSON output. In v260.4 and v261.2, systemd-repart reports the actual block device size in the Varlink `currentSizeBytes` field.
+The `blockdev` flag attaches the downloaded image to a loop device, and `bootorigin` resolves the image URL relative to the network-booted UKI's URL. For example, use `rd.systemd.pull=raw,machine,blockdev,bootorigin:rootdisk:image.raw.xz root=/dev/disk/by-loop-ref/rootdisk.raw-part2` when the root filesystem is on partition 2. Downloads default to runtime storage for `rd.systemd.pull=` and persistent storage for `systemd.pull=`.
 
-### Dissect copy destination symlinks (258.10-261.2)
+Source: systemd-v258-news.md
 
-`systemd-dissect --copy-to=` no longer follows directory symlinks when copying into an image.
+### The initrd can use the full disk image dissector
+Version boundary: Added in v258
 
-## Mount stacks and OCI image pulls
+Pass `root=dissect mount.usr=dissect` to discover the root and `/usr` filesystems using the full DDI dissector, including version selection, image policy, and discovery of embedded Verity hashes and signatures.
 
-### Mount stacks and OCI images (260)
+Source: systemd-v258-news.md
 
-An MStack describes an OverlayFS and bind-mount layout in a `.mstack/` directory. `importctl pull-oci` stores an OCI image as an MStack, which can be used via `RootMStack=/srv/example.mstack` in a unit's `[Service]` section or `systemd-nspawn --mstack=/srv/example.mstack`. Use `systemd-mstack` to work with the layout interactively.
+### The shipped image import keyring uses a PGP suffix
+Version boundary: Changed in v258
 
-### OCI registry and synchronization behavior (258.10-261.2)
+The default import keyring moves from `/usr/lib/systemd/import-pubring.gpg` to `/usr/lib/systemd/import-pubring.pgp`. Import tools still read `/etc/systemd/import-pubring.gpg` if it exists.
 
-In v260.4 and v261.2, OCI pulls honor the sync setting and verify manifest digests after redirects. A reference with an explicit registry stays with that registry if the pull fails.
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-## Image transfers and boot-time pulls
+### The root filesystem can be a bind mount
+Version boundary: Added in v258
 
-### Image transfers cover extensions and portable services (256-release-notes)
+Pass `root=bind:/run/machines/root` to bind-mount that directory as the root filesystem. The directory can come from an image tarball fetched and unpacked during initrd boot.
 
-`importctl` exposes the import daemon's pull, import, and export operations for system-extension, configuration-extension, and portable-service images as well as machine images. Use `importctl list-transfers` and `importctl cancel-transfer ID` to manage active transfers.
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-### Image pulls can be declared at boot (257-release-notes)
+### Automatic image dissection requires VFAT on XBOOTLDR
+Version boundary: Changed in v259
 
-`systemd-import-generator` turns kernel command-line and system credential settings into image download jobs for system or configuration extensions, portable services, nspawn containers, and vmspawn VMs.
+Automatic image dissection now enforces VFAT on XBOOTLDR partitions as it does on the EFI System Partition. An explicit `/etc/fstab` entry can mount a different XBOOTLDR filesystem, a setup the release notes discourage.
 
-## Download verification keyrings
+Source: systemd-v259-news.md
 
-### The shipped image-import keyring has a new name (258-release-notes)
+### Image imports can run in a per-user service
+Version boundary: Added in v259
 
-Package the default import keyring at `/usr/lib/systemd/import-pubring.pgp`. Existing local keys at `/etc/systemd/import-pubring.gpg` are still read.
+Use `importctl --user` to talk to the per-user `systemd-importd`, which downloads machine images to `~/.local/state/machines/`. Use `importctl --system` to select the system instance.
 
-### OpenPGP verification combines keyrings (2026-09-systemd-systemd-release-notes)
+Source: systemd-v259-news.md
 
-By default, verification of downloaded resources trusts the combined vendor keyring in `/usr/` and local keyring in `/etc/`. Set `SYSTEMD_OPENPGP_KEYRING` explicitly to restrict trust to a chosen keyring. A signature can carry its signing subkey when that subkey is certified by a trusted primary key.
+### Duplicate image mount options will use the last definition
+Version boundary: Changed in v260
 
-## Repart sizing, configuration generation, and Varlink queries
+The v259 notes announce that the last definition for a given partition will win when repeated in `RootImageOptions=` or in the mount image parameters of `ExtensionImages=` and `MountImages=`. In v259 the first definition wins.
 
-### Repart emits matching mount and unlock configuration (256-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-Use `--generate-fstab=` and `--generate-crypttab=` with output paths to write files matching the partitions created by `systemd-repart`.
+### Importd uses libarchive for tar extraction
+Version boundary: Changed in v259
 
-### Repart can size a layout without a target device (259)
+`systemd-importd` extracts tar archives through libarchive, completing the transition to libarchive for both reading and writing tar archives.
 
-Run `systemd-repart -` to determine the minimum block device size required by the partition definitions.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-### Repart exposes a Varlink interface (259-release-notes)
+### Mountfsd can control Verity sharing between images
+Version boundary: Added in v259
 
-Clients can now invoke `systemd-repart` operations over Varlink for programmatic disk provisioning.
+The `MountImage()` method can explicitly control whether images with the same root hash share a dm-verity volume. It also supports bare filesystem images with separate Verity data files and signatures.
 
-### Repart candidate-device queries can subscribe to changes (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-Set `subscribe` to `true` in `io.systemd.Repart.ListCandidateDevices()` to get the initial list, a ready marker, and live add or remove events. Replies and errors can include sizing fields such as `minimalSizeBytes` and `needFreeBytes`.
+### Mount stacks can run imported OCI images
+Version boundary: Added in v260
 
-## Partition layout, fallbacks, and empty slots
+A `.mstack/` directory describes an OverlayFS and bind-mount arrangement for a service or container. `importctl pull-oci` stores OCI images locally as mount stacks, which services can use through `RootMStack=` and nspawn containers through `--mstack=`.
 
-### Repart can allocate a fallback partition conditionally (257)
+```ini
+[Service]
+RootMStack=/var/lib/machines/example.mstack
+```
 
-Use `SupplementFor=` in a repart definition to allocate a partition only when an existing partition cannot be adjusted to meet its own constraints. For example, configure XBOOTLDR as a supplement for an existing ESP that is too small.
+Source: systemd-v260-news.md
 
-### Repart sizes Verity hash partitions from the data limit (257)
+### Mountfsd adds per-call directory and image options
+Version boundary: Changed in v260
 
-The default size of a Verity hash partition is now derived from the protected data partition's `SizeMaxBytes=`.
+The mountfsd Varlink call `MakeDirectory()` accepts `mode` to set the new directory's permissions. `MountImage()` accepts `mountOptions` for individual partitions and `relaxExtensionReleaseChecks` to control extension release checks, and returns `singleFileSystem` to identify a raw filesystem image without a GPT envelope.
 
-### Repart can mark partitions as empty update slots (258-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-Set `Format=empty` in a repart partition definition to leave it unformatted, set the GPT label to `_empty`, and set the `NoAuto` flag. Sysupdate recognizes the label as an empty slot.
+### Explicit OCI registries disable registry fallback
+Version boundary: Changed in v261.2, v260.4
 
-### Repart enforces boot partition minimum sizes (258-release-notes)
+An OCI image reference that names a registry explicitly no longer falls back to the default registry.
 
-New ESP and XBOOTLDR partitions require at least 100 MiB on drives with 512-byte sectors or 260 MiB on drives with 4 KiB sectors.
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>
 
-### Repart can defer empty and factory-reset partitions (259)
+### OpenPGP keyrings are combined by default
+Version boundary: Changed in v262
 
-Installers can pass `--defer-partitions-empty=yes` or `--defer-partitions-factory-reset=yes` to omit partitions marked `Format=empty` or `FactoryReset=yes`, respectively. Run repart without the deferral at first boot to create those partitions.
+Downloaded-resource verification combines the vendor keyring in `/usr/` with the local keyring in `/etc/`. Set `SYSTEMD_OPENPGP_KEYRING` explicitly if a deployment relies on trusting only the local keyring. Verification also accepts signing subkeys embedded in signatures when a trusted primary key certifies them.
 
-## Btrfs, XFS, copies, timestamps, and symlinks
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-### Repart can select the default Btrfs subvolume (256-release-notes)
+## Partitions, filesystems, and Verity
 
-Set `DefaultSubvolume=` in the partition's `repart.d` definition to select the default subvolume of a newly formatted Btrfs filesystem.
+### Quota activation per filesystem
+Version boundary: Changed in v256
 
-### Repart can create Btrfs subvolumes with data CoW disabled (259)
+Systemd runs `quotacheck` and `quotaon` for ext4 and XFS through per-filesystem template services. This allows filesystems with quotas enabled to be brought online at runtime.
 
-Set `Subvolumes=/var/lib/work:nodatacow` in a Btrfs partition definition to create that subvolume with data copy-on-write disabled.
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-### Populating XFS requires xfsprogs 6.17 (260)
+### Conditional supplemental partitions
+Version boundary: Added in v257
 
-When populating a new XFS filesystem from a directory, `systemd-repart` now relies on the directory input supported by `mkfs.xfs` since xfsprogs 6.17.0. The protofile fallback was removed.
+With `SupplementFor=`, `systemd-repart` allocates the supplemental partition only if the existing partition it supplements cannot be adjusted to meet the defined constraints. For example, XBOOTLDR can be allocated when an existing ESP is too small.
 
-### Repart can initialize partitions from character devices (257-release-notes)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-Use `CopyBlocks=/dev/urandom` in a partition definition to fill a new partition from a character device.
+### Repart derives the default Verity hash partition size
+Version boundary: Changed in v257
 
-### Repart copy and dry-run behavior (258.10-261.2)
+`systemd-repart` derives the default size of a Verity hash partition from `SizeMaxBytes=` on the data partition it protects.
 
-In v261.2, `systemd-repart --copy-from=` respects the grain size and omits trailing padding. In v259.8, v260.4, and v261.2, dry runs skip writing generated files.
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-### Repart observes SOURCE_DATE_EPOCH (2026-09-systemd-systemd-release-notes)
+### Factory reset requests can include a TPM reset
+Version boundary: Added in v258
 
-When populating images, repart clamps copied timestamps to `$SOURCE_DATE_EPOCH` and passes the validated value to filesystem tools. Byte-for-byte reproduction may also require `--offline=yes` and suitable filesystem tooling.
+`systemd-factory-reset request` schedules a reset for the next boot. `factory-reset-now.target` initiates an immediate reset, and `systemd.tpm2_allow_clear=` controls whether `systemd-tpm2-clear.service` can request a TPM clear at the next reboot.
 
-### Repart expands specifiers in symlink targets (2026-09-systemd-systemd-release-notes)
+Source: systemd-v258-news.md
 
-`MakeSymlinks=` now expands `%` specifiers in the target as well as the symlink name. Check partition definitions that expect a literal specifier in the target.
+### Filesystem metadata can enforce mount and partition constraints
+Version boundary: Added in v258
 
-## Partition encryption, integrity, and Verity layering
+Add `x-systemd.validatefs` to an fstab mount to pull in `systemd-validatefs@.service`. It checks constraints stored in the mounted filesystem's root directory attributes, such as the mount path or GPT partition type, and reboots immediately on a mismatch. Repart writes these attributes by default for recognized partitions via `AddValidateFS=`, and the validation depends on protecting them with dm-verity or dm-crypt with dm-integrity.
 
-### Repart gives LUKS volumes distinct labels (259)
+Source: systemd-v258-news.md
 
-Repart prefixes default LUKS superblock labels with `luks-` to avoid `/dev/disk/by-label/` collisions with the filesystem inside the volume. Set `VolumeLabel=data-crypt` in the partition definition to choose the LUKS label explicitly.
+### Repart can mark a partition as an empty update slot
+Version boundary: Added in v258
 
-### Repart can configure encryption per partition (259)
+Set `Format=empty` in a repart partition definition to leave the slot empty, set its label to `_empty` for sysupdate, and set the GPT `NoAuto` flag.
 
-Set `TPM2PCRs=11` in a `repart.d` definition to select a PCR for that partition's TPM2-bound encryption. Set `KeyFile=/run/keys/data.key` to supply a binary LUKS key file for the partition.
+Source: systemd-v258-news.md
 
-### Encrypted partitions can require integrity protection (260)
+### Repart enforces minimum EFI boot partition sizes
+Version boundary: Changed in v258
 
-Set `Integrity=` and `IntegrityAlgorithm=` in a repart partition definition to configure dm-integrity for a LUKS volume. Image dissection policies can require it with `encryptedwithintegrity` and can also restrict filesystem types.
+`systemd-repart` now enforces a minimum of 100M for ESP and XBOOTLDR partitions on drives with 512-byte sectors and 260M on drives with 4K sectors.
 
-### Repart can apply Verity to an encrypted data partition (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Set both `Encrypt=` and `Verity=data` for the same data partition. Repart builds dm-verity over the LUKS2 ciphertext, and systemd-dissect can open images with that layering.
+### Repart gives LUKS volumes distinct labels
+Version boundary: Changed in v259
 
-### Integrity setup supports additional keyed algorithms (259-release-notes)
+`systemd-repart` now prefixes its default LUKS volume label with `luks-` to avoid collisions between LUKS and filesystem symlinks under `/dev/disk/by-label/`. Set `VolumeLabel=data` in the repart partition definition to use the exact LUKS label `data`.
 
-Systemd's dm-integrity setup now supports HMAC-SHA256, PHMAC-SHA256, and PHMAC-SHA512.
+Source: systemd-v259-news.md
 
-## Filesystem validation and runtime quotas
+### Repart can calculate the minimum disk size
+Version boundary: Added in v259
 
-### Filesystems can carry constraints on how they are mounted (258)
+Run `systemd-repart -` with the desired partition definitions available. The positional `-` makes it calculate the minimum block device size needed for those partitions and exit.
 
-Repart writes validation attributes for recognized partitions by default, with `AddValidateFS=no` as an opt-out. Add `x-systemd.validatefs` to an fstab entry to request validation of constraints such as the mount path and GPT partition type, with an immediate reboot on mismatch.
+Source: systemd-v259-news.md
 
-### Filesystem quotas can be initialized at runtime (256-release-notes)
+### Repart can defer empty or factory-reset partitions
+Version boundary: Added in v259
 
-Systemd starts `quotacheck` and `quotaon` through per-filesystem template units. Quota-enabled ext4 and XFS filesystems can therefore be brought online after boot.
+An installer can pass `--defer-partitions-empty=yes` to defer all partitions configured with `Format=empty`, and `--defer-partitions-factory-reset=yes` to defer all partitions configured with `FactoryReset=yes`. This lets the installer leave those partitions for first boot.
 
-## Unprivileged mounts and mount broker APIs
+Source: systemd-v259-news.md
 
-### Unprivileged image mounts use broker services (256)
+### Repart can disable copy-on-write for a subvolume
+Version boundary: Added in v259
 
-A suitable DDI can be opened by unprivileged `systemd-dissect`, `systemd-nspawn --image=`, or `RootImage=` in a user unit. The mount broker requires Verity information or interactive Polkit authorization, and `systemd-nsresourced` can allocate a transient 64K UID/GID range for a client user namespace.
+Append `:nodatacow` to an entry, for example `Subvolumes=/var/lib/example:nodatacow`, to create that subvolume with data copy-on-write disabled.
 
-### Mountfsd can control Verity sharing between images (259)
+Source: systemd-v259-news.md
 
-The `MountImage()` call can explicitly control sharing of dm-verity volumes between images with the same root hash. It also accepts bare filesystem images with separate Verity data files and signatures.
+### Repart can set LUKS keys and TPM PCRs per partition
+Version boundary: Added in v259
 
-### Mount broker Varlink parameters (260-release-notes)
+For TPM2-bound disk encryption, `TPM2PCRs=` in a repart partition definition selects the PCRs to bind to. `KeyFile=` specifies a binary LUKS key file.
 
-Pass `mode` to mountfsd's `MakeDirectory()` to set the permissions of the new directory. `MountImage()` accepts `mountOptions` for per-partition mount options and `relaxExtensionReleaseChecks` to control extension-release validation, and returns `singleFileSystem` to identify a bare filesystem image without a GPT envelope.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-## Partition table updates, clones, and installation
+### Partition table rereads preserve unchanged partitions
+Version boundary: Changed in v259
 
-### Partition table rereads preserve unmodified partitions (259)
+When rereading a partition table, udevd and repart now apply additions, removals, and growth individually. The kernel's existing partition objects stay in place for partitions that are unchanged on disk.
 
-Udev and repart now update individual kernel partition entries when adding, deleting, or growing partitions. Entries for unchanged partitions stay in place, reducing disruption when other partitions on the disk are in use.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-### Boot can assemble dm-clone devices (2026-09-systemd-systemd-release-notes)
+### Repart needs a newer mkfs.xfs to populate XFS
+Version boundary: Changed in v260
 
-Define clones in `/etc/clonetab` to generate `systemd-clonesetup@.service` units pulled in by `clonesetup.target`. Use `region-size=` to set hydration granularity.
+When populating an XFS filesystem from a directory, `systemd-repart` now relies on the `mkfs.xfs` support added in xfsprogs 6.17.0. It always uses that interface for directory population and has dropped the old protofile method.
 
-### Installers can drive OS installation over Varlink (2026-09-systemd-systemd-release-notes)
+Source: systemd-v260-news.md
 
-The socket-activated `io.systemd.SysInstall` API can enumerate candidate block devices with fit and sizing details and run installations with progress notifications, credentials, and locale, keymap, or time zone settings.
+### Repart can add integrity protection to LUKS volumes
+Version boundary: Added in v260
 
-## Extension overlays and compatibility
+`Integrity=` and `IntegrityAlgorithm=` configure dm-integrity for LUKS volumes created by `systemd-repart`. Image dissection policies can now constrain filesystem types and require integrity protection for encrypted volumes with `encryptedwithintegrity`.
 
-### System-extension overlays can be writable (256)
+Source: systemd-v260-news.md
 
-`systemd-sysext` can store a writable overlay upper directory under `/var/lib/extensions.mutable/`. Use `--mutable=ephemeral` for a tmpfs upper layer that is discarded when extensions are reattached.
+### Repart copies partitions without trailing padding
+Version boundary: Changed in v261.2
 
-### Extension tools have persistent configuration (259)
+`systemd-repart --copy-from=` respects the grain size when copying partitions and skips trailing padding.
 
-Set mutability or disk image policy in `/etc/systemd/systemd-sysext.conf` and `/etc/systemd/systemd-confext.conf`. Supply extra overlayfs mount options through `SYSTEMD_SYSEXT_OVERLAYFS_MOUNT_OPTIONS` or `SYSTEMD_CONFEXT_OVERLAYFS_MOUNT_OPTIONS`, respectively.
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>
 
-### System extensions consider related OS IDs (258-release-notes)
+### Repart dry runs skip file generation
+Version boundary: Changed in v261.2, v260.4, v259.8
 
-System-extension compatibility checks now account for `ID_LIKE=` in addition to `ID=`, including when portable services apply extensions.
+`systemd-repart` skips file generation during dry runs.
 
-## Extension refresh, status, and service restarts
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>
 
-### Extension refresh skips unchanged images (260)
+### Repart expands specifiers in symlink targets
+Version boundary: Changed in v262
 
-`systemd-sysext refresh` and `systemd-confext refresh` now skip remounting when the images have not changed. Pass `--always-refresh=yes` to force the unmount and mount.
+`MakeSymlinks=` now expands `%` specifiers on the target side as well as on the source side.
 
-### Extension status uses arrays for every hierarchy (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-The `extensions` field from `systemd-sysext status --json=` and `systemd-confext status --json=` is always an array. An unmerged hierarchy returns `[]`.
+### Repart drops the old factory-reset EFI variable
+Version boundary: Removed in v262
 
-### System extensions can request service restarts (2026-09-systemd-systemd-release-notes)
+Use `FactoryResetRequest` to request an initrd factory reset. `systemd-repart` no longer honors the legacy `FactoryReset` EFI variable there.
 
-Set `EXTENSION_RESTART_UNITS=` or `EXTENSION_RELOAD_OR_RESTART_UNITS=` in the image's `extension-release` metadata to name units to restart or reload when the extension is applied.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-## Portable attachments, cleanup, and inspection
+### Discoverable disk images can verify encrypted partitions
+Version boundary: Added in v262
 
-### Portable attachments can copy image-owned resources (256-release-notes)
+A data partition can combine `Encrypt=` with `Verity=data` in systemd-repart and systemd-dissect. Repart creates LUKS2 ciphertext first and builds the dm-verity metadata over that ciphertext, so verification is the outer layer.
 
-Use `portablectl attach --copy=mixed IMAGE` to copy resources owned by the portable image, including its unit files, while symlinking OS-owned resources such as portable profiles.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-### Portable detachment can remove service data (256-release-notes)
+### Repart clamps image timestamps for reproducible builds
+Version boundary: Added in v262
 
-Use `portablectl detach --clean IMAGE` to clear the service's cache, logs, state, runtime data, and file-descriptor store as part of detachment.
+When populating an image, `systemd-repart` clamps copied timestamps to `SOURCE_DATE_EPOCH` and passes a validated value to mkfs and mtools. Byte-for-byte reproducibility may still need `--offline=yes` and suitable filesystem tools.
 
-### Portable services can run under the user manager (260)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-Use `portablectl --user` to talk to the per-user portabled service on a kernel that supports unprivileged portable attachments. Use `portablectl --system` to select the system daemon.
+### Device-mapper clone devices can be declared at boot
+Version boundary: Added in v262
 
-### Portable attachments pin their images (260)
+Entries in `/etc/clonetab` generate `systemd-clonesetup@.service` units pulled in by `clonesetup.target` to create and remove dm-clone devices. Entries may set `region-size=` to control hydration granularity.
 
-Portabled generates an image policy and pins the image at attachment. Reattach the service to switch the image.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-### Portable attachment detection and inspection (258.10-261.2)
+### Repart can stream changes to candidate devices
+Version boundary: Added in v262
 
-Portable services recognize attachments that consist solely of drop-ins, and `portablectl inspect --force` retains unit metadata. In v260.4 and v261.2, `--force` also applies to directory extensions and portabled enforces pool limits on portable images.
+Set `subscribe` in `io.systemd.Repart.ListCandidateDevices()` to receive the initial list, a ready marker, and then live device additions and removals. Replies and errors can include `currentSizeBytes`, `minimalSizeBytes`, and `needFreeBytes` where applicable.
 
-## Sysupdate command and API compatibility
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-### Sysupdate has a D-Bus service and command-line client (257)
+## Extensions and portable services
 
-`systemd-sysupdated` provides an experimental D-Bus API for unprivileged update clients. Use `updatectl` to communicate with the service.
+### Writable system extensions
+Version boundary: Added in v256
 
-### Sysupdate command and API migration (2026-09-systemd-systemd-release-notes)
+`systemd-sysext --mutable=` can enable writable system extensions. The writable overlay upper directory is stored under `/var/lib/extensions.mutable/` in persistent mode.
 
-Invoke `systemd-sysupdate` from `libexecdir`. Its periodic units are now `systemd-sysupdate-update.service` and `.timer`, with aliases for the old names. V263 is expected to remove the experimental `systemd-sysupdated` D-Bus API, and v262 offers direct Varlink queries for features, components, targets, and newer versions.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-### Sysupdate feature descriptions change their JSON fields (2026-09-systemd-systemd-release-notes)
+### Portable services can mix copying and linking
+Version boundary: Added in v256
 
-Parse `id` and an array of `documentation` strings in `systemd-sysupdate features` and `DescribeFeature()` output. Older versions used `name` for the identifier.
+With `portablectl --copy=mixed`, systemd links OS-owned resources such as portable profiles and copies image-owned resources such as the unit files and images.
 
-## Optional update transfers, components, and features
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-### Sysupdate can group optional transfers (257)
+### Reloading a service reloads its configuration extensions
+Version boundary: Changed in v258
 
-Name transfer definitions `*.transfer` and use `*.feature` files to group transfers that can be enabled or disabled together. Existing `*.conf` transfer definitions still load.
+When `systemctl reload example.service` reloads the service configuration, systemd also reloads the service's confext images.
 
-### Sysupdate can enable components and features conditionally (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Use `*.component` metadata to control component enablement and describe the component, and use `systemd-sysupdate enable-component --component-suggested` to enable components that match suggestion conditions. `systemd-sysupdate-auto-enable.service` applies component and feature suggestions before unattended runs. Use `systemd-sysupdate update --component-all` to update all installed components.
+### System extension compatibility also checks ID_LIKE
+Version boundary: Changed in v258
 
-## Update sources, path patterns, and cleanup
+`systemd-sysext` and portable services with system extensions now consider the underlying image’s `ID_LIKE=` from `os-release` as well as its `ID=` when checking system extension compatibility.
 
-### Sysupdate can resolve source paths against a supplied directory (257)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-A transfer source configured with `PathRelativeTo=explicit` takes its base directory from `--transfer-source=`. For example, run `systemd-sysupdate --transfer-source=/mnt/update-media update` to resolve those sources against mounted update media.
+### System and configuration extensions have merge settings
+Version boundary: Added in v259
 
-### Sysupdate path patterns (258.10-261.2)
+Set default mutability or DDI image policy in `/etc/systemd/systemd-sysext.conf` or `/etc/systemd/systemd-confext.conf`. Pass extra OverlayFS mount options through `SYSTEMD_SYSEXT_OVERLAYFS_MOUNT_OPTIONS` or `SYSTEMD_CONFEXT_OVERLAYFS_MOUNT_OPTIONS`, respectively.
 
-Sysupdate match patterns can place a slash immediately after a field, for example `@v/` in a versioned path. Sysupdate uses the standard systemd version comparison when ordering versions.
+Source: systemd-v259-news.md
 
-### Sysupdate cleanup tracks installed files (2026-09-systemd-systemd-release-notes)
+### Portable services can run under the user manager
+Version boundary: Added in v260
 
-`systemd-sysupdate cleanup` removes files tracked in its installed-file database when the current definitions no longer match their paths. Check the effect of retiring or changing a match pattern before running cleanup.
+On sufficiently recent kernels, unprivileged users can use the user instance of `systemd-portabled` to run portable services. `portablectl --user` and `portablectl --system` explicitly select the corresponding instance.
 
-## Offline update inspection, downloads, and manifests
+Source: systemd-v260-news.md
 
-### Sysupdate can inspect locally installed versions offline (257-release-notes)
+### Portable services pin their attached image
+Version boundary: Changed in v260
 
-Run `systemd-sysupdate --offline list` to inspect installed versions without fetching remote transfer data.
+`systemd-portabled` now generates a policy and pins the image for a portable service. Changing its image requires reattaching it.
 
-### Update downloads can run separately (260)
+Source: systemd-v260-news.md
 
-Run `systemd-sysupdate acquire` to download an update ahead of the separate installation or update step.
+### Unchanged extensions skip remounting on refresh
+Version boundary: Changed in v260
 
-### Update manifests can expire (260)
+`systemd-sysext refresh` and `systemd-confext refresh` now try to skip the unmount and mount when no images were added, removed, or changed. Pass `--always-refresh=yes` to force the remount.
 
-Sysupdate rejects a `SHA256SUMS` manifest if it lists a `BEST-BEFORE-` filename suffixed with a date in the past.
+Source: systemd-v260-news.md
 
-### Sysupdate marks partially downloaded partitions (260-release-notes)
+### Forced portable image inspection preserves unit metadata
+Version boundary: Changed in v261.2, v260.4, v259.8, v258.10
 
-Sysupdate can mark a partition as partially downloaded so that an incomplete slot can be distinguished from a completed download.
+`portablectl inspect --force` retains unit metadata in its output.
 
-## Update completion hooks
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
 
-### Sysupdate calls completion hooks over Varlink (2026-09-systemd-systemd-release-notes)
+### Extension status JSON always reports an array
+Version boundary: Changed in v262
 
-Sysupdate synchronously notifies entrypoints in `/run/systemd/sysupdate/notify/` after an update. Enable the corresponding `systemd-sysupdate-notify-bootctl.socket`, `systemd-sysupdate-notify-pcrlock.socket`, or `systemd-sysupdate-notify-sysext.socket` to link boot resources, regenerate PCR lock policy, or refresh system extensions.
+In `systemd-sysext status --json=` and `systemd-confext status --json=`, the `extensions` field is always an array. An unmerged hierarchy now returns `[]` in JSON and appears as `-` in the table.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Extensions can declare units to reload or restart
+Version boundary: Added in v262
+
+An extension's `extension-release` file may list units under `EXTENSION_RESTART_UNITS=` or `EXTENSION_RELOAD_OR_RESTART_UNITS=` for systemd-sysext to act on when applying the extension.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+## System updates
+
+### Experimental system update service
+Version boundary: Added in v257
+
+`systemd-sysupdated` exposes an experimental D-Bus API for unprivileged update clients. Use `updatectl` to control the service from the command line.
+
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
+
+### Sysupdate transfer and feature files
+Version boundary: Changed in v257
+
+Use the `.transfer` suffix for sysupdate transfer definitions. Existing `.conf` files are still supported. New `.feature` files can group transfers so the group can be enabled or disabled together.
+
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
+
+### Explicit base directory for sysupdate sources
+Version boundary: Added in v257
+
+With `PathRelativeTo=explicit` in a transfer source, `systemd-sysupdate --transfer-source=/srv/images` resolves the source path relative to `/srv/images`.
+
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
+
+### Sysupdate can stage downloads and reject expired manifests
+Version boundary: Changed in v260
+
+Run `systemd-sysupdate acquire` to download separately from installation or update. Sysupdate now refuses a `SHA256SUMS` manifest that lists a `BEST-BEFORE-` filename suffixed with a date in the past.
+
+Source: systemd-v260-news.md
+
+### Experimental sysupdated D-Bus API is scheduled for removal
+Version boundary: Removed in v263
+
+The v262 notes announce removal of the experimental `systemd-sysupdated` D-Bus API in v263. The plan is for clients, including `updatectl`, to talk directly to `systemd-sysupdate` over Varlink.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Sysupdate renames the periodic host update units
+Version boundary: Changed in v262
+
+The periodic host update units are now `systemd-sysupdate-update.service` and `systemd-sysupdate-update.timer`, with compatibility symlinks for the old names.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### The experimental sysupdate binary returns to libexecdir
+Version boundary: Changed in v262
+
+The experimental `systemd-sysupdate` binary moved back to `libexecdir`, which is the most compatible path for callers.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Sysupdate feature metadata changed shape
+Version boundary: Changed in v262
+
+Consumers of `systemd-sysupdate features` or the experimental `systemd-sysupdated` D-Bus `DescribeFeature()` method must read `id` in place of `name` and parse `documentation` as an array of strings.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Sysupdate can remove files no longer matched by a transfer
+Version boundary: Added in v262
+
+`systemd-sysupdate` keeps a persistent record of the files it installed. Running `systemd-sysupdate cleanup` removes previously installed files when no current match pattern covers them.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Sysupdate sends synchronous completion notifications
+Version boundary: Added in v262
+
+Services can receive completed-update notifications through a Varlink entrypoint socket bound under `/run/systemd/sysupdate/notify/`. Enable `systemd-sysupdate-notify-pcrlock.socket` to redo the pcrlock policy after an update, or `systemd-sysupdate-notify-sysext.socket` to refresh system extensions.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Sysupdate has a backend Varlink API
+Version boundary: Added in v262
+
+The backend's Varlink API can list features and components or targets and check for newer versions. `systemd-sysupdate@.service` provides Varlink activation.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Sysupdate component metadata and backend commands
+Version boundary: Added in v262
+
+A `*.component` file can enable or disable a component and supply a description and documentation links. The backend now accepts `enable-component`, `disable-component`, `enable-feature`, and `disable-feature` directly, and `update --component-all` updates all installed components.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Sysupdate can suggest components and features conditionally
+Version boundary: Added in v262
+
+Components and features can be suggested under conditions such as machine tags, architecture, and virtualization. `systemd-sysupdate enable-component --component-suggested` enables the suggested components. Enable `systemd-sysupdate-auto-enable.service` to enable suggested components and features before each unattended update run.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>

@@ -1,62 +1,38 @@
 # Installation and Configuration
 
-## Toolchain and CLI installation
+## Rust toolchain and CLI
 
-SQLx 0.9.0 supports Rust 1.94.0 for this release cycle. Install `sqlx-cli`
-without `--locked` after the removal of its tracked lockfile.
+### Supported Rust toolchain
+Version boundary: Changed in 0.9.0
 
-```sh
-cargo install sqlx-cli --version 0.9.0
-```
+SQLx declares Rust 1.94.0 as the supported version for the 0.9.0 release cycle.
 
-## Runtime and TLS features
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-SQLx 0.9 removes combined runtime and TLS flags. Replace
-`runtime-tokio-native-tls` with `runtime-tokio` and `tls-native-tls`, for
-example. Async runtime choices now include `runtime-smol` and
-`runtime-async-global-executor`.
+### CLI `--no-dotenv` placement
+Version boundary: Changed in 0.8.5
 
-## Rustls providers and certificate roots
+The CLI now accepts `--no-dotenv` in subcommand arguments, for example `sqlx migrate run --no-dotenv`.
 
-In 0.8.2, `tls-rustls-ring` selects `ring` and `tls-rustls-aws-lc-rs` selects
-`aws-lc-rs`. With 0.8.3, use `tls-rustls-ring-webpki` to pair `ring` with
-WebPKI CA certificates or `tls-rustls-ring-native-roots` to use the platform
-CA certificates.
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-```toml
-[dependencies]
-sqlx = { version = "0.8.3", features = ["postgres", "runtime-tokio", "tls-rustls-ring-native-roots"] }
-```
+## Connection configuration
 
-Enable `tls-rustls-aws-lc-rs-native-roots` to use the platform CA certificates
-with the Rustls AWS-LC provider.
+### Native roots with Rustls and AWS-LC
+Version boundary: Added in 0.9.1
+
+Enable `tls-rustls-aws-lc-rs-native-roots` to use native certificate roots with the Rustls AWS-LC backend.
 
 ```toml
 [dependencies]
-sqlx = { version = "0.9.1", features = ["postgres", "runtime-tokio", "tls-rustls-aws-lc-rs-native-roots"] }
+sqlx = { version = "0.9.1", features = ["tls-rustls-aws-lc-rs-native-roots"] }
 ```
 
-## Per-crate configuration
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-In 0.9, enable `sqlx-toml` in the library to read per-crate configuration.
-The CLI enables it by default. Use `sqlx::_config` for the configuration
-reference covering custom database URL environment variables, macro type
-overrides, migration table names and schemas, characters to ignore when
-hashing migrations, and preferences such as choosing `chrono` when `time`
-is also enabled.
+### IPv6 connection URLs
+Version boundary: Changed in 0.9.1
 
-## Optional offline mode
+Connection URLs support bracketed IPv6 literals, for example `postgres://user:password@[::1]:5432/database`. SQLx passes the IP address to the TLS layer for SNI, if applicable.
 
-Offline support is an optional `offline` feature in 0.9 so builds can omit
-the Serde dependency from this functionality. The query macros give an
-environment-supplied `SQLX_OFFLINE_DIR` precedence.
-
-## CLI dotenv handling
-
-SQLx CLI 0.8.5 restores `.env` file handling, so CLI commands can load
-`DATABASE_URL` from a local `.env` file again.
-
-Starting with 0.8.5, the CLI accepts `--no-dotenv` in subcommand arguments,
-for example `sqlx migrate run --no-dotenv`.
-
-Batch attribution: `0.8.0`, `changelog`, `2026-11-sqlx-release-notes`.
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>

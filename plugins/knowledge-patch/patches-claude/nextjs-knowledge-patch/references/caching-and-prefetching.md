@@ -1,164 +1,229 @@
 # Caching and Prefetching
 
-## Cache Components setup and boundaries
+## Cache Components and the use cache directive
 
-### Cache Components replaces preview flags (16.0.0)
+### Cache Components in new projects
+Version boundary: Changed in 16.4.0
 
-Replace `experimental.dynamicIO` and `experimental.ppr` with top-level `cacheComponents: true` in your Next.js configuration. Remove route-level `export const experimental_ppr` declarations.
+`create-next-app` enables Cache Components by default in newly scaffolded apps.
 
-### Cache Components in new projects (2026-10-next-release-notes)
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
 
-`create-next-app` enables Cache Components by default. Use the Cache Components setup prompt to opt out.
+### Cache a whole route
+Version boundary: unversioned, documented as of 2025-10-21
 
-### Independent layout and page cache entries (16.0-guide)
+With `cacheComponents: true`, add `'use cache'` at the top of both the `layout` and `page` files to prerender the entire route. Next.js caches each segment independently and includes its imported components in that segment’s cached output.
 
-A route layout and page are separate cache entry points. Put `'use cache'` at the top of both `layout.tsx` and `page.tsx` to cache both.
+Source: <https://nextjs.org/docs/app/api-reference/directives/use-cache>
 
-### Cache keys include captured values (16.0-guide)
+### Pass JSX and Server Actions through a cached component
+Version boundary: unversioned, documented as of 2025-10-21
 
-A `'use cache'` key includes the build and function IDs and the serialized props or arguments. Next.js also includes values captured from the enclosing scope, so a user ID referenced from a closure varies the key even when the explicit arguments stay the same.
+A cached component can return JSX and forward slots such as `children` and Server Actions without making them part of its cache key. Pass those values through without inspecting the slots or invoking the actions inside the cached scope.
 
-### Literal exports in `'use cache'` files (16.3.1)
-
-A file with a top-level `'use cache'` directive can export literal constants alongside cached functions.
-
-```ts
-'use cache'
-
-export const pageSize = 20
-
-export async function firstPage(items: string[]) {
-  return items.slice(0, pageSize)
-}
-```
-
-### Passing JSX and Server Actions through a cache (16.0-guide)
-
-A cached component can return JSX and forward JSX slots or Server Actions as opaque props. Keep these inputs out of the cache key by forwarding the slots without inspecting them and passing actions to the rendered form without invoking them inside the cached scope.
-
-```tsx
-import type { ReactNode } from 'react'
-
-export async function CachedForm({
-  children,
-  action,
-}: {
-  children: ReactNode
-  action: (data: FormData) => Promise<void>
-}) {
+```jsx
+async function CachedForm({ action, children }) {
   'use cache'
   return <form action={action}>{children}</form>
 }
 ```
 
-### Request data and React.cache isolation (16.0-guide)
+Source: <https://nextjs.org/docs/app/api-reference/directives/use-cache>
 
-Read `cookies()`, `headers()`, and `searchParams` outside the cached scope and pass resolved values as arguments. Each `'use cache'` boundary also has its own `React.cache` scope, so pass any values from the caller’s `React.cache` explicitly.
+### `React.cache` isolation
+Version boundary: unversioned, documented as of 2025-10-21
 
-### Prerender cache timeouts (16.0-guide)
+`React.cache` values from outside a `'use cache'` boundary are invisible inside it. Pass data across the boundary as function arguments.
 
-Awaiting a promise for runtime or uncached data from outside the cached scope can cause a 50-second prerender timeout, including when the promise comes from a closure or shared map. Resolve request data in the caller and pass serializable values into the cached function.
+Source: <https://nextjs.org/docs/app/api-reference/directives/use-cache>
 
-### Static export support (16.0-guide)
+### Request-time promises during prerendering
+Version boundary: unversioned, documented as of 2025-10-21
 
-Static export does not support `'use cache'`. Use a Node.js server, Docker, or an adapter that supports the directive.
+Awaiting a promise for uncached or request-time data inside `'use cache'` can make prerendering time out after 50 seconds if the promise was created outside the cached scope. For request data such as cookies, await it outside the boundary and pass the resolved values the cached function needs.
 
-## Lifetime, storage, and invalidation
+Source: <https://nextjs.org/docs/app/api-reference/directives/use-cache>
 
-### Default lifetime and client stale time (16.0-guide)
+### Cache tags from fetched data
+Version boundary: unversioned, documented as of 2025-10-21
 
-The default `cacheLife` profile has a five-minute client stale time and a 15-minute server revalidation interval, with no time-based expiration. The client router enforces a 30-second minimum stale time even when the profile specifies a shorter value.
-
-### Runtime cache storage (16.0-guide)
-
-The default runtime cache is in memory, so serverless requests may miss entries created on another instance. Set `cacheMaxMemorySize` to size the in-memory cache or configure `cacheHandlers` in your Next.js config for custom storage.
-
-### Custom cache handler types (2026-10-next-release-notes)
-
-Import types for custom `cacheHandlers` from the public `next/cache-handlers` entrypoint.
-
-### Tags derived from cached results (16.0-guide)
-
-Call `cacheTag` after fetching data when tags depend on the result, such as tagging a post entry with the author ID returned by the CMS.
-
-### Inline expiration for tag revalidation (16.0.0)
-
-The second argument to `revalidateTag()` accepts an inline expiration in seconds as well as a built-in or custom `cacheLife` profile name.
+Call `cacheTag` after fetching data inside `'use cache'` to tag an entry with identifiers discovered in the response.
 
 ```ts
-import { revalidateTag } from 'next/cache'
+import { cacheTag } from 'next/cache'
 
-revalidateTag('products', { expire: 3600 })
-```
-
-### Cache entries after tag revalidation (16.3.1)
-
-Tag revalidation discards matching cache entries that predate the revalidation. Completed entries created after the revalidation can be reused.
-
-### Server Action revalidation consistency (15.3.0)
-
-Revalidation triggered by a Server Action now provides strong consistency for the invalidated cache entries.
-
-### Revalidation before a Route Handler redirect (15.3.0)
-
-A Route Handler can invalidate cached data and then redirect in the same request.
-
-```ts
-import { revalidatePath } from 'next/cache'
-import { redirect } from 'next/navigation'
-
-export function POST() {
-  revalidatePath('/posts')
-  redirect('/posts')
+export async function getPost(url: string) {
+  'use cache'
+  const response = await fetch(url)
+  const post = await response.json()
+  cacheTag(post.authorId)
+  return post
 }
 ```
 
-### Server-side fetch cache isolation by request body (15.5.21)
+Source: <https://nextjs.org/blog/composable-caching>
 
-The server-side `fetch()` cache keeps responses separate for requests to the same URL with different bodies, including when the `init` argument overrides a `Request` object's body or when the bodies contain invalid UTF-8 bytes.
+### Literal exports in `'use cache'` files
+Version boundary: Added in 16.3.1
 
-### Fetch cache options in Proxy (16.0-guide)
-
-Proxy ignores the `cache`, `next.revalidate`, and `next.tags` options on `fetch()`.
-
-### Cache diagnostics (16.0-guide)
-
-Set `NEXT_PRIVATE_DEBUG_CACHE=1` when starting the development or production server for verbose cache logs, including ISR logs.
-
-## Prefetching and navigation stages
-
-### Partial Prefetching (16.3.0)
-
-In production, Partial Prefetching fetches one reusable shell per route pattern for links in the viewport and caches it for the session, so links to `/chat/1` and `/chat/2` share the `/chat/[id]` shell. Enable it alongside Cache Components in `next.config.ts`.
+A file with a top-level `'use cache'` directive can export literal values alongside cached functions.
 
 ```ts
-export default { cacheComponents: true, partialPrefetching: true }
+'use cache'
+
+export const catalogLabel = 'Catalog'
+
+export async function getCatalog() {
+  return ['Books', 'Music']
+}
 ```
 
-### Deeper per-link prefetching (16.3.0)
+Source: <https://github.com/vercel/next.js/releases/tag/v16.3.1>
 
-With Partial Prefetching enabled, `<Link prefetch={true}>` extends a link’s prefetch to synchronous or `'use cache'` content available at build time. Set `export const prefetch = 'allow-runtime'` on the route to also include request-time cached content.
+## Cache storage and lifetime
 
-### Partial Prefetching render stages (2026-10-next-release-notes)
+### Runtime cache storage
+Version boundary: unversioned, documented as of 2025-10-21
 
-Use `prefetch()` to defer content beyond the shared shell and `navigation()` to defer it until navigation. The stable exports drop the `unstable_` prefix, and Instant Insights checks both calls. [API rename](https://github.com/vercel/next.js/pull/99241) [Instant Insights](https://github.com/vercel/next.js/pull/97801)
+Serverless requests typically start without access to in-memory `use cache` entries from earlier requests, while build-time caching works normally. Self-hosted servers retain entries across requests and let you control cache size with `cacheMaxMemorySize` or customize storage with `cacheHandlers`.
 
-### Static rendering requirements for route segments (2026-10-next-release-notes)
+Source: <https://nextjs.org/docs/app/api-reference/directives/use-cache>
 
-Set the stable `ensureStatic` segment export to `'shell'`, `'prefetch'`, or `'navigation'` to choose which stage Next.js verifies as static. [Route segment reference change](https://github.com/vercel/next.js/pull/99355)
+### Minimum browser cache lifetime
+Version boundary: unversioned, documented as of 2025-10-21
+
+For `use cache` content, the client router keeps entries in browser memory according to `cacheLife`'s `stale` setting, with a 30-second minimum regardless of configuration.
+
+Source: <https://nextjs.org/docs/app/api-reference/directives/use-cache>
+
+### Custom cache handler types
+Version boundary: Added in 16.4.0
+
+TypeScript implementations of custom cache handlers can import their types from `next/cache-handlers`.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+## Revalidation and fetch caching
+
+### Revalidation before a Route Handler redirect
+Version boundary: Changed in 15.3.0
+
+Revalidation now takes effect when a Route Handler calls it before redirecting.
+
+Source: <https://nextjs.org/blog/next-15-3>
+
+### Strong consistency after Server Action revalidation
+Version boundary: Changed in 15.3.0
+
+Revalidation from a Server Action now provides strong consistency for subsequent reads.
+
+Source: <https://nextjs.org/blog/next-15-3>
+
+### Fetch cache options in Proxy
+Version boundary: unversioned, documented as of 2025-10-21
+
+In Proxy, `fetch` options `cache`, `next.revalidate`, and `next.tags` have no effect.
+
+Source: <https://nextjs.org/docs/app/getting-started/proxy>
+
+### Server-side fetch caching with request bodies
+Version boundary: Changed in 15.5.21
+
+The update fixes cases where cached server-side `fetch` calls to the same URL could return each other's response when the request bodies differed. The fixes cover `Request` inputs supplied with separate `init` options and request bodies containing invalid UTF-8 byte sequences.
+
+Source: <https://nextjs.org/blog/july-2026-security-release>
+
+### Cache entries after tag revalidation
+Version boundary: Changed in 16.3.1
+
+Tag revalidation discards only entries for the tag that predate the revalidation. Next.js reuses completed entries that remain valid.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.3.1>
+
+## Prefetching and cached navigations
+
+### Inlined segment prefetches
+Version boundary: Added in 16.2.0
+
+Set `experimental.prefetchInlining: true` in `next.config.ts` to prefetch all segment data for a route in one response per link. Shared layout data is duplicated across inlined responses.
+
+Source: <https://nextjs.org/blog/next-16-2>
+
+### Independent control of cached navigations
+Version boundary: Added in 16.2.0
+
+`experimental.cachedNavigations` independently controls whether the router caches static and dynamic Server Component data from navigations and initial HTML loads for repeat visits. It requires `cacheComponents` to be enabled.
+
+Source: <https://nextjs.org/blog/next-16-2>
+
+### Partial Prefetching
+Version boundary: Added in 16.3 Preview
+
+Install the preview with `npm install next@preview` and set `export default { cacheComponents: true, partialPrefetching: true }` in `next.config.ts` to opt in. In production, visible links to the same route pattern share one reusable shell, so links to different `/chat/[id]` URLs reuse a shell cached for the session.
+
+Source: <https://nextjs.org/blog/next-16-3-instant-navigations>
+
+### Per-link prefetch depth
+Version boundary: Changed in 16.3 Preview
+
+With Partial Prefetching enabled, `<Link href="/chat/123" prefetch={true}>Chat</Link>` opts into deeper per-link prefetching of synchronous or `'use cache'` content known at build time. Add `export const prefetch = 'allow-runtime'` to extend it to request-time cached content, with additional server load.
+
+Source: <https://nextjs.org/blog/next-16-3-instant-navigations>
+
+### Automatic selective prefetch inlining
+Version boundary: Changed in 16.3
+
+Next.js automatically bundles prefetch payloads below a size threshold. Larger shared segments are still fetched separately so multiple routes can reuse them.
+
+Source: <https://nextjs.org/blog/next-16-3>
+
+### Partial Prefetching APIs
+Version boundary: Added in 16.4.0
+
+Partial Prefetching exposes `prefetch()` and `navigation()` without the `unstable_` prefix. Instant Insights covers both APIs.
+
+Source: <https://github.com/vercel/next.js/releases/tag/v16.4.0>
+
+### Query parameters on privately cached pages
+Version boundary: Changed in 16.4.0-canary.13
+
+With Partial Prefetching, pages that use private caching receive the original `searchParams`.
+
+Source: <https://github.com/vercel/next.js/releases>
+
+## Instant Insights and navigation testing
+
+### Instant Insights and blocking routes
+Version boundary: Added in 16.3 Preview
+
+With `cacheComponents: true`, Instant Insights reports blocking navigations as development errors. Stream uncached work behind `<Suspense>`, cache eligible work with `'use cache'`, or explicitly allow a blocking navigation with `export const instant = false` in the page or layout.
+
+Source: <https://nextjs.org/blog/next-16-3-instant-navigations>
+
+### Playwright assertions for instant navigation
+Version boundary: Added in 16.3 Preview
+
+Use `instant()` from `@next/playwright` to assert what appears after a link click without waiting for the network. Assert on content that arrives later outside the callback.
 
 ```ts
-export const ensureStatic = 'shell'
+import { expect, test } from '@playwright/test'
+import { instant } from '@next/playwright'
+
+test('the product shell appears immediately', async ({ page }) => {
+  await page.goto('/products/shoes')
+  await instant(page, async () => {
+    await page.locator('a[href="/products/hats"]').click()
+    await expect(page.getByRole('heading', { name: 'Baseball Cap' })).toBeVisible()
+  })
+  await expect(page.getByText('12 in stock')).toBeVisible()
+})
 ```
 
-### Automatic prefetch inlining (16.3)
+Source: <https://nextjs.org/blog/next-16-3-instant-navigations>
 
-Next.js automatically bundles small prefetch payloads. Large shared segments stay separate so multiple routes can reuse them.
+### Navigation Inspector
+Version boundary: Added in 16.3 Preview
 
-### Inlined segment prefetches (16.2.0)
+In development, the DevTools Navigation Inspector pauses navigation at the shell until you select **Resume**. With Partial Prefetching on, reading params inside a shell blocks navigation without raising an Instant Insight in this preview, and you can still check the shell with the inspector or `instant()`.
 
-Set `experimental.prefetchInlining: true` in `next.config.ts` to fetch all prefetched segment data in one response per link. Shared layout data can be duplicated across the inlined responses.
-
-### Independent cached navigation control (16.2.0)
-
-Enable `experimental.cachedNavigations` with `cacheComponents: true` to reuse static and dynamic Server Component data from initial HTML loads and client navigations on repeat visits.
+Source: <https://nextjs.org/blog/next-16-3-instant-navigations>

@@ -1,464 +1,469 @@
 # Diagnostics and Performance
 
-## Diagnostic channels and tracing
+## Profiling, heap snapshots, and performance
 
-### Bounded diagnostics channels
+### Heap profiling through `NODE_OPTIONS`
+Version boundary: Changed in 23.1.0
 
-*Source batch: `nodejs-26.6.0-changelog-part-002`.*
-
-In 26.1.0, `node:diagnostics_channel` adds `BoundedChannel` and scopes for scoped diagnostic instrumentation. [Diagnostics channels and scopes](https://github.com/nodejs/node/pull/61680)
-
-### Client socket diagnostics in 24.2.0
-
-*Source batch: `nodejs-24.20.0-changelog-part-004`.*
-
-The `net.client.socket` diagnostics channel now publishes for every client socket creation. Subscribers should account for events from cases that previously went unreported. [Client socket publication](https://github.com/nodejs/node/pull/58349)
-
-### Console diagnostics
-
-*Source batch: `23.7.0`.*
-
-The `console.log`, `console.info`, `console.debug`, `console.warn`, and `console.error` diagnostics channels let subscribers observe console calls and their arguments.
-
-### Diagnostic report schema version
-
-*Source batch: `23.5.0`.*
-
-Diagnostic reports now have corrected field names and a new schema version. Use `header.reportVersion` when selecting a version-specific parser.
-
-### Diagnostics channel subscription deprecation revoked
-
-*Source batch: `24.8.0`.*
-
-`DEP0163` is revoked. `Channel#subscribe()` and `Channel#unsubscribe()` are supported methods on a `node:diagnostics_channel` channel instance.
-
-### Environment variable access tracing
-
-*Source batch: `23.4.0`.*
-
-Use `--trace-env` to log environment variable accesses to stderr. Use `--trace-env-js-stack` or `--trace-env-native-stack` to include JavaScript or native stacks, respectively.
-
-```sh
-node --trace-env-js-stack app.js
-```
-
-### HTTP object-creation diagnostics
-
-*Source batch: `23.2.0`.*
-
-Subscribe to `http.client.request.created` and `http.server.response.created` through `node:diagnostics_channel` to observe client requests and server responses as the objects are created.
-
-```js
-import { subscribe } from 'node:diagnostics_channel';
-
-const createdAt = new WeakMap();
-subscribe('http.client.request.created', ({ request }) => {
-  createdAt.set(request, performance.now());
-});
-subscribe('http.server.response.created', ({ response }) => {
-  createdAt.set(response, performance.now());
-});
-```
-
-### HTTP/2 client request-body diagnostics
-
-*Source batch: `25.2.0`.*
-
-`node:http2` exposes diagnostics channels for client-stream request bodies through `node:diagnostics_channel`. [Request-body channels](https://github.com/nodejs/node/pull/60480)
-
-### HTTP/2 client stream diagnostics
-
-*Source batch: `24.1.0`.*
-
-Subscribe to `http2.client.stream.created` to observe client stream creation and `http2.client.stream.start` to observe request start.
-
-```js
-import { subscribe } from 'node:diagnostics_channel';
-
-subscribe('http2.client.stream.created', () => console.count('Streams created'));
-subscribe('http2.client.stream.start', () => console.count('Requests started'));
-```
-
-### HTTP/2 server stream close diagnostics
-
-*Source batch: `24.3.0`.*
-
-Subscribe to `http2.server.stream.close` through `node:diagnostics_channel` to observe when an HTTP/2 server stream closes.
-
-### HTTP/2 stream lifecycle diagnostics
-
-*Source batch: `24.2.0`.*
-
-Subscribe through `node:diagnostics_channel` to `http2.server.stream.created`, `http2.server.stream.start`, `http2.server.stream.finish`, and `http2.server.stream.error` on the server. On the client, the new channels are `http2.client.stream.finish`, `http2.client.stream.error`, and `http2.client.stream.close`.
-
-### Perfetto tracing
-
-*Source batch: `26.7.0`.*
-
-Node.js source builds can enable Perfetto as a trace events backend. Use a build with Perfetto enabled when collecting traces for a Perfetto workflow. [Perfetto backend](https://github.com/nodejs/node/pull/64565)
-
-### Promise identity in diagnostics tracing
-
-*Source batch: `26.5.0`.*
-
-`TracingChannel.tracePromise()` now returns the original thenable from the traced callback, preserving its identity for the caller. [Thenable return value](https://github.com/nodejs/node/pull/62407)
-
-### Stable diagnostics tracing
-
-*Source batch: `26.8.0`.*
-
-`TracingChannel` in `node:diagnostics_channel` is now stable. [Tracing stability](https://github.com/nodejs/node/pull/64525)
-
-### Tracing callbacks that return plain values
-
-*Source batch: `26.0.0`.*
-
-`TracingChannel.tracePromise()` applies its promise tracing lifecycle when the callback returns a non-Promise value. [Tracing change](https://github.com/nodejs/node/pull/61766)
-
-### Web Locks diagnostics
-
-*Source batch: `25.9.0`.*
-
-Web Locks activity is now available through `node:diagnostics_channel` subscriptions. [Web Locks channels](https://github.com/nodejs/node/pull/62123)
-
-### Worker names in diagnostic reports
-
-*Source batch: `24.7.0`.*
-
-Diagnostic reports now include worker names, which lets you identify named workers in a report.
-
-## Inspector and debugger
-
-### Command-line debugger help
-
-*Source batch: `24.18.0`.*
-
-Run `node inspect --help` to see help for the command-line debugger. [Debugger help](https://github.com/nodejs/node/pull/63201)
-
-### Conditional debugger probes
-
-*Source batch: `26.6.0`.*
-
-Use `--cond` in `node inspect` probe mode to limit probe hits to those that satisfy a condition. [Probe conditions](https://github.com/nodejs/node/pull/64328)
-
-### Debugger probe hit limit
-
-*Source batch: `26.4.0`.*
-
-The command-line debugger's probe mode accepts `--max-hit` to cap probe hits. [Probe hit limit](https://github.com/nodejs/node/pull/63704)
-
-### HTTP bodies in the inspector
-
-*Source batch: `25.2.0`.*
-
-The inspector can show HTTP response bodies and both request and response bodies for HTTP/2 traffic. [HTTP response bodies](https://github.com/nodejs/node/pull/60572) · [HTTP/2 bodies](https://github.com/nodejs/node/pull/60483)
-
-### HTTP/2 network inspection
-
-*Source batch: `24.8.0`.*
-
-Run an application that makes `node:http2` requests with `node --inspect-wait --experimental-network-inspection app.js`. In `about:inspect`, open the dedicated DevTools for Node and use the Network tab to track the requests.
-
-### Inspector bindings on public addresses
-
-*Source batch: `23.11.0`.*
-
-Node.js now emits a warning when the inspector binds to a public IP address. For local debugging, use a loopback binding such as `node --inspect=127.0.0.1:9229 app.js`.
-
-### Inspector network data in 24.2.0
-
-*Source batch: `nodejs-24.20.0-changelog-part-004`.*
-
-The inspector protocol supports `Network.dataReceived` notifications, and `Network.Response` can include `mimeType` and `charset`. [Data notifications](https://github.com/nodejs/node/pull/58001) · [Response metadata](https://github.com/nodejs/node/pull/58192)
-
-### Inspector network payload limits
-
-*Source batch: `24.11.0`.*
-
-24.11.1 adds size limits to the inspector's buffer for captured network payloads. [Payload buffer limits](https://github.com/nodejs/node/pull/60236)
-
-### Inspector network payloads
-
-*Source batch: `24.3.0`.*
-
-The inspector network protocol supports retrieving sent and received payloads for captured requests.
-
-### Inspector storage inspection
-
-*Source batch: `25.5.0`.*
-
-The inspector now has initial support for inspecting storage. [Storage inspection](https://github.com/nodejs/node/pull/61139)
-
-### Inspector target discovery
-
-*Source batch: `25.9.0`.*
-
-Inspector clients can use the Chrome DevTools Protocol command `Target.getTargets` to list available debug targets. [Inspector command](https://github.com/nodejs/node/pull/62487)
-
-### Loading resources through the inspector
-
-*Source batch: `24.5.0`.*
-
-Inspector clients have initial support for `Network.loadNetworkResource` to request resources by URL.
-
-### Precise coverage startup
-
-*Source batch: `24.18.0`.*
-
-The inspector now exposes its precise coverage start operation to the JavaScript runtime. [Precise coverage](https://github.com/nodejs/node/pull/63079)
-
-### Runtime expression probes in 24.16.0
-
-*Source batch: `nodejs-24.20.0-changelog-part-002`.*
-
-Use `node inspect` probes to evaluate expressions at selected points during execution without editing the application. [Expression probes](https://github.com/nodejs/node/pull/62713)
-
-### SIGUSR1 inspector activation
-
-*Source batch: `23.7.0`.*
-
-Run `node --disable-sigusr1 app.js` to prevent `SIGUSR1` from starting the inspector on Unix.
-
-### Stable `--disable-sigusr1`
-
-*Source batch: `24.8.0`.*
-
-The `--disable-sigusr1` startup flag is now stable.
-
-### Undici network inspection
-
-*Source batch: `23.7.0`.*
-
-Run `node --inspect --experimental-network-inspection app.js` to inspect Undici HTTP traffic, including built-in `fetch()` requests, in the inspector's Network panel.
-
-### WebSocket handshake inspection
-
-*Source batch: `24.11.0`.*
-
-24.11.1 lets the inspector report WebSocket handshake responses. [Handshake inspection](https://github.com/nodejs/node/pull/60225)
-
-### WebSocket inspection
-
-*Source batch: `24.7.0`.*
-
-With experimental network inspection enabled, the inspector's Network panel can show WebSocket activity.
-
-### Worker inspection in Chrome DevTools
-
-*Source batch: `24.1.0`.*
-
-Start the application with `node --inspect app.js` and attach Chrome DevTools to the process. You can select a worker thread in the debugger and set breakpoints in its code.
-
-## Profiling, heaps, and garbage collection
-
-### 32-bit V8 heap limits in 24.11.1
-
-*Source batch: `nodejs-24.20.0-changelog-part-003`.*
-
-Use a fixed limit such as `--max-old-space-size=512` on 32-bit platforms. The percentage-based `--max-old-space-size-percentage` option is limited to 64-bit platforms. [Platform support](https://github.com/nodejs/node/pull/60144)
-
-### C++ heap statistics
-
-*Source batch: `23.10.0`.*
-
-Use `getCppHeapStatistics()` from `node:v8` to inspect memory usage in V8's C++ heap.
-
-### CPU profiling through NODE_OPTIONS
-
-*Source batch: `23.9.0`.*
-
-`NODE_OPTIONS` now accepts `--cpu-prof`, `--cpu-prof-dir`, `--cpu-prof-interval`, and `--cpu-prof-name`. Use it to profile a process when its launcher controls the command line.
-
-```sh
-NODE_OPTIONS='--cpu-prof --cpu-prof-name=app.cpuprofile' node app.js
-```
-
-### Cumulative V8 heap allocations
-
-*Source batch: `25.2.0`.*
-
-`v8.getHeapStatistics().total_allocated_bytes` reports cumulative bytes allocated by the current isolate, including memory that has since been collected. [Heap statistic](https://github.com/nodejs/node/pull/60573)
-
-### Explicit resource management for GC profiles in 24.13.1
-
-*Source batch: `24.13.0`.*
-
-`v8.GCProfiler` supports `using`, which stops the profiler on scope exit. Call `stop()` explicitly to retrieve the profile. [GCProfiler disposal](https://github.com/nodejs/node/pull/61191)
-
-### Heap profiling through NODE_OPTIONS
-
-*Source batch: `23.1.0`.*
-
-`NODE_OPTIONS` now accepts `--heap-prof`, so you can enable a heap profile when a launcher controls the Node.js command line.
+Node.js now accepts `--heap-prof` in `NODE_OPTIONS`.
 
 ```sh
 NODE_OPTIONS=--heap-prof node app.js
 ```
 
-### Heap snapshots on V8 out-of-memory failures
+Source: nodejs-23.1.0-changelog-v23.md
 
-*Source batch: `24.11.0`.*
+### CPU usage for the current thread
+Version boundary: Added in 23.9.0
 
-The 24.11.1 CLI docs list `--heap-snapshot-on-oom` as a V8 flag for capturing a heap snapshot when V8 runs out of memory. [CLI documentation change](https://github.com/nodejs/node/pull/60260)
+Call `process.threadCpuUsage()` to measure CPU time used by the calling thread.
+
+Source: <https://nodejs.org/en/blog/release/v23.9.0#notable-changes>
+
+### CPU profiling through `NODE_OPTIONS`
+Version boundary: Changed in 23.9.0
+
+Node.js accepts the `--cpu-prof` family of flags in `NODE_OPTIONS`.
+
+```sh
+NODE_OPTIONS=--cpu-prof node app.js
+```
+
+Source: <https://nodejs.org/en/blog/release/v23.9.0#commits>
+
+### V8 C++ heap statistics
+Version boundary: Added in 23.10.0
+
+Call `getCppHeapStatistics()` from `node:v8` to inspect V8's C++ heap from JavaScript.
+
+Source: <https://nodejs.org/en/blog/release/v23.10.0#other-notable-changes>
+
+### Disposable event loop delay histograms
+Version boundary: Added in 24.2.0
+
+The histogram returned by `monitorEventLoopDelay()` supports synchronous disposal at scope exit, as in `using histogram = monitorEventLoopDelay()`.
+
+Source: <https://nodejs.org/en/blog/release/v24.2.0#other-notable-changes>
+
+### Process IDs in CPU profile filenames
+Version boundary: Added in 24.5.0
+
+`--cpu-prof-name` substitutes the Node.js process ID for a literal `${pid}`. In a POSIX shell, run `node --cpu-prof --cpu-prof-name='cpu-${pid}.cpuprofile' app.js` to pass the placeholder through to Node.js.
+
+Source: <https://nodejs.org/en/blog/release/v24.5.0#other-notable-changes>
+
+### Percentage-based V8 old-space limits
+Version boundary: Added in 24.6.0
+
+Node.js can now set the V8 old-space size limit as a percentage.
+
+Source: <https://nodejs.org/en/blog/release/v24.6.0#commits>
+
+### Per-worker CPU usage
+Version boundary: Added in 24.6.0
+
+Call `worker.cpuUsage()` to measure CPU usage for that worker.
+
+Source: <https://nodejs.org/en/blog/release/v24.6.0#commits>
+
+### Worker CPU profiling
+Version boundary: Added in 24.8.0
+
+The worker API can capture a CPU profile for an individual worker thread.
+
+Source: <https://nodejs.org/en/blog/release/v24.8.0#other-notable-changes>
+
+### Worker heap profiling
+Version boundary: Added in 24.9.0
+
+`node:worker_threads` supports capturing a heap profile for an individual worker.
+
+Source: <https://nodejs.org/en/blog/release/v24.9.0#notable-changes>
+
+### Heap snapshots on out-of-memory failures
+Version boundary: Changed in 24.11.1
+
+The documentation now lists the V8 flag `--heap-snapshot-on-oom` for taking a heap snapshot on an out-of-memory failure.
 
 ```sh
 node --heap-snapshot-on-oom app.js
 ```
 
-### Minor mark-sweep in V8 GC profiles
+Source: <https://nodejs.org/en/blog/release/v24.11.1#commits>
 
-*Source batch: `26.7.0`.*
+### Programmatic V8 CPU profiling
+Version boundary: Added in 24.12.0
 
-Reports from `v8.GCProfiler` now include minor mark-sweep collections. [GC profile events](https://github.com/nodejs/node/pull/64688)
+The `node:v8` module now supports capturing a CPU profile from JavaScript.
 
-### Per-thread CPU usage
+Source: <https://nodejs.org/en/blog/release/v24.12.0#notable-changes>
 
-*Source batch: `23.9.0`.*
+### Starting precise coverage from JavaScript
+Version boundary: Added in 24.18.0
 
-`process.threadCpuUsage()` returns the calling thread's user and system CPU time in microseconds. Pass a previous reading to get the CPU time used since that reading.
+The inspector exposes precise code coverage startup to the JavaScript runtime.
 
-```js
-const start = process.threadCpuUsage();
-const payload = JSON.stringify(Array.from({ length: 10_000 }, (_, i) => i));
-console.log(process.threadCpuUsage(start));
-```
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
 
-### Per-worker CPU profiles
+### Minor mark-sweep GC events
+Version boundary: Added in 24.19.0
 
-*Source batch: `24.8.0`.*
+Use `constants.NODE_PERFORMANCE_GC_MINOR_MARK_SWEEP` from `node:perf_hooks` to identify minor mark-sweep GC events.
 
-Call `await worker.startCpuProfile()` from the parent thread while the worker is running. Call `await handle.stop()` on the returned handle to collect that worker's CPU profile.
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
 
-### Per-worker heap profiles
+### Total allocated bytes in V8 heap statistics
+Version boundary: Added in 25.2.0
 
-*Source batch: `24.9.0`.*
+`v8.getHeapStatistics()` now returns `total_allocated_bytes`.
 
-From the parent thread, call `const handle = await worker.startHeapProfile()` on a running worker. Call `const profile = await handle.stop()` to collect the worker's allocation profile.
-
-### Percentage-based V8 old-space limit
-
-*Source batch: `24.6.0`.*
-
-Use `node --max-old-space-size-percentage=50 app.js` to limit V8's old space to half the available system memory. The percentage flag takes precedence over `--max-old-space-size`.
-
-### Process IDs in CPU profile filenames
-
-*Source batch: `24.5.0`.*
-
-Node.js expands `${pid}` in `--cpu-prof-name` to the process ID. Quote the filename in the shell so the placeholder reaches Node.js.
-
-```sh
-node --cpu-prof --cpu-prof-name='cpu-${pid}.cpuprofile' app.js
-```
-
-### Programmatic CPU profiling in `node:v8`
-
-*Source batch: `25.0.0`.*
-
-The `node:v8` module can now profile the current thread from JavaScript, so code can profile a selected interval of execution. [CPU profiling API](https://github.com/nodejs/node/pull/59807)
-
-### Programmatic V8 heap profiles
-
-*Source batch: `nodejs-26.6.0-changelog-part-002`.*
-
-In 26.1.0, `node:v8` adds a heap-profiling API for collecting allocation profiles from JavaScript. [Heap profiling API](https://github.com/nodejs/node/pull/62273)
-
-### Stable heap-limit snapshots in 24.13.1
-
-*Source batch: `24.13.0`.*
-
-The `--heapsnapshot-near-heap-limit` flag for capturing snapshots as the V8 heap approaches its limit is now stable. [Heap snapshot flag](https://github.com/nodejs/node/pull/60956)
-
-### Stable V8 object queries in 24.13.1
-
-*Source batch: `24.13.0`.*
-
-`v8.queryObjects()` is now stable. Use it to count live objects matching a constructor when investigating retained objects. [Object query stability](https://github.com/nodejs/node/pull/60957)
-
-### Total V8 heap limit
-
-*Source batch: `25.9.0`.*
-
-Use `node --max-heap-size=1024 app.js` to set a limit for the entire V8 heap. [Heap size flag](https://github.com/nodejs/node/pull/58708)
-
-### Worker heap statistics in 24.0.0
-
-*Source batch: `nodejs-24.20.0-changelog-part-004`.*
-
-From the parent thread, use `await worker.getHeapStatistics()` to get V8 heap statistics for a running `Worker`. [Worker heap statistics API](https://github.com/nodejs/node/pull/57888)
-
-## Performance measurements
-
-### Histogram hypothesis testing
-
-*Source batch: `26.8.0`.*
-
-Histograms in `node:perf_hooks` now support statistical hypothesis testing for comparing recorded measurements. [Histogram hypothesis testing](https://github.com/nodejs/node/pull/65416)
-
-### Minor mark-sweep GC entries
-
-*Source batch: `26.5.0`.*
-
-Use `constants.NODE_PERFORMANCE_GC_MINOR_MARK_SWEEP` from `node:perf_hooks` to identify minor mark-sweep collections in GC performance entries. [GC kind constant](https://github.com/nodejs/node/pull/63877)
+Source: <https://nodejs.org/en/blog/release/v25.2.0#notable-changes>
 
 ### Node-specific performance properties
+Version boundary: Changed in 25.2.0
 
-*Source batch: `25.2.0`.*
+Non-standard `performance` properties moved to `node:perf_hooks`.
 
-Use `node:perf_hooks` for Node-specific performance properties such as event-loop utilization. [Performance properties](https://github.com/nodejs/node/pull/60370)
+Source: <https://nodejs.org/en/blog/release/v25.2.0#commits>
 
-### Per-iteration event loop delay sampling
+### Stable `v8.queryObjects()`
+Version boundary: Changed in 25.4.0
 
-*Source batch: `26.5.0`.*
+The `node:v8` API for querying heap objects by constructor is now stable.
 
-`node:perf_hooks` supports sampling event loop delay on each loop iteration, so a delay histogram can capture individual iterations. [Event loop delay sampling](https://github.com/nodejs/node/pull/62935)
+Source: <https://nodejs.org/en/blog/release/v25.4.0#notable-changes>
 
-### URLs in HTTP performance entries in 26.6.0
+### Explicit resource management for `GCProfiler`
+Version boundary: Added in 25.5.0
 
-*Source batch: `nodejs-26.6.0-changelog-part-001`.*
+A `GCProfiler` from `node:v8` can be scoped with a `using` declaration.
 
-HTTP performance entries now report the port and proxied request path correctly in `entry.detail.req.url`. Check metrics labels or assertions that use this field. [HTTP performance entry fix](https://github.com/nodejs/node/pull/64311)
+Source: <https://nodejs.org/en/blog/release/v25.5.0#commits>
 
-## Call sites, logging, and stack traces
+### Event loop delay sampling
+Version boundary: Added in 26.5.0
 
-### Call-site capture
+`node:perf_hooks` supports sampling event loop delay on each iteration of the event loop.
 
-**Call-site capture and source maps — `23.3.0`.**
+Source: <https://nodejs.org/en/blog/release/v26.5.0>
 
-Use the plural `getCallSites()` export from `node:util`. It now supports source maps to map call-site locations back to the original source.
+### Minor mark-sweep events in GCProfiler
+Version boundary: Changed in 26.7.0
 
-**Call-site records — `23.7.0`.**
+`GCProfiler` from `node:v8` now includes minor mark-sweep collections in its report.
 
-Use `columnNumber` for the column on records returned by `util.getCallSites()`. The records also expose `scriptId`.
+Source: <https://nodejs.org/en/blog/release/v26.7.0>
 
-**Optional source-map setting for call sites — `23.11.0`.**
+### Statistical tests on histograms
+Version boundary: Added in 26.8.0
 
-`util.getCallSites(5, {})` now accepts an options object with no `sourceMap` field.
+Histograms in `node:perf_hooks` support statistical hypothesis testing.
 
-**Removed `util.getCallSite()` alias — `24.10.0`.**
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
 
-The singular `util.getCallSite()` alias has been removed. Migrate remaining imports or calls to `getCallSites()`.
+## Diagnostic reports, call sites, and stack traces
 
-### Debug logger status with initialization callbacks in 24.9.0
+### Diagnostic report output permissions
+Version boundary: Changed in 22.23.2
 
-*Source batch: `nodejs-24.20.0-changelog-part-003`.*
+With the Permission Model enabled, Node.js now checks filesystem write permission against the final diagnostic report output path.
 
-The optimized logger passed to the callback of `util.debuglog(section, callback)` now exposes `.enabled`. Code that switches to that logger can use the property to guard expensive log arguments. [Debug logger fix](https://github.com/nodejs/node/pull/59858)
+Source: <https://raw.githubusercontent.com/nodejs/node/v22.23.2/doc/changelogs/CHANGELOG_V22.md>
 
-### Per-stream console inspection options
+### Environment variables in diagnostic reports
+Version boundary: Added in 23.3.0
 
-*Source batch: `24.10.0`.*
+A new command-line option controls whether diagnostic reports include environment variables.
 
-A `Console` can now use different `inspectOptions` for `stdout` and `stderr`, such as a deeper object view for error logs. [Console change](https://github.com/nodejs/node/pull/60082)
+Source: <https://nodejs.org/en/blog/release/v23.3.0#notable-changes>
 
-### Programmatic SIGINT stack traces
+### Plural call-site API and source maps
+Version boundary: Changed in 23.3.0
 
-*Source batch: `24.6.0`.*
+The call-site API is now spelled `util.getCallSites()` and supports resolving locations through source maps.
 
-Call `util.setTraceSigInt(true)` to enable stack traces on `SIGINT` at runtime, or pass `false` to disable them.
+```js
+import { getCallSites } from 'node:util';
 
-### Proxy inspection output
+const callSites = getCallSites();
+```
 
-*Source batch: `26.0.0`.*
+Source: <https://nodejs.org/en/blog/release/v23.3.0#notable-changes>
 
-`util.inspect()` now marks proxied objects as proxies in its output. [Proxy inspection](https://github.com/nodejs/node/pull/61029)
+### Diagnostic report format
+Version boundary: Changed in 23.5.0
+
+Node.js corrects misspelled diagnostic report keys and increments the report format version.
+
+Source: nodejs-23.5.0-changelog-v23.md
+
+### Call site column and script ID
+Version boundary: Changed in 23.7.0
+
+In the objects returned by `util.getCallSites()`, the column property is now named `columnNumber`. Each call site also exposes `scriptId`.
+
+Source: <https://nodejs.org/en/blog/release/v23.7.0#commits>
+
+### Omitting the call-site source map option
+Version boundary: Changed in 23.11.0
+
+`util.getCallSites()` accepts an options object with `sourceMap` omitted, as in `getCallSites(5, {})`.
+
+Source: <https://nodejs.org/en/blog/release/v23.11.0#commits>
+
+### Type names in source-mapped stack traces
+Version boundary: Changed in 24.6.0
+
+Source-mapped stack traces now include type names.
+
+Source: <https://nodejs.org/en/blog/release/v24.6.0#commits>
+
+### Worker names in diagnostic reports
+Version boundary: Added in 24.7.0
+
+Diagnostic reports include worker thread names, so named workers can be identified in the report.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Singular call-site API
+Version boundary: Removed in 24.10.0
+
+Node.js removed the `util.getCallSite()` export.
+
+Source: <https://nodejs.org/en/blog/release/v24.10.0#notable-changes>
+
+### Diagnostic report permissions after changing directories
+Version boundary: Changed in 24.17.0
+
+With the Permission Model enabled, `process.report.writeReport()` now accounts for changes made by `process.chdir()` when checking write access.
+
+Source: <https://nodejs.org/en/blog/release/v24.17.0>
+
+## Inspector and debugger
+
+### Disable inspector activation through SIGUSR1
+Version boundary: Added in 23.7.0
+
+Start the process with `node --disable-sigusr1 app.js` to prevent `SIGUSR1` from activating the inspector.
+
+Source: <https://nodejs.org/en/blog/release/v23.7.0#notable-changes>
+
+### Thread names in debuggers
+Version boundary: Changed in 23.8.0
+
+Threads created by Node.js now have names for debugging. Pass a `name` option, as in `new Worker('./worker.js', { name: 'jobs' })`, to name a worker thread.
+
+Source: <https://nodejs.org/en/blog/release/v23.8.0#nodejs-thread-names>
+
+### Inspector warning for public IP addresses
+Version boundary: Added in 23.11.0
+
+Node.js now warns when the inspector binds to a public IP address.
+
+Source: <https://nodejs.org/en/blog/release/v23.11.0#commits>
+
+### Worker inspection in Chrome DevTools
+Version boundary: Added in 24.1.0
+
+The Node.js inspector now supports inspecting worker threads in Chrome DevTools.
+
+Source: <https://nodejs.org/en/blog/release/v24.1.0#commits>
+
+### Undici traffic in the inspector
+Version boundary: Added in 24.4.0
+
+The inspector's experimental network inspection can now inspect Undici traffic data, including traffic from built-in `fetch()`.
+
+Source: <https://nodejs.org/en/blog/release/v24.4.0#commits>
+
+### Inspector resource loading
+Version boundary: Added in 24.5.0
+
+The inspector has initial support for the `Network.loadNetworkResource` protocol command.
+
+Source: <https://nodejs.org/en/blog/release/v24.5.0#commits>
+
+### WebSocket inspection
+Version boundary: Added in 24.7.0
+
+The Node.js inspector has initial support for inspecting WebSocket traffic.
+
+Source: <https://nodejs.org/en/blog/release/v24.7.0#commits>
+
+### HTTP/2 network inspection
+Version boundary: Added in 24.8.0
+
+To inspect an app's HTTP/2 requests, start it with these flags, then open `about:inspect` in Chrome, open the dedicated DevTools for Node, and select the Network tab.
+
+```sh
+node --inspect-wait --experimental-network-inspection app.js
+```
+
+Source: <https://nodejs.org/en/blog/release/v24.8.0#http2-network-inspection-support-in-nodejs>
+
+### Stable inspector signal opt-out
+Version boundary: Changed in 24.8.0
+
+The `--disable-sigusr1` flag is now stable.
+
+Source: <https://nodejs.org/en/blog/release/v24.8.0#commits>
+
+### WebSocket handshake responses in the inspector
+Version boundary: Added in 24.11.1
+
+The inspector can now show the handshake response when inspecting WebSocket traffic.
+
+Source: <https://nodejs.org/en/blog/release/v24.11.1#commits>
+
+### Runtime expression probes in the debugger
+Version boundary: Added in 24.16.0
+
+`node inspect` can probe runtime expressions without editing the program's source.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Inspector network payload buffer limits
+Version boundary: Changed in 25.1.0
+
+The inspector now limits the size of its network payload buffers, bounding how much payload data it retains during network inspection.
+
+Source: <https://nodejs.org/en/blog/release/v25.1.0#commits>
+
+### HTTP bodies in the inspector
+Version boundary: Added in 25.2.0
+
+The inspector can now show HTTP response bodies and both request and response bodies for HTTP/2.
+
+Source: <https://nodejs.org/en/blog/release/v25.2.0#commits>
+
+### Node.js thread name prefix
+Version boundary: Changed in 25.5.0
+
+Node.js uses the `node-` prefix for its thread names, which affects the names shown by debugging tools.
+
+Source: <https://nodejs.org/en/blog/release/v25.5.0#other-notable-changes>
+
+### Inspector target discovery
+Version boundary: Added in 25.9.0
+
+Inspector clients can call `Target.getTargets` to list debugging targets.
+
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>
+
+### Debugger probe hit limit
+Version boundary: Added in 26.4.0
+
+Use `--max-hit` in debugger probe mode to limit the number of hits.
+
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
+
+### Conditional debugger probes
+Version boundary: Added in 26.6.0
+
+Use `--cond` in `node inspect` probe mode to make a probe conditional.
+
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
+
+## Diagnostics channels and tracing
+
+### Trace event file permissions
+Version boundary: Changed in 22.23.2
+
+With the Permission Model enabled, writing trace events to a file now requires filesystem write permission for that file.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v22.23.2/doc/changelogs/CHANGELOG_V22.md>
+
+### HTTP creation diagnostics
+Version boundary: Added in 23.2.0
+
+Subscribe through `node:diagnostics_channel` to `http.client.request.created` for client request creation and `http.server.response.created` for server response creation.
+
+Source: nodejs-23.2.0-changelog-v23.md
+
+### Environment variable access tracing
+Version boundary: Added in 23.4.0
+
+Use `--trace-env` to trace environment variable access. `--trace-env-js-stack` and `--trace-env-native-stack` include JavaScript and native stack traces, respectively.
+
+```sh
+node --trace-env -e 'void process.env.EXAMPLE'
+```
+
+Source: nodejs-23.4.0-changelog-v23.md
+
+### HTTP/2 client stream diagnostics
+Version boundary: Added in 24.1.0
+
+Subscribe through `node:diagnostics_channel` to `http2.client.stream.created` and `http2.client.stream.start` to observe HTTP/2 client streams being created and started.
+
+Source: <https://nodejs.org/en/blog/release/v24.1.0#commits>
+
+### HTTP/2 stream diagnostics
+Version boundary: Added in 24.2.0
+
+Subscribe through `node:diagnostics_channel` to `http2.server.stream.created`, `http2.server.stream.start`, `http2.server.stream.finish`, or `http2.server.stream.error` for server streams. Client streams gained `http2.client.stream.finish`, `http2.client.stream.error`, and `http2.client.stream.close`.
+
+Source: <https://nodejs.org/en/blog/release/v24.2.0#commits>
+
+### HTTP/2 server stream close diagnostics
+Version boundary: Added in 24.3.0
+
+Subscribe to `http2.server.stream.close` through `node:diagnostics_channel` to observe HTTP/2 server streams closing.
+
+Source: <https://nodejs.org/en/blog/release/v24.3.0#commits>
+
+### Programmatic SIGINT tracing
+Version boundary: Added in 24.6.0
+
+Node.js exposes APIs for controlling `SIGINT` tracing from code.
+
+Source: <https://nodejs.org/en/blog/release/v24.6.0#commits>
+
+### Diagnostics channel deprecation revoked
+Version boundary: Changed in 24.8.0
+
+Node.js revoked the `diagnostics_channel` deprecation `DEP0163`.
+
+Source: <https://nodejs.org/en/blog/release/v24.8.0#commits>
+
+### Debug logger status in initialization callbacks
+Version boundary: Changed in 24.9.0
+
+The logger that `util.debuglog()` passes to its initialization callback now exposes `.enabled`.
+
+Source: <https://nodejs.org/en/blog/release/v24.9.0#commits>
+
+### HTTP/2 client request body diagnostics
+Version boundary: Added in 25.2.0
+
+HTTP/2 client streams now expose diagnostics channels for request bodies.
+
+Source: <https://nodejs.org/en/blog/release/v25.2.0#commits>
+
+### Web Locks diagnostics
+Version boundary: Added in 25.9.0
+
+`node:diagnostics_channel` provides channels for observing Web Locks activity.
+
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>
+
+### Thenable identity in diagnostics channels
+Version boundary: Changed in 26.5.0
+
+Promise tracing in `node:diagnostics_channel` returns the original thenable, preserving its object identity.
+
+Source: <https://nodejs.org/en/blog/release/v26.5.0>
+
+### Perfetto tracing
+Version boundary: Added in 26.7.0
+
+Node.js can be built with Perfetto as a tracing backend.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
+
+### Stable diagnostics tracing channels
+Version boundary: Changed in 26.8.0
+
+`TracingChannel` in `node:diagnostics_channel` is stable.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>

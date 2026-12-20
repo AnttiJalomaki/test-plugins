@@ -1,93 +1,126 @@
 # Cloud Images, Provisioning, and Containers
 
-## cloud-init inputs, dependencies, and execution
+## Cloud images and guest provisioning
 
-### cloud-init provisioning inputs (Ubuntu 24.10)
+### Cloud image package diffs
+Version boundary: unversioned, documented as of 2024-10-10
 
-cloud-init 24.3.1 accepts NoCloud seeds served over FTP or FTP over TLS, including `network-config` seed data. `write_files` supports remote URI sources, and disk setup supports NVMe devices.
+Read the `.image_changelog.json` files accompanying public cloud images to see package additions, removals, updates, changelog entries, and addressed CVEs. Ubuntu publishes comparisons against both the previous daily image and the previous release image, including for earlier Ubuntu releases.
 
-### cloud-init boot-stage invocation (Ubuntu 24.10)
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-`cloud-init-main.service` runs the four boot stages in a shared process. Leave stage invocation to the systemd units because calling the stages from other processes produces a warning.
+### Azure offer and socket receive buffer defaults
+Version boundary: Changed in Ubuntu 24.10
 
-### cloud-init dependency packages (Ubuntu 25.04)
+Use the `ubuntu-24_10` Azure offer for all 24.10 images, with variants such as minimized Server exposed as plans. Newly published Azure images set both `net.core.rmem_max` and `net.core.rmem_default` to `1048576`, a change also backported to 20.04, 22.04, and 24.04 images.
 
-Custom images can seed `cloud-init-base` for common dependencies and the applicable `cloud-init-<cloudname>` package for platform-specific dependencies. The `cloud-init` metapackage still installs the full dependency set shipped with 24.04 and 24.10.
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-### cloud-init datasource declarations on non-x86 (Ubuntu 25.10)
+### Intel TDX support on Google Compute Engine
+Version boundary: Added in Ubuntu 24.10
 
-cloud-init 25.3 disables itself on non-x86 systems unless early boot declares a known datasource through DMI, kernel parameters, filesystem configuration, or environment files. Custom images should declare the datasource so provisioning can install SSH keys and apply other instance configuration.
+Ubuntu images supporting Intel TDX Confidential VMs advertise `TDX_CAPABLE` in their guest OS feature metadata. Support is also available on Ubuntu 22.04 and 24.04 Google Compute Engine images.
 
-### VMware cloud-init network updates (Ubuntu 25.10)
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-The VMware datasource can apply network configuration on every boot and in response to network hotplug events.
+### Azure VM utilities
+Version boundary: Added in Ubuntu 25.10
 
-### cloud-init network configuration and templates (2026-12-ubuntu-documentation)
+Azure images include `azure-vm-utils`, which supplies consistent disk names across SCSI and NVMe and handles MANA and Mellanox accelerated networking. These setups no longer require custom udev or Netplan configuration.
 
-The NetworkManager renderer supports `route-metric`, Azure provisioning can disable `set-name` and use the experimental `skip_ready_report` option, and OpenNebula supports `SEARCH_DOMAIN` and `ETHx_ROUTES`. cloud-init 26.2 runs Jinja user-data rendering in a sandbox. [cloud-init releases](https://github.com/canonical/cloud-init/releases)
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-## Cloud image selection and package contents
+### Nova Compute on the release archive
+Version boundary: unversioned, documented as of 2025-10-09
 
-### Cloud image package changelogs (Ubuntu 24.10)
+At release, Nova Compute in Ubuntu 25.10 was non-functional due to a Python 3.13 incompatibility. The Ubuntu Cloud Archive was unaffected.
 
-Public cloud images have accompanying `.image_changelog.json` files with package additions, removals, updates, and relevant changelog entries. Compare each publication against the preceding daily or release image using the corresponding diff.
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-### Minimal cloud image package selection (2026-12-ubuntu-documentation)
+### Cloud image package defaults
+Version boundary: Changed in Ubuntu 26.10
 
-Declare `pollinate` explicitly if a workload needs it on Ubuntu 26.10 cloud images, and declare `xxd` if needed on minimal images. Google Compute Engine minimal images also omit recommended packages from the preinstalled package set.
+Google Compute Engine minimal images omit recommended packages. The `server-cloud-minimal` seed drops `pollinate`, and minimal images also lose `xxd`, which it previously pulled in.
 
-### Azure image offer and receive buffers (Ubuntu 24.10)
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-Use offer `ubuntu-24_10` for 24.10 images, with variants such as minimized server exposed as plans. Newly published Azure images set both `net.core.rmem_max` and `net.core.rmem_default` to `1048576`, including images with the backport for 20.04, 22.04, and 24.04.
+## cloud-init
 
-### Azure image device configuration (Ubuntu 25.10)
+### cloud-init provisioning support
+Version boundary: Added in Ubuntu 24.10 with cloud-init 24.3.1
 
-Azure images now include `azure-vm-utils`, which supplies consistent SCSI and NVMe disk names and handles MANA and Mellanox accelerated networking. Image builders can use the packaged configuration in place of custom udev and Netplan rules for these devices.
+NoCloud accepts FTP and FTP over TLS and supports a `network-config` seed. cloud-init also validates network configuration v2 against a schema, supports NVMe devices in disk setup, and accepts remote URIs in `write_files`.
 
-### Google Cloud TDX image selection (Ubuntu 24.10)
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-Check for the `TDX_CAPABLE` guest OS feature in image metadata when selecting an Ubuntu image for an Intel TDX confidential VM.
+### cloud-init boot stage invocation
+Version boundary: Changed in Ubuntu 24.10 with cloud-init 24.3.1
 
-### Google Compute Engine browser SSH (Ubuntu 25.10)
+`cloud-init-main.service` shares one Python process across all four boot stages. The stages are expected to be called by systemd units, and calls by a PID other than the root process in systemd environments produce a warning.
 
-The browser SSH button cannot connect to 25.10 instances with the release defaults because it relies on older key-exchange algorithms. Use a command-line SSH client to connect.
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-## Docker storage and networking
+### cloud-init dependency packages
+Version boundary: Changed in Ubuntu 25.04 with cloud-init 25.1.1
 
-### Docker storage drivers and registries (Ubuntu 24.10)
+`cloud-init-base` installs the Debian package dependencies shared across platforms, and `cloud-init-<cloudname>` metapackages supply platform-specific dependencies for clouds such as CloudSigma and SmartOS. Seeding the `cloud-init` metapackage still installs all dependencies supplied by `cloud-init` on Ubuntu 24.04 and 24.10.
 
-Docker 26.1.3 removes the `aufs`, legacy `overlay`, and `devicemapper` storage drivers and support for V1 registries. Check the daemon's storage driver and registry dependencies before upgrading.
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-### Docker network inspection (Ubuntu 25.04)
+### cloud-init datasource declaration on non-x86
+Version boundary: Changed in Ubuntu 25.10 with cloud-init 25.3
 
-For scripts that need the short container ID among DNS names, read `DNSNames` in the network endpoint data returned by `docker inspect`. `Aliases` now contains only explicitly configured network aliases.
+On non-x86 platforms, cloud-init disables itself unless a known datasource is declared early in boot through DMI, kernel boot parameters, filesystem configuration, or environment files. Image builders and OpenStack administrators may need to supply that declaration to keep newly launched VMs reachable over SSH.
 
-### Docker IPv6 firewall defaults (Ubuntu 25.04)
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-Docker 27 enables `ip6tables` by default for Linux bridge networks. IPv6 firewalling can be used without the daemon's `experimental` setting.
+### cloud-init platform provisioning
+Version boundary: Added in Ubuntu 25.10 with cloud-init 25.3
 
-## runc mounts and process management
+CloudStack supports ephemeral networking during early boot, EC2 can fetch metadata over multiple NICs, and GCE supports rendering templates from instance data. VMware can apply network configuration updates on each boot and on hotplug, while WSL can provision a Landscape installation request ID.
 
-### runc bind-mount options (Ubuntu 25.04)
+Source: <https://discourse.ubuntu.com/t/questing-quokka-release-notes/59220>
 
-runc 1.2 applies flag-clearing bind-mount options such as `rw,exec,dev` even when those are the only options given, and rejects filesystem-specific superblock options on bind mounts. It also supports ID-mapped bind mounts with per-mount mappings.
+### cloud-init networking and platform settings
+Version boundary: Changed in Ubuntu 26.10 with cloud-init 26.2
 
-### runc process and checkpoint options (Ubuntu 25.04)
+The NetworkManager renderer supports `route-metric`. Azure can disable network `set-name` and has an experimental `skip_ready_report` option. OpenNebula accepts global `SEARCH_DOMAIN` and `ETHx_ROUTES` static routes. On Oracle, cloud-init detects iSCSI root via iBFT for dracut images.
 
-`--criu` is ignored with a warning. `runc kill -a` is deprecated because runc automatically sends SIGKILL to all container processes when the container shares its PID namespace.
+Source: <https://documentation.ubuntu.com/release-notes/26.10/>
 
-## LXD host compatibility
+## LXD and container runtimes
 
-### LXD host requirements for Oracular containers (Ubuntu 24.10)
+### LXD host requirements for Oracular containers
+Version boundary: Changed in Ubuntu 24.10
 
-Oracular containers require a cgroup v2 host and the LXD systemd-credential support available in `latest/stable`, `5.21/stable`, and `5.0/edge` at release. On Ubuntu 20.04 use the HWE kernel with cgroup v2 enabled. A cgroup v2 host on `5.0/stable` can launch the container with `-c security.nesting=true`.
+Oracular containers require a cgroup v2 host (any Ubuntu 22.04 or 24.04 kernel, or the Ubuntu 20.04 HWE kernel with cgroup v2 enabled). LXD ships support for systemd credentials in `latest/stable`, `5.21/stable`, and `5.0/edge`. On `5.0/stable`, you can boot an Oracular container on a cgroup v2 host by passing `-c security.nesting=true` when launching it. An Oracular host cannot launch LXD guests that lack cgroup v2 support, including Ubuntu 18.04 and older.
 
-## WSL images and Ubuntu Pro
+Source: <https://discourse.ubuntu.com/t/oracular-oriole-release-notes/44878>
 
-### WSL image downloads (Ubuntu 25.04)
+### runc bind-mount options
+Version boundary: Changed in Ubuntu 25.04 with runc 1.2.5
 
-Point WSL image download scripts at [cdimage.ubuntu.com/ubuntu-wsl/](https://cdimage.ubuntu.com/ubuntu-wsl/).
+Generic bind-mount options that clear flags, such as `rw,exec,dev`, now apply even when they are the only options supplied. Bind-mount configurations containing filesystem-specific superblock flags now return an error.
 
-### Ubuntu Pro for WSL on Arm (2026-12-ubuntu-documentation)
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
 
-Ubuntu Pro for WSL is now published for ARM64 as well as AMD64.
+### runc checkpoint and signal options
+Version boundary: Changed in Ubuntu 25.04 with runc 1.2.5
+
+`--criu` now emits a warning and is ignored. The `-a` option to `runc kill` is deprecated because a SIGKILL request now signals all processes automatically when the container has no private PID namespace.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Docker network inspection
+Version boundary: Changed in Ubuntu 25.04 with Docker 27.5.1
+
+`Aliases` in `docker inspect` now contains only names supplied via `--network-alias`. Read `DNSNames` for the short ID, hostname, network aliases, and container name if one was specified.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>
+
+### Docker IPv6 firewall defaults
+Version boundary: Changed in Ubuntu 25.04 with Docker 27.5.1
+
+`ip6tables` is enabled by default for Linux bridge networks. It no longer requires experimental mode, so you may remove the `experimental` setting if no other feature uses it.
+
+Source: <https://discourse.ubuntu.com/t/plucky-puffin-release-notes/48687>

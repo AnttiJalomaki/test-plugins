@@ -1,187 +1,427 @@
 # Queries, Observability, and Terminal UI
 
-## Stable repository queries and schema discovery
+## Affected detection and filters
 
-### Stable repository queries
+### Renamed paths in affected detection
+Version boundary: Changed in 2.4.0
 
-(2.9.0) `turbo query` is now stable. Run `turbo query` by itself to open GraphiQL, or use `turbo query --file=my-query.gql` to run a saved query against the package and task graphs.
+Affected detection treats both the old and new paths of a renamed file as changed.
 
-### GraphQL schema
+Source: <https://turborepo.dev/blog/turbo-2-4>
 
-(2.5.0) Run `turbo query --schema` to print the GraphQL schema for repository queries.
+### Tasks omitted by filters
+Version boundary: Changed in 2.5.0
 
-### External dependencies in repository queries
+When a filter omits a requested task, the run skips that task without raising an error for the omission.
 
-(2.8.0) The repository query API can return external package dependencies.
+Source: <https://turborepo.dev/blog/turbo-2-5>
 
-## Affected queries and package details
+### Directory filters
+Version boundary: Changed in 2.8.0
 
-### Querying affected tasks and packages
+Turborepo applies an explicit directory filter without injecting a package name.
 
-(2.9.0) `turbo query affected` emits JSON for CI and replaces the deprecated `turbo-ignore`. By default it returns affected tasks. Use `--tasks` to select task names or `--packages` to return affected packages. The GraphQL API also exposes `affectedTasks` for task-level change detection.
+Source: <https://turborepo.dev/blog/2-8>
 
-```bash
-turbo query affected --tasks build
-turbo query affected --packages
-```
+### Task-level change detection and filtering
+Version boundary: Added in 2.9.0
 
-### Querying package details
+Enable these flags independently under `futureFlags` in `turbo.json`.
 
-(2.9.0) `turbo query ls` lists packages and accepts `--affected` or a `--filter` selector. Pass a package name, as in `turbo query ls web`, to inspect its dependencies and tasks. Use `--output=json` for scripts.
+- `affectedUsingTaskInputs` makes `--affected` select at task granularity using `inputs` globs.
+- `watchUsingTaskInputs` makes `turbo watch` rerun only tasks whose `inputs` match changed files.
+- `filterUsingTasks` makes `--filter` use task `inputs` globs for Git-range filters and traverse the task graph for `...` selectors.
 
-```bash
-turbo query ls --filter='./apps/*' --output=json
-```
+Source: <https://turborepo.dev/blog/2-9>
 
-### Virtual tasks in affected queries
+### Root package changes in affected runs
+Version boundary: Changed in 2.9.0
 
-(2.10.12) The task results from `turbo query affected` now include affected virtual tasks.
+A change to the root `package.json` no longer automatically marks the entire repository affected under `--affected`.
 
-### Query support for single-package repositories and native tasks
+Source: <https://turborepo.dev/blog/2-9>
 
-(2026-10-turbo-release-notes) `turbo query` detects single-package mode automatically and reports task metadata for non-script entrypoints. Affected and filtered listings also populate their task graphs. [#14351](https://github.com/vercel/turborepo/pull/14351) · [#14350](https://github.com/vercel/turborepo/pull/14350) · [#14366](https://github.com/vercel/turborepo/pull/14366)
+### Combining affected and filtered scopes
+Version boundary: Changed in 2.10.0
 
-## Query plans, CI settings, task hashes, and version payloads
+`--affected` and `--filter` can be used together to intersect the two scopes. For example, `turbo run build --affected --filter=web` selects `web` only if affected, and `turbo query ls --affected --filter=web` applies the same intersection to package listings.
 
-### Task planning in queries
+Source: <https://turborepo.dev/blog/2-10>
 
-(2026-09-turbo-release-notes-2) `turbo query` exposes a compact task plan. [#14068](https://github.com/vercel/turborepo/pull/14068)
+### Two-dot Git ranges in filters
+Version boundary: Added in 2.10.0
 
-### Resolved CI settings in queries
+Filter selectors accept a two-dot Git range, as in `turbo run build --filter='[main..HEAD]'`.
 
-(2026-09-turbo-release-notes-2) `turbo query` exposes each task's resolved `experimentalCI` configuration. [#13264](https://github.com/vercel/turborepo/pull/13264)
+Source: <https://turborepo.dev/blog/2-10>
 
-### Task hashes and logs in queries
+### Just-in-time inputs in affected detection
+Version boundary: Changed in 2.10.6
 
-(2026-11-turbo-release-notes) In 2.11.11, task results from `turbo query` expose each task's hash and log file. [#14995](https://github.com/vercel/turborepo/pull/14995) · [#14996](https://github.com/vercel/turborepo/pull/14996)
+Task-level affected detection checks changed files against the globs in just-in-time input objects.
 
-### Query version in JSON
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.6>
 
-(2026-09-turbo-release-notes-2) Starting in 2.11.4, scripts that parsed the version banner can read the version directly from the `turbo query` JSON payload. [#14229](https://github.com/vercel/turborepo/pull/14229)
+### Affected detection across toolchains
+Version boundary: Added in 2.10.10
 
-## Package and native task listings
+Repository-level affected detection can account for changes across toolchains in the same repository.
 
-### Package paths
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
 
-(2.5.0) `turbo ls` now includes package paths in its output.
+### Remote base refs in GitHub Actions
+Version boundary: Added in 2.10.8
+
+In GitHub Actions, Turborepo can resolve remote base refs when the corresponding future flag is enabled.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
+
+### Invalid globs in affected task detection
+Version boundary: Changed in 2.10.12
+
+Affected task detection identifies the invalid glob in its diagnostic.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.12>
+
+### Affected detection for uv lockfile changes
+Version boundary: Changed in 2.10.13
+
+Affected detection can mark individual workspace members when `uv.lock` changes.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Packages sharing a directory
+Version boundary: Changed in 2.11.0
+
+When multiple packages share the current directory, Turborepo infers all of them. Affected detection can attribute changes to every package that owns the changed path, and task logs stay separate for each package.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Static affected-package discovery
+Version boundary: Added in 2.11.0
+
+Static repository discovery can produce affected-package candidates. Turborepo can infer which Cargo and uv packages are affected from their static package inputs.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Root dependency changes in affected detection
+Version boundary: Changed in 2.11.3
+
+Affected detection treats changes to the root package's internal dependencies as global changes.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.3>
+
+### Negated global dependencies in affected detection
+Version boundary: Changed in 2.11.4
+
+Affected detection honors negated globs in `globalDependencies` when deciding whether a changed file affects the entire repository.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
+
+### Directory glob validation in filters
+Version boundary: Changed in 2.11.5
+
+Turborepo validates the base path of a directory glob in a scope selector passed to `--filter`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
+
+### Cargo lockfile changes in affected detection
+Version boundary: Changed in 2.11.9
+
+Affected detection attributes `Cargo.lock` changes to the crates whose dependencies changed.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Task-level affected inputs
+Version boundary: Changed in 2.11.10
+
+Task-level affected detection matches changes to package configuration files and directory inputs.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
+
+### Lockfile changes in affected detection
+Version boundary: Changed in 2.11.11
+
+Lockfile comparisons honor the selected head ref, and Turborepo scopes `patchedDependencies` changes in pnpm v9 lockfiles to consuming packages and pnpm `overrides` changes to affected packages. In 2.11.12, task-level affected detection narrows task selection for lockfile changes.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>, <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
+
+### Global inputs in affected runs
+Version boundary: Changed in 2.11.12
+
+Affected detection checks `globalDependencies` before mapping changes to packages or lockfiles. A change to the root `.gitattributes` selects all tasks in affected runs.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
+
+### Exclude-self location filters
+Version boundary: Changed in 2.11.12
+
+Location filters preserve exclude-self behavior when the location is unbraced.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
+
+## Repository queries and listings
+
+### Query schema flag
+Version boundary: Added in 2.5.0
+
+Inspect the query schema with `turbo query --schema`.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
+
+### Package listings
+Version boundary: Changed in 2.5.0
+
+`turbo ls` includes package paths and graduates from the experimental phase.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
 
 ### Dependents in package listings
+Version boundary: Changed in 2.6.0
 
-(2.6.0) `turbo ls --output=json` includes package dependents.
+The JSON output of `turbo ls` includes package dependents.
 
-### Experimental `ls --output`
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-(2.10.10) The experimental label in `ls` help now applies only to the `--output` flag.
+### Sidecars in run inspection
+Version boundary: Changed in 2.6.0
+
+Dry-run output and run summaries include the task's `with` field.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### External dependencies in repository queries
+Version boundary: Added in 2.8.0
+
+Repository queries through `turbo query` can inspect external dependencies.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Stable repository queries
+Version boundary: Changed in 2.9.0
+
+`turbo query` is stable. Run it without arguments to open GraphiQL, pass an inline query such as `turbo query '{ packages { items { name } } }'`, or load a query with `turbo query --file=my-query.gql`.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Querying affected tasks and packages
+Version boundary: Added in 2.9.0
+
+`turbo query affected` returns JSON with affected tasks. Use `turbo query affected --tasks build` to select affected build tasks or `turbo query affected --packages` to return affected packages. GraphQL exposes task-level change detection through `affectedTasks`.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Querying package details
+Version boundary: Added in 2.9.0
+
+`turbo query ls` lists packages, and `turbo query ls web` shows the dependencies and tasks for `web`. Use `turbo query ls --affected` or `turbo query ls --filter='./apps/*'` to narrow the list, and add `--output=json` for machine-readable output.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Cache provenance in run summaries
+Version boundary: Added in 2.9.0
+
+Run summaries can surface the Git SHA and dirty hash recorded in cache metadata.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Experimental `turbo ls --output` flag
+Version boundary: Changed in 2.10.10
+
+The experimental label for `turbo ls` now applies only to its `--output` flag.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
+
+### Virtual tasks in affected queries
+Version boundary: Changed in 2.10.12
+
+Affected task queries include virtual tasks in their results.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.12>
 
 ### Native task listings
+Version boundary: Changed in 2.10.13
 
-(2026-09-turbo-release-notes-1) Task listings now include native tasks, such as Cargo and uv tasks. [#13889](https://github.com/vercel/turborepo/pull/13889)
+Task listings include tasks provided by native toolchains.
 
-## Graph exploration and export
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
-### Devtools
+### Task plans in repository queries
+Version boundary: Added in 2.11.0
 
-(2.7.0) Run `turbo devtools` to explore the package and task dependency graphs in a browser. Both graphs reload as the repository changes.
+`turbo query` can return a compact task plan.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Resolved CI settings in repository queries
+Version boundary: Added in 2.11.0
+
+`turbo query` exposes the resolved `experimentalCI` configuration for tasks.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### Version in query JSON
+Version boundary: Changed in 2.11.4
+
+If a script consumes `turbo query` JSON, read the version from the JSON payload. Turborepo no longer prints the separate version banner with JSON output.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.4>
+
+### Queries for single-package repositories and non-script tasks
+Version boundary: Changed in 2.11.6
+
+`turbo query` infers single-package mode and returns task metadata for non-script entrypoints.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>
+
+### Task hashes and log files in queries
+Version boundary: Added in 2.11.11
+
+`turbo query` can return a task's hash and log file.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Graphs and diagnostics
 
 ### DOT graph export
+Version boundary: Changed in 2.6.0
 
-(2.6.0) `turbo run build --graph=graph.dot` writes a DOT graph without requiring Graphviz to be installed.
+Export a DOT graph with `turbo run build --graph=tasks.dot` even on machines without Graphviz.
 
-### Graph export formats
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-(2.9.0) `turbo run build --graph=graph.svg` now renders SVG directly. The `.png`, `.jpg`, `.pdf`, and `.json` graph exports are deprecated. Use `.svg`, `.html`, `.mermaid`, or `.dot` for graph files, or `turbo query` for structured graph data.
+### Devtools
+Version boundary: Added in 2.7.0
 
-## Experimental metrics and structured logs
+Run `turbo devtools` to explore the package and task graphs. Both graphs reload as the repository changes.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Profile filenames
+Version boundary: Changed in 2.9.0
+
+`--profile` and `--anon-profile` accept an omitted filename, as in `turbo run build --profile`. The `--profile` flag also writes a Markdown report alongside the trace.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### CLI environment diagnostics
+Version boundary: Changed in 2.11.11
+
+`turbo info` reports declared package manager versions and whether standard input is a terminal.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### Experimental trace command
+Version boundary: Added in 2.11.12
+
+Turborepo provides an experimental `turbo trace` command. As of 2.11.13, its graph directory is subject to `cacheMaxAge` and `cacheMaxSize`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>, <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
+
+## Logs and telemetry
+
+### Logs for non-cached tasks
+Version boundary: Changed in 2.6.0
+
+Turborepo creates log files for non-cached tasks.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Log files for non-cached tasks
+Version boundary: Changed in 2.7.0
+
+Turborepo reverted automatic log-file creation for non-cached tasks.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Experimental timestamps in streamed logs
+Version boundary: Added in 2.8.0
+
+The `stream-with-experimental-timestamps` UI mode adds timestamps to streamed task logs.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Task hashes in errors-only output
+Version boundary: Added in 2.8.0
+
+The `errorsOnlyShowHash` future flag lets errors-only log output show task hashes.
+
+Source: <https://turborepo.dev/blog/2-8>
 
 ### Experimental OpenTelemetry metrics
+Version boundary: Added in 2.9.0
 
-(2.9.0) Enable `futureFlags.experimentalObservability` and configure `experimentalObservability.otel` in the root `turbo.json` to send run metrics such as `turbo.run.duration_ms` and `turbo.run.tasks.cached` to an OTLP collector. The `runAttributes` setting controls metric cardinality.
+Enable experimental OTLP export in `turbo.json` to send metrics such as `turbo.run.duration_ms`, `turbo.run.tasks.cached`, and `turbo.run.tasks.failed` to a collector. The `runAttributes` setting gives you control over metric cardinality.
 
 ```json
 {
   "futureFlags": { "experimentalObservability": true },
   "experimentalObservability": {
-    "otel": { "enabled": true, "endpoint": "http://localhost:4317", "protocol": "grpc" }
+    "otel": {
+      "enabled": true,
+      "endpoint": "http://otel-collector.example.com:4317",
+      "protocol": "grpc"
+    }
   }
 }
 ```
 
+Source: <https://turborepo.dev/blog/2-9>
+
 ### Experimental structured logs
+Version boundary: Added in 2.9.0
 
-(2.9.0) Use `--json` to stream newline-delimited JSON with `timestamp` in epoch milliseconds, `source`, `level`, and `text` fields. `--log-file` keeps the normal terminal output and writes structured logs to `.turbo/logs/<epoch-millis>.json` by default. Supply a path with `--log-file=./build-log.json`. Both flags can be used together.
+`turbo run build --json` streams newline-delimited JSON to the terminal, with `timestamp`, `source`, `level`, and `text` fields per record. `turbo run build --log-file` writes structured logs to `.turbo/logs/<epoch-millis>.json` while keeping normal terminal output. Use `--log-file=./build-log.json` for a custom path, and combine it with `--json` to stream JSON to the terminal as well.
 
-```bash
-turbo run build --json --log-file=./build-log.json
-```
-
-## Profiling, experimental tracing, and run summaries
-
-### Optional profile filenames
-
-(2.9.0) `turbo run build --profile` and `turbo run build --anon-profile` accept omitted filenames. `--profile` also writes a Markdown summary alongside the trace.
-
-### Experimental trace command
-
-(2026-11-turbo-release-notes) Turborepo 2.11.12 introduces experimental `turbo trace`. Starting in 2.11.13, its graph directory is subject to the `cacheMaxAge` and `cacheMaxSize` limits. [#14992](https://github.com/vercel/turborepo/pull/14992) · [#15051](https://github.com/vercel/turborepo/pull/15051)
-
-### Sidecars in run inspection
-
-(2.6.0) JSON dry runs (`turbo run dev --dry=json`) and run summaries (`--summarize`) report each task's `with` dependencies.
-
-### Cache provenance in run summaries
-
-(2.9.0) Run summaries surface the cached result's Git commit SHA and dirty-state hash as cache metadata.
-
-## Terminal selection, search, scrolling, and copying
-
-### Persistent terminal UI controls
-
-(2.4.0) The terminal UI restores the previous task selection, task-list visibility, and pinning across runs. Press `h` to toggle the list, `c` to copy mouse-selected logs to the clipboard, `j` or `k` to select a task, `p` to toggle pinning, `u` or `d` to scroll logs, and `m` to show all shortcuts.
-
-### Terminal task search
-
-(2.6.0) Press `/` in the terminal UI and type a query to restrict task selection to matching entries.
-
-### Mouse-wheel task list scrolling
-
-(2.10.8) Use the mouse wheel to scroll the task list in the terminal UI.
-
-### Terminal UI controls
-
-(2026-09-turbo-release-notes-2) You can switch between the terminal UI and streamed logs during a run. Click a task row to select it, or drag over log text and release the mouse to copy the selection. [#13203](https://github.com/vercel/turborepo/pull/13203) · [#13206](https://github.com/vercel/turborepo/pull/13206) · [#13208](https://github.com/vercel/turborepo/pull/13208)
-
-### Clipboard copying over SSH
-
-(github-releases) In `2.10.13-canary.1`, copying a selection in the terminal UI over SSH puts the text on your local clipboard. [#13847](https://github.com/vercel/turborepo/pull/13847)
-
-## Log display and color
-
-### Timestamped task logs
-
-(2.8.0) Select the experimental timestamped stream UI to include timestamps in streamed task logs.
-
-```bash
-turbo run build --ui=stream-with-experimental-timestamps
-```
-
-### Hash output for errors-only logs
-
-(2.8.0) The `errorsOnlyShowHash` future flag controls task-hash display with `--output-logs=errors-only`.
-
-### Terminal UI with restricted logs
-
-(2.8.0) The terminal UI is shown with either `--output-logs=errors-only` or `--output-logs=none` when the TUI is selected.
+Source: <https://turborepo.dev/blog/2-9>
 
 ### Color in task logs
+Version boundary: Changed in 2.11.12
 
-(2026-11-turbo-release-notes) Starting in 2.11.12, `--no-color` and `NO_COLOR` strip color from task output. [#15039](https://github.com/vercel/turborepo/pull/15039)
+`--no-color` and `NO_COLOR` strip color from task output.
 
-## CLI diagnostics and scan deprecation
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
 
-### CLI diagnostics
+## Terminal UI
 
-(2026-11-turbo-release-notes) In 2.11.11, `turbo info` reports declared package manager versions and whether standard input is a terminal. [#14830](https://github.com/vercel/turborepo/pull/14830) · [#14981](https://github.com/vercel/turborepo/pull/14981)
+### Persistent terminal UI controls
+Version boundary: Changed in 2.4.0
 
-### Deprecated scan command
+The terminal UI restores the selected task, its pinned state, and task-list visibility on the next run. Use `p` to toggle whether the highlighted task stays selected as task states change, `h` to toggle the task list, `c` to copy mouse-selected logs to the clipboard, `j` and `k` to navigate tasks, `u` and `d` to scroll logs, and `m` to show all keybindings.
 
-(2.9.0) `turbo scan` now emits a deprecation warning.
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Terminal task search
+Version boundary: Added in 2.6.0
+
+Press `/` in the terminal UI and enter a query to limit task selection to matching tasks.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Terminal UI with restricted logs
+Version boundary: Changed in 2.8.0
+
+The terminal UI can display with `--output-logs=errors-only` or `--output-logs=none`.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Mouse-wheel task list scrolling
+Version boundary: Changed in 2.10.8
+
+Use the mouse wheel to scroll the task list in the terminal UI.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
+
+### Terminal UI clipboard over SSH
+Version boundary: Changed in 2.10.13
+
+Copying a selection from the terminal UI over SSH puts the selection on the local clipboard.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Terminal UI controls
+Version boundary: Added in 2.11.0
+
+During a run, toggle between the terminal UI and streamed logs or click a task row to select it. Releasing the mouse after making a text selection copies it to the clipboard.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>

@@ -1,111 +1,184 @@
 # Module APIs and scripting
 
-Batch attributions: `8.1.0`, `7.2.9`, `8.0.3`, `9.0.0`, `9.1.0`, `2026-09-valkey-io-valkey-release-notes`, `2026-10-valkey-io-valkey-release-notes`, `2026-11-valkey-io-valkey-release-notes`.
+## Scripting engines, Lua, and the script cache
 
-## Scripting engines and configuration
+### Scripting engines in modules
+Version boundary: Added in 8.1.0
 
-### Module-provided scripting engines (8.1.0)
+Modules can implement scripting engines to support other languages and runtimes for `EVAL` and `FCALL`.
 
-Modules can supply scripting engines for `EVAL` scripts and functions invoked with `FCALL`, allowing applications to use runtimes beyond the built-in Lua engine.
+Source: <https://valkey.io/blog/valkey-8-1-0-ga>
 
-### Lua scripting module (9.1.0)
+### Null characters in scripts
+Version boundary: Changed in 8.1.1
 
-The Lua engine ships as a module and can be disabled when scripting is unused. Check the `Scripting Engines` section of `INFO` to see which engines are loaded.
+Scripts can contain null characters again.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Lua API startup configuration
+Version boundary: Changed in 8.1.9
+
+Enabling `lua-enable-insecure-api` now takes effect at startup when set in the configuration file or on the command line.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### FUNCTION FLUSH memory reclamation
+Version boundary: Changed in 8.0.10
+
+`FUNCTION FLUSH` releases the Lua VM memory used by functions.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+### EVAL cache when removing a scripting engine
+Version boundary: Changed in 9.0.5
+
+Unregistering a scripting engine also removes that engine’s cached `EVAL` scripts.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Lua API runtime configuration
+Version boundary: Changed in 9.0.5
+
+Changes to `lua-enable-insecure-api` via `CONFIG SET` take effect even if the option was set at startup.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Lua scripting module
+Version boundary: Changed in 9.1.0
+
+The Lua scripting engine moves into a module, so operators can disable it. The `Scripting Engines` section of `INFO` shows which engines are loaded.
+
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
 
 ### Sentinel startup scripting
+Version boundary: Changed in 9.1.2
 
-Starting with 9.1.2, Sentinel skips loading the built-in Lua scripting engine at startup.
+Sentinel startup skips loading the built-in Lua scripting engine.
 
-### Lua API startup setting in 8.1.9
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-Version 8.1.9 honors `lua-enable-insecure-api` when set in the configuration file or on the command line at startup.
+### Script cache memory limits
+Version boundary: Added in 9.2.0
 
-### Scripting configuration in 9.0.5
+`maxmemory-scripts` limits memory used by cached `EVAL` scripts. `SCRIPT LOAD` is flagged `DENYOOM` and respects the global `maxmemory` limit.
 
-`CONFIG SET lua-enable-insecure-api` takes effect even when the option was set at startup. Unregistering a scripting engine also evicts its cached `EVAL` scripts, so clients need to load them again before calling them by SHA.
-
-### Null characters in scripts in 8.1.1
-
-Version 8.1.1 restores support for embedded null characters in scripts.
-
-### Lua modules on Alpine and musl
-
-Version 9.1.3 fixes a crash on Alpine and other musl systems when Lua is built as a module.
-
-## Script memory and termination
-
-### Script cache memory limits in 9.2
-
-Set `maxmemory-scripts` to limit memory used by cached `EVAL` scripts. `SCRIPT LOAD` is subject to the server's global `maxmemory` limit.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### Lua termination across coroutines
+Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
 
-Versions 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0 detect script timeouts across coroutines. `SCRIPT KILL` and `FUNCTION KILL` can stop execution looping in nested coroutines.
+`SCRIPT KILL` and `FUNCTION KILL` can stop Lua code running in nested coroutines. Timeout detection also accounts for work spread across coroutines.
 
-## Module loading and dependencies
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-### Preserving module load order in 9.2
+## Command calls, timers, and clients
 
-`CONFIG REWRITE` preserves the order of module load directives, so dependency modules still load before modules that depend on them after a restart.
+### Module latency samples with monitoring disabled
+Version boundary: Changed in 7.2.9
 
-### Loading modules during data movement in 9.2
+The module API's `LatencyAddSample` skips recording samples when `latency-monitor-threshold` is set to `0`.
 
-`MODULE LOAD` is rejected while async replication loading or atomic slot migration is in progress.
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
 
-## Module callbacks and scans
+### CLUSTER SLOTS in module timer callbacks
+Version boundary: Changed in 8.0.10
 
-### Module callbacks in 9.2
+Modules can call `CLUSTER SLOTS` from timer callbacks without a client connection.
 
-`ValkeyModule_CallArgv` is public and allows modules to invoke commands through reply callbacks. Global defragmentation callbacks registered with `ValkeyModule_RegisterDefragFunc` receive a time limit and a resumable cursor for work that spans cycles.
-
-### Borrowed module scans in 9.2
-
-`ValkeyModule_ScanKeyRawBorrowed` scans hash, set, and sorted-set elements without allocating a string per element. Both it and `ValkeyModule_ScanKey` skip expired fields still awaiting cleanup in listpack-encoded hashes.
-
-### Timer callbacks stopping their own timers
-
-In 7.2.15, a module timer callback can safely stop its own timer with `ValkeyModule_StopTimer`.
-
-### Checking missing or expired fields in modules
-
-Version 9.1.3 makes `ValkeyModule_HashHasStringRef` safe to call for a missing or expired hash field.
-
-## Memory, defragmentation, and latency APIs
-
-### Module external memory accounting in 9.2
-
-Call `ValkeyModule_IncrExternalMemory` and `ValkeyModule_DecrExternalMemory` as a module allocates and frees memory outside the server allocator. The reported memory counts toward `used_memory` and `maxmemory`.
-
-### Module latency samples with monitoring disabled (7.2.9)
-
-Setting `latency-monitor-threshold 0` now suppresses samples submitted through the module API `LatencyAddSample`.
-
-## ACL declarations and blocking clients
-
-### Module ACL API return types
-
-In 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3, the declarations of `ValkeyModule_FreeModuleUser`, `ValkeyModule_ACLAddLogEntry`, and `ValkeyModule_ACLAddLogEntryByUserName` return `int`. Use that return type in module bindings.
-
-### Blocking RESP3 subscribers in modules
-
-`ValkeyModule_BlockClient` can block a RESP3 client subscribed to Pub/Sub starting in 8.1.12, 9.0.8, 9.1.4, and 9.2.0.
-
-## Cluster access and write pauses
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
 
 ### Cluster module message type 255
+Version boundary: Changed in 9.0.6 and 9.1.2
 
-In 9.0.6 and 9.1.2, modules can register and receive cluster messages with type `255`.
+Cluster modules can register and receive messages of type `255`.
 
-Version 7.2.15 also supports cluster module message type `255`.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-### CLUSTER SLOTS from a module timer
+### Stopping a module timer from its callback
+Version boundary: Changed in 9.0.6 and 9.1.2
 
-Starting in 8.0.10, modules can call `CLUSTER SLOTS` from a timer callback without a client connection.
+A module timer callback can call `ValkeyModule_StopTimer` to stop its own timer.
 
-### Module access to undeclared keys in cluster mode
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.6>, <https://github.com/valkey-io/valkey/releases/tag/9.1.2>
 
-In 9.1.3, when a module command accesses an undeclared key in a different cluster slot, reads and writes resolve to the key's own slot.
+### Module ACL API return types
+Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
+
+The module API declares `ValkeyModule_FreeModuleUser`, `ValkeyModule_ACLAddLogEntry`, and `ValkeyModule_ACLAddLogEntryByUserName` as returning `int`, matching their implementations.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
 ### Module writes during a write pause
+Version boundary: Changed in 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-Versions 8.0.12, 8.1.11, 9.0.7, and 9.1.3 reject module writes from timer callbacks during a write pause such as `CLIENT PAUSE WRITE` or `CLUSTER FAILOVER`. The 8.1.11 notes also cover writes from thread-safe contexts.
+Valkey rejects write commands from modules while writes are paused, including timer callback writes during `CLIENT PAUSE WRITE` or `CLUSTER FAILOVER`. The 8.1.11 notes explicitly include writes from thread-safe contexts.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+### Module access to undeclared keys in cluster mode
+Version boundary: Changed in 9.1.3
+
+When a module command accesses an undeclared key in a different cluster slot, the read or write uses that key's slot.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+### Public module command callback API
+Version boundary: Changed in 9.2.0
+
+`ValkeyModule_CallArgv` is public and supports command invocation through reply callbacks.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Blocking RESP3 subscribers in modules
+Version boundary: Changed in 8.1.12, 9.0.8, 9.1.4, and 9.2.0
+
+`ValkeyModule_BlockClient` can block RESP3 clients while they are subscribed to Pub/Sub channels. Earlier releases returned `ENOTSUP` for these clients.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Field checks, scans, and memory
+
+### Checking missing or expired hash fields in modules
+Version boundary: Changed in 9.1.3
+
+Modules can call `ValkeyModule_HashHasStringRef` on a missing or expired field safely.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+### Resumable module defragmentation callbacks
+Version boundary: Changed in 9.2.0
+
+Global callbacks registered through `ValkeyModule_RegisterDefragFunc` receive a time limit and a resumable cursor.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Borrowed module scans
+Version boundary: Added in 9.2.0
+
+`ValkeyModule_ScanKeyRawBorrowed` scans hashes, sets, and sorted sets without allocating a string per element. Both `ValkeyModule_ScanKey` and the borrowed scan skip expired fields still awaiting cleanup in listpack-encoded hashes.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Module external memory accounting
+Version boundary: Added in 9.2.0
+
+`ValkeyModule_IncrExternalMemory` and `ValkeyModule_DecrExternalMemory` let modules account for allocations outside the server allocator in `used_memory` and toward `maxmemory`.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Module loading
+
+### Preserving module load order
+Version boundary: Changed in 9.2.0
+
+`CONFIG REWRITE` preserves module load order so dependencies can load in the same order after a restart.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Loading modules during data movement
+Version boundary: Changed in 9.2.0
+
+`MODULE LOAD` is rejected during asynchronous replication loading and atomic slot migration.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>

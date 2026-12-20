@@ -1,138 +1,152 @@
 # Angular templates and embedded styles
 
-## Template expressions
+## Template syntax and attributes
 
-### Angular template expressions (3.6.0)
+### Angular template expressions
+Version boundary: Added in 3.6.0
 
-Prettier formats template literals in Angular 19.2 expressions. It also formats Angular 20 tagged template literals and expressions using `in` or `void`.
-
-```html
-<div>{{ `Hello, ${getName("world")}` }}</div>
-<div>{{ item.id in itemsById }}</div>
-```
-
-### Angular assignment operators and regular expressions (3.7.0)
-
-Prettier formats Angular 20.1 assignment operators in event bindings and Angular 21 regular expression literals in template expressions.
+Prettier formats Angular 19.2 template literals and Angular 20 expressions that use tagged template literals, `in`, or `void`.
 
 ```html
-<button (click)="value ??= fallback">{{ /\d+/g }}</button>
+{{ `Hello, ${name}` }}
+{{ tag`Hello, ${name}` }}
+{{ key in value }}
+{{ void (1 + 2) }}
 ```
 
-### Angular spread elements (3.8.0)
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-Prettier formats Angular 21.1 template expressions with `...` in array literals, object literals, and function call arguments.
+### Angular template assignments and regular expressions
+Version boundary: Added in 3.7.0
+
+Prettier formats assignment operators introduced in Angular 20.1, such as `??=`, and regular expression literals introduced in Angular 21.
 
 ```html
-<app-example
-  [items]="[...items, ...extraItems]"
-  [options]="{ ...defaults, ...overrides }"
-  [result]="combine(...items)"
-/>
+<b (click)="a ??= b">{{ /\d+/g }}</b>
 ```
 
-### Angular non-null assertions in optional chains (3.7.0)
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-Prettier preserves the grouping in `{{ foo?.bar!.baz }}`, keeping the access to `baz` within the optional chain.
+### Angular consecutive switch cases
+Version boundary: Added in 3.8.0
 
-## Control flow and content blocks
-
-### Angular `@for` track clauses (3.6.0)
-
-Prettier keeps the `track item.id` clause valid in `@for (item of items; track item.id)`. Prettier 3.5 could insert a colon after `track`.
-
-### Angular consecutive switch cases (3.8.0)
-
-Prettier formats Angular 21.1 `@switch` blocks where consecutive `@case` labels share one body. Put the body after the last label in the group.
+Prettier formats Angular 21.1 `@switch` blocks where consecutive `@case` labels share one body. Only the last label in the group takes the body.
 
 ```html
 @switch (role) {
   @case ("admin")
   @case ("moderator") {
-    <p>Full access</p>
+    <p>Staff access</p>
   }
 }
 ```
 
-### Angular 21.2 syntax in 3.8.2
+Source: <https://prettier.io/blog/2026/01/14/3.8.0>
 
-Prettier accepts `@default never;` for exhaustive `@switch` checking. It also formats arrow functions and `instanceof` in template expressions.
+### Angular spread elements
+Version boundary: Added in 3.8.0
+
+Prettier formats Angular 21.1 template expressions with spreads in array literals (`[...items]`), object literals (`{ ...base, ...extra }`), and function calls (`fn(...args)`).
+
+Source: <https://prettier.io/blog/2026/01/14/3.8.0>
+
+### Angular attributes with a single literal
+Version boundary: Changed in 3.8.0
+
+When an Angular attribute value consists of a single template or string literal, Prettier keeps the literal adjacent to the attribute’s quotes.
+
+Source: <https://prettier.io/blog/2026/01/14/3.8.0>
+
+### Angular 21.2 template syntax
+Version boundary: Added in 3.8.2
+
+Prettier formats `@default never;` for exhaustive type checking in Angular 21.2 `@switch` blocks. It also formats arrow functions and `instanceof` expressions in templates.
 
 ```html
-@switch (status) {
-  @case ("ready") {}
+@switch (value) {
+  @case (1) {}
   @default never;
 }
 
-@let label = (valid) => (valid ? "yes" : "no");
-{{ label(item instanceof Item) }}
+@let fn = (a) => (a ? 1 : 2);
+{{ fn(value instanceof Item) }}
 ```
 
-### Angular exhaustive checks in 3.9.5
-
-Prettier preserves the expression in `@default never(state);` inside an Angular switch such as `@switch (state.mode)`.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
 ### Angular content blocks
+Version boundary: Added in 3.9.0
 
-Prettier formats named `@content` blocks in Angular templates. Since 3.9.4 it prints a space before the opening parenthesis.
+Prettier parses and formats named `@content` blocks in Angular templates.
 
 ```html
-<fancy-button>
-  @content (icon) {
-    <span>Save</span>
+<FancyButton>
+  @content(icon) {
+    <span>Icon</span>
   }
-</fancy-button>
+</FancyButton>
 ```
 
-## Opening tags
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
-### Comments in Angular opening tags (3.9.0)
+### Comments in Angular opening tags
+Version boundary: Added in 3.9.0
 
-The Angular parser preserves `//` and `/* … */` comments inside an element's opening tag.
+Prettier preserves `//` line comments and `/* ... */` block comments among attributes in Angular opening tags.
 
 ```html
 <div
-  // Label for assistive technology
-  aria-label="Save"
-  /* Test hook */
-  data-test="save"
+  // Heading
+  id="title"
+  /* Styling */
+  class="heading"
 ></div>
 ```
 
-## Embedded CSS and Markdown fences
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
-### Angular inline CSS in single template literals
+### Angular exhaustive checks with an expression
+Version boundary: Added in 3.9.5
 
-Prettier 3.2.5 formats CSS inside a single template literal assigned to `styles` in Angular component metadata.
+Prettier preserves the expression in `@default never(state);` inside an Angular `@switch`, including when the switch expression is a property of that object.
+
+```html
+@switch (state.mode) {
+  @default never(state);
+}
+```
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+## Embedded styles and Markdown
+
+### Angular inline styles in a single template literal
+Version boundary: Added in 3.2.5
+
+Prettier formats CSS in an Angular component's `styles` property when it uses a single template literal, a form Angular 17 supports.
 
 ```ts
 import { Component } from "@angular/core";
 
 @Component({
-  template: `<h1>Home</h1>`,
+  selector: "app-example",
+  template: `<h1>Hello</h1>`,
   styles: `h1 { color: blue; }`,
 })
-export class HomeComponent {}
+export class ExampleComponent {}
 ```
 
-### Angular code fences in Markdown (3.8.0)
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-Use the `angular-html` fence label for Angular templates and `angular-ts` for TypeScript with inline Angular templates. Prettier formats the Angular syntax in both.
+### Angular code fences in Markdown
+Version boundary: Added in 3.8.0
+
+Use `angular-html` for Angular templates and `angular-ts` for TypeScript with inline Angular templates. Prettier formats the Angular syntax in both kinds of fences.
 
 ````markdown
 ```angular-html
-<div>{{ title }}</div>
-```
-
-```angular-ts
-import { Component } from "@angular/core";
-
-@Component({
-  selector: "app-example",
-  template: `<div>{{ title }}</div>`,
-})
-export class Example {
-  title = "Hello";
-}
+<p>Hello, {{ name }}!</p>
 ```
 ````
+
+Source: <https://prettier.io/blog/2026/01/14/3.8.0>

@@ -1,172 +1,198 @@
 # Homed, Users, and Sessions
 
-## Account provisioning and lookup
+## Home directories, user records, and accounts
 
-### Automatic nscd cache flushing was removed (257)
+### SSH login can unlock homed directories
+Version boundary: Added in v256
 
-If an account provisioning workflow relies on systemd to invalidate nscd's passwd or group cache, arrange for that invalidation in the workflow.
+An SSH login can now unlock a `systemd-homed` home directory during login, removing the need to unlock it separately beforehand.
 
-### Sysusers can lock an entire account (257)
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-Use `u!` in a sysusers definition to create a fully locked system account, including for non-password authentication. For example, `u! demo - "Demo service" /var/lib/demo` locks the account created for the service.
+### Sysusers can create fully locked accounts
+Version boundary: Added in v257
 
-### Pkg-config exports system UID and GID allocation floors (259-release-notes)
+Use the `u!` rule type, for example `u! example - "Example service"`, to lock the entire account. A full account lock also matters for authentication methods such as SSH public keys. Systemd’s own service users now use fully locked accounts.
 
-Query `pkg-config --variable=system-alloc-uid-min systemd` or `pkg-config --variable=system-alloc-gid-min systemd` for the minimum IDs used when allocating system accounts and groups.
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-### Static user and group records can arrive as credentials (258)
+### Homed users can choose a home area at login
+Version boundary: Added in v258
 
-Supply JSON records as `userdb.user.*` and `userdb.group.*` credentials to populate `/run/userdb/` through `systemd-userdb-load-credentials.service`. The loader also generates UID and GID lookup links and membership files.
+For a homed user `alice`, log in as `alice%proj1` to use `~/Areas/proj1` under the primary home as `$HOME` with the same UID and GID. Set the default with `homectl update alice --default-area=proj1`. The area login syntax is unavailable over SSH, and full graphical sessions lack a per-area user manager in this release.
 
-### User records accept aliases and realm-qualified names (258-release-notes)
+Source: <https://lwn.net/Articles/1028275/>
 
-Add an `aliases` array to give a user additional login names. With `realm` set, the primary name and aliases also work with the realm suffix, for example `alice@lab` for a record in realm `lab`.
+### Homed can register an existing home from its user record
+Version boundary: Added in v258
 
-### Userdb supports lookup by record UUID (259)
+`homectl register -` reads an existing home’s user record from standard input and registers the account locally without creating a home directory. For automatic registration at boot, provide the record in a `home.register.*` system credential.
 
-Use `userdbctl --uuid=UUID user` to look up a user record by UUID. The Varlink userdb API supports server-side UUID lookup as well.
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-## PAM classes, login environments, and session lifetime
+### Credentials can provision static user and group records
+Version boundary: Added in v258
 
-### PAM services get the login environment by default (256-release-notes)
+Supply JSON records through system credentials named `userdb.user.*` or `userdb.group.*`. `systemd-userdb-load-credentials.service` runs `userdbctl load-credentials` to install the records under `/run/userdb/` with the corresponding UID/GID links and membership files.
 
-Setting `PAMName=` now implies `SetLoginEnvironment=yes`. Set `SetLoginEnvironment=no` explicitly in a service that needs to suppress that environment setup.
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-### Lightweight background sessions (256-release-notes)
+### Homed can add recovery keys to existing accounts
+Version boundary: Added in v259
 
-Use the `background-light` logind session class for background jobs that can run with the user's service manager stopped. This class leaves `user@.service` inactive if it was already stopped.
+Run `homectl update alice --recovery-key=yes` to add a recovery key after account creation.
 
-### System-account logins may omit the user manager (258)
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-Automatically classified PAM sessions for system accounts can now use `background-light` or `user-light`, which skip starting the user manager. If a job needs per-user services, set a class such as `class=background` in its `pam_systemd.so` entry or supply `XDG_SESSION_CLASS=background` to the PAM stack.
+### Homed first boot skips shell and group prompts by default
+Version boundary: Changed in v259
 
-### Logind sessions end when their leader exits (258)
+`systemd-homed-firstboot.service` now turns off the prompts for a login shell and supplementary groups. On interactive first-boot invocations of `homectl`, `--prompt-shell=` and `--prompt-groups=` control the two prompts.
 
-Logind tracks the leader through a pidfd and stops the session when that process exits. Keeping the descriptor returned by `CreateSession()` open no longer extends the session lifetime.
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-### Service PAM sessions can ask for a password (258-release-notes)
+### User records can be searched by UUID
+Version boundary: Added in v259
 
-A PAM password request from a unit with `PAMName=` now goes through `systemd-ask-password`. For example, a lingering homed user can be prompted at boot to unlock their home so their user manager can start.
+User records now support a UUID field. Use `userdbctl --uuid=` to search by UUID, or use the userdb Varlink API for a server-side UUID search.
 
-### A PAM login can omit logind session registration (258-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-Set `class=none` on a `pam_systemd.so` entry to skip logind session allocation. These logins are excluded from logind's per-user and per-session resource accounting.
+### New encrypted homes use fscrypt v2 by default
+Version boundary: Changed in v262
 
-## Homed login, areas, and record migration
+New fscrypt-backed homes use v2 policies, making the key visible across mount namespaces and containers through the filesystem keyring. Existing v1 homes still support unlock, rekey, and deactivation. There is no in-place policy conversion.
 
-### Homed can unlock a home at SSH login (256-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-SSH login can now unlock a locked homed home directory as part of authentication.
+## Logind session lifecycle and device access
 
-### Homed can select a home area at login (258)
+### X11 input drivers take over special-key remapping
+Version boundary: Changed in v257
 
-Create `~/Areas/work` and log in as `alice%work` to select that area for `$HOME` and `$XDG_RUNTIME_DIR` under Alice's existing UID. Set the default with `homectl update alice --default-area=work` or select an area with `run0 --area=work` when switching users, since v258 supports area selection through local text logins and run0.
+The X11 input drivers now handle the microphone-mute and touchpad-key remapping that systemd plans to remove from its keyboard hwdb in v258. To preserve the F20–F23 mappings for X11 applications that depend on them, update `xf86-input-evdev` to at least 2.11.0 and `xf86-input-libinput` to at least 1.5.0 before upgrading to systemd v258 or later.
 
-### Homed can import trust and adopt existing homes (258)
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-Use `homectl add-signing-key --key-name=old-host.public` with the old host's public key, then use `homectl adopt` for an existing `.home` file or `.homedir` tree. Use `homectl register -` with a user record on standard input when the home already exists elsewhere and only needs local registration.
+### Logind signals a secure attention request
+Version boundary: Added in v257
 
-### Homed can register a supplied record at boot (258-release-notes)
+Pressing Ctrl+Alt+Shift+Esc makes logind emit `org.freedesktop.login1.SecureAttentionKey` to request a secure login dialog. Logind configuration can suppress this handling.
 
-Provide a user record in a `home.register.*` system credential to register an existing home automatically at boot. When migrating a record manually, `homectl --seize=yes register -` strips its old signatures to take local ownership of the record read from standard input.
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-## Homed public assets, keys, and filesystem policies
+### Logind can broker hidraw descriptors
+Version boundary: Added in v257
 
-### Homed stores public assets beside the user record (256-release-notes)
+An unprivileged client can obtain a `hidraw` descriptor through logind’s session device API. Logind suspends access when the session switches away, as it does for DRM and evdev devices.
 
-User record blob directories hold public data such as profile images and login backgrounds. Use `homectl update alice --avatar=./avatar.png --login-background=./background.png` to set those assets for an existing account.
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-### Homed can add recovery keys to existing accounts (259)
+### System-account PAM sessions can lose their user manager
+Version boundary: Changed in v258
 
-Use `homectl update alice --recovery-key=yes` to add a recovery key after account creation.
+Logind now assigns root and system accounts `background-light` when it would have inferred `background`, and assigns non-root system accounts `user-light` when it would have inferred `user`. These classes skip the per-user manager for affected sessions such as cron or FTP. To retain user services for those sessions, set an explicit `class=` on `pam_systemd.so` or supply `XDG_SESSION_CLASS` to the PAM stack.
 
-### LUKS home key replacement order (258.10-261.2)
+Source: systemd-v258-news.md
 
-Homed creates replacement LUKS keyslots before deleting old ones. Key changes therefore need room to add the new slots while the old slots still exist.
+### Logind sessions end when their leader exits
+Version boundary: Changed in v258
 
-### New fscrypt homes use v2 policies (2026-09-systemd-systemd-release-notes)
+Logind tracks a session leader with a pidfd and stops the session immediately when that process exits. The file descriptor returned by `CreateSession()` and related D-Bus calls is now unused.
 
-New fscrypt-backed homes use the filesystem keyring, making the key visible across mount namespaces and containers. Homed still unlocks, rekeys, and deactivates v1 homes, which require recreation to switch policy versions.
+Source: systemd-v258-news.md
 
-## Login prompts and user resource limits
+### Getty instances require explicit enabling
+Version boundary: Changed in v260
 
-### Login credentials can customize shell prompts (257-release-notes)
+`getty@.service` now has an `[Install]` section and instances must be explicitly enabled, for example with `systemctl enable getty@tty2.service`.
 
-Supply `shell.prompt.prefix`, `shell.prompt.suffix`, or `shell.welcome` as credentials. At login they become `SHELL_PROMPT_PREFIX`, `SHELL_PROMPT_SUFFIX`, and `SHELL_PROMPT_WELCOME`, which `/etc/profile.d/70-systemd-shell-extra.sh` uses for interactive shells.
+Source: systemd-v260-news.md
 
-### Homed's first-boot service skips shell and group prompts (259)
+### Session device access without a local seat
+Version boundary: Added in v260
 
-The first-boot service disables both prompts by default. For interactive setup that needs them, pass `--prompt-shell=yes` and `--prompt-groups=yes` to homectl.
+Logind and udev can grant access to specific devices through `xaccess` for sessions marked via the `XDG_SESSION_EXTRA_DEVICE_ACCESS` PAM environment variable. This can give a graphical session without a local seat access to GPU render devices.
 
-### Login assigns per-user tmpfs quotas (258)
+Source: systemd-v260-news.md
 
-Regular users default to 80 percent of the capacity of `/dev/shm` and of `/tmp` when the latter uses tmpfs. For example, use `homectl update alice --tmp-limit=20%` to override the `/tmp` limit in Alice's record.
+## Sleep, hibernation, and inhibitor locks
 
-## Transient identities and privilege elevation
+### Sleep and homed lock freeze user sessions
+Version boundary: Changed in v256
 
-### Capsules run a user manager under a transient identity (256)
+Systemd freezes user sessions on entry to sleep or when locking a homed-managed home. Proprietary NVIDIA driver packagers may set `Environment=SYSTEMD_SLEEP_FREEZE_USER_SESSIONS=false` in service drop-ins for `systemd-suspend.service` and related sleep services, and `Environment=SYSTEMD_HOME_LOCK_FREEZE_SESSION=false` in a drop-in for `systemd-homed.service`.
 
-A capsule starts a separate per-user manager with a dynamic account and a home under `/var/lib/capsules/<name>`. Target it with `--capsule=` or `-C` on tools such as `systemctl` and `systemd-run`.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-```sh
-systemctl start capsule@workers.service
-systemd-run --capsule=workers /usr/bin/true
-```
+### Generic sleep operation
+Version boundary: Added in v256
 
-### Run0 can elevate privileges under the caller's UID (259)
+`systemctl sleep` calls logind's `org.freedesktop.login1.Manager.Sleep()`, which selects suspend-then-hibernate, suspend, hybrid sleep, or hibernate based on support and configuration. Configure the choice with `SleepOperation=` and query availability via `CanSleep()`.
 
-`run0 --empower` keeps the caller's UID and `$HOME` while granting the full ambient capability mask and membership in the `empower` group for Polkit authorization. Programs that require UID 0 still need a root session.
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-## Sleep, hibernation, and shutdown policy
+### Block inhibitors also apply to privileged callers
+Version boundary: Changed in v257
 
-### Sleep and homed freeze user sessions (256)
+Logind honors `block` inhibitors even when the caller holds the lock or is root. Use `block-weak` to retain the previous behavior for a lock. A privileged caller can still bypass inhibitors with `--force` or `--check-inhibitors=no`.
 
-Sleep services freeze user sessions during sleep transitions, and homed freezes sessions while locking a home. For a driver that needs userspace running through these transitions, set `Environment=SYSTEMD_SLEEP_FREEZE_USER_SESSIONS=false` in the relevant sleep service drop-ins and `Environment=SYSTEMD_HOME_LOCK_FREEZE_SESSION=false` in the `systemd-homed.service` drop-in.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-### Sleep can follow logind policy (256)
+### Hibernation on external power
+Version boundary: Added in v257
 
-`systemctl sleep` asks logind to choose a supported operation according to `SleepOperation=`. The corresponding login1 manager API exposes `Sleep()`, `CanSleep()`, and the selected `SleepOperation` property.
+Set `HibernateOnACPower=no` in `sleep.conf` to defer hibernation during suspend-then-hibernate until the system is disconnected from external power.
 
-### Stale hibernation metadata is cleared on boot (256-release-notes)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-`systemd-hibernate-clear.service` clears the `HibernateLocation` EFI variable when the resume device is missing, preventing subsequent boots from retaining stale resume metadata.
+### Logind power queries return more inhibitor states
+Version boundary: Changed in v260
 
-### Suspend-then-hibernate can defer hibernation on AC power (257-release-notes)
+Logind’s Manager D-Bus methods `CanPowerOff()`, `CanReboot()`, `CanSuspend()`, and related calls can now return `inhibited`, `inhibitor-blocked`, or `challenge-inhibitor-blocked`. Clients can distinguish temporary inhibitor restrictions from administrator policy.
 
-Set `HibernateOnACPower=no` under `[Sleep]` in `sleep.conf` to suppress hibernation in suspend-then-hibernate mode until AC power is disconnected.
+Source: systemd-v260-news.md
 
-### Logind can schedule a maintenance shutdown (257-release-notes)
+### Inhibitor listings support filters and JSON
+Version boundary: Added in v260
 
-Use `DesignatedMaintenanceTime=` in `logind.conf` to set the time for an automatically scheduled shutdown.
+`systemd-inhibit --list` supports JSON output and filters `--what=`, `--who=`, `--why=`, and `--mode=`. For example, `systemd-inhibit --list --mode=block` lists block inhibitors.
 
-## Inhibitors and power-operation results
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-### Strong logind inhibitors also apply to privileged callers (257)
+### PAM sessions can hold block inhibitors
+Version boundary: Added in v262
 
-`block` inhibits the operation even when root or the lock holder requests it. Use `--check-inhibitors=no` for an explicit privileged override, or take an inhibitor with `systemd-inhibit --mode=block-weak COMMAND` when the older caller exemptions are needed.
+Use `pam_systemd.so` options `inhibit=` and `inhibit-why=` or environment variables `XDG_SESSION_INHIBIT` and `XDG_SESSION_INHIBIT_WHY` to request block inhibitor locks held until the PAM session closes.
 
-### Logind reports inhibitor outcomes separately (260)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-Handle `inhibited`, `inhibitor-blocked`, and `challenge-inhibitor-blocked` in clients of logind's D-Bus `CanPowerOff()`, `CanReboot()`, `CanSuspend()`, and related methods. These results distinguish temporary inhibitors from administrator policy.
+## Run0 terminal, user manager, and authorization
 
-### Inhibitor listings support filters and JSON (260-release-notes)
+### Run0 defers forwarding the terminal until activation
+Version boundary: Changed in v258
 
-Run `systemd-inhibit --list --what=sleep --mode=block --json=pretty` to list blocking sleep inhibitors as JSON. Use `--who=` and `--why=` to filter by the inhibitor's owner description or reason.
+Interactive `run0` now waits for the transient unit to finish activation before forwarding the terminal, allowing password agents to prompt without competing for the TTY. Use `systemd-run --pty-late` to request the same behavior for a transient service.
 
-### PAM sessions can take block inhibitor locks (2026-09-systemd-systemd-release-notes)
+Source: systemd-v258-news.md
 
-Set `inhibit=` and `inhibit-why=` on `pam_systemd.so`, or use `$XDG_SESSION_INHIBIT` and `$XDG_SESSION_INHIBIT_WHY`. The module holds the block inhibitors until the PAM session closes.
+### Run0 can skip starting the target user manager
+Version boundary: Added in v258
 
-## Session-managed device access and secure attention
+Use `run0 --lightweight=yes` to select a lightweight PAM session class and avoid starting the target account's per-user service manager.
 
-### Logind signals a secure-attention request (257-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Watch for the `SecureAttentionKey` D-Bus signal from logind to display a secure login dialog when the user presses Ctrl+Alt+Shift+Esc.
+### Run0 can elevate a session while retaining its UID
+Version boundary: Added in v259
 
-### Logind can grant session-managed access to hidraw (257-release-notes)
+`run0 --empower` keeps the caller's UID and `$HOME` while granting the full ambient capability mask and membership in the `empower` group, which polkit recognizes. Programs that authorize solely by UID may still reject privileged operations.
 
-Session controllers can acquire hidraw file descriptors through logind's device API. Access is suspended when the session switches away, as with evdev and DRM devices.
+Source: systemd-v259-news.md
 
-### Remote sessions can receive device access (260)
+### Run0 manages temporary polkit authorizations
+Version boundary: Added in v262
 
-Use the `xaccess` udev mechanism and the PAM environment variable `XDG_SESSION_EXTRA_DEVICE_ACCESS=` to grant selected devices to eligible sessions. This can give a remote graphical session GPU render access without a local seat.
+`run0` accepts the sudo-compatible `-k`/`--reset-timestamp` and `-K`/`--remove-timestamp` to revoke temporary authorization and `-v`/`--validate` to refresh it. `-n` and `--non-interactive` alias `--no-ask-password`.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>

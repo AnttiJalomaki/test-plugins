@@ -1,162 +1,240 @@
 # Renderers, Testing, Hot-Patching, and Internals
 
-## Custom renderer loop and mutation protocol
+- [Implement a renderer or work with the VirtualDOM](#implement-a-renderer-or-work-with-the-virtualdom)
+- [Dioxus Native](#dioxus-native)
+- [LiveView](#liveview)
+- [Rust hot-patching and RSX hot reloading](#rust-hot-patching-and-rsx-hot-reloading)
+- [Split WASM code](#split-wasm-code)
+- [Test components, hooks, and framework changes](#test-components-hooks-and-framework-changes)
 
-### VirtualDom loop for custom renderers
+## Implement a renderer or work with the VirtualDOM
 
-Implement `WriteMutations` for the renderer's mutation sink, then rebuild into it once before waiting for work and rendering updates. Convert platform event data with `HtmlEventConverter` and forward events through `Runtime::handle_event` using the target's `ElementId`.
+### Document and history integration for renderers
+Version boundary: Added in 0.6
 
-```rust
-use dioxus_core::{VirtualDom, WriteMutations};
+A renderer can implement the `Document` trait from `dioxus-document` to support document components and `eval`. The separate `dioxus-history` abstraction lets renderers support `Link` and `Router` without a dedicated feature flag in `dioxus-router`.
 
-async fn drive(mut vdom: VirtualDom, mut renderer: impl WriteMutations) {
-    vdom.rebuild(&mut renderer);
-    loop {
-        vdom.wait_for_work().await;
-        vdom.render_immediate(&mut renderer);
-    }
-}
+Source: <https://dioxuslabs.com/blog/release-060#smaller-changes>
+
+### No-platform warning in third-party renderer builds
+Version boundary: unversioned, documented as of 2024-12-09
+
+When no renderer is enabled in the `dioxus` crate, enable its `third-party-renderer` Cargo feature to suppress the warning about having no active platform.
+
+```toml
+[dependencies]
+dioxus = { version = "0.6", default-features = false, features = ["third-party-renderer"] }
 ```
 
-### Custom renderer mutation stack
+Source: <https://docs.rs/dioxus/0.6/dioxus/#dioxus-crate-features>
 
-Register the host root at `ElementId(0)` and put it on the stack before applying the first edits. Loading a template or creating a placeholder or text node pushes a node, while append, insert, and replace operations consume the specified number of nodes from the stack.
+### Const serialization format
+Version boundary: Changed in 0.7.3
 
-### Template instances and node IDs
+Dioxus's const serializer now encodes data as CBOR.
 
-Clone the selected template root on each load and keep placeholders where the template's child-index paths identify dynamic nodes or text. Keep an `ElementId`-to-node mapping for subsequent edits, updating it when Dioxus reuses an ID after removal.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.3>
 
-### Custom renderer elements and namespaces
+### Attribute mutations in custom renderers
 
-A custom renderer can use its own elements and attributes with RSX. Use the HTML and SVG helper definitions as a model for your namespace and handle that namespace when building renderer nodes.
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-### Document and history for custom renderers
+Version boundary: Changed in 0.8.0-alpha.3
 
-(0.6)
+Update `WriteMutations::set_attribute` implementations to accept `BorrowedAttributeValue<'_>` in place of `&AttributeValue`. The `Text` variant borrows a `&str`, and the `Listener` variant is absent from the borrowed type.
 
-Implement the `dioxus::document::Document` trait to integrate `Title`, `Script`, and `eval` with a custom renderer. The `dioxus::history` abstraction gives custom renderers access to `Link` and `Router` without a renderer-specific router feature.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
 
-## Native renderer integration
+### Owned callbacks in custom renderers
+Version boundary: Changed in 0.7
 
-### Native renderer selection
+Custom renderers should match the HTML event-handler parameter type for consistency.
 
-(0.7.0)
+```rust
+impl ::dioxus_core::prelude::SuperInto<::dioxus_core::ListenerCallback<$data>, __Marker>
+```
 
-Use `dx serve --renderer native` to select the Blitz-based renderer, which draws HTML and CSS through WGPU without a webview. Check the renderer's CSS support if your UI depends on browser-specific behavior.
+Source: <https://dioxuslabs.com/learn/0.7/migration/to_07/>
 
-### Native renderer prelude
+### Scope ID of the app component
+Version boundary: unversioned, documented as of 2026-12-20
 
-(0.7.3)
+Use `ScopeId::APP` when a `VirtualDom` integration needs to target the app's root component. `ScopeId::ROOT` identifies the framework wrapper above the default suspense and error boundaries.
 
-Projects using the native renderer can import its prelude with `use dioxus_native::prelude::*;`.
+Source: 01-CORE.md
 
-### Native renderer without networking
+### Custom renderer mutation stack and node IDs
+Version boundary: unversioned, documented as of 2026-12-20
 
-(0.7.1)
+Start with the renderer's root on the mutation stack and register it as `ElementId(0)`, keeping an ID-to-node mapping that can handle IDs reclaimed after removal. `LoadTemplate` pushes a clone of a template root with placeholders for dynamic nodes, `CreatePlaceholder` and `CreateTextNode` push new nodes, and append, insert, and replacement mutations pop the nodes they place in the tree.
 
-The `dioxus-native` renderer can run with its `net` Cargo feature disabled.
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
 
-### Native renderer on the iOS Simulator
+### Custom renderer event loop
+Version boundary: unversioned, documented as of 2026-12-20
 
-(0.7.1)
+Apply the initial rebuild's mutations, then listen for both native input and internal VirtualDOM work via `wait_for_work()`. Register listeners as directed by the mutations and translate native events into Dioxus events targeted at the corresponding element IDs.
 
-Apps using `dioxus-native` can run on the iOS Simulator.
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
 
-### Embed Dioxus Native in a host application
+### Element namespaces in custom renderers
+Version boundary: unversioned, documented as of 2026-12-20
 
-Use the workspace’s `packages/native-dom` crate to embed the Blitz-backed DOM in a host such as a Bevy game that already manages its own windows and input.
+A custom renderer can define its own elements and attributes while using Dioxus components and state. It must handle the namespaces it introduces.
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### Thread affinity when rendering a VirtualDom on the server
+Version boundary: unversioned, documented as of 2026-12-20
+
+A `VirtualDom` must stay on its original thread. In handlers that require `Send`, render it to a `String` and let it go out of scope before an `.await`. For retained-state rendering, run the `VirtualDom` on its own thread and communicate over channels, or use a pool of virtual DOMs.
+
+Source: dioxus-docsite-0.7-guides.md
+
+## Dioxus Native
+
+### Dioxus Native rendering
+Version boundary: Added in 0.7.0
+
+Dioxus Native renders HTML and CSS through Blitz and WGPU without a webview, with support for accessibility, events, and asset loading. Blitz is a work in progress with partial CSS support and limitations on pages that depend on JavaScript.
+
+Source: <https://dioxuslabs.com/blog/release-070#dioxus-native-and-blitz>
+
+### Dioxus Native without networking
+Version boundary: Changed in 0.7.1
+
+Dioxus Native can run with its `net` Cargo feature disabled.
+
+Source: dioxus-0.7.1.md
+
+### Dioxus Native on the iOS Simulator
+Version boundary: Changed in 0.7.1
+
+Dioxus Native apps can run on the iOS Simulator.
+
+Source: dioxus-0.7.1.md
+
+### Dioxus Native prelude
+Version boundary: Added in 0.7.3
+
+Dioxus Native exposes a prelude through `use dioxus_native::prelude::*;`.
+
+Source: dioxus-0.7.3.md
 
 ### Custom elements in Dioxus Native
 
 > **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
 
-The Dioxus Native renderer now supports custom elements. [Native renderer update](https://github.com/DioxusLabs/dioxus/pull/5563)
+Version boundary: Added in 0.8.0-alpha.0
 
-### Native document reads during render
+Dioxus Native adds support for custom elements.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+### Synthetic clicks in the native DOM
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Added in 0.8.0-alpha.1
+
+The native DOM can generate synthetic click events.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### Embedding Dioxus with the experimental WGPU renderer
+
+> **Prerelease (`dioxus-0.8.0-alpha.1-docs`):** This guidance may change before stable release.
+
+Version boundary: unversioned, documented as of 2026-07-31
+
+The crate docs list embedding Dioxus in Bevy or WGPU applications and running on embedded Linux among the uses of the experimental WGPU renderer.
+
+Source: <https://docs.rs/dioxus/0.8.0-alpha.1/dioxus/>
+
+### HTML attribute handling in Native
 
 > **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-Alpha.3 applies Dioxus Native mutations after the VirtualDOM pass, so document reads during a render observe the previous state. `NodeHandle` calls such as `set_focus`, `scroll_to`, and `get_client_rect` can run during that pass without the former double-borrow panic. [Native mutation timing](https://github.com/DioxusLabs/dioxus/pull/5943)
+Version boundary: Changed in 0.8.0-alpha.2
+
+HTML attributes default to the empty namespace. Dioxus Native removes falsy boolean attributes such as `disabled: false`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
+
+### Native document access during rendering
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.3
+
+Dioxus Native applies document mutations after the VirtualDOM runs, so code running during a render sees the pre-render document. `NodeHandle` methods such as `set_focus`, `scroll_to`, and `get_client_rect` can be called from tasks, effects, and component bodies during a render without a double-borrow panic.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+### HTML builders in the Native prelude
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.3
+
+`use dioxus_native::prelude::*;` now brings `html` and the element prelude into scope, supplying the names `rsx!` needs.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
 
 ### Native pointer IDs
 
 > **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-With Blitz `0.3.0-beta.6`, native integrations must handle `BlitzPointerId` as a struct with a `PointerKind`. Pen pointers have their own IDs. [Blitz update](https://github.com/DioxusLabs/dioxus/pull/6153) · [Pen pointer IDs](https://github.com/DioxusLabs/dioxus/pull/6125)
+Version boundary: Changed in 0.8.0-alpha.4
 
-## Desktop windows and native activity
+`BlitzPointerId` is now a struct containing a `PointerKind`, and pen pointers have their own IDs.
 
-### Accessing the native desktop window
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
 
-Call `dioxus_desktop::use_window()` inside a component to access the underlying desktop window for Wry integrations.
-
-### Desktop asset handlers
-
-(0.5)
-
-Desktop supports custom asset handlers that serve data from Rust directly to the webview, including binary streams such as video.
-
-### Desktop overlays and custom event loops
-
-(0.6)
-
-Desktop apps can supply their own event loop and use child windows to overlay Dioxus UI on an existing native window, including a WGPU or OpenGL surface.
-
-### Async desktop window creation
-
-(0.7.0)
-
-Await `new_window` when creating an additional desktop window from an event handler or task.
-
-### Desktop window setup before webview creation
-
-(0.7.1)
-
-Use the desktop `with_on_window_ready` configuration hook to modify the native window before Dioxus creates its webview.
-
-### Asynchronous desktop file dialogs
-
-(0.7.1)
-
-Desktop file dialogs use asynchronous operations when Dioxus runs with Tokio, so the runtime can continue polling other tasks while a dialog is open.
-
-### Closing the last desktop window
-
-(0.7.2)
-
-Desktop honors `exit_on_last_window_close` when `UserWindowEvent::CloseWindow` closes the last window. Set it to `false` to keep the application running in that case.
-
-### Tray icon click behavior
-
-(0.7.4)
-
-Desktop tray configuration can control whether a click on the tray icon shows the main app window. [Tray configuration change](https://github.com/DioxusLabs/dioxus/pull/5361)
-
-### Android activity lookup
-
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-In alpha.3, `manganis::android::with_activity` uses the current activity and can return `None` when no activity has been set. Changes to dark mode, font scale, or density preserve the activity and webview. [Android activity lifecycle](https://github.com/DioxusLabs/dioxus/pull/5936)
-
-### Desktop image codecs
+### Resize events in Dioxus Native
 
 > **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-Dioxus Desktop now enables PNG and ICO support on its `image` dependency. If app code decodes other image formats, enable their codecs on the app's own `image` dependency. [Desktop image features](https://github.com/DioxusLabs/dioxus/pull/5989) · [ICO support](https://github.com/DioxusLabs/dioxus/pull/5994)
+Version boundary: Added in 0.8.0-alpha.4
 
-## LiveView integration
+Dioxus Native now supports the `onresize` element event.
 
-### Running LiveView on an existing WebSocket
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
 
-Use `LiveViewPool::launch_virtualdom` with the connected socket and a factory that creates a fresh virtual DOM for that client.
+## LiveView
 
-```rust
-pool.launch_virtualdom(ws, || VirtualDom::new(App)).await
-```
+### LiveView router support
+Version boundary: Added in 0.5
 
-### Client-side input handlers in LiveView
+The Dioxus router works out of the box in LiveView apps.
 
-Use a quoted event attribute with a JavaScript string to handle a latency-sensitive interaction directly in the browser.
+Source: <https://dioxuslabs.com/blog/release-050>
+
+### Hosting a VirtualDOM for each LiveView connection
+Version boundary: unversioned, documented as of 2026-12-20
+
+Pass the client's WebSocket and a VirtualDOM factory to `LiveViewPool::launch_virtualdom`, for example `pool.launch_virtualdom(ws, || VirtualDom::new(App))`. The pool runs a separate VirtualDOM for each connected client.
+
+Source: 06-RENDERERS.md
+
+### LiveView support status
+Version boundary: unversioned, documented as of 2026-12-20
+
+LiveView remains supported. Development has been deprioritized in favor of Fullstack, and LiveView may be removed in the future.
+
+Source: dioxus-docsite-0.7-beyond.md
+
+### LiveView browser history
+Version boundary: unversioned, documented as of 2026-12-20
+
+The Dioxus router does not integrate with browser history when using the LiveView renderer.
+
+Source: dioxus-docsite-0.7-guides-platforms.md
+
+### Client-side event handlers in LiveView
+Version boundary: unversioned, documented as of 2026-12-20
+
+LiveView sends interactions through the server by default, which can make controlled inputs feel slow. Use a quoted HTML event attribute to run JavaScript in the browser when the event fires.
 
 ```rust
 rsx! {
@@ -164,91 +242,126 @@ rsx! {
 }
 ```
 
-## Rust hot-patching and state
+Source: dioxus-docsite-0.7-guides-platforms.md
 
-### Rust hot-patching
+## Rust hot-patching and RSX hot reloading
 
-(0.7.0)
+### Hot-reloading nested RSX and component props
+Version boundary: Changed in 0.6
 
-Run `dx serve --hot-patch` to apply edits to Rust components, event handlers, and server functions while the app runs. In an ordinary Rust project, wrap a recurring entry point in `subsecond::call`, and recreate or migrate any live state whose struct fields change.
+RSX hot reloading now covers nested loop and conditional bodies, component children, formatted strings in text, attributes, and props, and literal prop values such as numbers and booleans. Existing Rust expressions can move or be copied within RSX, and iOS and Android now hot-reload RSX and bundled assets.
 
-```rust
-fn main() {
-    loop {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        subsecond::call(|| tick());
-    }
-}
+Source: <https://dioxuslabs.com/blog/release-060#completely-revamped-hot-reloading>
 
-fn tick() {
-    println!("Edit this message while the app is running");
-}
-```
+### Runtime Rust hot-patching
+Version boundary: Added in 0.7.0
 
-### Subsecond setup for custom entry points
+With `dx serve --hot-patch`, Dioxus components and server functions have built-in patch points on web, desktop, iOS, and Android, and other Rust projects can add their own with `subsecond::call(|| tick())`. If a patch adds or removes struct fields, frameworks should safely migrate or dispose of existing values themselves.
 
-Call `dioxus_devtools::connect_subsecond()` at startup in a synchronous non-Dioxus process to receive patches. For an async entry point, `serve_subsecond_with_args` drops and recreates the application future on a patch, so pass state that must survive through its argument.
+Source: <https://dioxuslabs.com/blog/release-070#rust-hot-patching-with-subsecond>
 
-```rust
-dioxus_devtools::serve_subsecond_with_args(state, |state| async move {
-    app_main(state).await
-})
-.await;
-```
+### Cargo feature for RSX hot reloading
+Version boundary: unversioned, documented as of 2026-03-28
 
-### Hot-patching static and thread-local state
+The `hot-reload` feature enables RSX hot reloading in renderers that support it and is on by default.
 
-Applying a Rust patch resets thread-local variables in the application crate to their initial values and retains thread-local state in unchanged dependencies. Restart the process to pick up edits to ordinary static initializers.
+Source: <https://docs.rs/dioxus/0.7.4/dioxus/>
 
-### Workspace hot-patching
+### Subsecond re-export
+Version boundary: unversioned, documented as of 2026-03-28
 
-(0.7.4-update-2)
+The main `dioxus` crate re-exports Subsecond, so you can call `dioxus::subsecond::call` through your existing Dioxus dependency.
 
-Rust hot-patching with `dx serve --hot-patch` now supports Cargo workspaces. [Workspace hot-patching change](https://github.com/DioxusLabs/dioxus/pull/5291)
+Source: <https://docs.rs/dioxus/0.7.4/dioxus/>
 
-### Linux hot-patch linker search paths
+### Rust hot-patching in Cargo workspaces
+Version boundary: Changed in 0.7.4
 
-(0.7.5)
+Rust hot-patching works in Cargo workspace builds.
 
-On Linux, hot-patch linking now forwards `-B` search paths so patches can use the configured toolchain paths. [Linker argument change](https://github.com/DioxusLabs/dioxus/pull/5443)
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.4>
 
-### WebAssembly hot-patch application
+### Linux linker search paths during hot-patching
+Version boundary: Changed in 0.7.5
 
-(0.7.8-update-2)
+On Linux, Dioxus forwards the configured `-B` linker search path to both thin and patch link commands.
 
-Update to 0.7.8 if you use WebAssembly hot-patching. The release fixes a race that could cause undefined behavior while applying a patch. [Release notes](https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.8)
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.5>
 
-### Rust hot-patching for differently named binaries
+### Experimental hot-patching flag spelling
+Version boundary: unversioned, documented as of 2026-05-08
 
-(0.7.10)
+The crate documentation shows `dx serve --hotpatch` for experimental Rust hot-patching during development.
 
-Rust hot-patching now works when a binary target's crate name differs from its Cargo package name. [Release notes](https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.10)
+Source: <https://docs.rs/dioxus/0.7.9/dioxus/>
 
-### Hot-patching by default
+### Rust hot-patching default
 
 > **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
 
-`dx serve` enables Rust hot-patching by default and picks up `Cargo.toml` edits during the development session. [Development watcher changes](https://github.com/DioxusLabs/dioxus/pull/5506)
+Version boundary: Changed in 0.8.0-alpha.0
+
+`dx serve` now enables Rust hot-patching by default.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
 
 ### WebAssembly hot-patching with C dependencies
 
 > **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
 
-WebAssembly hot-patching now works for builds with C dependencies. [WebAssembly hot-patching fix](https://github.com/DioxusLabs/dioxus/pull/5556)
+Version boundary: Changed in 0.8.0-alpha.0
 
-### Hot reloading inside RSX
+WebAssembly hot-patching now works with C dependencies.
 
-(0.6)
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
 
-Edits can hot reload inside `for` and `if` bodies and component children. You can edit formatted text and attribute strings, change string, number, and boolean literals passed to components, and reuse existing interpolated expressions elsewhere in the markup.
+### Rust hot-patching with different binary and package names
+Version boundary: Changed in 0.7.10
 
-## WebAssembly splitting and lazy loading
+Rust hot-patching now works when a binary target's crate name differs from its Cargo package name.
 
-### Route-level WebAssembly splitting
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.10>
 
-(0.7.0)
+### WASM hot-patching in beta Linux builds
 
-Use `#[wasm_split("/settings")]` on a `Routable` variant to fetch its WebAssembly chunk when the route is visited.
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.1
+
+WASM hot-patching works in beta Linux builds that use the new v0 symbol mangling.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### WebAssembly hot-patching with newer wasm-bindgen
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.2
+
+WebAssembly hot-patching works with wasm-bindgen 0.2.128 and newer.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
+
+### Thread-local state during Rust hot-patching
+Version boundary: unversioned, documented as of 2026-12-20
+
+Subsecond resets thread-local variables in the tip crate to their initial values when a new patch is applied.
+
+Source: 07-HOTRELOAD.md
+
+### Globals and crate scope during Rust hot-patching
+Version boundary: unversioned, documented as of 2026-12-20
+
+Experimental Rust hot-patching tracks edits only in the application's top-level crate. It preserves globals across patches, treats renamed globals as new, ignores changes to static initializers, and never runs destructors for globals introduced by a patch.
+
+Source: dioxus-docsite-0.7-essentials-ui.md
+
+## Split WASM code
+
+### Route-level WASM splitting
+Version boundary: Added in 0.7.0
+
+Use `#[wasm_split("/path")]` on a `Routable` variant to fetch that route's WASM chunk on navigation. Routes declared with `#[route(...)]` can stay in the initial bundle.
 
 ```rust
 #[derive(Routable, Clone, PartialEq)]
@@ -260,133 +373,47 @@ enum Route {
 }
 ```
 
-### Splitting an async WebAssembly function
+Source: <https://dioxuslabs.com/blog/release-070#wasm-bundle-splitting-and-lazy-loading>
 
-Apply `#[wasm_split(module_name)]` to an async function on `wasm32` and call it with `.await` to load and invoke the split code on demand. A custom build pipeline needs both the original and the post-`wasm-bindgen` binaries, with the original built using `--emit-relocs`, debug symbols, and LTO.
+### Splitting individual WASM functions
+Version boundary: unversioned, documented as of 2026-12-20
 
-```rust
-#[wasm_split(account)]
-async fn format_account(id: u32) -> String {
-    format!("Account {id}")
-}
-
-let label = format_account(42).await;
-```
-
-### Explicit WebAssembly lazy loading
-
-Use `#[lazy_loader(extern "auto")]` to generate a `LazyLoader` for a synchronous function. Check the boolean from `loader.load().await` before invoking `loader.call(args)`, which returns a `Result` with `NotLoaded` or `LoadFailed` on failure.
+On `wasm32`, mark an async function with `#[wasm_split(chunk_name)]` to load its chunk on demand. Call it with `.await` as usual.
 
 ```rust
-#[lazy_loader(extern "auto")]
-fn format_account(id: u32) -> String;
-```
-
-### Content hashes for split WebAssembly
-
-(0.7.6)
-
-When bundling with `wasm_split`, the generated WebAssembly chunk filenames are based on their contents. Deploy the chunks alongside the loader generated by the same build. [Split bundle filenames](https://github.com/DioxusLabs/dioxus/pull/5340)
-
-## Rendering and testing
-
-### Keeping a VirtualDom on one thread during SSR
-
-A `VirtualDom` is `!Send`. In an async handler that must be `Send`, render it to a string and drop it before any `.await` that would carry it across suspension. For retained state, keep the DOM on its own thread and communicate with it through channels.
-
-### Rendering a component in a custom HTTP handler
-
-Call `rebuild_in_place()` on a fresh `VirtualDom` before passing it to `dioxus_ssr::render`. Return the rendered string as the HTML response from your own server, which you can start with `cargo run`.
-
-```rust
-use axum::response::Html;
-use dioxus::prelude::*;
-
-async fn app_endpoint() -> Html<String> {
-    fn app() -> Element {
-        rsx! { div { "Hello world" } }
-    }
-
-    let mut dom = VirtualDom::new(app);
-    dom.rebuild_in_place();
-    Html(dioxus_ssr::render(&dom))
+#[wasm_split(report)]
+async fn report_title() -> String {
+    String::from("Report")
 }
 ```
 
-### Comparing RSX fragments in unit tests
+Source: 10-WASM-SPLIT.md
 
-Pass each `Element` to `dioxus_ssr::render_element` and compare the resulting HTML strings. This checks whether different RSX expressions produce the same markup in a Rust unit test.
+## Test components, hooks, and framework changes
 
-```rust
-use dioxus::prelude::*;
-use dioxus_ssr::render_element;
+### Workspace checks for Dioxus contributions
+Version boundary: unversioned, documented as of 2026-12-20
 
-#[test]
-fn repeated_rsx_matches_literal_markup() {
-    let literal = rsx! {
-        div { "Item" }
-        div { "Item" }
-    };
-    let repeated = rsx! {
-        for _ in 0..2 {
-            div { "Item" }
-        }
-    };
-    assert_eq!(render_element(literal), render_element(repeated));
-}
-```
-
-### Testing hooks with a headless VirtualDom
-
-Mount a test component with `rebuild_in_place()` and drain ready work with `render_immediate(&mut NoOpMutations)` while `wait_for_work().now_or_never()` returns `Some`. Use `in_scope(ScopeId::ROOT, ...)` to read the root render generation or capture a callback from `schedule_update()` that queues a root rerender.
-
-```rust
-use dioxus::{dioxus_core::NoOpMutations, prelude::*};
-use futures::FutureExt;
-
-#[test]
-fn hook_value_survives_a_rerender() {
-    fn Harness() -> Element {
-        let generation = dioxus::core::generation();
-        let initial_generation = use_hook(|| generation);
-        assert_eq!(initial_generation, 0);
-        rsx! { div {} }
-    }
-
-    let mut dom = VirtualDom::new(Harness);
-    dom.rebuild_in_place();
-
-    let rerender = dom.in_scope(ScopeId::ROOT, dioxus::core::schedule_update);
-    rerender();
-    while dom.wait_for_work().now_or_never().is_some() {
-        dom.render_immediate(&mut NoOpMutations);
-    }
-
-    assert_eq!(dom.in_scope(ScopeId::ROOT, dioxus::core::generation), 2);
-}
-```
-
-### Test an app against a local Dioxus checkout
-
-In the app’s `Cargo.toml`, point the dependency at the checkout’s `packages/dioxus` directory, then run `dx serve` from the app. This dependency declaration assumes the app and checkout are sibling directories.
-
-```toml
-[dependencies]
-dioxus = { path = "../dioxus/packages/dioxus", features = ["web", "router"] }
-```
-
-### Linux dependencies for workspace checks
-
-The contributor guide lists these native build dependencies for Ubuntu/Debian. The Dioxus checkout also provides a Nix flake at its root.
+Run the workspace checks from the Dioxus checkout before opening a PR. On Ubuntu or Debian, you may need the packages below before running the checks. The repository also provides a Nix flake.
 
 ```sh
 sudo apt install libgdk3.0-cil libatk1.0-dev libcairo2-dev libpango1.0-dev \
   libgdk-pixbuf2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libwebkit2gtk-4.1-dev
 ```
 
-### Run the workspace’s browser tests
+```sh
+cargo fmt -- packages/**/**.rs
+cargo check --workspace --examples --tests
+cargo clippy --workspace --examples --tests -- -D warnings
+cargo test --all --tests
+```
 
-The Playwright suite in `packages/playwright-tests` covers the web renderer, LiveView, and fullstack. Run these commands from the root of the checkout.
+Source: dioxus-docsite-0.7-beyond.md
+
+### Playwright tests for Dioxus contributions
+Version boundary: unversioned, documented as of 2026-12-20
+
+The repository's Playwright suite runs end-to-end browser tests for Dioxus Web, LiveView, and Fullstack. The contribution guide says to open the PR even if the tests fail locally for unclear reasons.
 
 ```sh
 cd packages/playwright-tests
@@ -394,3 +421,66 @@ npm ci
 npm install -D @playwright/test
 npx playwright test
 ```
+
+Source: dioxus-docsite-0.7-beyond.md
+
+### Comparing RSX in component tests
+Version boundary: unversioned, documented as of 2026-12-20
+
+Pass each `Element` to `dioxus_ssr::render_element` and compare the resulting HTML strings with `pretty_assertions::assert_str_eq!`.
+
+```rust
+use dioxus::prelude::*;
+use dioxus_ssr::render_element;
+
+#[test]
+fn equivalent_rsx_renders_the_same_html() {
+    let literal = rsx! { div { "Hello" } div { "Hello" } };
+    let repeated = rsx! {
+        for _ in 0..2 {
+            div { "Hello" }
+        }
+    };
+    pretty_assertions::assert_str_eq!(render_element(literal), render_element(repeated));
+}
+```
+
+Source: dioxus-docsite-0.7-guides-testing-tips.md
+
+### Driving hook tests through a VirtualDom
+Version boundary: unversioned, documented as of 2026-12-20
+
+Call the hook inside a test component and mount it with `VirtualDom::rebuild_in_place()`. Poll `wait_for_work().now_or_never()` for ready updates and pass `NoOpMutations` to `render_immediate` to run the component without applying DOM mutations.
+
+```rust
+use dioxus::{dioxus_core::NoOpMutations, prelude::*};
+use futures::FutureExt;
+
+#[test]
+fn signal_keeps_its_initial_value_across_renders() {
+    fn probe() -> Element {
+        let generation = dioxus::core::generation();
+        let value = use_signal(move || generation);
+        assert_eq!(value(), 0);
+
+        if generation == 0 {
+            let rerender = dioxus::core::schedule_update();
+            rerender();
+        }
+
+        rsx! { div {} }
+    }
+
+    let mut dom = VirtualDom::new(probe);
+    dom.rebuild_in_place();
+
+    let mut rerenders = 0;
+    while dom.wait_for_work().now_or_never().is_some() {
+        dom.render_immediate(&mut NoOpMutations);
+        rerenders += 1;
+    }
+    assert_eq!(rerenders, 1);
+}
+```
+
+Source: dioxus-docsite-0.7-guides-testing-tips.md

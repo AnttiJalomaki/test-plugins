@@ -1,111 +1,126 @@
 # Search, JSON, and Time Series
 
-## Search schemas, defaults, and aggregation
-
-### Empty Search field names
-
-Source batch: 8.10.0.
-
-`FT.CREATE` and `FT.ALTER` now reject empty field names. Use nonempty names in index schemas.
+## Search
 
 ### Search timeout default
+Version boundary: Changed in 8.0.1
 
-Source batch: 8.0-8.6.
+`search-on-timeout` defaults to `RETURN` again, allowing a query to return the results collected before timing out.
 
-Redis 8.0.1 restores `RETURN` as the default for `search-on-timeout`, so a query may return partial results when it times out.
-
-### Default Search scorer
-
-Source batch: 8.0-8.6.
-
-Redis 8.2.4 and 8.4.1 document a default scorer setting for text and tag queries. Use `search-default-scorer` to choose the scorer, with `BM25STD` as the new default.
-
-### Aggregate result counts
-
-Source batch: 8.0-8.6.
-
-Redis 8.2.4 and 8.4.1 add `WITHCOUNT` support to `FT.AGGREGATE`.
-
-### Listing Search index aliases
-
-Source batch: 8.10.0.
-
-Use `FT.ALIASLIST` to list the aliases for a Search index.
-
-### Malay and Tagalog stemming
-
-Source batch: 8.10.0.
-
-Search supports stemming for Malay and Tagalog text.
-
-## Vector indexes and hybrid queries
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes>
 
 ### Compressed vector indexes
+Version boundary: Added in 8.2
 
-Source batch: 8.0-8.6.
+Search supports vector compression with the `SVS-VAMANA` index type. Starting in 8.2.2, builds can use `BUILD_INTEL_SVS_OPT` for Intel optimizations and `INFO SEARCH` reports `SVS-VAMANA` metrics.
 
-Redis 8.2 adds `SVS-VAMANA` as a vector index type with compression. Redis 8.2.1 removes the proprietary LeanVec and LVQ optimizations, 8.2.2 allows the `BUILD_INTEL_SVS_OPT` build flag, and 8.2.4 and 8.4.1 accept LeanVec parameters on previously rejected architectures.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes>
 
-### Hybrid Search result fusion
+### Hybrid search and score fusion
+Version boundary: Added in 8.4.0
 
-Source batch: 8.0-8.6.
+`FT.HYBRID` can combine text and vector results using `RRF` or `LINEAR`. In 8.4.0, the default response contains only `key_id` and `score`. That release does not support `WITHCURSOR`, `EXPLAINSCORE`, `SHARD_K_RATIO`, `YIELD_DISTANCE_AS`, or `FILTER` after `COMBINE`.
 
-Redis 8.4 adds `FT.HYBRID` to combine results with RRF or LINEAR, and 8.4.1 requires passing vector blobs as query parameters. In 8.4.0 the default reply contains `key_id` and `score`, and post-`COMBINE` filtering, `WITHCURSOR`, `EXPLAINSCORE`, `SHARD_K_RATIO`, and `YIELD_DISTANCE_AS` are unavailable.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes>
 
-### Hybrid-search shard candidate counts
+### Configurable default Search scorer
+Version boundary: Added in 8.2.4 and 8.4.1
 
-Source batch: 8.8.1.
+`search-default-scorer` selects the default scorer for text and tag queries.
 
-The `KNN` clause of `FT.HYBRID` can request fewer candidates from each shard, reducing the number of candidates returned for merging.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes>
+
+### Search aggregate result counts
+Version boundary: Added in 8.2.4 and 8.4.1
+
+Use `WITHCOUNT` in `FT.AGGREGATE` when you need the total result count.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes>
+
+### Hybrid-search candidates per shard
+Version boundary: Added in 8.8.0
+
+The `KNN` clause of `FT.HYBRID` accepts an argument to request fewer candidates per shard.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
 
 ### Hybrid-search profiling
+Version boundary: Added in 8.8.0
 
-Source batch: 8.8.1.
+Use the `HYBRID` mode of `FT.PROFILE` to profile an `FT.HYBRID` query.
 
-`FT.PROFILE` accepts the `HYBRID` query type to profile an `FT.HYBRID` query.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
 
-## JSON arrays
+### Listing Search index aliases
+Version boundary: Added in 8.10.0
 
-### Floating-point JSON arrays
+Use `FT.ALIASLIST` to list all aliases for a Search index.
 
-Source batch: 8.8.1.
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-Use the `FPHA` option on `JSON.SET` to specify the floating-point type for a homogeneous array.
+### Malay and Tagalog stemming
+Version boundary: Added in 8.10.0
 
-## Time-series samples, queries, and labels
+Search supports stemming for Malay and Tagalog.
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
+
+### Empty Search field names
+Version boundary: Changed in 8.10.0
+
+`FT.CREATE` and `FT.ALTER` now return an error when a field name is an empty string. Earlier versions accepted those schemas silently.
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
+
+## JSON
+
+### Homogeneous floating-point JSON arrays
+Version boundary: Added in 8.8.0
+
+Use the `FPHA` argument to `JSON.SET` to specify the floating-point type for homogeneous floating-point arrays.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
+
+## Time series
 
 ### NaN time-series samples
+Version boundary: Added in 8.6.0
 
-Source batch: 8.0-8.6.
+Time series can store NaN samples, for example with `TS.ADD sensor * NaN`. Use `COUNTNAN` to count NaN samples and `COUNTALL` to count all samples including NaN.
 
-Redis 8.6 accepts samples such as `TS.ADD sensor:temp * NaN`. `COUNTNAN` counts NaN samples and `COUNTALL` includes them in the total.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
 
 ### Multiple time-series aggregators
+Version boundary: Added in 8.8.0
 
-Source batch: 8.8.1.
+`TS.RANGE`, `TS.REVRANGE`, `TS.MRANGE`, and `TS.MREVRANGE` can apply multiple aggregators in a single call.
 
-`TS.RANGE`, `TS.REVRANGE`, `TS.MRANGE`, and `TS.MREVRANGE` can compute multiple aggregations in one request.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
 
 ### Time-series ranges grouped by timestamp
+Version boundary: Added in 8.10.0
 
-Source batch: 8.10.0.
+`TS.NRANGE` and `TS.NREVRANGE` query a range across multiple time series and group the results by timestamp.
 
-Use `TS.NRANGE` or `TS.NREVRANGE` to query a range across multiple time series and group the returned samples by timestamp.
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-### Blocking time-series reads
+### Optionally blocking time-series reads
+Version boundary: Added in 8.10.0
 
-Source batch: 8.10.0.
+`TS.READ` reads time-series data and can optionally block.
 
-Use `TS.READ` for time-series reads that can optionally block.
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-### Discovering time-series labels
+### Listing time-series labels and values
+Version boundary: Added in 8.10.0
 
-Source batch: 8.10.0.
+Use `TS.QUERYLABELS` to list time-series labels and label values.
 
-Use `TS.QUERYLABELS` to list time-series label names and their values.
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
 ### Omitting empty time series from range results
+Version boundary: Added in 8.10.0
 
-Source batch: 8.10.0.
+Use `EXCLUDEEMPTY` with `TS.MRANGE` or `TS.MREVRANGE` to omit series with no reported samples.
 
-Pass `EXCLUDEEMPTY` to `TS.MRANGE` or `TS.MREVRANGE` to omit series with no samples in the query result.
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>

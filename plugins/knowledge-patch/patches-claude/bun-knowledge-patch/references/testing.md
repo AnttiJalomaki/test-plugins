@@ -1,70 +1,213 @@
 # Testing
 
-Each item identifies its source batch; version-specific behavior is kept with the relevant API.
+- [Test selection, execution, and isolation](#test-selection-execution-and-isolation)
+- [Assertions, mocks, timers, and snapshots](#assertions-mocks-timers-and-snapshots)
+- [Reports, coverage, and debugging](#reports-coverage-and-debugging)
+- [Node.js and third-party test tools](#nodejs-and-third-party-test-tools)
 
-## Isolation, parallelism, concurrency, and sharding
+## Test selection, execution, and isolation
 
-### Concurrent test limitations (1.2.23)
+### Focused tests
+Version boundary: Changed in Bun 1.2
 
-Keep `expect.assertions()`, `expect.hasAssertions()`, and `toMatchSnapshot()` in serial tests. Concurrent tests support `toMatchInlineSnapshot()`, and `beforeAll` and `afterAll` hooks remain sequential.
+Plain `bun test` now honors `test.only()` and runs the focused tests.
 
-### Concurrent tests (1.2.23)
+Source: <https://bun.sh/blog/bun-v1.2#test-only>
 
-Opt in within a file using `test.concurrent()` or `describe.concurrent()`, or use `bun test --concurrent` for the whole run. The default limit is 20 concurrent tests, adjustable with `--max-concurrency`, and `test.serial()` opts individual tests out of concurrency.
+### Non-string test suite labels
+Version boundary: Added in Bun 1.2.5
+
+`describe()` accepts numbers, functions, and classes as labels, including anonymous functions and classes. Passing a named function or class uses its name as the label.
+
+Source: <https://bun.sh/blog/bun-v1.2.5#non-string-describe-labels>
+
+### Test globals in imported helpers
+Version boundary: Changed in Bun 1.2.5
+
+Files imported by a test suite can use the runner's `expect`, `test`, and `describe` globals. An imported helper can call `expect.extend()` to register custom matchers for the suite.
+
+Source: <https://bun.sh/blog/bun-v1.2.5#using-jest-globals-in-imported-files>
+
+### Test timeouts with `Bun.spawnSync()`
+Version boundary: Changed in Bun 1.2.10
+
+The Bun test runner applies the test timeout to a child started with `Bun.spawnSync()` and terminates the child when the test reaches its deadline.
+
+Source: <https://bun.sh/blog/bun-v1.2.10#fixed-test-timeout-behavior-with-spawnsync>
+
+### Completion callbacks in `test.failing()`
+Version boundary: Changed in Bun 1.2.10
+
+A `test.failing()` test that takes a `done` callback passes if it throws or calls `done(error)`. Calling `done()` without an error makes the test fail.
+
+Source: <https://bun.sh/blog/bun-v1.2.10#fixed-test-failing-with-done-callbacks>
+
+### Empty test-name matches fail
+Version boundary: Changed in Bun 1.2.18
+
+`bun test -t '<regex>'` fails if the regex matches zero tests. Tests excluded by the filter are omitted from the log.
+
+Source: <https://bun.sh/blog/bun-v1.2.18>
+
+### Named substitutions in test.each titles
+Version boundary: Added in Bun 1.2.19
+
+With object rows, use `$property` to interpolate a row field into the title and `$object.property` for a nested field.
+
+```js
+import { expect, test } from "bun:test";
+
+test.each([{ user: { name: "Ada" } }])("normalizes $user.name", ({ user }) => {
+  expect(user.name.toUpperCase()).toBe("ADA");
+});
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.19>
+
+### Setup hooks in filtered test runs
+Version boundary: Changed in Bun 1.2.20
+
+In `bun test`, a `describe` block's `beforeAll` hook runs only if the block contains a test that matches the current filter.
+
+Source: <https://bun.sh/blog/bun-v1.2.20>
+
+### Concurrent tests
+Version boundary: Added in Bun 1.2.23
+
+Use `test.concurrent` or `describe.concurrent` for async tests within a file, `bun test --concurrent` for the run, or `concurrentTestGlob` in `bunfig.toml` for matching files. Use `test.serial` to opt individual tests out, and `--max-concurrency` to override the default limit of 20.
 
 ```toml
 [test]
-concurrentTestGlob = ["**/integration/**/*.test.ts", "**/*.concurrent.test.ts"]
+concurrentTestGlob = ["**/integration/**/*.test.ts", "**/*-concurrent.test.ts"]
 ```
 
-### Crashed parallel test workers (1.3.14)
+Source: <https://bun.sh/blog/bun-v1.2.23>
 
-`bun test --parallel` aborts the run when a worker dies from a fatal signal.
+### Hooks and assertions in concurrent tests
+Version boundary: Added in Bun 1.2.23
 
-### Environment settings in isolated tests (1.4.1)
+`beforeAll` and `afterAll` run sequentially, and concurrent tests support inline snapshots but not file snapshots. `expect.assertions()` and `expect.hasAssertions()` are unsupported with `test.concurrent` or `describe.concurrent`.
 
-Under `bun test --isolate`, changes to `process.env.TZ`, proxy settings, and TLS settings stay within the test file.
+Source: <https://bun.sh/blog/bun-v1.2.23>
 
-### Isolated test preloads and working directories (1.4)
+### Reproducible randomized test order
+Version boundary: Added in Bun 1.2.23
 
-`bun test --isolate` re-runs preloads for each file and waits for their top-level `await` before starting tests. A `process.chdir()` in one file no longer changes the working directory seen by the next file.
+`bun test --randomize` shuffles test order and prints the seed in the summary. Pass that value, as in `bun test --seed 12345`, to enable randomization and reproduce the order.
 
-### Parallel test isolation and reports (1.4)
+Source: <https://bun.sh/blog/bun-v1.2.23>
 
-Use `bun test --parallel --no-isolate` to share a global object and module registry across files within each worker. Parallel runs merge coverage and JUnit reports and stop all workers on the first failure with `--bail`.
+### Chained test and suite qualifiers
+Version boundary: Added in Bun 1.2.23
 
-### Per-file test isolation and parallel workers (1.3.13)
+Chain qualifiers such as `.failing`, `.skip`, `.only`, and `.each` on `test` and `describe`. For example, `test.failing.each([1, 2])("rejects %i", (n) => expect(n).toBe(0))` marks each parameterized case as expected to fail.
 
-`bun test --isolate` gives each test file a fresh global environment in the same process and cleans up timers, sockets, and subprocesses between files. `--parallel[=N]` runs files in up to `N` worker processes with isolation enabled, defaults to the CPU count when `N` is omitted, and sets `BUN_TEST_WORKER_ID` and `JEST_WORKER_ID` in each worker.
+Source: <https://bun.sh/blog/bun-v1.2.23>
 
-```sh
-bun test --isolate ./tests
-bun test --parallel=8 ./tests
+### Focused tests and new snapshots in CI
+Version boundary: Changed in Bun 1.2.23
+
+With `CI=true`, `bun test` errors on `test.only()` and on attempts to create a file or inline snapshot without `--update-snapshots`. Set `CI=false` to disable these checks.
+
+Source: <https://bun.sh/blog/bun-v1.2.23>
+
+### Test and teardown registration inside tests
+Version boundary: Changed in Bun 1.2.23
+
+Calling `test()` or `afterAll()` inside a `test()` callback now throws an error.
+
+Source: <https://bun.sh/blog/bun-v1.2.23>
+
+### Test hook timeouts and cleanup
+Version boundary: Changed in Bun 1.2.23
+
+Hooks such as `beforeAll` and `beforeEach` accept a timeout and fail when they exceed it. An `afterAll` hook runs even if its corresponding `beforeAll` hook fails.
+
+Source: <https://bun.sh/blog/bun-v1.2.23>
+
+### Nested focused tests
+Version boundary: Changed in Bun 1.3
+
+When `test.only()` is nested inside `describe.only()`, only the innermost focused tests run.
+
+Source: <https://bun.sh/blog/bun-v1.3>
+
+### Allow test runs with no matches
+Version boundary: Added in Bun 1.3.1
+
+`bun test --pass-with-no-tests` exits with status 0 when no tests are discovered or active filters match none. Actual test failures still produce a nonzero exit status.
+
+Source: <https://bun.sh/blog/bun-v1.3.1>
+
+### Cleanup after all per-test hooks
+Version boundary: Added in Bun 1.3.2
+
+Register `onTestFinished(fn)` from `bun:test` inside a test to run a callback after all `afterEach` hooks. It accepts async and done-style callbacks and requires a serial test, which you can select with `test.serial`.
+
+```js
+import { afterEach, expect, onTestFinished, test } from "bun:test";
+
+const order = [];
+afterEach(() => {
+  order.push("afterEach");
+});
+
+test.serial("finishes after teardown", () => {
+  onTestFinished(() => expect(order).toEqual(["afterEach"]));
+});
 ```
 
-### Reproduce a randomized test run (1.2.23)
+Source: <https://bun.sh/blog/bun-v1.3.2>
 
-Run `bun test --randomize` to shuffle execution order and print the seed. Pass that seed to `bun test --seed 12345` to enable randomization and reproduce the order.
+### Lifecycle hook timeout arguments
+Version boundary: Changed in Bun 1.3.2
 
-### Shard tests across CI jobs (1.3.13)
+`beforeAll`, `beforeEach`, `afterAll`, and `afterEach` in `bun:test` accept an options object or a numeric timeout as the second argument after the callback.
 
-`bun test --shard=2/3` selects the second of three 1-based shards. Bun sorts test files by path and assigns them round-robin after `--changed` filtering and before `--randomize` shuffles the selected shard. Empty shards exit successfully.
+Source: <https://bun.sh/blog/bun-v1.3.2>
 
-### Timing-based test scheduling (1.4)
+### Per-test retries and repeats
+Version boundary: Added in Bun 1.3.3
 
-Record per-file durations with `--update-timings`, then pass the timings file to balance shards by total duration or start the slowest files first in parallel workers.
+In `bun:test`, set `retry` or `repeats` in the options after the test callback. With `retry`, one passing attempt is enough for the test to pass. With `repeats`, one failing run makes the test fail.
 
-```sh
-bun test --timings=timings.json --update-timings
-bun test --shard=1/3 --timings=timings.json
-bun test --parallel --timings=timings.json
+```js
+import { test } from "bun:test";
+
+test("retry a flaky check", () => {
+  if (Math.random() > 0.1) throw new Error("check failed");
+}, { retry: 3 });
+
+test("check for intermittent failures", () => {
+  if (Math.random() > 0.99) throw new Error("check failed");
+}, { repeats: 20 });
 ```
 
-## Discovery, filtering, and selection
+Source: <https://bun.sh/blog/bun-v1.3.3>
 
-### Exclude paths from test discovery (1.3.11)
+### Test name filtering with `--grep`
+Version boundary: Added in Bun 1.3.6
 
-Set `[test].pathIgnorePatterns` in `bunfig.toml` to exclude matching files and prune matching directories during discovery. Repeated `--path-ignore-patterns` flags replace the config list entirely.
+`bun test --grep "should handle"` is equivalent to passing `--test-name-pattern "should handle"` or `-t "should handle"`.
+
+Source: <https://bun.sh/blog/bun-v1.3.6>
+
+### Default test retries
+Version boundary: Added in Bun 1.3.10
+
+Use `bun test --retry 3` or set the default in `bunfig.toml` to retry failing tests up to three times. A test's explicit `{ retry: N }` takes precedence over the global flag.
+
+```toml
+[test]
+retry = 3
+```
+
+Source: <https://bun.sh/blog/bun-v1.3.10>
+
+### Exclude paths from test discovery
+Version boundary: Added in Bun 1.3.11
+
+Set `test.pathIgnorePatterns` in `bunfig.toml` to glob patterns that exclude files and prune matching directories during discovery. Repeat `--path-ignore-patterns` on the command line to supply multiple globs, which replace the configuration value entirely.
 
 ```toml
 [test]
@@ -75,341 +218,326 @@ pathIgnorePatterns = ["vendor/**", "fixtures/**"]
 bun test --path-ignore-patterns 'vendor/**' --path-ignore-patterns 'fixtures/**'
 ```
 
-### Filtered suites and setup hooks (1.2.20)
+Source: <https://bun.sh/blog/bun-v1.3.11>
 
-`bun test` skips a suite's `beforeAll` hooks when the test filter excludes every test in that suite.
+### Test file isolation and worker processes
+Version boundary: Added in Bun 1.3.13
 
-### Focused tests and snapshots in CI (1.2.23)
-
-With `CI=true`, `bun test` errors on `test.only()` and requires `--update-snapshots` to create either file-based or inline snapshots. Set `CI=false` to disable these checks.
-
-### Nested test declarations and focus (1.2.23)
-
-Calling `test()` or `afterAll()` inside a test callback now throws. Within a `describe.only()` that contains `test.only()` calls, the runner selects the innermost focused tests.
-
-### Run tests affected by Git changes (1.3.13)
-
-`bun test --changed` selects test files affected by staged, unstaged, or untracked changes, including changes to their transitive imports. Pass a Git ref to compare against it. With `--watch`, Bun recomputes the selection on each restart and keeps watching when there are no changes.
+`bun test --isolate` enables experimental per-file isolation in the same process, resetting globals and cleaning up sockets, timers, and subprocesses between files. `bun test --parallel[=N]` uses up to `N` worker processes, defaults to the CPU count, and enables isolation within each worker, with grouped console output and `JEST_WORKER_ID` and `BUN_TEST_WORKER_ID` set in the worker environment.
 
 ```sh
-bun test --changed=main --watch
+bun test --isolate ./tests
+bun test --parallel=8 ./tests
 ```
 
-### Successful test runs with zero matches (1.3.1)
+Source: <https://bun.sh/blog/bun-v1.3.13>
 
-`bun test --pass-with-no-tests` exits with status 0 when it finds no tests or the active filters match none. A failing test still produces a nonzero exit status.
+### Test sharding across CI jobs
+Version boundary: Added in Bun 1.3.13
 
-### Test filters with zero matches (1.2.18)
+`bun test --shard=2/3` selects the second of three shards, distributing files round-robin in path order after `--changed` filtering and before `--randomize` shuffles the selected shard. Shard indexes start at 1, empty shards exit with status 0, and invalid arguments exit nonzero.
 
-`bun test -t 'checkout'` exits with an error if no test name matches the regex. Tests excluded by the filter are omitted from the skipped-test output.
+Source: <https://bun.sh/blog/bun-v1.3.13>
 
-### Test name filtering with `--grep` (1.3.6)
+### Run tests affected by Git changes
+Version boundary: Added in Bun 1.3.13
 
-`bun test --grep 'should handle'` filters test names the same way as `--test-name-pattern` or `-t`.
+`bun test --changed` uses the transitive import graph to select tests affected by unstaged, staged, or untracked changes, and `bun test --changed=main` checks changes since a branch, tag, or commit. With `--watch`, edits to any local source file trigger a fresh selection, and the watcher stays alive when Git reports no changes.
 
-### TypeScript aliases in changed-test selection (1.3.14)
+Source: <https://bun.sh/blog/bun-v1.3.13>
 
-`bun test --changed` follows imports through `tsconfig.json` path aliases such as `@/*`, including when the alias is the only dependency path from a test to a changed file.
+### Fatal worker signals in parallel tests
+Version boundary: Changed in Bun 1.3.14
 
-## Hooks, timeouts, retries, and cleanup
+With `bun test --parallel`, a worker killed by a fatal signal such as `SIGSEGV` or `SIGABRT` now aborts the entire test run with an error. The coordinator no longer silently retries that worker.
 
-### Default test retries (1.3.10)
+Source: <https://bun.sh/blog/bun-v1.3.14>
 
-Set a default retry count with `bun test --retry 3` or `[test].retry` in `bunfig.toml`, with explicit per-test counts taking precedence. JUnit XML reports each attempt as a separate `<testcase>`, including failed attempts for a test that eventually passes.
+### Timing-based test scheduling
+Version boundary: Added in Bun 1.4.0
 
-```toml
-[test]
-retry = 3
+Use `--timings=<path>` with `--update-timings` to record per-file durations, slowest first. With those durations, `--shard` balances estimated elapsed time and keeps files with shared imports together, while `--parallel` gives each worker its slowest file first.
+
+```sh
+bun test --timings=timings.json --update-timings
+bun test --shard=1/3 --parallel --timings=timings.json
 ```
 
-### Default test timeouts (1.2-guide)
+Source: <https://bun.sh/blog/bun-v1.4>
 
-Change the default timeout for the current scope or module with `jest.setTimeout(60_000)` or import `setDefaultTimeout` from `bun:test` and call `setDefaultTimeout(60_000)`.
+### Working-directory and preload behavior in isolated tests
+Version boundary: Changed in Bun 1.4.0
 
-### Final test cleanup (1.3.2)
+With `bun test --isolate`, a file's `process.chdir()` no longer affects the next file. Preloads run again in the fresh global, and their top-level `await` completes before the first test runs.
 
-Register `onTestFinished()` from `bun:test` inside a running test to run a callback after all `afterEach` hooks. It accepts async and `done`-style callbacks and requires a serial test.
+Source: <https://bun.sh/blog/bun-v1.4>
 
-```ts
-import { afterEach, expect, onTestFinished, test } from "bun:test";
+### Settings isolation between test files
+Version boundary: Changed in Bun 1.4.1
 
-let tornDown = false;
-afterEach(() => {
-  tornDown = true;
-});
+With `bun test --isolate`, a test file's `process.env.TZ`, proxy, and TLS settings no longer carry into later files.
 
-test.serial("checks teardown", () => {
-  onTestFinished(() => {
-    expect(tornDown).toBe(true);
-  });
-});
-```
+Source: <https://bun.sh/blog/bun-v1.4.1#bun-test-isolate-no-longer-leaks-between-files>
 
-### Per-test retries and repetitions (1.3.3)
+### Shared state within a parallel test worker
+Version boundary: unversioned, documented as of 2026-08-20
 
-Pass `retry` or `repeats` in the third argument to `test()`. A retried test passes as soon as one attempt succeeds. A repeated test fails as soon as one run fails.
+Pass `--no-isolate` to `bun test --parallel` to make each worker reuse its global object and module registry across its files. Parallel runs merge coverage and JUnit results across workers, and `--bail` stops every worker on the first failure.
 
-```ts
-import { expect, test } from "bun:test";
+Source: <https://bun.sh/blog/bun-v1.4>
 
-test("recover from an intermittent failure", () => {
-  expect(Math.random()).toBeGreaterThan(0.1);
-}, { retry: 3 });
+## Assertions, mocks, timers, and snapshots
 
-test("check for intermittent failures", () => {
-  expect(Date.now()).toBeGreaterThan(0);
-}, { repeats: 20 });
-```
+### Indented inline snapshots
+Version boundary: Added in Bun 1.2.1
 
-### Test hook timeout arguments (1.3.2)
+`toMatchInlineSnapshot()` accepts indented multiline snapshots. The test runner detects and preserves their indentation when updating them.
 
-`beforeAll`, `beforeEach`, `afterAll`, and `afterEach` accept a callback followed by an options object or a numeric timeout.
+Source: <https://bun.sh/blog/bun-v1.2.1#indented-inline-snapshots-in-bun-test>
 
-```ts
-import { beforeEach } from "bun:test";
+### Stricter deep equality
+Version boundary: Changed in Bun 1.2.2
 
-beforeEach(() => {}, 1_000);
-```
+`Bun.deepEquals()` now returns `false` for a Date and an object that merely inherits from `Date.prototype`, or for a typed array and a plain object with matching numeric keys and values. The same change applies to `expect(...).toEqual()`.
 
-### Test hook timeouts and cleanup (1.2.23)
+Source: <https://bun.sh/blog/bun-v1.2.2#fixed-bun-deepequals-on-empty-objects-with-same-prototype>
 
-Hooks such as `beforeAll` and `beforeEach` now honor an explicit timeout. `afterAll` runs even if its corresponding `beforeAll` fails, and a failed async `beforeEach` prevents its test from running.
+### Hard tabs in inline snapshots
+Version boundary: Changed in Bun 1.2.13
 
-### Test timeouts during synchronous subprocesses (1.2.10)
+`toMatchInlineSnapshot()` recognizes hard tabs when matching the indentation of multiline snapshots.
 
-A `bun test` timeout now also terminates a child process that is still running in `Bun.spawnSync()` when the test reaches its deadline.
+Source: <https://bun.sh/blog/bun-v1.2.13>
 
-## Mocks, assertions, snapshots, and fake timers
+### Mock return-value assertions
+Version boundary: Added in Bun 1.2.20
 
-### Assert mock return values (1.2.20)
+`toHaveReturnedWith(value)` checks any call, `toHaveLastReturnedWith(value)` checks the most recent call, and `toHaveNthReturnedWith(n, value)` checks call number `n`, starting at 1. All three use deep equality and support asymmetric matchers.
 
-`bun:test` can match any return value, the last call's return value, or the return value of a specific 1-based call. All three matchers use deep equality and accept asymmetric matchers.
+Source: <https://bun.sh/blog/bun-v1.2.20>
 
-```js
-import { expect, mock, test } from "bun:test";
+### Type assertions in bun:test
+Version boundary: Added in Bun 1.2.20
 
-test("mock return values", () => {
-  const double = mock((n) => n * 2);
-  double(2);
-  double(3);
-  expect(double).toHaveReturnedWith(4);
-  expect(double).toHaveLastReturnedWith(6);
-  expect(double).toHaveNthReturnedWith(2, 6);
-});
-```
-
-### Compile-time type assertions (1.2.20)
-
-Import `expectTypeOf` from `bun:test` for type assertions with Vitest-compatible syntax. The assertions are no-ops at runtime, so run `bunx tsc --noEmit` with the test files included in the TypeScript project.
+Import the Vitest-compatible `expectTypeOf` from `bun:test`. Assertions are no-ops at runtime. Run `bunx tsc --noEmit` to check them.
 
 ```ts
 import { expectTypeOf } from "bun:test";
 
-expectTypeOf((n: number) => String(n)).returns.toEqualTypeOf<string>();
+expectTypeOf((n: number) => String(n)).returns.toBeString();
 ```
 
-### Cron with fake timers (1.4)
+Source: <https://bun.sh/blog/bun-v1.2.20>
 
-`jest.setSystemTime()` and `jest.advanceTimersByTime()` work together, and the fake clock can drive `Bun.cron` schedules.
+### Clear all mock histories
+Version boundary: Added in Bun 1.2.20
 
-### Exact repetition counts in assertions (1.2.20)
+`mock.clearAllMocks()` from `bun:test` clears `.mock.calls` and `.mock.results` for all mocks while keeping their mock implementations active.
 
-`toIncludeRepeated` requires exactly the specified number of occurrences.
+Source: <https://bun.sh/blog/bun-v1.2.20>
 
-### Fake timers in `bun:test` (1.3.4)
+### Exact counts in toIncludeRepeated
+Version boundary: Changed in Bun 1.2.20
 
-`jest.useFakeTimers()` accepts an optional `{ now }` with a number or `Date`, and `advanceTimersByTime(ms)` and `advanceTimersToNextTimer()` advance the clock. Use `runAllTimers()` to run pending timers, `runOnlyPendingTimers()` to run only the timers that are already queued, `getTimerCount()` and `clearAllTimers()` to inspect and clear the queue, and `isFakeTimers()` to check whether fake timers are active.
+The `bun:test` matcher `toIncludeRepeated` requires exactly the requested number of occurrences.
 
-```ts
+Source: <https://bun.sh/blog/bun-v1.2.20>
+
+### Fake timers in bun:test
+Version boundary: Added in Bun 1.3.4
+
+Use `jest.useFakeTimers({ now })` to control timers in a test, optionally setting the clock with a number or `Date`. The `jest` API also supports `advanceTimersToNextTimer()`, `runAllTimers()`, `runOnlyPendingTimers()` (only timers already pending), `getTimerCount()`, `clearAllTimers()`, and `isFakeTimers()`.
+
+```js
 import { expect, jest, test } from "bun:test";
 
 test("runs a scheduled callback", () => {
-  jest.useFakeTimers();
-  try {
-    let called = false;
-    setTimeout(() => {
-      called = true;
-    }, 1000);
-    jest.advanceTimersByTime(1000);
-    expect(called).toBe(true);
-  } finally {
-    jest.useRealTimers();
-  }
+  jest.useFakeTimers({ now: 0 });
+  let called = false;
+  setTimeout(() => { called = true; }, 1000);
+  jest.advanceTimersByTime(1000);
+  jest.useRealTimers();
+  expect(called).toBe(true);
 });
 ```
 
-### Fake timers with Testing Library (1.3.6)
+Source: <https://bun.sh/blog/bun-v1.3.4>
 
-`jest.useFakeTimers()` now works with `@testing-library/react` and `@testing-library/user-event`. With fake timers active, `jest.advanceTimersByTime(0)` runs pending `setTimeout(fn, 0)` callbacks.
+### Fake timers with React Testing Library
+Version boundary: Changed in Bun 1.3.6
 
-### Global mocking API in tests (1.3.1)
+`jest.useFakeTimers()` works with `@testing-library/react` and `@testing-library/user-event`, including interactions such as `await user.click(button)`. `jest.advanceTimersByTime(0)` now fires callbacks scheduled with `setTimeout(fn, 0)`.
 
-`bun test` provides a typed `vi` global in test files. Use `vi.fn()`, `vi.mock()`, and `vi.spyOn()` without importing `vi`.
+Source: <https://bun.sh/blog/bun-v1.3.6>
 
-```ts
-test("records a call", () => {
-  const fn = vi.fn();
-  fn();
-  expect(fn).toHaveBeenCalled();
-});
-```
+### Scoped test mocks and spies
+Version boundary: Added in Bun 1.3.9
 
-### Inline snapshot indentation (1.2.1, 1.2.13)
-
-**1.2.1:**
-
-`bun test` detects the indentation of `toMatchInlineSnapshot()` template literals and preserves it when updating snapshots.
-
-**1.2.13:**
-
-`toMatchInlineSnapshot()` now recognizes hard tabs as indentation when matching inline snapshots.
-
-### Iterable containment assertions (1.4-2)
-
-`toContain()` compares array and iterable elements using `===`, so `-0` matches `0` and `NaN` never matches itself. Use `expect([...values].some(Number.isNaN)).toBe(true)` to assert the presence of `NaN`.
-
-### Mock resets (1.4-2)
-
-`jest.resetAllMocks()` and `vi.resetAllMocks()` now reset mock implementations along with call history. A reset spy returns `undefined` until restored. Use `clearAllMocks()` to clear calls while retaining implementations.
-
-### Object matcher compatibility (1.4-4)
-
-`expect.any(Object)` now matches `null` and rejects functions, matching Jest.
-
-### Scope-based mock restoration (1.3.9)
-
-`mock()` and `spyOn()` from `bun:test` implement `Symbol.dispose` as an alias for `mockRestore()`. Declare a mock or spy with `using` to restore it at scope exit.
+Mocks created by `mock()` and `spyOn()` in `bun:test` expose `Symbol.dispose` as an alias for `mockRestore()`. Declare them with `using` to restore them automatically at scope exit.
 
 ```js
-import { expect, spyOn, test } from "bun:test";
+import { expect, spyOn } from "bun:test";
 
-test("restores a spy at scope exit", () => {
-  const service = { status: () => "ready" };
-  {
-    using spy = spyOn(service, "status").mockReturnValue("busy");
-    expect(service.status()).toBe("busy");
-  }
-  expect(service.status()).toBe("ready");
-});
+const obj = { method: () => "original" };
+{
+  using spy = spyOn(obj, "method").mockReturnValue("mocked");
+  expect(obj.method()).toBe("mocked");
+}
+expect(obj.method()).toBe("original");
 ```
 
-### Stricter matcher types (1.3-guide)
+Source: <https://bun.sh/blog/bun-v1.3.9>
 
-Some `bun:test` matchers accept a type argument to widen the type used for comparison. For example, `expect(null).not.toBe<string | null>("hello")` allows the comparison with a string.
+### Snapshot keys for repeated test runs
+Version boundary: Changed in Bun 1.3.13
 
-## Reporting, CI, and editor integration
+`toMatchSnapshot()` resets its snapshot counter between iterations under `--rerun-each`, `retry`, and `repeats`, so subsequent iterations use the same snapshot keys.
 
-### Exclude paths from test coverage (1.2.19)
+Source: <https://bun.sh/blog/bun-v1.3.13>
 
-Set `coveragePathIgnorePatterns` under `[test]` in `bunfig.toml` to a glob string or an array of globs. Matching files are omitted from coverage reports.
+### Mock reset semantics
+Version boundary: Changed in Bun 1.4.0
+
+`jest.resetAllMocks()` and `vi.resetAllMocks()` clear both implementations and call history. Use `clearAllMocks()` to keep the implementations.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Containment assertion equality
+Version boundary: Changed in Bun 1.4.0
+
+`toContain()` compares iterable elements with `===`, so it matches `-0` with `0` and fails to match `NaN` with itself.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+## Reports, coverage, and debugging
+
+### JUnit test reports
+Version boundary: Added in Bun 1.2
+
+Run `bun test --reporter=junit --reporter-outfile=junit.xml` to write a JUnit XML report. To enable it in `bunfig.toml`, set `junit = "junit.xml"` under `[test.reporter]`.
+
+Source: <https://bun.sh/blog/bun-v1.2#junit-support>
+
+### Exclude paths from test coverage
+Version boundary: Added in Bun 1.2.19
+
+Set `test.coveragePathIgnorePatterns` in `bunfig.toml` to a glob string or an array of glob strings. Matching paths are omitted from coverage reports.
 
 ```toml
 [test]
-coveragePathIgnorePatterns = ["**/fixtures/**", "**/test-utils.ts"]
+coveragePathIgnorePatterns = ["**/__tests__/**", "**/test-fixtures.ts"]
 ```
 
-### Failure-only test reporting (1.3.1)
+Source: <https://bun.sh/blog/bun-v1.2.19>
 
-Run `bun test --only-failures` or set the following in `bunfig.toml` to print individual failures and keep the final test summary.
+### Show only test failures
+Version boundary: Added in Bun 1.3.1
+
+Run `bun test --only-failures` or set the following in `bunfig.toml` to hide passing test entries while retaining the final summary.
 
 ```toml
 [test]
 onlyFailures = true
 ```
 
-### JUnit output on early exit (1.3.10)
+Source: <https://bun.sh/blog/bun-v1.3.1>
 
-`bun test --bail` writes the JUnit file specified by `--reporter-outfile` when a failure triggers an early exit.
+### Test debugger events after discovery starts
+Version boundary: Changed in Bun 1.3.7
 
-### JUnit test reports (1.2-guide)
+With `bun test --inspect`, debugger clients that attach after discovery starts can receive `TestReporter.found`, `TestReporter.start`, and `TestReporter.end` events without starting Bun with `--inspect-wait`.
 
-Use `bun test --reporter=junit --reporter-outfile=junit.xml` or set `junit = "junit.xml"` under `[test.reporter]` in `bunfig.toml`.
+Source: <https://bun.sh/blog/bun-v1.3.7>
 
-### Test inspector events (1.3.7)
+### JUnit results for retries
+Version boundary: Changed in Bun 1.3.10
 
-Debugger clients that connect to `bun test --inspect` after discovery starts can receive `TestReporter.found`, `TestReporter.start`, and `TestReporter.end` events without `--inspect-wait`.
+The JUnit reporter emits a separate `<testcase>` for each attempt, with a `<failure>` on each failed attempt even if a later attempt passes.
 
-### VS Code Test Explorer integration (1.3-guide)
+Source: <https://bun.sh/blog/bun-v1.3.10>
 
-Install the Bun extension for VS Code to discover, run, and debug `bun:test` tests in Test Explorer.
+### Final retry outcomes in JUnit reports
+Version boundary: Changed in Bun 1.4.0
 
-## Node tests and framework integration
+`bun test --reporter=junit` emits one `<testcase>` per test with its final outcome after retries. With `--bail`, Bun writes the JUnit output file whether the run stops on a test failure or on an unhandled rejection.
 
-### Node test contexts and subtests (1.4-3)
+Source: <https://bun.sh/blog/bun-v1.4>
 
-`node:test` supports inline subtests via `await t.test("child", fn)` and nested `t.describe()`, along with `t.plan()`, `t.waitFor()`, `getTestContext()`, test tags, runtime `t.skip()` and `t.todo()`, and `(t, done)` callbacks. The per-test `t.mock` tracker resets when the test ends and supports timers and property mocks. Use `assert.register()` to register custom assertions.
+## Node.js and third-party test tools
 
-### Node test runner limits (nodejs-compatibility)
+### Initial `node:test` support
+Version boundary: Added in Bun 1.2.6
 
-Run `node:test` files with `bun test` and supply an explicit `files` list to `run()` because discovery through `globPatterns` is unsupported. `test.only()` and `{ only: true }` leave selection unchanged, subtests run serially regardless of `concurrency`, and `node:test` snapshots, reporters, `mock.module()`, test abort signals, and coverage are unavailable.
+Most basic tests imported from `node:test` should work with Bun's test runner. Subtests, mocks, snapshots, timers, custom reporters, and the programmatic API are still unimplemented.
 
-### Playwright on Bun (1.4)
+Source: <https://bun.sh/blog/bun-v1.2.6#initial-support-for-node-test>
 
-Playwright supports `connectOverCDP()`, `playwright test` with `playwright.config.ts`, and `playwright test --ui` on Bun. It can launch Chromium on Windows.
+### VS Code Test Explorer
+Version boundary: Added in Bun 1.2.19
 
-### Programmatic Node test runs (1.4-3)
+`bun test` can report test discovery, progress, and results to the official Bun VS Code extension for display in Test Explorer.
 
-Call `run({ files: ["./app.test.js"] })` from `node:test` to run each file in its own child process and consume results as events or object-mode chunks. A test configured with `expectFailure: true` passes when its body throws and otherwise reports `failureType: "expectedFailure"`.
+Source: <https://bun.sh/blog/bun-v1.2.19>
 
-### Run multiple files using `node:test` (1.2.20)
+### Vitest mock and timer stubs
+Version boundary: Added in Bun 1.2.23
 
-`bun test` can run multiple files that import `node:test` in the same invocation.
+`vi.resetAllMocks()`, `vi.useFakeTimers()`, and `vi.useRealTimers()` are stubs pending implementation.
 
-### Running basic `node:test` tests (1.2.6)
+Source: <https://bun.sh/blog/bun-v1.2.23>
 
-Bun's test runner now runs basic tests written with `node:test`. This implementation still lacks subtests, mocks, snapshots, timers, custom reporters, and the programmatic API.
+### Global vi in test files
+Version boundary: Added in Bun 1.3.1
 
-### Skipped suites in `node:test` (1.4-update-2)
+`bun test` provides the Vitest-style `vi` global and its types in test files by default. Calls such as `vi.fn()`, `vi.mock()`, and `vi.spyOn()` need no import.
 
-A suite marked `skip` no longer executes its registration callback. A suite with both `{ skip: true, todo: true }` is reported as skipped.
+Source: <https://bun.sh/blog/bun-v1.3.1>
 
-### Test globals in imported helpers (1.2.5)
+### Playwright compatibility
+Version boundary: Added in Bun 1.4.0
 
-Files imported by a test can now use the test runner's globals. For example, a test can import a helper that registers custom matchers with `expect.extend(...)` at module scope.
+Playwright runs on Bun, including browser control with `connectOverCDP()`, `playwright test` with `playwright.config.ts`, the `--ui` runner, and launching Chromium on Windows.
 
-### Vitest on Bun (1.4)
+Source: <https://bun.sh/blog/bun-v1.4>
 
-Vitest runs on Bun with both the `threads` and `forks` pools, including runs with `--coverage`.
+### Vitest worker pools and coverage
+Version boundary: Added in Bun 1.4.0
 
-## Test declarations and failure behavior
+Vitest runs under Bun with its threads and forks pools, including runs with `--coverage`.
 
-### Chain test qualifiers (1.2.23)
+Source: <https://bun.sh/blog/bun-v1.4>
 
-Qualifiers such as `.failing`, `.skip`, `.only`, and `.each` can be chained on `test` and `describe` where applicable. For example, `test.failing.each([1, 2])("rejects %i", n => expect(n).toBe(0))` expects each case to fail.
+### Subtests and per-test mocks in `node:test`
+Version boundary: Changed in Bun 1.4.0
 
-### Errors between tests (1.2-guide)
-
-An uncaught exception or unhandled rejection between test cases now fails the `bun test` run.
-
-### Expected-failure tests (1.2.5)
-
-A `test.failing(name, fn)` test passes when its callback throws and fails when the callback completes successfully.
-
-### Expected-failure tests with `done` callbacks (1.2.10)
-
-In a `test.failing` callback, calling `done(error)` passes the test and calling `done()` fails it.
+`t.test()` and `t.describe()` run subtests inline, as do calls to `test()` and `describe()` inside a running test. `t.mock` resets after each test, and Bun supports `mock.timers`, `mock.property()`, `t.plan()`, `t.waitFor()`, `getTestContext()`, runtime `t.skip()` and `t.todo()`, tags, `assert.register()`, and callback-style tests.
 
 ```js
-import { test } from "bun:test";
-
-test.failing("callback reports an error", (done) => {
-  done(new Error("expected error"));
+import { test } from "node:test";
+test("parent", async (t) => {
+  await t.test("child", (child) => child.assert.strictEqual(2 + 2, 4));
 });
 ```
 
-### Non-string test suite labels (1.2.5)
+Source: <https://bun.sh/blog/bun-v1.4>
 
-`describe()` accepts numbers, functions, and classes as labels. A named function or class supplies its name to the suite.
+### Programmatic runs and expected failures in `node:test`
+Version boundary: Added in Bun 1.4.0
 
-### Object fields in parameterized test titles (1.2.19)
-
-With object rows in `test.each()`, substitute a field with `$field` or a nested field with `$object.field` in the title.
+`run({ files })` runs each file in its own child process and returns a `TestsStream` that reports test results and summaries as events and object-mode chunks. A test with `{ expectFailure: true }` passes if its body throws and fails with `failureType: "expectedFailure"` if its body passes.
 
 ```js
-import { expect, test } from "bun:test";
-
-test.each([{ user: { name: "Ada" }, count: 1 }])(
-  "$user.name has $count item",
-  ({ count }) => expect(count).toBe(1),
-);
+import { run } from "node:test";
+run({ files: ["./app.test.js"] }).on("test:fail", ({ details }) => {
+  console.error(details.error.message);
+});
 ```
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Running Jest under Bun
+Version boundary: Changed in Bun 1.4.0
+
+`bun --bun jest` can run Jest's own runner under Bun.
+
+Source: <https://bun.sh/blog/bun-v1.4>

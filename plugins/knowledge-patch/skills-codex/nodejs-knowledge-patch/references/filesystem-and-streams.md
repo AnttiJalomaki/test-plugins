@@ -1,545 +1,601 @@
 # Filesystem, Buffers, and Streams
 
-Use the version-specific guidance below. Source batch labels identify attribution; titles and prose retain any more specific release scope.
+## Paths, URLs, and globbing
 
-## Contents
+### UNC paths in file URLs
+Version boundary: Changed in 23.6.0
 
-- [Filesystem migrations, directories, and explicit cleanup](#filesystem-migrations-directories-and-explicit-cleanup)
-- [Paths, copies, status, and file operations](#paths-copies-status-and-file-operations)
-- [Filesystem globbing and watches](#filesystem-globbing-and-watches)
-- [Mounted virtual filesystems](#mounted-virtual-filesystems)
-- [Buffer allocation, backing storage, and search](#buffer-allocation-backing-storage-and-search)
-- [Classic stream lifecycle, composition, and consumption](#classic-stream-lifecycle-composition-and-consumption)
-- [Web streams and adapters](#web-streams-and-adapters)
-- [Experimental iterable streams](#experimental-iterable-streams)
+`pathToFileURL()` uses the resolved path when converting a Windows UNC path to a file URL.
 
-## Filesystem migrations, directories, and explicit cleanup
+Source: <https://nodejs.org/en/blog/release/v23.6.0#commits>
 
-### Filesystem migrations
+### Windows path normalization
+Version boundary: Changed in 23.6.1
 
-**Source batch: 24.0.0.**
+The Windows implementation of `path.normalize()` corrects the path traversal behavior tracked as CVE-2025-23084.
 
-`fs.truncate()` and `fs.truncateSync()` now require a path. Use `fs.ftruncate(fd, length, callback)` or `fs.ftruncateSync(fd, length)` for a file descriptor, and read `dirent.parentPath` because `dirent.path` was removed.
+Source: nodejs-23.6.1-changelog-v23.md
 
-### Filesystem API migrations
+### Glob exclusion patterns
+Version boundary: Changed in 23.7.0
 
-**Source batch: 25.0.0.**
-
-Use `fs.rm(path, { recursive: true })` for recursive removal and read the access masks `F_OK`, `R_OK`, `W_OK`, and `X_OK` from `fs.constants`. Close an open `FileHandle` explicitly with `await handle.close()` because closing it on garbage collection reached end of life. [Recursive removal](https://github.com/nodejs/node/pull/58616) · [Access constants](https://github.com/nodejs/node/pull/55862) · [FileHandle cleanup](https://github.com/nodejs/node/pull/58536)
-
-### Deprecated argument types for existsSync
-
-**Source batch: 23.4.0.**
-
-Pass a path string, `Buffer`, or file `URL` to `fs.existsSync()`. Other argument types still return `false` but are deprecated.
-
-### Writable directory-entry paths
-
-**Source batch: 23.2.0.**
-
-Code using the legacy `fs.Dirent` property `path` can assign to it again.
-
-### Directory lifetime and cleanup
-
-**Source batch: 24.1.0.** Async disposal for open directories.
-
-An `fs.Dir` returned by `opendir()` implements `Symbol.asyncDispose`. Use `await using` to close it automatically when the scope exits, including when a read fails.
+The experimental `node:fs` glob APIs accept an array of glob patterns in `exclude`.
 
 ```js
-import { opendir } from 'node:fs/promises';
+import { globSync } from 'node:fs';
+
+const files = globSync('**/*.js', { exclude: ['**/*.test.js'] });
+```
+
+Source: <https://nodejs.org/en/blog/release/v23.7.0#notable-changes>
+
+### Glob exclusion callbacks at the root
+Version boundary: Changed in 23.11.0
+
+The `node:fs` glob APIs now apply the `exclude` callback to the root path as well.
+
+Source: <https://nodejs.org/en/blog/release/v23.11.0#commits>
+
+### Glob warning removal
+Version boundary: Changed in 24.1.0
+
+Node.js removed the experimental warning from the stable `fs.glob()` API.
+
+Source: <https://nodejs.org/en/blog/release/v24.1.0#commits>
+
+### Byte paths from file URLs
+Version boundary: Added in 24.3.0
+
+`fileURLToPathBuffer()` from `node:url` decodes a file URL into a path `Buffer`, including percent-encoded byte sequences that are invalid UTF-8. On POSIX, `fileURLToPathBuffer(new URL('file:///tmp/%FF'))` produces a path ending in the byte `0xff`.
+
+Source: <https://nodejs.org/en/blog/release/v24.3.0#notable-changes>
+
+### Windows reserved device names
+Version boundary: Changed in 24.6.0
+
+Node.js now handles reserved Windows device names in UNC paths and recognizes superscript variants of device names.
+
+Source: <https://nodejs.org/en/blog/release/v24.6.0#commits>
+
+### Globbing restricted directories
+Version boundary: Changed in 24.6.0
+
+Filesystem globbing now handles restricted directories that previously triggered a spurious `TypeError`.
+
+Source: <https://nodejs.org/en/blog/release/v24.6.0#commits>
+
+### Stable glob matching in `node:path`
+Version boundary: Changed in 24.8.0
+
+`path.matchesGlob()` is now stable.
+
+Source: <https://nodejs.org/en/blog/release/v24.8.0#commits>
+
+### Input on invalid file URL path errors
+Version boundary: Changed in 24.8.0
+
+Errors with code `ERR_INVALID_FILE_URL_PATH` now expose the input in `error.input`.
+
+Source: <https://nodejs.org/en/blog/release/v24.8.0#commits>
+
+### Following symbolic links in filesystem globs
+Version boundary: Added in 24.16.0
+
+Pass `{ followSymlinks: true }` to follow symbolic links to directories during glob traversal, as in `fs.glob('**/*.js', { followSymlinks: true }, callback)`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### File URLs as glob working directories
+Version boundary: Added in 24.1.0
+
+The `cwd` option in `fs.glob()` accepts a file URL. In an ES module, `new URL('.', import.meta.url)` makes globbing relative to the module's directory.
+
+```js
+import { glob } from 'node:fs'
+
+glob('*.mjs', { cwd: new URL('.', import.meta.url) }, (err, files) => {
+  if (err) throw err
+  console.log(files)
+})
+```
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+## File and directory operations
+
+### Writable `dirent.path`
+Version boundary: Changed in 23.2.0
+
+Code can assign to `dirent.path` on an `fs.Dirent` instance.
+
+Source: nodejs-23.2.0-changelog-v23.md
+
+### Deprecated argument types for `fs.existsSync()`
+Version boundary: Deprecated in 23.4.0
+
+The `fs.existsSync()` documentation deprecates passing an invalid argument type.
+
+Source: nodejs-23.4.0-changelog-v23.md
+
+### Symlinks in recursive directory listings
+Version boundary: Changed in 23.4.0
+
+`fs.readdir()` includes symbolic link entries when both `recursive` and `withFileTypes` are `true`.
+
+Source: nodejs-23.4.0-changelog-v23.md
+
+### `fs.statSync()` on paths that hit `ENOTDIR`
+Version boundary: Changed in 23.9.0
+
+If path resolution hits `ENOTDIR`, `fs.statSync(path, { throwIfNoEntry: false })` now returns `undefined`.
+
+Source: <https://nodejs.org/en/blog/release/v23.9.0#commits>
+
+### Removal of `Dirent.path`
+Version boundary: Removed in 24.0.0
+
+Use `dirent.parentPath` for the containing directory.
+
+Source: <https://nodejs.org/en/blog/release/v24.0.0#semver-major-commits>
+
+### File descriptors in `fs.truncate()`
+Version boundary: Removed in 24.0.0
+
+Use `fs.ftruncate(fd, length, callback)` to truncate an open file by descriptor.
+
+Source: <https://nodejs.org/en/blog/release/v24.0.0#semver-major-commits>
+
+### Explicit resource management for open directories
+Version boundary: Added in 24.1.0
+
+An `fs.Dir` opened with `opendir()` can be closed automatically when it leaves an `await using` scope.
+
+```js
+import { opendir } from 'node:fs/promises'
 
 {
-  await using dir = await opendir('.');
-  console.log((await dir.read())?.name);
+  await using dir = await opendir('.')
+  console.log((await dir.read())?.name)
 }
 ```
 
-**Source batch: 24.3.0.** Repeat disposal of filesystem directories.
+Source: <https://nodejs.org/en/blog/release/v24.1.0#notable-changes>
 
-`fs.Dir` disposal is idempotent. Scope cleanup can dispose a directory that was explicitly closed earlier.
+### Callback errors from `Dir.read()`
+Version boundary: Changed in 24.1.0
 
-**Source batch: 24.9.0.** Directory cleanup deprecation.
+With a valid callback, `dir.read(callback)` reports read failures asynchronously through that callback.
 
-Closing an open `fs.Dir` during garbage collection is deprecated. Call `dir.close()` or `dir.closeSync()` to release the directory handle explicitly.
+Source: <https://nodejs.org/en/blog/release/v24.1.0#commits>
 
-### Asynchronous directory read errors
+### Bursts of filesystem watch events
+Version boundary: Changed in 24.3.0
 
-**Source batch: 24.1.0.**
+The async iterator returned by `watch()` from `node:fs/promises` now handles bursts of filesystem events that arrive between iterations.
 
-Read failures from `dir.read()` are delivered to its error-first callback or through a rejected promise. Handle them in the callback or with `try`/`catch` around `await dir.read()`.
+Source: <https://nodejs.org/en/blog/release/v24.3.0#notable-changes>
 
-### Options for asynchronous directory reads
+### Repeated directory disposal
+Version boundary: Changed in 24.3.0
 
-**Source batch: 23.5.0.**
+Disposing an `fs.Dir` more than once is safe. Subsequent disposer calls have no effect.
 
-Both the callback and promise versions of `readdir()` now use the options as they were when the call started, even if the caller mutates the options object while the read is pending.
+Source: <https://nodejs.org/en/blog/release/v24.3.0#commits>
 
-### Symlinks in recursive directory listings
+### Leaving a file owner or group unchanged
+Version boundary: Changed in 24.4.0
 
-**Source batch: 23.4.0.**
+`chown()`, `lchown()`, and `fchown()` accept `-1` for a UID or GID to leave that ID unchanged. For example, `chown(path, -1, gid, callback)` changes only the group.
 
-`fs.readdir()` with `{ recursive: true, withFileTypes: true }` now includes symbolic links as `Dirent` entries. Use `entry.isSymbolicLink()` to identify them.
+Source: <https://nodejs.org/en/blog/release/v24.4.0#commits>
 
-### Disposable temporary directories
+### Closing directories during garbage collection
+Version boundary: Deprecated in 24.9.0
 
-**Source batch: 24.4.0.**
+Automatic closing of an `fs.Dir` during garbage collection is deprecated.
 
-`fs.mkdtempDisposableSync()` returns an object whose `path` is the new directory. Declare it with `using` to remove the directory and its contents when the scope exits, or call `remove()` explicitly.
+Source: <https://nodejs.org/en/blog/release/v24.9.0#commits>
+
+### Recursive `rmdir`
+Version boundary: Removed in 25.0.0
+
+The `recursive` option for `fs.rmdir()` reached end of life.
+
+Source: <https://nodejs.org/en/blog/release/v25.0.0#deprecations-and-removals>
+
+### Closing file handles during garbage collection
+Version boundary: Removed in 25.0.0
+
+Automatic closing of an `fs.FileHandle` during garbage collection reached end of life.
+
+Source: <https://nodejs.org/en/blog/release/v25.0.0#deprecations-and-removals>
+
+### Ignore events in `fs.watch()`
+Version boundary: Added in 25.5.0
+
+Pass the `ignore` option to `fs.watch()` to filter out unwanted filesystem events.
+
+Source: <https://nodejs.org/en/blog/release/v25.5.0#other-notable-changes>
+
+### Enumerable timestamps on `fs.Stats`
+Version boundary: Changed in 24.18.0
+
+The `Date` properties on `fs.Stats`, such as `mtime`, are now enumerable.
+
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
+
+### Caller-supplied `readFile()` buffers
+Version boundary: Changed in 26.4.0
+
+`readFile()` can now read into a buffer supplied by the caller.
+
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
+
+### Virtual filesystems
+Version boundary: Added in 26.4.0
+
+The `node:vfs` module provides a virtual filesystem subsystem. `node:fs/promises` dispatches operations on mounted paths to their virtual filesystem instances.
+
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
+
+### Synchronous writes to virtual file descriptors
+Version boundary: Changed in 26.5.0
+
+`fs.writeFileSync()` accepts virtual filesystem file descriptors.
+
+Source: <https://nodejs.org/en/blog/release/v26.5.0>
+
+### Symlinked directories in virtual filesystems
+Version boundary: Changed in 26.6.0
+
+Recursive `mkdir` follows symlinks to directories in virtual filesystems.
+
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
+
+### File open flags on Windows
+Version boundary: Added in 26.8.0
+
+Windows builds define the file open flags `O_SYNC`, `O_DSYNC`, and `O_DIRECT`.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### Cancellation for `fs.stat()`
+Version boundary: Added in 24.16.0
+
+Pass an `AbortSignal` in the options to cancel a pending file status request, for example `fs.stat(path, { signal: controller.signal }, callback)`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Fundamental block size in filesystem statistics
+Version boundary: Added in 24.16.0
+
+The `statfs()` result exposes the filesystem's fundamental block size in bytes as `frsize`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Optional missing entries in asynchronous stat calls
+Version boundary: Added in 24.15.0
+
+With `throwIfNoEntry: false`, `fs.stat()` and `fs.promises.stat()` return `undefined` through the callback or promise when the entry is missing.
 
 ```js
-import { mkdtempDisposableSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+
+const info = await stat('optional.json', { throwIfNoEntry: false });
+```
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Disposable temporary directories
+Version boundary: Added in 24.4.0
+
+`fs.mkdtempDisposableSync()` creates a temporary directory and returns a disposable object with its path. A `using` declaration removes the directory when the scope exits.
+
+```js
+import { mkdtempDisposableSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 {
-  using scratch = mkdtempDisposableSync(join(tmpdir(), 'app-'));
-  writeFileSync(join(scratch.path, 'result.txt'), 'ready');
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'node-'));
+  console.log(directory.path);
 }
 ```
 
-### Updating only one file ownership field
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
-**Source batch: 24.4.0.**
+### Direct filesystem access constants
+Version boundary: Deprecated in 24.0.0
 
-The `chown`, `lchown`, and `fchown` APIs accept `-1` for a UID or GID to leave that field unchanged. For example, `chown(path, -1, gid, callback)` changes only the group.
+Using `fs.F_OK`, `fs.R_OK`, `fs.W_OK`, or `fs.X_OK` now triggers a runtime deprecation.
 
-## Paths, copies, status, and file operations
-
-### Destination collisions when copying directories
-
-**Source batch: 25.5.0.**
-
-Directory copies with `fs.cp()` now honor `errorOnExist: true` when `force` is set to `false`. [Directory copy behavior](https://github.com/nodejs/node/pull/60946)
-
-### Preserving symlinks in synchronous copies in 24.8.0
-
-**Source batch: nodejs-24.20.0-changelog-part-003.**
-
-24.8.0 fixes `fs.cpSync()` with `dereference: false`, which copies a symbolic link itself. This also applies when that option is left at its default. [Synchronous copy fix](https://github.com/nodejs/node/pull/59681)
-
-### Windows device names in path normalization in 24.6.0
-
-**Source batch: nodejs-24.20.0-changelog-part-003.**
-
-Windows path normalization now handles reserved device names in UNC paths and recognizes superscript variants of reserved device names. [UNC handling](https://github.com/nodejs/node/pull/59286) · [Superscript variants](https://github.com/nodejs/node/pull/59261)
-
-### File URL paths as bytes
-
-**Source batch: 24.3.0.**
-
-`fileURLToPathBuffer()` from `node:url` returns a `Buffer` with the decoded path bytes. Use it when a percent-encoded filename contains bytes that cannot be represented as UTF-8 text.
-
-```js
-import { fileURLToPathBuffer } from 'node:url';
-
-// On POSIX, the last path byte is 0xff.
-const path = fileURLToPathBuffer('file:///tmp/%FF');
-```
-
-### Invalid file URL path errors
-
-**Source batch: 24.8.0.**
-
-When `fileURLToPath()` throws `ERR_INVALID_FILE_URL_PATH`, read the rejected input from `error.input`.
-
-### Missing stat paths
-
-**Source batch: 23.9.0.** Missing stat paths below regular files.
-
-With `throwIfNoEntry: false`, `fs.statSync()` now returns `undefined` when a parent component of the path is a regular file. For example, `statSync('file.txt/child', { throwIfNoEntry: false })` returns `undefined` if `file.txt` is a regular file.
-
-**Source batch: nodejs-24.20.0-changelog-part-002.** Missing paths in asynchronous stat calls in 24.15.0.
-
-With `throwIfNoEntry: false`, `fs.stat()` and `fs.promises.stat()` report `undefined` through the callback or promise for a missing entry. For example, use `await fs.promises.stat(path, { throwIfNoEntry: false })` for an optional file. [Asynchronous stat option](https://github.com/nodejs/node/pull/61178)
-
-### Cancelling file status requests in 24.16.0
-
-**Source batch: nodejs-24.20.0-changelog-part-002.**
-
-Pass an `AbortSignal` in the options to cancel a pending file status request, as in `fs.stat(path, { signal }, callback)`. [Stat cancellation](https://github.com/nodejs/node/pull/57775)
-
-### Filesystem fragment size in 24.16.0
-
-**Source batch: nodejs-24.20.0-changelog-part-002.**
-
-Read `frsize` from the `statfs()` result to get the filesystem's fundamental block size in bytes. [Filesystem statistics](https://github.com/nodejs/node/pull/62277)
-
-### Enumerable filesystem timestamps
-
-**Source batch: 24.18.0.**
-
-The `atime`, `mtime`, `ctime`, and `birthtime` Date properties on `fs.Stats` are now enumerable. They appear in `Object.keys(stats)` and are copied by object spread. [Stats properties](https://github.com/nodejs/node/pull/63328)
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
 ### Temporal filesystem timestamps
+Version boundary: Added in 26.2.0
 
-**Source batch: nodejs-26.6.0-changelog-part-002.**
+Filesystem metadata from both `Stats` and `BigIntStats` can expose timestamps as `Temporal.Instant` values.
 
-In 26.2.0, `fs.Stats` and `fs.BigIntStats` can expose file timestamps as `Temporal.Instant` values for use with Temporal APIs. [Filesystem timestamp support](https://github.com/nodejs/node/pull/60789)
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
 
-### Caller-supplied file read buffers
-
-**Source batch: 26.4.0.**
-
-`readFile()` can read into a buffer supplied by the caller, allowing applications to reuse their own storage for file contents. [Read buffers](https://github.com/nodejs/node/pull/63634)
-
-### Windows handles for file streams
-
-**Source batch: 26.8.0.**
-
-Pass the `windowsHandle` option to a file stream to use a native Windows file handle. [File stream option](https://github.com/nodejs/node/pull/63851)
-
-### File open flags on Windows
-
-**Source batch: 26.8.0.**
-
-`node:fs` now exposes `O_SYNC`, `O_DSYNC`, and `O_DIRECT` in `fs.constants` on Windows. [Windows file flags](https://github.com/nodejs/node/pull/64707)
-
-## Filesystem globbing and watches
-
-### Filesystem glob matching and exclusions
-
-**Source batch: 23.7.0.** Glob-pattern exclusions.
-
-The `exclude` option on `fs` glob APIs now accepts an array of glob patterns.
-
-```js
-import { globSync } from 'node:fs';
-console.log(globSync('src/**/*.js', { exclude: ['**/*.test.js'] }));
-```
-
-**Source batch: 23.11.0.** Filesystem glob exclusions at the root.
-
-The `exclude` callback for filesystem globs now applies to the search root. A filter intended to prune only descendants must allow the root.
-
-**Source batch: 25.4.0.** Dotfiles in recursive globs.
-
-`fs.glob()` and `fs.globSync()` can find dotfiles with recursive patterns that explicitly match them, such as `**/.env`. [Globstar matching](https://github.com/nodejs/node/pull/61012)
-
-**Source batch: 25.5.0.** Glob paths below regular files.
-
-`fs.globSync()` now treats a branch that would require traversing a regular file as a directory as a non-match. [Glob traversal fix](https://github.com/nodejs/node/pull/61259)
-
-**Source batch: nodejs-24.20.0-changelog-part-002.** Following symlinks in filesystem globs in 24.16.0.
-
-Use `fs.glob('**/*.js', { followSymlinks: true }, callback)` to include paths reached through symlinked directories. [Glob option](https://github.com/nodejs/node/pull/62695)
-
-### File URLs as glob working directories
-
-**Source batch: 24.1.0.**
-
-The filesystem glob APIs accept a file `URL` as `cwd`. Use it to resolve the search root relative to an ES module.
-
-```js
-import { globSync } from 'node:fs';
-
-const files = globSync('*.js', { cwd: new URL('.', import.meta.url) });
-```
-
-### Filesystem glob warnings
-
-**Source batch: 24.1.0.**
-
-The stable filesystem glob APIs no longer emit an experimental warning when called.
-
-### Stable `path.matchesGlob()`
-
-**Source batch: 24.8.0.**
-
-`path.matchesGlob(path, pattern)` is stable. For example, `path.matchesGlob('src/app.js', 'src/*.js')` returns `true`.
-
-### Filesystem watch event bursts
-
-**Source batch: 24.3.0.**
-
-The async iterator returned by `fs.promises.watch()` queues events that arrive between reads. It can deliver a burst of events even while the `for await` loop is processing an earlier event.
-
-### Ignoring paths in `fs.watch()`
-
-**Source batch: 25.5.0.**
-
-Set the `ignore` option on `fs.watch()` to exclude paths from the watch. [Watch option](https://github.com/nodejs/node/pull/61433)
-
-## Mounted virtual filesystems
-
-### Mounted virtual filesystems
-
-**Source batch: 26.4.0.**
-
-The new `node:vfs` module provides virtual filesystems. When a path falls under a VFS mount, `node:fs/promises` routes operations on that path to the mounted filesystem. [VFS subsystem](https://github.com/nodejs/node/pull/63115) · [Promise API integration](https://github.com/nodejs/node/pull/63537)
-
-### Synchronous writes to virtual file descriptors
-
-**Source batch: 26.5.0.**
-
-`fs.writeFileSync()` now accepts virtual file descriptors, so callers can write to an already-open virtual file. [Virtual file descriptor support](https://github.com/nodejs/node/pull/64165)
-
-### Ownership of virtual filesystem symlinks
-
-**Source batch: 26.7.0-update-2.**
-
-On a virtual filesystem, `lchown()` now updates the symbolic link's own ownership metadata. [Virtual symlink ownership](https://github.com/nodejs/node/pull/64573)
-
-### Changing virtual symlink modes in 26.6.0
-
-**Source batch: nodejs-26.6.0-changelog-part-001.**
-
-On a mounted virtual filesystem, `lchmod()` now changes the symbolic link’s own mode bits. [Virtual symlink mode](https://github.com/nodejs/node/pull/64350)
-
-### Recursive directory creation through virtual symlinks in 26.6.0
-
-**Source batch: nodejs-26.6.0-changelog-part-001.**
-
-On a mounted virtual filesystem, `mkdir()` with `{ recursive: true }` now follows symlinks to directories. [Virtual directory creation](https://github.com/nodejs/node/pull/64287)
-
-## Buffer allocation, backing storage, and search
-
-### SlowBuffer migration
-
-**Source batch: 24.0.0.** SlowBuffer removal and restoration.
-
-24.0.0 removed `SlowBuffer`. 24.0.1 restored it as runtime-deprecated, so use `Buffer.allocUnsafeSlow(size)` to migrate either version.
-
-**Source batch: 25.0.0.** `SlowBuffer` removal.
-
-The `SlowBuffer` export restored in 24.0.1 is removed in 25.0.0. [SlowBuffer end of life](https://github.com/nodejs/node/pull/58220)
+## Buffers
 
 ### Buffers backed by resizable ArrayBuffers
+Version boundary: Changed in 23.1.0
 
-**Source batch: 23.1.0.**
-
-`Buffer.from(arrayBuffer)` now tracks the length of a resizable `ArrayBuffer` when the `length` argument is omitted. Resizing the backing store changes the buffer's visible byte length.
-
-```js
-const backing = new ArrayBuffer(4, { maxByteLength: 8 });
-const buffer = Buffer.from(backing);
-backing.resize(8);
-console.log(buffer.length); // 8
-```
-
-### Zero-filled allocations from `Buffer.allocUnsafe()`
-
-**Source batch: 24.11.0.**
-
-`Buffer.allocUnsafe(size)` could return zero-filled buffers in 24.11.0, and 24.11.1 restores the documented uninitialized allocation behavior. Use `Buffer.alloc(size)` when the bytes must start at zero. [Known issue](https://nodejs.org/en/blog/release/v24.11.0#known-issue) · [24.11.1 fix](https://nodejs.org/en/blog/release/v24.11.1#notable-changes)
-
-### Buffer methods on Uint8Array in 24.13.1
-
-**Source batch: 24.13.0.**
-
-Buffer methods can be borrowed from `Buffer.prototype` and called with a plain `Uint8Array` as the receiver. [Buffer receiver support](https://github.com/nodejs/node/pull/56578)
-
-### Larger Buffer pool
-
-**Source batch: 24.18.0.**
-
-`Buffer.poolSize` now defaults to 64 KiB (65,536 bytes). Code that estimates how much memory a pooled buffer can retain needs to account for the larger pool. [Buffer pool change](https://github.com/nodejs/node/pull/63597)
-
-### Bounded Buffer searches
-
-**Source batch: 24.20.0.**
-
-`Buffer#indexOf()` and `Buffer#lastIndexOf()` accept an optional `end` argument to limit how far the search runs in the original buffer. [Search bounds](https://github.com/nodejs/node/pull/62390) · [Affected methods](https://github.com/nodejs/node/pull/62711)
+A `Buffer` created with `Buffer.from(arrayBuffer)` tracks the underlying resizable `ArrayBuffer` as it grows or shrinks.
 
 ```js
-const buf = Buffer.from('abc,def');
-buf.indexOf(',', 0, 'utf8', 2); // -1
+const arrayBuffer = new ArrayBuffer(10, { maxByteLength: 20 });
+const buffer = Buffer.from(arrayBuffer);
+arrayBuffer.resize(15);
+console.log(buffer.byteLength); // 15
+arrayBuffer.resize(5);
+console.log(buffer.byteLength); // 5
 ```
 
-## Classic stream lifecycle, composition, and consumption
+Source: nodejs-23.1.0-changelog-v23.md
 
-### Private stream modules removed
+### `SlowBuffer` removal and restoration
+Version boundary: Removed in 24.0.0
 
-**Source batch: 26.0.0.**
+`SlowBuffer` was moved to end-of-life in 24.0.0. Version 24.0.1 restored it with a runtime deprecation.
 
-Node.js removed `_stream_wrap`, `_stream_readable`, `_stream_writable`, `_stream_duplex`, `_stream_transform`, and `_stream_passthrough`. [Module removal](https://github.com/nodejs/node/pull/60657)
+Source: <https://nodejs.org/en/blog/release/v24.0.0#semver-major-commits>, <https://nodejs.org/en/blog/release/v24.0.1#notable-changes>
 
-### Pipeline destinations and error precedence
+### `SlowBuffer`
+Version boundary: Removed in 25.0.0
 
-**Source batch: 23.0.0.** Closed pipeline destinations.
+The `SlowBuffer` export was removed from `node:buffer`.
 
-`stream.pipeline()` fails if a destination stream is already closed or destroyed. Pass a fresh writable when retrying a pipeline with a closed destination.
+Source: <https://nodejs.org/en/blog/release/v25.0.0#deprecations-and-removals>
 
-**Source batch: 25.9.0.** Pipeline error precedence.
+### `Buffer.allocUnsafe()` returns uninitialized memory again
+Version boundary: Changed in 24.11.1
 
-When a stream error and an `AbortError` both occur in `stream.pipeline()`, the stream error takes precedence. [Pipeline error handling](https://github.com/nodejs/node/pull/62113)
+Node.js 24.11.0 can unintentionally return zero-filled buffers from `Buffer.allocUnsafe()`. Node.js 24.11.1 restores the documented behavior of returning uninitialized memory.
 
-### Abort reasons on streams
+Source: <https://nodejs.org/en/blog/release/v24.11.1#notable-changes>
 
-**Source batch: 23.1.0.**
+### Buffer methods on plain `Uint8Array` instances
+Version boundary: Changed in 25.5.0
 
-A stream cancelled through `stream.addAbortSignal()` carries the signal's reason in the resulting `AbortError.cause`. Set the reason with `controller.abort(reason)` and read it from the stream error.
+Buffer methods can now be borrowed from `Buffer.prototype` and called with a plain `Uint8Array` as the receiver.
 
-### Size-less readable stream reads
+Source: <https://nodejs.org/en/blog/release/v25.5.0#commits>
 
-**Source batch: 26.0.0.**
+### Buffer pool size default
+Version boundary: Changed in 24.18.0
 
-For byte-mode streams, `readable.read()` with the size omitted can return one buffered chunk even when more data is queued. Call `read()` repeatedly until it returns `null` to drain the available data. [Readable change](https://github.com/nodejs/node/pull/60441)
+`Buffer.poolSize` now defaults to 64 KiB.
 
-### Stream composition and object mode
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
 
-**Source batch: 25.4.0.** Readable composition and object mode.
+### Bounded `Buffer` searches
+Version boundary: Added in 24.20.0
 
-`readable.compose()` returns the composed duplex directly. Check its `readableObjectMode` if downstream code depends on the object mode previously supplied by the implicit `Readable.from()` wrapper. [Composition change](https://github.com/nodejs/node/pull/60907)
+`Buffer.indexOf()` and `Buffer.lastIndexOf()` accept an `end` parameter to limit how much of the buffer they search.
 
-**Source batch: 24.19.0.** Stable stream composition.
+Source: <https://nodejs.org/en/blog/release/v24.20.0>
 
-`stream.compose()` is now stable. [Stream composition stability](https://github.com/nodejs/node/pull/62562)
+### Transfer of pooled Buffer backing memory
+Version boundary: Changed in 24.15.0
 
-### Half-open duplexes in async iteration
+The backing `ArrayBuffer` of a pooled `Buffer` can no longer be transferred.
 
-**Source batch: 26.5.0.**
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
-Async iteration over a half-open duplex stream now preserves its writable side when its readable side ends. [Duplex async iteration](https://github.com/nodejs/node/pull/64275)
+### String writes with the buffer encoding
+Version boundary: Changed in 26.3.0
 
-### Destruction across duplex pairs in 24.16.0
+Writable streams reject string chunks written with the `'buffer'` encoding.
 
-**Source batch: nodejs-24.20.0-changelog-part-002.**
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
 
-Destroying either stream returned by `duplexPair()` now destroys its peer. Code that uses `destroy()` as part of cleanup should account for both sides closing. [Duplex pair lifecycle](https://github.com/nodejs/node/pull/61098)
+## Classic and Web streams
 
-### String writes with buffer encoding
+### Abort signals for file handle read streams
+Version boundary: Changed in 23.0.0
 
-**Source batch: nodejs-26.6.0-changelog-part-002.**
+`fileHandle.createReadStream({ signal: controller.signal })` now honors the supplied `AbortSignal`, so `controller.abort()` cancels the stream.
 
-In 26.3.0, writable streams reject string chunks passed with the `'buffer'` encoding. Use `writable.write('hello', 'utf8')` for text or pass `Buffer.from('hello')` as the chunk. [Writable encoding validation](https://github.com/nodejs/node/pull/63062)
+Source: <https://nodejs.org/en/blog/release/v23.0.0#semver-patch-commits>
 
-### Reading a stream into a `Uint8Array`
+### Closed streams in pipelines
+Version boundary: Changed in 23.0.0
 
-**Source batch: 24.14.0.**
+`stream.pipeline()` now reports an error when asked to pipe to a closed or destroyed stream.
 
-`bytes()` from `node:stream/consumers` reads the whole stream and resolves to a `Uint8Array`. [Stream consumer](https://github.com/nodejs/node/pull/60426)
+Source: <https://nodejs.org/en/blog/release/v23.0.0#semver-major-commits>
+
+### File-handle Web streams are byte streams
+Version boundary: Changed in 23.8.0
+
+`fileHandle.readableWebStream()` always returns a byte stream, including when called without options. A caller can use `getReader({ mode: 'byob' })` to read into its own buffer.
+
+Source: <https://nodejs.org/en/blog/release/v23.8.0#commits>
+
+### Auto-closing file-handle Web streams
+Version boundary: Added in 24.2.0
+
+Pass `autoClose: true` to `FileHandle.readableWebStream()` to have the stream close the underlying file handle.
 
 ```js
-import { bytes } from 'node:stream/consumers';
+import { open } from 'node:fs/promises'
+import { text } from 'node:stream/consumers'
 
-const data = await bytes(new Response('hello').body);
+const file = await open('input.txt')
+console.log(await text(file.readableWebStream({ autoClose: true })))
 ```
 
-### UTF-8 output streams in `node:fs`
+Source: <https://nodejs.org/en/blog/release/v24.2.0#other-notable-changes>
 
-**Source batch: 24.6.0.**
+### UTF-8 output streams
+Version boundary: Added in 24.6.0
 
-Use `fs.Utf8Stream` to write UTF-8 strings to a file descriptor, then call `end()` to finish the output.
+`node:fs` exports `Utf8Stream`, a UTF-8 output stream ported from SonicBoom.
 
-```js
-import { openSync, Utf8Stream } from 'node:fs';
+Source: <https://nodejs.org/en/blog/release/v24.6.0#notable-changes>
 
-const log = new Utf8Stream({ fd: openSync('app.log', 'a') });
-log.write('Application started\n');
-log.end();
-```
+### Byte streams from `Readable.toWeb()`
+Version boundary: Added in 25.4.0
 
-## Web streams and adapters
+`Readable.toWeb()` can now produce a readable byte stream, which supports bring-your-own-buffer readers.
 
-### File-backed Web byte streams and closing
+Source: <https://nodejs.org/en/blog/release/v25.4.0#commits>
 
-**Source batch: 23.8.0.** File handles always produce Web byte streams.
+### Pipeline error precedence
+Version boundary: Changed in 25.9.0
 
-`fileHandle.readableWebStream()` now uses byte mode for every call. Use `.getReader({ mode: 'byob' })` on the returned stream to read into caller-supplied buffers.
+A stream pipeline preserves the underlying error when an `AbortError` also occurs.
 
-**Source batch: 24.2.0.** Automatic closing for file-backed Web streams.
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>
 
-Pass `autoClose: true` to `FileHandle.readableWebStream()` to close the underlying file handle when the stream finishes. The default is `false`, so callers using the default must still close the handle themselves.
+### Legacy stream modules
+Version boundary: Removed in 26.0.0
 
-```js
-import { open } from 'node:fs/promises';
+The legacy modules `_stream_wrap`, `_stream_readable`, `_stream_writable`, `_stream_duplex`, `_stream_transform`, and `_stream_passthrough` are fully removed.
 
-const file = await open('message.txt');
-console.log(await new Response(file.readableWebStream({ autoClose: true })).text());
-```
+Source: <https://nodejs.org/en/blog/release/v26.0.0#deprecations-and-removals>
 
-### Web readable byte stream conversion
+### Readable stream chunk boundaries
+Version boundary: Changed in 26.0.0
 
-**Source batch: 25.4.0.**
+Calling `Readable.read()` without a size now reads one buffered chunk at a time.
 
-`Readable.toWeb()` can now produce a Web readable byte stream, which supports bring-your-own-buffer readers obtained with `getReader({ mode: 'byob' })`. [Byte stream support](https://github.com/nodejs/node/pull/58664)
+Source: <https://nodejs.org/en/blog/release/v26.0.0#semver-major-commits>
 
-### Web duplex adapters and byte streams
+### Pausing and resuming destroyed streams
+Version boundary: Changed in 24.18.0
 
-**Source batch: nodejs-24.20.0-changelog-part-002.** Readable byte mode for duplex Web adapters in 24.15.0.
+Node.js restores the previous behavior of `pause()` and `resume()` on destroyed streams by reverting the change that made these calls no-ops.
 
-The `Duplex.toWeb()` option `type` was renamed to `readableType`. Use `Duplex.toWeb(duplex, { readableType: 'bytes' })` for a Web readable byte stream. [Option rename](https://github.com/nodejs/node/pull/61632)
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
 
-**Source batch: 26.7.0-update-2.** Closing the Web writable side of a half-open duplex.
+### Readable stream tee
+Version boundary: Added in 26.5.0
 
-The writable side of a half-open duplex adapted with `Duplex.toWeb()` can now close without the previously uncaught adapter error. [Half-open duplex close](https://github.com/nodejs/node/pull/64161)
+Node.js exposes `ReadableStreamTee` for splitting a readable stream into two branches.
 
-### Backpressure for adapted Web writable streams
+Source: <https://nodejs.org/en/blog/release/v26.5.0>
 
-**Source batch: 24.19.0.**
+### Stable stream composition
+Version boundary: Changed in 24.19.0
 
-For a non-object-mode writable adapted with `Writable.toWeb()`, the Web writer's `desiredSize` now accounts for the bytes queued. [Writable stream backpressure](https://github.com/nodejs/node/pull/62986)
+`stream.compose()` in `node:stream` is now stable.
 
-### Bring-your-own-buffer request views
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
 
-**Source batch: 24.18.0.**
+### Half-open duplex streams in async iteration
+Version boundary: Changed in 24.19.0
 
-The non-null return type of `ReadableStreamBYOBRequest.view` is now narrowed to `Uint8Array`. [BYOB view type](https://github.com/nodejs/node/pull/63017)
+Async iteration preserves a duplex stream’s half-open state, allowing its writable side to stay open when the readable side ends.
 
-### Web readable stream tee
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
 
-**Source batch: 26.5.0.**
+### Windows handles for file streams
+Version boundary: Added in 26.8.0
 
-Node.js exposes `ReadableStreamTee` for splitting a web readable stream into two branches. [ReadableStreamTee exposure](https://github.com/nodejs/node/pull/64195)
+File streams accept a `windowsHandle` option for supplying a Windows handle.
 
-## Experimental iterable streams
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
 
-### Iterator-based streams
+### BYOB request view type
+Version boundary: Changed in 24.18.0
 
-**Source batch: 25.9.0.**
+When a BYOB request exposes a view, `ReadableStreamBYOBRequest.view` now returns a `Uint8Array`.
 
-The experimental `node:stream/iter` module provides iterator-based streaming APIs. [Stream iterator implementation](https://github.com/nodejs/node/pull/62066)
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
-### Classic stream adapters for iterable streams
+### Destruction of paired duplex streams
+Version boundary: Changed in 24.16.0
 
-**Source batch: 24.20.0.**
+Destroying either stream returned by `duplexPair()` also destroys the other stream.
 
-In `node:stream/iter`, use `fromReadable(readable)` to adapt a classic readable as an iterable source and `fromWritable(writable)` to adapt a classic writable as a destination. [Classic stream adapters](https://github.com/nodejs/node/pull/62469)
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
-### Iterable stream backpressure
+### Duplex Web stream conversion option
+Version boundary: Changed in 24.15.0
 
-**Source batch: 26.6.0.**
+The `Duplex.toWeb()` option `type` was renamed to `readableType`. Use `Duplex.toWeb(duplex, { readableType: 'bytes' })` for a Web readable byte stream.
 
-The experimental `node:stream/iter` APIs and QUIC's iterable streams now use a budget to control backpressure. [Iterable stream backpressure](https://github.com/nodejs/node/pull/64464)
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
-### Nested async sources in iterable streams
+## Iterator streams
 
-**Source batch: 26.6.0.**
+### Experimental iterator streams
+Version boundary: Added in 25.9.0
 
-Pass async streamables directly to `from()` in `node:stream/iter`. The function now rejects async streamables nested within another source. [Nested async source validation](https://github.com/nodejs/node/pull/64352)
+Node.js includes the experimental `stream/iter` API for iterator-based streams.
 
-### Shared buffers in iterable stream consumers
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>
 
-**Source batch: 26.6.0.**
+### Nested asynchronous inputs to iterator streams
+Version boundary: Changed in 26.6.0
 
-Iterable stream consumers now copy chunks backed by a `SharedArrayBuffer`, so later writes to the original shared buffer leave the consumed copy intact. [Shared buffer handling](https://github.com/nodejs/node/pull/64382)
+The experimental iterator stream API’s `from()` rejects nested async streamables.
 
-### Omitting output from stateful iterable transforms
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
 
-**Source batch: nodejs-24.20.0-changelog-part-001.**
+### Null results from stateful iterator transforms
+Version boundary: Changed in 26.6.0
 
-Return `null` from a stateful transform in `node:stream/iter` to omit output for that step. [Stateful transform output](https://github.com/nodejs/node/pull/64462)
+Stateful transforms in experimental iterator streams skip `null` results.
 
-### Iterable broadcasts
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
 
-**Source batch: 26.6.0.** Broadcast overflow errors.
+### Iterator stream broadcast overflow
+Version boundary: Changed in 26.6.0
 
-In `node:stream/iter`, catch `RangeError` when handling broadcast overflow. [Broadcast overflow error](https://github.com/nodejs/node/pull/64420)
+Broadcast overflow in experimental iterator streams is reported as a `RangeError`.
 
-**Source batch: 26.7.0-update-2.** Empty writes to iterable broadcasts.
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
 
-Broadcasts in `node:stream/iter` now skip zero-byte writes, so readers do not receive an empty chunk for those writes. [Empty broadcast writes](https://github.com/nodejs/node/pull/64772)
+### Abort handling in iterator streams
+Version boundary: Changed in 26.7.0
 
-### Iterable stream cancellation and abort reasons
+In experimental iterator streams, `Writer.end()` now honors its `AbortSignal`. An aborted `push()` preserves the signal’s `reason`.
 
-**Source batch: 26.7.0.** Cancellation when ending an iterable stream writer.
+Source: <https://nodejs.org/en/blog/release/v26.7.0>
 
-`Writer.end()` in `node:stream/iter` now honors its abort signal. Handle cancellation while ending the writer. [Writer cancellation](https://github.com/nodejs/node/pull/64727)
+### Empty broadcast writes in iterator streams
+Version boundary: Changed in 26.7.0
 
-**Source batch: 26.7.0-update-2.** Abort reasons on iterable push streams.
+The experimental iterator stream broadcast skips zero-byte writes.
 
-A `node:stream/iter` push stream preserves the abort signal's reason when the signal cancels the stream. [Push signal abort reasons](https://github.com/nodejs/node/pull/64798)
+Source: <https://nodejs.org/en/blog/release/v26.7.0>
 
-**Source batch: nodejs-24.20.0-changelog-part-001.** Cancelling pending iterable stream reads.
+### Pending writes at iterator broadcast completion
+Version boundary: Changed in 26.8.0
 
-In `node:stream/iter`, `pipeTo()` and `merge()` now observe cancellation while waiting for source data, including a `merge()` with a single source. `share()` and `broadcast()` now propagate the abort reason. [Pipe cancellation](https://github.com/nodejs/node/pull/64015) · [Merge cancellation](https://github.com/nodejs/node/pull/64445) · [Abort reasons](https://github.com/nodejs/node/pull/63358)
+Iterator stream broadcasts drain pending writes before ending.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### Adapters between iterator streams and classic streams
+Version boundary: Added in 24.20.0
+
+The experimental `node:stream/iter` API includes adapters for converting between iterator streams and classic Node.js streams.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Abort reasons in shared and broadcast iterator streams
+Version boundary: Changed in 24.20.0
+
+In experimental iterator streams, sharing and broadcasting now propagate the abort signal’s reason.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Iterator selection in `fromSync()`
+Version boundary: Changed in 26.6.0
+
+When an input implements both `Symbol.iterator` and `Symbol.asyncIterator`, the experimental iterator stream API’s `fromSync()` uses `Symbol.iterator`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
+
+### Shared buffer chunks in iterator streams
+Version boundary: Changed in 26.6.0
+
+Consumers of experimental iterator streams copy chunks backed by a `SharedArrayBuffer`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>

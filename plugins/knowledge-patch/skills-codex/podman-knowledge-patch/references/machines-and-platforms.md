@@ -1,211 +1,335 @@
 # Machines and platforms
 
-Source-batch labels attribute the guidance below; explicit patch versions in the text retain their specific scope.
+## Host requirements and platform support
 
-## Provider selection and reset scope
+### Linux host requirements
+Version boundary: Changed in 5.2.0
 
-### Provider defaults and discovery
+Podman requires Linux kernel 5.2 or newer for the kernel mount API. Ancestor directories of the storage root and runroot no longer need to be world-executable.
 
-*Source batch: 5.2.0.*
+Source: <https://github.com/containers/podman/releases/tag/v5.2.0>
 
-The `libkrun` provider can expose GPUs to a Podman machine on macOS. The default macOS provider is `applehv`.
+### Intel Mac support
+Version boundary: Changed in 5.4.0
 
-*Source batch: 5.3.0.*
+Intel Mac bug fixes are on a best-effort basis. Binaries and machine images continue to be produced, and maintainers continue to merge Intel macOS pull requests. The `libkrun` machine provider is selectable only on Arm systems.
 
-Run `podman machine list --all-providers` to list machines across virtualization providers.
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
 
-*Source batch: 6.0.0.*
+### Retired platforms and networking backends
+Version boundary: Removed in 6.0.0
 
-Existing machines can be managed across all installed providers, and `podman machine list` now lists them together. Remove `--all-providers` from scripts. The configured provider applies to new VMs, `podman machine init --provider=applehv NAME` can override it, and macOS now defaults to `libkrun`.
+Podman drops support for Intel Macs, Windows 10, and cgroups v1. Use cgroups v2 on Linux and switch from iptables to nftables, CNI to Netavark, and `slirp4netns` to Pasta. The global `--network-cmd-path` option is also removed.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Remote client on Linux without cgroups v2
+Version boundary: Changed in 6.0.2
+
+The remote Podman client can run on Linux hosts without cgroups v2.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.2>
+
+## Machine providers and provisioning
+
+### macOS machine backend
+Version boundary: Added in 5.2.0
+
+Podman Machine on macOS supports `libkrun`, which allows GPUs to be mounted into the VM. The default backend is `applehv`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.2.0>
 
 ### Machine reset scope
+Version boundary: Changed in 5.2.0
 
-*Source batch: 5.2.0.*
+`podman machine reset` resets all providers available on the operating system. On Windows, it removes machines from both Hyper-V and WSL.
 
-`podman machine reset` removes Podman VMs across all providers available on the host. On Windows this includes both Hyper-V and WSL machines.
+Source: <https://github.com/containers/podman/releases/tag/v5.2.0>
 
-### Machine volume driver deprecation
+### Machine volume driver option
+Version boundary: Deprecated in 5.2.0
 
-*Source batch: 5.2.0.*
+`podman machine init --volume-driver` is deprecated.
 
-The `--volume-driver` option to `podman machine init` is deprecated.
-
-## Host mounts and guest configuration
-
-### Linux host mounts
-
-*Source batch: 5.2.0.*
-
-Podman machines on Linux use VirtioFS for host filesystem mounts and require `virtiofsd` on the host. Existing 9p mounts switch automatically when the machine restarts or is recreated.
-
-*Source batch: 6.0.0.*
-
-Linux `podman machine` now mounts host volumes through systemd. Recreate existing Linux VMs to restore their host mounts after upgrading.
-
-### Machine mounts over /tmp
-
-*Source batch: 5.5.0.*
-
-`podman machine init` rejects a host volume mounted over the VM's `/tmp` directory. Choose a different guest mount path.
-
-### Machine configuration and CA trust
-
-*Source batch: 6.0.0.*
-
-New VMs mount the host user's container configuration directory at `/etc/containers` inside the guest, so edit the host files to configure the VM. Set `--import-native-ca` on `podman machine init` or `podman machine set` to import the host's trusted CAs at each boot on Linux, macOS, and Windows.
-
-## Provisioning, connections, and guest OS updates
-
-### Machine provisioning and SSH
-
-*Source batch: 5.3.0.*
-
-Podman 5.3.1 restores creation of usable VMs with `podman machine init --ignition-path FILE`. It also fixes connection failures with certain SSH configurations.
-
-### Ansible provisioning on machine initialization
-
-*Source batch: 5.4.0.*
-
-Run `podman machine init --playbook ./setup.yml` to run an Ansible playbook inside the new VM on its first boot.
-
-### Default connection on machine start
-
-*Source batch: 6.0.0.*
-
-`podman machine start` and `podman machine init --now` prompt to switch the default connection if the started VM uses a different connection. Pass `--update-connection=true` to switch automatically or `--update-connection=false` to keep the current default without a prompt.
-
-### Guest OS updates
-
-*Source batch: 6.0.0.*
-
-Run `podman machine os update` to update the guest OS on providers other than WSL. `podman machine os apply` now accepts any image transport supported by `bootc switch`.
-
-*Source batch: 6.0.1.*
-
-Podman 6.0.1 fixes the guest OS upgrade operation for Podman machines.
-
-### TLS verification for machine image pulls
-
-*Source batch: 5.5.0.*
-
-Podman 5.5.2 validates TLS certificates by default when pulling VM images for `podman machine`, addressing CVE-2025-6032.
-
-### TLS verification on machine initialization
-
-*Source batch: 5.7.0.*
-
-Use `podman machine init --tls-verify=false` to permit pulling a machine image from a registry with an untrusted TLS certificate.
-
-## macOS hardware and VM behavior
-
-### Intel macOS support
-
-*Source batch: 5.4.0.*
-
-Intel Mac binaries and machine images remain available with best-effort bug fixes. The `libkrun` machine provider requires an Arm Mac.
+Source: <https://github.com/containers/podman/releases/tag/v5.2.0>
 
 ### macOS libkrun memory limit
+Version boundary: unversioned, documented as of 2024-11-13
 
-*Source batch: 5.3.0.*
+The 5.3.0 release notes report that the `libkrun` provider is unusable on macOS hosts with 64 GB of RAM or more.
 
-The `libkrun` provider in 5.3.0 is unusable on macOS hosts with 64 GB of RAM or more.
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
 
-### Machine swap and virtualization defaults
+### Custom Ignition files for Podman Machine
+Version boundary: Changed in 5.3.1
 
-*Source batch: 5.6.0.*
+`podman machine init --ignition-path FILE` now creates the files the VM needs to start.
 
-Run `podman machine init --swap 2048` to enable 2048 MB of swap in the new VM. Rosetta is disabled by default. With `libkrun` on an M3 or newer Mac running macOS 15 or later, nested virtualization is enabled by default.
+Source: <https://github.com/containers/podman/releases/tag/v5.3.1>
 
-### macOS libkrun VM stability in 5.8.5
+### Ansible provisioning on first boot
+Version boundary: Added in 5.4.0
 
-*Source batch: 5.8.0.*
+`podman machine init --playbook setup.yml` configures the new VM to run the Ansible playbook on its first boot.
 
-Podman 5.8.5 fixes unintended shutdowns of macOS libkrun machines caused by host port scanners.
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
 
-### Interrupted machine startup on macOS
+### Swap size for a new machine
+Version boundary: Added in 5.6.0
 
-*Source batch: 2026-10-podman-container-tools-podman-release-notes.*
+`podman machine init --swap 2048 dev` enables swap in the new VM and sets its size to 2048 megabytes.
 
-Podman 5.8.9 fixes an issue where a signal interrupting `podman machine start` could leave the VM in an inconsistent state.
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
-## Windows installation and provider permissions
+### Rosetta default in Podman Machine
+Version boundary: Changed in 5.6.0
 
-### Windows virtualization prerequisites
+Podman Machine disables Rosetta by default because of issues with newer Linux kernels.
 
-*Source batch: 5.3.0.*
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
-The Windows installer offers WSLv2 or Hyper-V, and 5.3.0 can install WSLv2 even when Hyper-V is configured. Podman 5.3.1 corrects this for upgrades of existing Hyper-V installations.
+### Nested virtualization with libkrun
+Version boundary: Changed in 5.6.0
 
-*Source batch: 5.5.0.*
+Podman Machine enables nested virtualization by default for VMs using `libkrun` on M3 or newer hosts running macOS 15 or later.
 
-Install WSLv2 or Hyper-V separately on Windows before using that machine provider. The Podman installer no longer installs either component.
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
 
-### Windows MSI transition
+### Unexpected VM shutdowns with libkrun
+Version boundary: Changed in 5.8.5
 
-*Source batch: 5.7.0.*
+Podman Machine fixes unexpected shutdowns during host port scans for VMs that use the `libkrun` provider on macOS.
 
-The new MSI supports per-user installation without administrator privileges and machine-wide installation. Uninstall the existing Podman package before switching to the MSI, which preserves containers, images, machines, and other Podman data.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.5>
 
-### Windows installer PATH
+### Machine provider selection
+Version boundary: Changed in 6.0.0
 
-*Source batch: 5.8.6-6.1.0.*
+Machine commands can manage VMs across providers, and `podman machine list` drops `--all-providers`. The configured provider applies only to new VMs and can be overridden with `podman machine init --provider`. On macOS, the default is `libkrun`.
 
-The Podman 6.0.2 Windows installer updates `PATH` for all users when you choose the all-users installation.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-### Hyper-V permissions and WSL compatibility
+### Interrupted Podman Machine startup on macOS
+Version boundary: Changed in 5.8.9
 
-*Source batch: 6.0.0.*
+Podman Machine fixes a case where a signal interrupting `podman machine start` could leave the VM in an inconsistent state on macOS.
 
-Administrators can prepare a Windows host with `podman system hyperv-prep`. Users can start and stop newly created Hyper-V VMs without elevation, while creating them still requires administrator access. Podman 6.0.1 fixes Hyper-V initialization on hosts without WSL and WSL initialization for Hyper-V admins when Hyper-V is disabled.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.9>
 
-## WSL workloads, networking, and systemd
+## Machine mounts, certificates, and connections
 
-### WSL machine image and executable selection
+### Linux machine host mounts
+Version boundary: Changed in 5.2.0
 
-*Source batch: 5.6.0.*
+Podman Machine on Linux uses `virtiofs` for host filesystem mounts and requires `virtiofsd` on the host. Existing `9p` mounts switch to `virtiofs` at machine restart or recreation.
 
-New WSLv2 machines pull their images as OCI artifacts from `quay.io/podman/machine-os`. Podman prefers `C:\Program Files\Windows Subsystem for Linux\wsl.exe` over the WindowsApps copy.
+Source: <https://github.com/containers/podman/releases/tag/v5.2.0>
 
-### Rootless and rootful workloads on WSL
+### Podman Machine mounts over /tmp
+Version boundary: Changed in 5.5.0
 
-*Source batch: 6.0.0.*
+Podman rejects a host mount over the VM's `/tmp` directory when creating a Podman Machine VM.
 
-WSL VMs can run nested rootless Podman containers. Podman 6.0.1 restores startup of rootful WSL VMs.
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
 
-### Windows host port forwarding from WSL
+### Machine mounts and host configuration
+Version boundary: Changed in 6.0.0
 
-*Source batch: 5.8.6-6.1.0.*
+Linux Podman Machine VMs now use systemd to mount host volumes. Existing Linux VMs with host volume mounts must be recreated to restore those mounts. Newly created machines mount the host user's container configuration directory, such as `~/.config/containers` on Linux, at `/etc/containers` inside the VM.
 
-Enable `force_port_listen` in the WSL guest's `containers.conf` to support forwarding published ports from the Windows host. New WSL VMs created by `podman machine` enable it automatically.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-### WSL 3 compatibility
+### Machine CA trust
+Version boundary: Added in 6.0.0
 
-*Source batch: 2026-10-podman-container-tools-podman-release-notes.*
+Pass `--import-native-ca` to `podman machine init` or `podman machine set` to import the host's trusted CA certificates each time the VM boots. This works on Windows, Linux, and macOS.
 
-Podman 5.8.9 and 6.1.4 restore Podman operation under WSL 3.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-### Native systemd on WSL
+### Default connection on machine start
+Version boundary: Added in 6.0.0
 
-*Source batch: 2026-11-podman-container-tools-podman-release-notes.*
+`podman machine start` and `podman machine init --now` prompt to switch the default connection when the starting VM's connection differs from the current default. Set `--update-connection=true` or `--update-connection=false` to choose the behavior without a prompt.
 
-The WSL machine provider in 6.2.0 uses native systemd for new machines and still supports existing machines with the older systemd setup. Use WSL 2.5.1 or later, with 2.7.5 or later recommended for nftables networking.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-## Host API access and proxy security
+## Machine guest OS updates
 
-### Windows machine API access
+### Machine guest OS management
+Version boundary: Changed in 6.0.0
 
-*Source batch: 5.3.0.*
+`podman machine os update` updates the guest OS and is unavailable for the WSL provider. `podman machine os apply` now uses `bootc switch` and accepts any image transport it supports.
 
-A Windows Podman machine exposes a Unix socket on the host filesystem that forwards API requests into the VM.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
 
-### gvproxy security update
+### Machine guest OS upgrades
+Version boundary: Changed in 6.0.1
 
-*Source batch: 2026-10-podman-container-tools-podman-release-notes.*
+Podman fixes `podman machine os upgrade`, which could fail to upgrade the guest OS.
 
-Podman 5.8.9 and 6.1.4 include gvproxy 0.9.0, which resolves CVE-2026-107935.
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.1>
 
-### Hyper-V image initialization security in 5.8.2
+## Windows installation, WSL, and Hyper-V
 
-*Source batch: 5.8.0.*
+### Windows VM API sockets
+Version boundary: Added in 5.3.0
 
-Podman 5.8.2 fixes CVE-2026-33414, a host command-injection vulnerability in `podman machine init --image` on Windows with Hyper-V.
+Podman Machine VMs on Windows expose a Unix socket on the host filesystem that forwards API requests into the VM.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
+### Windows installer provider selection
+Version boundary: Added in 5.3.0
+
+The Windows installer offers a choice between WSLv2 and Hyper-V. The 5.3.0 installer installs WSLv2 even when Podman is configured to use Hyper-V.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
+### Windows upgrades with Hyper-V
+Version boundary: Changed in 5.3.1
+
+The installer fixes a case where upgrading an existing Hyper-V installation could install WSLv2.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.1>
+
+### Windows VM provider installation
+Version boundary: Changed in 5.5.0
+
+Installing WSLv2 or Hyper-V is now a separate step from running the Podman installer on Windows.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
+
+### Windows WSL machine image source
+Version boundary: Changed in 5.6.0
+
+When creating a VM on Windows with the WSL 2 provider, Podman Machine pulls its OS image as an artifact from `quay.io/podman/machine-os`.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
+
+### Windows MSI upgrade
+Version boundary: Changed in 5.7.0
+
+The new single MSI supports per-user installs without administrator privileges and machine-wide installs. You must uninstall any existing Podman installation before using the new MSI, which preserves containers, images, machines, and other data. The old installer remains available and is slated for removal in a future release.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### Hyper-V image initialization
+Version boundary: Changed in 5.8.2
+
+This release fixes CVE-2026-33414 in `podman machine init --image` on Windows with Hyper-V. The flaw could allow command execution on the Windows host.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.8.2>
+
+### Hyper-V privileges
+Version boundary: Changed in 6.0.0
+
+Windows administrators can prepare a host with `podman system hyperv-prep`. Standard users can start and stop newly created Hyper-V machines, while machine creation still requires administrator access and operations that need elevation prompt for it.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Nested rootless Podman on WSL
+Version boundary: Changed in 6.0.0
+
+The Windows WSL provider can now run nested rootless Podman containers.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Windows machine initialization and startup
+Version boundary: Changed in 6.0.1
+
+`podman machine init` can initialize Hyper-V VMs without WSL installed and WSL VMs for a Hyper-V administrator when Hyper-V is disabled. This release also restores startup for rootful WSL machines.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.1>
+
+### Cleanup after a failed WSL machine initialization
+Version boundary: Changed in 6.0.2
+
+If `podman machine init` fails on Windows, the WSL provider now cleans up the VM it created.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.2>
+
+### System PATH for Windows installations
+Version boundary: Changed in 6.0.2
+
+A Windows installation for all users now updates the system `PATH`.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.2>
+
+### Port forwarding from the Windows host to WSL
+Version boundary: Added in 6.1.0
+
+Podman on WSL must have `force_port_listen` set in `containers.conf` for port forwarding from the Windows host. Podman sets it automatically on newly created Windows `podman machine` VMs that use the WSL provider.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.1.0>
+
+### Running Podman under WSL 3
+Version boundary: Changed in 5.8.9 and 6.1.4
+
+Podman fixes a failure that prevented it from running under WSL 3.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.9>, <https://github.com/podman-container-tools/podman/releases/tag/v6.1.4>
+
+### Systemd on Podman Machine for WSL
+Version boundary: Changed in 6.2.0
+
+The Podman Machine WSL provider uses native systemd. Existing machines using Podman's custom systemd setup remain supported for now. The provider requires WSL 2.5.1 or later and recommends at least 2.7.5 for proper nftables networking support.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+### Windows VM connectivity after host shutdown
+Version boundary: Changed in 5.8.11 and 6.2.0
+
+On Windows, `podman machine start` fixes a case where the VM could be unreachable if the host shut down or restarted while the VM was running.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v5.8.11>, <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>
+
+## Building Podman
+
+### Go build requirement
+Version boundary: Changed in 5.3.0
+
+Building Podman requires Go 1.22 or newer.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.3.0>
+
+### Build origin in version and info output
+Version boundary: Added in 5.4.0
+
+Packagers can set `BUILD_ORIGIN` when building Podman with the Makefile, for example `BUILD_ORIGIN='Example distribution' make`. `podman version` and `podman info` report that value.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.4.0>
+
+### Go build requirement
+Version boundary: Changed in 5.5.0
+
+Building Podman requires Go 1.23 or later.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.5.0>
+
+### Dynamic SQLite linking for builds
+Version boundary: Changed in 5.6.0
+
+The Makefile attempts to link SQLite dynamically when the local library and header are installed. Packagers building without the Makefile can force dynamic linking with the `libsqlite3` build tag.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.6.0>
+
+### Go build requirement
+Version boundary: Changed in 5.7.0
+
+Building Podman requires Go 1.24.
+
+Source: <https://github.com/containers/podman/releases/tag/v5.7.0>
+
+### Component and build requirements
+Version boundary: Changed in 6.0.0
+
+Podman 6.0.0 must be used with Buildah 1.44.0, Skopeo 1.23, Netavark and Aardvark 2.0.0, and the configuration files from the container-libs `common/v0.68.0` release. Building Podman requires Go 1.25 or newer.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.0.0>
+
+### Go build requirement
+Version boundary: Changed in 6.2.0
+
+Building Podman requires Go 1.26 or later.
+
+Source: <https://github.com/podman-container-tools/podman/releases/tag/v6.2.0>

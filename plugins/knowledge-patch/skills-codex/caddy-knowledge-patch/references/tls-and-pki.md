@@ -1,97 +1,217 @@
 # TLS and PKI
 
-Release-note attributions: October release notes: `2026-10-caddyserver-caddy-release-notes`; November release notes: `2026-11-caddyserver-caddy-release-notes`.
+## TLS connection policies
 
-## Key exchange, handshake matching, and policy precedence
+### Default TLS key exchange
+Version boundary: Changed in 2.10.0
 
-### Default TLS key exchange (2.10.0)
+The default TLS key exchange groups now include the standardized hybrid group `x25519mlkem768`.
 
-The hybrid post-quantum group `x25519mlkem768` is enabled by default.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
 
-### TLS handshake policies (2.9.0)
+### Internationalized names in TLS policies
+Version boundary: Changed in 2.11.4
 
-TLS handshake matching gains `sni_regexp` for matching the ClientHello server name with a regular expression. Caddyfile module configurations can express handshake matchers, TLS connection policies, and certificate-selection policies.
+TLS connection policies can match SNI for internationalized domain names.
 
-### Internationalized SNI in 2.11.4
+Source: <https://github.com/caddyserver/caddy/releases>
 
-TLS connection policies can match internationalized domain names against the client’s SNI.
+### Negated TLS handshake matching
+Version boundary: Added in 2.11.8
 
-### TLS matching (November release notes)
+Use `not` inside a TLS connection policy's `match` block to negate a handshake match.
 
-TLS connection policies support the `not` handshake matcher. In HTTP CEL expressions, use `tls()`, `tls('complete')`, or `tls('early_data')` to match the request's TLS state, for example `@early expression tls('early_data')`.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+### Repeated TLS policy matchers
+Version boundary: Changed in 2.11.8
+
+Caddy now applies repeated matcher lines in a TLS policy `match` block. Repeating `sni_regexp` in the same block is a configuration error.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+### TLS policies across listeners and hostnames
+Version boundary: Changed in 2.11.8
+
+A site's policy stays separate on each listener address, including its client authentication settings. An ECH public name with its own site block keeps its TLS settings, and merged certificate automation policies retain the more specific domain's precedence over a wildcard.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
 ### Fallback SNI
+Version boundary: unversioned, documented as of 2026-12-20
 
-The experimental global `fallback_sni origin.example.net` substitutes that name for certificate selection when the client's SNI matches none of the cached certificates. Caddy must manage a certificate for the fallback name.
+The experimental global option `fallback_sni example.com` substitutes that name when the client's SNI matches no cached certificate. Caddy must manage a certificate for the fallback name.
 
-### TLS policy precedence (November release notes)
+Source: <https://caddyserver.com/docs/caddyfile/options#fallback-sni>
 
-An ECH public name with its own site block uses that site's TLS settings. Sites spanning multiple listener addresses keep each listener's TLS connection policy, and merged certificate automation policies retain exact-name precedence over wildcard policies.
+## Client certificate authentication
 
-## Client authentication and trust pools
+### Client certificate leaf verification in the Caddyfile
+Version boundary: Added in 2.10.1
 
-### Client authentication defaults and trust pools
+The Caddyfile's `client_auth` block can configure a verifier for the leaf client certificate.
 
-With a `trust_pool`, `client_auth` defaults to `require_and_verify`. Without one it defaults to `require`, which checks certificate presence alone. For custom roots use `trust_pool file /etc/caddy/client-ca.pem`, `trust_pool pki_root local` for a named CA in Caddy's PKI app, or `trust_pool storage pki/client-ca.pem` for a PEM certificate at a storage key.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
 
-### Client-certificate leaf verification in 2.10.1
+### Client-authentication CA file validation
+Version boundary: Changed in 2.11.1
 
-The Caddyfile `client_auth` block can configure the `leaf` verifier for matching a presented client certificate against trusted leaf certificates.
+Client TLS authentication now fails to provision if its configured CA certificate file is missing or malformed.
 
-### Remote client trust roots
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
 
-Inside `client_auth`, `trust_pool http https://trust.example.net/client-ca.pem` fetches trust roots from an HTTP endpoint. In that provider's optional `tls` block, `ca file /etc/caddy/trust-endpoint-ca.pem` supplies the CA used to verify the HTTPS endpoint itself.
+### Client authentication on specific hostnames
+Version boundary: Changed in 2.11.6
 
-### System and combined trust pools in 2.11.3
+A wildcard site's `client_auth` now leaves more specific hostnames with their own site blocks unaffected. If a specific site relied on the wildcard's mTLS requirement, configure `client_auth` on that site explicitly.
 
-Use `trust_pool system` to use the operating system’s trusted roots. The `combined` CA pool module merges trust roots from multiple CA pool sources, such as system and private roots.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
-### Client CA configuration errors (2.11.1)
+### Optional client certificates with verifiers
+Version boundary: Changed in 2.11.8
 
-TLS client-auth provisioning now fails if a configured CA certificate file is missing or malformed.
+With a client certificate verifier configured, `client_auth` modes `request` and `verify_if_given` now allow clients to omit their certificate.
 
-### Client authentication on specific hostnames (October release notes)
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
-A site with its own hostname block no longer inherits `client_auth` from a covering wildcard site. Configure `client_auth` explicitly on each specific site that requires mutual TLS.
+### Conflicting client authentication policies
+Version boundary: Changed in 2.11.9
 
-### Client authentication policy changes (November release notes)
+The Caddyfile adapter rejects conflicting `client_auth` settings when site blocks share a TLS connection policy for the same hostname.
 
-With a configured verifier, `client_auth request` and `verify_if_given` now allow clients that present no certificate. In 2.11.9, Caddyfile adaptation rejects conflicting `client_auth` settings in site blocks whose TLS connection policies merge for the same hostname.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.9>
 
-### SNI and Host enforcement for client authentication
+### Host and SNI matching with client authentication
+Version boundary: unversioned, documented as of 2026-12-20
 
-TLS client authentication automatically enables `strict_sni_host`, which returns HTTP 421 when the request Host differs from the TLS server name. In a `servers` block, use `strict_sni_host on` to enable the check explicitly or `strict_sni_host insecure_off` to override the automatic setting.
+Caddy automatically enables `strict_sni_host` when TLS client authentication is configured. A request whose `Host` differs from the name in the TLS ClientHello receives HTTP 421.
+
+Source: <https://caddyserver.com/docs/caddyfile/options#strict-sni-host>
+
+### Default client certificate verification mode
+Version boundary: unversioned, documented as of 2026-12-20
+
+A `client_auth` block with a `trust_pool` defaults to `require_and_verify`. Without a trust pool, it defaults to `require`, which checks only that a client certificate is present.
+
+Source: <https://caddyserver.com/docs/caddyfile/directives/tls#syntax>
+
+## CA trust pools
+
+### System and combined CA pools
+Version boundary: Added in 2.11.3
+
+Use the `system` CA pool module for the platform trust store. The `combined` module lets a TLS configuration draw trusted CAs from multiple pools.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### Client trust roots from HTTP endpoints
+Version boundary: unversioned, documented as of 2026-12-20
+
+The `trust_pool http` provider fetches trusted certificates from one or more endpoints. Its optional `tls` block controls connections to those endpoints, and `ca` configures the trust provider for those connections.
+
+```caddyfile
+example.com {
+    tls {
+        client_auth {
+            trust_pool http https://pki.example.net/client-ca.pem {
+                tls {
+                    ca file /etc/caddy/pki-service-ca.pem
+                }
+            }
+        }
+    }
+}
+```
+
+Source: <https://caddyserver.com/docs/caddyfile/directives/tls#http>
+
+## Internal CAs and root trust
+
+### Internal CA signing chains
+Version boundary: Added in 2.11.1
+
+A Caddy PKI signing chain can include multiple intermediate certificates.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### Trust installation for explicit internal issuers
+Version boundary: Changed in 2.11.6
+
+The global `skip_install_trust` option now also applies when a site explicitly configures `tls internal`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
+
+### Local names and automatic root trust
+Version boundary: unversioned, documented as of 2026-12-20
+
+Caddy uses its local CA by default for names ending in `.localhost`, `.local`, `.internal`, or `.home.arpa`. In JSON, set `"install_trust": false` on a PKI CA to disable automatic installation of its root in the local trust store.
+
+Source: <https://caddyserver.com/docs/automatic-https>
+
+## Certificate profiles, lifetimes, renewal, and chains
+
+### ACME certificate profiles
+Version boundary: Added in 2.10.0
+
+Caddy can select an ACME profile to request issuer-defined certificate properties, such as a shorter lifetime. ACME profiles are an experimental draft feature.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
+
+### Certificate renewal settings
+Version boundary: Added in 2.11.1
+
+The global Caddyfile option `renewal_window_ratio` sets the fraction of a certificate's lifetime during which it can renew. Each internal PKI CA can also set its own `maintenance_interval` and `renewal_window_ratio`.
+
+```caddyfile
+{
+    renewal_window_ratio 0.3
+}
+```
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### Requested ACME certificate lifetime
+Version boundary: unversioned, documented as of 2026-12-20
+
+The experimental global option `cert_lifetime 30d` requests a validity period through the ACME order's `notAfter` field, so the server clock must be reasonably synchronized. Support varies by CA, and the default `0` leaves the lifetime to the CA.
+
+Source: <https://caddyserver.com/docs/caddyfile/options#cert-lifetime>
+
+### Preferred certificate chains
+Version boundary: unversioned, documented as of 2026-12-20
+
+When the CA offers multiple chains, `preferred_chains smallest` prefers the fewest bytes, and `root_common_name` or `any_common_name` selects the first chain with a matching root or issuer, respectively. An issuer's own `preferred_chains` overrides the global setting.
+
+```caddyfile
+{
+    preferred_chains {
+        root_common_name "ISRG Root X2"
+    }
+}
+```
+
+Source: <https://caddyserver.com/docs/caddyfile/options#preferred-chains>
 
 ## External certificate managers
 
-### HTTP certificate managers
+### HTTP certificate-manager IP metadata
+Version boundary: Changed in 2.10.1
 
-In a site's `tls` block, `get_certificate http http://localhost:9007/certs` fetches an externally managed certificate at handshake time and implicitly enables on-demand mode. The query includes `server_name` and comma-separated hex IDs in `signature_schemes` and `cipher_suites`, and the service must return HTTP 200 with a PEM bundle containing the certificate chain and its private key.
+Requests to the HTTP certificate manager report the local address as `local_ip`, replacing the `remote_ip` field introduced in 2.10.0.
 
-### HTTP certificate-manager IP metadata (2.10.0)
+Source: <https://github.com/caddyserver/caddy/releases>
 
-HTTP certificate-manager requests gained `remote_ip` metadata in 2.10.0. Version 2.10.1 corrects the assignment of the local address to `local_ip`.
+### Certificates fetched during the TLS handshake
+Version boundary: unversioned, documented as of 2026-12-20
 
-## Local certificate authorities and trust installation
+`get_certificate http` enables on-demand fetching from an external certificate manager. Caddy passes the handshake's SNI as `server_name` and requires an HTTP 200 response with the full PEM certificate chain, including intermediates, and the private key.
 
-### Supplying local CA keys
+```caddyfile
+https:// {
+    tls {
+        get_certificate http http://localhost:9007/certs
+    }
+}
+```
 
-In the global `pki` configuration, a `ca` can take `root` and `intermediate` blocks with separate `cert` and `key` paths. Both default to `format pem_file`, and Caddy generates and manages a key pair for either block you omit.
-
-### Local CA signing chains (2.11.1)
-
-A PKI CA can use more than one intermediate certificate in its signing chain.
-
-### Internal issuer lifetime
-
-Set `lifetime 24h` inside an `issuer internal` block to override the default 12-hour validity of its leaf certificates. Choose a duration shorter than the intermediate CA certificate's lifetime.
-
-### Trust installation for explicitly configured internal issuers (October release notes)
-
-The global `skip_install_trust` option now applies when a site explicitly configures an internal TLS issuer.
-
-## TLS diagnostics
-
-### TLS key logging
-
-In a site's `tls` block, `insecure_secrets_log /path/to/keys.log` writes secrets in NSS key log format so diagnostic tools can decrypt captured TLS traffic.
+Source: <https://caddyserver.com/docs/caddyfile/directives/tls#http-1>

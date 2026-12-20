@@ -1,69 +1,98 @@
 # Data Structures and Commands
 
-## Strings and bounded counters
+## Streams
 
-### Atomic string comparisons (batch `8.0-8.6`)
+### Stream deletion and trimming
+Version boundary: Added in 8.2
 
-Redis 8.4 adds `DIGEST` to retrieve a string value's digest, conditional `SET` variants for atomic compare-and-set, and `DELEX` for atomic compare-and-delete.
+Redis adds `XDELEX` and `XACKDEL` and extends `XADD` and `XTRIM` with control over consumer-group references. The `DELREF` and `ACKED` strategies with approximate trimming (`~`) take effect correctly starting in 8.2.7, 8.4.4, and 8.6.0. The same patches correct `XDELEX` with `ACKED` after `XGROUP DESTROY`.
 
-### Atomic multi-key writes with expiration (batch `8.0-8.6`)
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
 
-Redis 8.4 adds `MSETEX` to set multiple string keys with expiration in one atomic operation. Redis 8.4.4 fixes a key-pattern ACL bypass in the command.
+### Claiming idle entries during group reads
+Version boundary: Added in 8.4.0
 
-### Bounded window counters (batch `8.8.1`)
+`XREADGROUP` can claim idle pending entries as well as read incoming entries in one call. For an existing stream and consumer group, `XREADGROUP GROUP workers worker1 CLAIM 60000 STREAMS jobs >` can also claim entries idle for at least 60 seconds.
 
-`INCREX` combines integer or floating-point increments, bounds, and expiration in one command for rate-limit counters.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes>
+
+### Idempotent stream production
+Version boundary: Added in 8.6.0
+
+`XADD` supports at-most-once production with `IDMP` or `IDMPAUTO`. The stream defaults are controlled by `stream-idmp-duration` and `stream-idmp-maxsize`. In 8.6.0, avoid these `XADD` options when `appendonly yes` is combined with the nondefault `aof-use-rdb-preamble no`.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>
+
+### Releasing pending stream messages
+Version boundary: Added in 8.8.0
+
+Stream consumers can use `XNACK` to explicitly release pending messages.
+
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
+
+### Cumulative stream reply limits
+Version boundary: Added in 8.10.0
+
+`XREAD` and `XREADGROUP` accept `MAXCOUNT` to cap the total number of entries and `MAXSIZE` to cap the total reply size. Both limits apply across the streams in the reply.
+
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
 ## Arrays, hashes, lists, and sets
 
-### Array data type (batch `8.8.1`)
+### Array data type
+Version boundary: Added in 8.8.0
 
-Redis 8.8 adds an array data type for storing and accessing values by index.
+Redis supports Array as a data type.
 
-### Compact hashes and `HIMPORT` (batch `8.10.0`)
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
 
-Compact hashes share field names across keys with the same schema. Use `HIMPORT` to bulk-insert compact hashes.
+### Compact hashes and bulk insertion
+Version boundary: Added in 8.10.0
 
-### Moving multiple list elements (batch `8.10.0`)
+Compact hashes share one copy of field names across keys with the same schema. Use `HIMPORT` to insert compact hashes in bulk.
 
-Use `LMOVEM` to move multiple elements between lists with one command. `BLMOVEM` is the blocking variant.
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-### Counting set unions and differences (batch `8.10.0`)
+### Moving multiple list elements
+Version boundary: Added in 8.10.0
 
-Use `SUNIONCARD` to count members in a set union and `SDIFFCARD` to count members in a set difference. Both return the count directly.
+`LMOVEM` moves multiple elements between lists in one call. `BLMOVEM` is the blocking variant.
 
-### Sorted-set input counts (batch `8.8.1`)
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-`ZUNION`, `ZINTER`, `ZUNIONSTORE`, and `ZINTERSTORE` accept `AGGREGATE COUNT` to score each result by how many input sets contain it. For example, `ZUNION 2 first second AGGREGATE COUNT` scores shared members 2 and members found in one input 1.
+### Set union and difference counts
+Version boundary: Added in 8.10.0
 
-### Bitmap operators (batch `8.0-8.6`)
+`SUNIONCARD` returns the number of members in the union of multiple sets. `SDIFFCARD` returns the number of members in the difference between sets.
 
-Redis 8.2 adds `DIFF`, `DIFF1`, `ANDOR`, and `ONE` to `BITOP`. For example, `BITOP DIFF out first second` stores bits set in `first` and clear in `second`.
+Source: <https://github.com/redis/redis/releases/tag/8.10.0>
 
-## Stream production, consumption, and deletion
+### Sorted-set count aggregation
+Version boundary: Added in 8.8.0
 
-### Idempotent stream production (batch `8.0-8.6`)
+`ZUNION`, `ZINTER`, `ZUNIONSTORE`, and `ZINTERSTORE` accept the `COUNT` aggregator.
 
-Redis 8.6 adds `IDMP` and `IDMPAUTO` to `XADD` for at-most-once production, with defaults set by `stream-idmp-duration` and `stream-idmp-maxsize`. Avoid these options in 8.6.0 with `appendonly yes` and `aof-use-rdb-preamble no`, since 8.6.2 fixes restoration of idempotency state after AOF rewrite and expiration of that state after RDB load.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
 
-### Claiming idle entries during group reads (batch `8.0-8.6`)
+## Counters, vector sets, and filters
 
-Redis 8.4 lets `XREADGROUP` return both idle pending entries and new entries in one read. For example, `XREADGROUP GROUP workers reader CLAIM 60000 STREAMS jobs >` can reclaim entries idle for at least 60 seconds.
+### Bounded window counters
+Version boundary: Added in 8.8.0
 
-### Releasing pending stream messages (batch `8.8.1`)
+For rate-limit counters, `INCREX` combines the increment operations of `INCR`, `INCRBY`, and `INCRBYFLOAT` with bounds and expiration in one command.
 
-A stream consumer can use `XNACK` to explicitly release a pending message for redelivery.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.8-release-notes/>
 
-### Cumulative stream reply limits (batch `8.10.0`)
+### Vector-set result options
+Version boundary: Added in 8.0.3, 8.0.4, and 8.2.2
 
-`XREAD` and `XREADGROUP` accept `MAXCOUNT` to cap the total number of entries in a reply and `MAXSIZE` to cap its total size across the requested streams.
+In 8.0.3, `VSIM WITHATTRIBS` can return each result's associated JSON attribute. The `EPSILON` argument sets a maximum distance starting in 8.0.4 and 8.2.2.
 
-### Stream deletion and group references (batch `8.0-8.6`)
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.0-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes>
 
-Redis 8.2 adds `XDELEX` and `XACKDEL` and extends trimming in `XADD` and `XTRIM` with reference strategies such as `DELREF` and `ACKED`. Redis 8.2.7 and 8.4.4 fix approximate trimming (`~`) with either strategy and fix `XDELEX` with `ACKED` after `XGROUP DESTROY`.
+### Cuckoo filter failover durability
+Version boundary: Changed in 8.2.8, 8.4.5, and 8.6.5
 
-## Vector-set queries
+`CF.LOADCHUNK` now replicates the loaded data chunks, preventing silent loss of restored Cuckoo filter data on failover.
 
-### Vector-set result and distance options (batch `8.0-8.6`)
-
-`VSIM` gains `WITHATTRIBS` in 8.0.3 to return each element's JSON attribute, and `EPSILON` in 8.0.4 and 8.2.2 to cap distance. For an existing element, use `VSIM vectors ELE item WITHATTRIBS EPSILON 0.2`.
+Source: <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.2-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.4-release-notes> <https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/redisos-8.6-release-notes>

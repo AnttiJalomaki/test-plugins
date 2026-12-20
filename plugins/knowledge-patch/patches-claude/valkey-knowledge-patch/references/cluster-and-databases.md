@@ -1,12 +1,11 @@
 # Cluster routing, databases, and failover
 
-Batch attributions: `8.1.0`, `7.2.9`, `8.0.3`, `9.0-numbered-databases`, `9.0.0`, `9.1.0`, `2026-10-valkey-io-valkey-release-notes`, `2026-11-valkey-io-valkey-release-notes`.
-
-## Numbered databases in Valkey 9.0
+## Numbered databases
 
 ### Numbered databases in cluster mode
+Version boundary: Added in 9.0.0
 
-Valkey 9.0 supports selecting numbered databases in cluster mode with `SELECT`. The same key name can hold a different value in each database, and all instances of that key map to the same hash slot.
+Clusters support numbered databases with `SELECT`, with 16 databases by default. Each hash slot spans all databases, so identical key names in different databases can hold different values while routing to the same slot and node.
 
 ```text
 SELECT 0
@@ -17,29 +16,23 @@ SET somekey hello
 CLUSTER KEYSLOT somekey
 ```
 
-Run the example on the primary that owns slot `11058`, which both `CLUSTER KEYSLOT` calls return.
+Source: <https://valkey.io/blog/numbered-databases>
 
 ### Database-wide commands in a cluster
+Version boundary: Added in 9.0.0
 
-`FLUSHDB`, `SCAN`, and `DBSIZE` operate on the selected database's keys on the connected node. For a cluster-wide operation, select the same database on each primary and run the command on each one, maintaining a separate `SCAN` cursor per primary when scanning.
+`FLUSHDB`, `SCAN`, and `DBSIZE` operate on the selected database's keys on the connected node. Run the command on each node that holds part of the keyspace to cover the whole database.
 
-### Cluster client compatibility
+Source: <https://valkey.io/blog/numbered-databases>
 
-Use a cluster client that supports nonzero databases and selects the intended database on its node connections. `SELECT` changes connection state, which can carry over between callers on pooled or multiplexed connections.
+### Atomic replacement with MOVE
+Version boundary: Added in 9.0.0
 
-### Resource sharing and ACL scope
-
-Numbered databases share cluster resources. In Valkey 9.0, ACL permissions apply across database numbers.
-
-## Moving and replacing keys across databases
-
-### Atomic replacement with MOVE (9.0)
-
-`MOVE key destination-db` transfers a key from the selected database to another database on the same node without copying its value. To publish a staged key atomically, build it in a separate database, then delete the live key and move the staged key into its place in one transaction on the slot owner.
+`MOVE key db` transfers a key and its existing value to another database on the same node. To replace a key atomically, build its replacement in a staging database, then delete the live key and move the staged one in a single transaction on the slot owner.
 
 ```text
 SELECT 5
-ZADD leaderboard 10 alice 20 bob
+ZADD leaderboard 10 alice
 SELECT 0
 MULTI
 DEL leaderboard
@@ -48,81 +41,160 @@ MOVE leaderboard 0
 EXEC
 ```
 
-### Replacing a destination key with MOVE in 9.2
+Source: <https://valkey.io/blog/numbered-databases>
 
-`MOVE leaderboard 5 REPLACE` moves `leaderboard` from the selected database and overwrites an existing `leaderboard` in database 5 atomically.
+### Cluster client compatibility
+Version boundary: Added in 9.0.0
 
-## Scanning cluster slots
+Some client libraries still restrict clusters to one database. A pooled connection can retain the database selected with `SELECT` when it is returned and reused, and multiplexed clients can have the same issue.
 
-### CLUSTERSCAN cursor routing (9.1.0)
+Source: <https://valkey.io/blog/numbered-databases>
 
-`CLUSTERSCAN` iterates through the cluster’s hash slots and returns `[next-cursor, keys]`. Start with `0`, pass each returned cursor back verbatim, and stop when it returns `0` again, even if an intermediate page has no keys. The cursor has the form `fingerprint-{hashtag}-localcursor`. Route each continuation by its hash tag to the slot owner.
+### Resource sharing and ACL scope
+Version boundary: Added in 9.0.0
 
-### CLUSTERSCAN filters and single-slot scans (9.1.0)
+Numbered databases share cluster resources. Database numbers are outside the scope of ACLs in Valkey 9.0.
 
-`MATCH` filters by glob, `TYPE` filters by key type, and `COUNT` is a size hint that defaults to 10. For a single-slot scan, pass the same `SLOT` on every call. A cursor for another slot causes an error. Separate slots can be scanned concurrently with separate cursors.
+Source: <https://valkey.io/blog/numbered-databases>
+
+### Database selection after module notifications
+Version boundary: Changed in 9.0.5
+
+Clients retain their selected database after module keyspace notifications from commands such as `MOVE` and `COPY`.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Replacing a destination key with MOVE
+Version boundary: Added in 9.2.0
+
+Pass `REPLACE` to overwrite an existing key in the destination database in the same `MOVE` call.
+
+```text
+MOVE leaderboard 0 REPLACE
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Routing and cluster configuration
+
+### Cluster port reporting
+Version boundary: Changed in 8.1.2
+
+`CLUSTER SLOTS` and `CLUSTER NODES` reflect changes to a node’s `port` or `tls-port`.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### Cluster address validation
+Version boundary: Changed in 8.1.9
+
+Valkey rejects invalid characters in `cluster-announce-ip` and cluster AUX fields to protect the integrity of `nodes.conf`.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### CLUSTERSCAN cursors and slot routing
+Version boundary: Added in 9.1.0
+
+`CLUSTERSCAN cursor [MATCH pattern] [COUNT count] [TYPE type] [SLOT slot]` walks cluster slots one at a time. Start with `0`, then pass back the returned bulk-string cursor until it is `0` again, even if a page's key array is empty. The cursor has the form `fingerprint-{hashtag}-localcursor`, and the hash tag lets a cluster-aware client route the next call to the current slot owner.
+
+`MATCH` applies a glob pattern, `COUNT` is a hint with a default of 10, and `TYPE` filters by key type. Supply `SLOT` once per call to scan a single slot. The command errors if the cursor points to a different slot. Distinct slots can be scanned in parallel.
 
 ```text
 CLUSTERSCAN 0 SLOT 0
 CLUSTERSCAN 0-{06S}-0 SLOT 0
 ```
 
-### CLUSTERSCAN during topology changes (9.1.0)
+On `MOVED`, follow the redirect with the same cursor. An unassigned slot returns `CLUSTERDOWN`. A fingerprint mismatch restarts the current slot. The fingerprint currently includes the engine version and `hash-seed`. Set the same `hash-seed` on all nodes to keep cursors valid across failovers and resharding. A full slot iteration returns every key present throughout that iteration at least once, and duplicates are possible.
 
-Follow `MOVED` with the same cursor. An incompatible fingerprint restarts the current slot, so use the same `hash-seed` on every node to keep cursors compatible across migrations and failovers. An unassigned slot returns `CLUSTERDOWN`. A full slot iteration returns every key present throughout that iteration, with possible duplicates.
-
-## Command routing and advertised addresses
-
-### Keyless routing from cluster replicas in 9.2
-
-For clients with the `REDIRECT` capability that have yet to send `READONLY`, cluster replicas redirect keyless commands such as `SCAN` and `FLUSHDB` to the primary.
-
-### MSETEX during cluster routing and migration
-
-Version 9.2 applies `MOVED` and `CROSSSLOT` checks to `MSETEX` and forwards its writes during atomic slot migration.
-
-### Cluster port reporting after runtime changes
-
-Starting in 8.0.5, `CLUSTER SLOTS` and `CLUSTER NODES` report updated ports after runtime changes to `port` or `tls-port`.
-
-### Cluster address validation in 8.1.9
-
-Version 8.1.9 rejects invalid characters in cluster AUX fields and `cluster-announce-ip` to prevent `nodes.conf` corruption.
-
-## Failover policy and election timing
-
-### Automatic cluster failover policy in 9.2
-
-Use `cluster-replica-priority` to rank candidates for automatic failover. Non-default priorities persist in `nodes.conf`. Set `cluster-replica-no-failover if-empty` to prevent automatic promotion of a replica that has never received data from its primary.
-
-### Failover on shutdown
-
-Versions 9.0.8, 9.1.4, and 9.2.0 honor `cluster-replica-no-failover yes` when choosing a replica during shutdown-triggered failover.
-
-### Cluster failover timing
-
-In 8.0.5, `CLUSTER FAILOVER FORCE` starts the election immediately, and starting a new manual failover resets the ongoing election state. Version 8.0.10 removes the voting restriction tied to twice the node timeout for both manual and automatic failover.
-
-## Cluster configuration and bus limits
+Source: <https://valkey.io/commands/clusterscan/>
 
 ### Cluster configuration file locking
+Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-Versions 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3 hold the startup lock in a separate `nodes.conf.lock` file and avoid publishing a partially written `nodes.conf`. Cluster configuration saves also work on SMB filesystems such as Azure Files.
+Cluster configuration locking uses a separate `nodes.conf.lock` file. The lock persists across saves, and `nodes.conf` saves work on SMB filesystems such as Azure Files.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+### Keyless routing from cluster replicas
+Version boundary: Changed in 9.2.0
+
+Cluster replicas redirect keyless commands such as `SCAN` and `FLUSHDB` to the primary for clients with `CAPA REDIRECT` until the client sends `READONLY`.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Cluster announcement address validation
+Version boundary: Changed in 9.2.0
+
+`cluster-announce-ip` must be a valid IP address or hostname. A value that includes a port, such as `ip:port`, is rejected.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Cluster bus and links
+
+### Cluster bus traffic metric
+Version boundary: Added in 9.1.0
+
+Valkey reports cluster bus network traffic in bytes.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.1.1/00-RELEASENOTES>
 
 ### Cluster bus packet limits
+Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
 
-Versions 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0 reject inbound cluster bus packets larger than 16 MB, with exceptions for Pub/Sub and module messages.
+The cluster bus rejects inbound packets larger than 16 MB. Pub/Sub and module messages are exempt from this limit.
 
-## Sentinel configuration and permissions
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-### Sentinel configuration validation in 7.2.14
+### Cluster link counters
+Version boundary: Added in 9.2.0
 
-`SENTINEL SET` rejects values containing control characters. Sentinel escapes control characters when rewriting its configuration.
+`CLUSTER INFO` exposes `total_cluster_links_established_inbound` and `total_cluster_links_established_outbound` to help identify link flapping.
 
-### Sentinel failover permissions
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-Version 9.0.1 removes the unintended `+failover` ACL requirement from Sentinel's failover path.
+## Failover and Sentinel
 
-### Sentinel configuration directory in 9.2
+### Starting a manual cluster failover
+Version boundary: Changed in 8.0.5
 
-Sentinel requires write access to the directory containing its configuration at startup so it can persist state.
+`CLUSTER FAILOVER FORCE` starts the election immediately. Starting a new manual failover resets any election already in progress.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+### Cluster failover vote timing
+Version boundary: Changed in 8.0.10
+
+Manual and automatic failover votes are no longer restricted by twice the cluster node timeout.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.0.10/00-RELEASENOTES>
+
+### Automatic cluster failover policy
+Version boundary: Added in 9.2.0
+
+`cluster-replica-priority` ranks candidates for automatic cluster failover, and non-default values persist in `nodes.conf`. Set `cluster-replica-no-failover` to `if-empty` to prevent automatic promotion of a replica that has never received data from its primary.
+
+```conf
+cluster-replica-no-failover if-empty
+```
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Shutdown-triggered failover
+Version boundary: Changed in 9.0.8, 9.1.4, and 9.2.0
+
+Shutdown-triggered failover honors `cluster-replica-no-failover yes` and skips replicas with that setting.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+### Sentinel configuration validation
+Version boundary: Changed in 7.2.14
+
+Sentinel rejects control characters in `SENTINEL SET` values and escapes control characters when rewriting its configuration.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
+
+### Sentinel configuration directory
+Version boundary: Changed in 9.2.0
+
+Sentinel refuses to start if its configuration directory is unwritable, since it needs to save state there.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>

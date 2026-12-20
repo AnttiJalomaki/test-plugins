@@ -1,10 +1,11 @@
 # Configuration and Task Inputs
 
-## Configuration syntax, schemas, and editor support
+## Configuration files and inheritance
 
 ### Schema from the installed package
+Version boundary: Added in 2.4.0
 
-(2.4.0) Point `$schema` in the root `turbo.json` at the installed `turbo` package to match editor validation and completion to your Turborepo version. Resolve the path from the config file, for example `../../node_modules/turbo/schema.json` in a nested package config.
+After installing dependencies, point the root `turbo.json` at the schema shipped with the installed version of `turbo`. A nested package configuration may need a path such as `../../node_modules/turbo/schema.json` to reach the root installation.
 
 ```json
 {
@@ -12,37 +13,34 @@
 }
 ```
 
-### Trailing commas in `turbo.json`
+Source: <https://turborepo.dev/blog/turbo-2-4>
 
-(2.6.0) `turbo.json` accepts trailing commas.
+### JSONC configuration
+Version boundary: Added in 2.5.0
+
+Use `turbo.jsonc` for configuration with comments. Affected detection treats `turbo.jsonc` as a global dependency by default, and `turbo prune` copies it into the pruned workspace.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
+
+### Trailing commas in `turbo.json`
+Version boundary: Added in 2.6.0
+
+`turbo.json` accepts trailing commas.
 
 ```jsonc
 {
   "tasks": {
-    "build": {
-      "outputs": ["dist/**"],
-    },
+    "build": { "dependsOn": ["^build"] },
   },
 }
 ```
 
-### Package-level JSONC
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-(2026-09-turbo-release-notes-1) Turborepo now discovers `turbo.jsonc` in individual workspace packages, so a package can use JSONC for its local task configuration. [#13875](https://github.com/vercel/turborepo/pull/13875)
+### Extending configurations from workspace packages
+Version boundary: Added in 2.7.0
 
-### Task references in JSONC editors
-
-(2026-09-turbo-release-notes-3) The Turborepo language server resolves task references in JSONC configuration. [#14298](https://github.com/vercel/turborepo/pull/14298)
-
-### Relative configuration directory
-
-(2.7.0) Turborepo resolves a relative `TURBO_CONFIG_DIR_PATH` to an absolute path before validating it.
-
-## Configuration inheritance and global settings
-
-### Extending another package's configuration
-
-(2.7.0) List a workspace package by name in a package's `extends` array to inherit tasks from that package's `turbo.json`. This `apps/docs/turbo.json` inherits from the root configuration and the configuration of the `web` package.
+Reference another workspace package's `turbo.json` in `extends` by its package name. This `apps/docs/turbo.json` inherits tasks defined in the `web` package's configuration.
 
 ```json
 {
@@ -50,68 +48,85 @@
 }
 ```
 
-### Extending configuration arrays
+Source: <https://turborepo.dev/blog/turbo-2-7>
 
-(2.7.0) Start an array with `$TURBO_EXTENDS$` to keep inherited entries and append local ones. The associated future flag is `turboExtendsKeyword`. This package configuration adds `.next/**` to the root build outputs.
+### Extending inherited arrays
+Version boundary: Added in 2.7.0
 
-```json
-{
-  "extends": ["//"],
-  "tasks": {
-    "build": {
-      "outputs": ["$TURBO_EXTENDS$", ".next/**"]
-    }
-  }
-}
-```
+Use `$TURBO_EXTENDS$` to append entries to an inherited array. For example, set the package's `tasks.build.outputs` to `["$TURBO_EXTENDS$", ".next/**"]` to keep the inherited outputs and add `.next/**`. An array without the keyword replaces the inherited array.
 
-### Grouped global settings
+Source: <https://turborepo.dev/blog/turbo-2-7>
 
-(2.9.0) Enable `futureFlags.globalConfiguration` to move repository-wide settings under a top-level `global` object in `turbo.json`. Future flags can be enabled individually and affect the global hash.
+### Relative configuration directory
+Version boundary: Changed in 2.7.0
 
-```json
-{ "futureFlags": { "globalConfiguration": true } }
-```
+Turborepo resolves a relative `TURBO_CONFIG_DIR_PATH` to an absolute path before validating it.
 
-## Task descriptions and tags
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Versioned schema subdomains
+Version boundary: Changed in 2.8.0
+
+The docs recommend using a versioned subdomain for `$schema`. The codemod includes the `update-versioned-schema-json` transformer.
+
+Source: <https://turborepo.dev/blog/2-8>
 
 ### Task descriptions
+Version boundary: Added in 2.8.0
 
-(2.8.0) Set `description` on a task in `turbo.json` to record its purpose alongside its configuration. The field is informational and leaves task execution unchanged.
+A task in `turbo.json` can have an optional `description` string. Descriptions are informational and have no effect on task execution.
 
 ```json
 {
   "tasks": {
-    "build": {
-      "description": "Compiles TypeScript and bundles the application"
-    }
+    "build": { "description": "Compiles TypeScript and bundles the application" }
   }
 }
 ```
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Grouped global configuration
+Version boundary: Added in 2.9.0
+
+Set `futureFlags.globalConfiguration` to `true` in `turbo.json` to opt in to moving top-level global settings under a `global` key.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Package-level JSONC
+Version boundary: Changed in 2.10.13
+
+Turborepo detects `turbo.jsonc` in individual workspace packages, for example `apps/web/turbo.jsonc`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Task references in JSONC editors
+Version boundary: Changed in 2.11.5
+
+The Turborepo language server resolves task references using the JSONC syntax tree, so editor navigation can resolve references in JSONC configuration files.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
 
 ### Task tags
+Version boundary: Added in 2.11.6
 
-(2026-10-turbo-release-notes) Turborepo 2.11.6 adds task tags that participate in configuration inheritance. The CLI can select tasks by tag, and `turbo query` exposes tags and supports filtering both tasks and packages by tag. [#14342](https://github.com/vercel/turborepo/pull/14342) · [#14343](https://github.com/vercel/turborepo/pull/14343) · [#14344](https://github.com/vercel/turborepo/pull/14344) · [#14345](https://github.com/vercel/turborepo/pull/14345)
+Task tags participate in configuration inheritance, and the CLI can select tasks by tag. `turbo query` can expose and filter tags on both tasks and packages.
 
-## Root-relative and just-in-time inputs
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>
 
-### Workspace-relative task inputs
+## Task inputs and hashing
 
-(2.5.0) Prefix an input glob with `$TURBO_ROOT$/` to resolve it from the workspace root regardless of the package's location.
+### Workspace-root task inputs
+Version boundary: Added in 2.5.0
 
-```json
-{
-  "tasks": {
-    "build": {
-      "inputs": ["$TURBO_ROOT$/important-file.txt"]
-    }
-  }
-}
-```
+Set `"inputs": ["$TURBO_ROOT$/important-file.txt"]` on a task to resolve that input from the workspace root regardless of the package’s location.
+
+Source: <https://turborepo.dev/blog/turbo-2-5>
 
 ### Just-in-time input hashing
+Version boundary: Added in 2.10.0
 
-(2.10.0) Use a structured input with `"mode": "jit"` to hash generated files after upstream tasks finish. Exclude the same paths from the startup inputs if `$TURBO_DEFAULT$` would include them. From 2.10.6, task-level affected detection also matches JIT inputs.
+Use a `mode: "jit"` object in `inputs` to hash generated files after upstream tasks finish. This example excludes the generated files from the default inputs and hashes them after `codegen` completes.
 
 ```json
 {
@@ -119,21 +134,21 @@
     "codegen": { "cache": false },
     "build": {
       "dependsOn": ["codegen"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "!src/generated/**",
-        { "mode": "jit", "globs": ["src/generated/**"] }
-      ]
+      "inputs": ["$TURBO_DEFAULT$", "!src/generated/**", {
+        "mode": "jit",
+        "globs": ["src/generated/**"]
+      }]
     }
   }
 }
 ```
 
-## Hashing dependency outputs
+Source: <https://turborepo.dev/blog/2-10>
 
 ### Hashing selected dependency outputs
+Version boundary: Added in 2.10.0
 
-(2.10.0) Use `"mode": "dependencyOutputs"` with `from` to select task dependencies and `globs` to select the output files that contribute to the downstream hash. Here, an upstream edit that leaves the emitted declarations unchanged can preserve the downstream cache hit.
+Use `mode: "dependencyOutputs"` in `inputs` to hash matching output files after the dependencies selected by `from` finish. For those dependencies, the selected files take the place of the dependency task hashes.
 
 ```json
 {
@@ -141,90 +156,199 @@
     "check-types": {
       "dependsOn": ["^check-types"],
       "outputs": ["dist/**"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        { "mode": "dependencyOutputs", "from": ["^check-types"], "globs": ["dist/**/*.d.ts"] }
-      ]
+      "inputs": ["$TURBO_DEFAULT$", {
+        "mode": "dependencyOutputs",
+        "globs": ["dist/**/*.d.ts"],
+        "from": ["^check-types"]
+      }]
     }
   }
 }
 ```
 
-### Directory outputs in dependency hashes
+Source: <https://turborepo.dev/blog/2-10>
 
-(2026-09-turbo-release-notes-1) A bare upstream output directory such as `"outputs": ["dist"]` now works with downstream `dependencyOutputs` globs that match files within that directory. [#13932](https://github.com/vercel/turborepo/pull/13932)
+### Nested `.gitignore` rules in manual hashing
+Version boundary: Changed in 2.10.10
 
-## Git ignore rules, tracked outputs, and transient inputs
+When Turborepo hashes inputs manually, it applies `.gitignore` patterns from nested parent directories.
 
-### Nested Git ignore rules in manual hashing
-
-(2.10.10) When Turborepo hashes task inputs manually, it applies `.gitignore` rules from nested parent directories of the input files.
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.10>
 
 ### Git ignore rules without Git metadata
+Version boundary: Changed in 2.10.11
 
-(2.10.11) Turborepo honors `.gitignore` when hashing task inputs in source trees without Git metadata, such as unpacked source archives.
+Turborepo applies `.gitignore` rules even when Git metadata is unavailable.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.11>
 
 ### Transient task inputs
+Version boundary: Changed in 2.10.11
 
-(2.10.11) An input file that disappears during task input hashing no longer causes the run to fail.
+Turborepo can tolerate task input files that disappear while it processes them.
 
-### Git-tracked outputs as inputs
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.11>
 
-(2026-11-turbo-release-notes) Starting in 2.11.11, Git-tracked task outputs are eligible for task input hashing. Turborepo 2.11.12 skips this step when Git is unusable. [#14831](https://github.com/vercel/turborepo/pull/14831) · [#15047](https://github.com/vercel/turborepo/pull/15047)
+### Native workspace task inputs
+Version boundary: Changed in 2.10.13
 
-## Symlinks, executable permissions, and experimental CI hashes
+Files declared as inputs to native workspace tasks contribute to their task hashes.
 
-### Symlink inputs
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
-(2026-11-turbo-release-notes) In 2.11.11, hashing a symlink input includes its target's contents when the target is inside the repository. Input hashing follows links only within the repository. [#14825](https://github.com/vercel/turborepo/pull/14825) · [#14964](https://github.com/vercel/turborepo/pull/14964)
+### Directory outputs in dependency hashes
+Version boundary: Changed in 2.10.13
 
-### Executable permission hashing
+With `mode: "dependencyOutputs"`, Turborepo normalizes a dependency's bare directory output, such as `"outputs": ["dist"]`, when matching output files to include in the downstream task hash.
 
-(2026-11-turbo-release-notes) Turborepo 2.11.11 adds opt-in hashing of executable permissions through a future flag. [#14859](https://github.com/vercel/turborepo/pull/14859)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
-### Task hashes include experimental CI
+### Task hashes include `experimentalCI`
+Version boundary: Changed in 2.10.13
 
-(2026-09-turbo-release-notes-1) Changing `experimentalCI` now changes task hashes and can cause cache misses. [#14038](https://github.com/vercel/turborepo/pull/14038)
+Turborepo includes `experimentalCI` in task hashes, so changing the setting can invalidate cached results.
 
-## Environment passthrough and exclusions
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### OIDC token rotation in cache inputs
+Version boundary: Changed in 2.11.7
+
+Turborepo ignores Vercel OIDC token rotation when hashing `.env.local` as a cache input.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.7>
+
+### Native tool configuration inputs
+Version boundary: Changed in 2.11.8
+
+Native uv tasks hash Ruff and pytest configuration between the workspace root and its members, and pruning carries uv tool configuration into the output. Native Cargo lint tasks hash Clippy configuration.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>
+
+### Git-tracked outputs in task input hashes
+Version boundary: Changed in 2.11.11
+
+Git-tracked outputs contribute to task input hashes. Starting in 2.11.12, this behavior requires usable Git.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>, <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
+
+### Symlink targets in task input hashes
+Version boundary: Changed in 2.11.11
+
+Input hashing follows symlinks and hashes target contents only within the repository. Task inputs located outside the repository use Git hashing.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### Executable permissions in task input hashes
+Version boundary: Added in 2.11.11
+
+With the corresponding future flag enabled, executable permissions contribute to task input hashes.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Task environment
 
 ### Task environment passthrough
+Version boundary: Changed in 2.4.0
 
-(2.4.0) `DISPLAY` is passed through by default. A task's `passThroughEnv` can use `!` patterns to exclude built-in variables or variables inherited from `globalPassThroughEnv`.
+`DISPLAY` is passed through to tasks by default. A task's `passThroughEnv` can negate built-in passthrough entries and entries from `globalPassThroughEnv`.
+
+Source: <https://turborepo.dev/blog/turbo-2-4>
+
+### Wildcard exclusions for inferred environment variables
+Version boundary: Changed in 2.8.0
+
+Wildcard exclusions can exclude framework-inferred environment variables.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Built-in task environment passthrough
+Version boundary: Changed in 2.9.0
+
+Strict Mode passes `TURBO_*` environment variables through to child processes. `FORCE_COLOR` and `NO_COLOR` are also built-in passthrough variables.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Windows environment passthrough
+Version boundary: Changed in 2.10.13
+
+On Windows, Turborepo passes `LOCALAPPDATA` through to tasks by default.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### Framework environment inference
+Version boundary: Added in 2.10.13
+
+Framework environment inference now supports Remix and includes `NUXT_ENV_*` for Nuxt and `NEXT_DEPLOYMENT_ID` for Next.js.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+### XDG environment passthrough
+Version boundary: Changed in 2.11.0
+
+Turborepo passes `XDG_DATA_*` environment variables through to tasks by default.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
+
+### SDK selection in tasks
+Version boundary: Changed in 2.11.7
+
+Turborepo passes `SDKROOT` through to repository tasks.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.7>
+
+### Environment inference and task hashes
+Version boundary: Changed in 2.11.10
+
+Explicit task environment variables stay in the task hash when `globalEnv` excludes inferred variables. `@react-router/dev` no longer serves as a package match for Remix environment inference.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
+
+### Temporary directories in Strict Mode
+Version boundary: Changed in 2.11.11
+
+Strict Mode preserves `TMPDIR` in the task environment.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Microfrontends
+
+### Local microfrontend proxy
+Version boundary: Added in 2.6.0
+
+Put `microfrontends.json` in the parent app and run `turbo dev` to use the proxy at `localhost:3024`. This configuration sends `/docs` and its subpaths to port 3001 and all other requests to port 3000.
 
 ```json
 {
-  "globalPassThroughEnv": ["CI_TOKEN"],
-  "tasks": {
-    "build": {
-      "passThroughEnv": ["!DISPLAY", "!CI_TOKEN"]
+  "$schema": "https://turborepo.dev/microfrontends/schema.json",
+  "applications": {
+    "web": { "development": { "local": 3000 } },
+    "docs": {
+      "development": { "local": 3001 },
+      "routing": [{ "paths": ["/docs", "/docs/:path*"] }]
     }
   }
 }
 ```
 
-### Environment passthrough in Strict Mode
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-(2.9.0) Child processes receive `TURBO_*` variables in Strict Mode. `FORCE_COLOR` and `NO_COLOR` are also built-in passthrough variables.
+### Microfrontend proxy selection
+Version boundary: Added in 2.6.0
 
-### Windows environment passthrough
+Installing `@vercel/microfrontends` in the repository makes Turborepo use that package's proxy for local development.
 
-(2026-09-turbo-release-notes-1) On Windows, tasks receive `LOCALAPPDATA` by default, including in Strict Mode. [#14056](https://github.com/vercel/turborepo/pull/14056)
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-### XDG environment passthrough
+### Root microfrontend configuration
+Version boundary: Changed in 2.7.0
 
-(2026-09-turbo-release-notes-2) Variables matching `XDG_DATA_*` pass through to tasks by default, including in Strict Mode. [#13145](https://github.com/vercel/turborepo/pull/13145)
+Repositories using `@vercel/microfrontends` can place `microfrontends.json` at the repository root.
 
-### Temporary directories in Strict Mode
+Source: <https://turborepo.dev/blog/turbo-2-7>
 
-(2026-11-turbo-release-notes) In 2.11.11, `TMPDIR` passes through to tasks in Strict Mode. [#14970](https://github.com/vercel/turborepo/pull/14970)
+### Local microfrontend routing
+Version boundary: Changed in 2.11.6
 
-## Framework environment inference and task hashes
+The local microfrontend proxy matches route patterns with negative lookaheads the same way production does.
 
-### Framework environment inference
-
-(2026-09-turbo-release-notes-1) Turborepo now recognizes Remix for framework inference. Nuxt tasks infer `NUXT_ENV_*`, and Next.js tasks infer `NEXT_DEPLOYMENT_ID`. [#14060](https://github.com/vercel/turborepo/pull/14060) · [#14065](https://github.com/vercel/turborepo/pull/14065)
-
-### Task environment and hashing
-
-(2026-10-turbo-release-notes) Repository tasks receive `SDKROOT` automatically. An environment variable declared for a task still contributes to its cache hash when a `globalEnv` exclusion removes the inferred variable, and `@react-router/dev` alone no longer triggers Remix environment inference. [#14353](https://github.com/vercel/turborepo/pull/14353) · [#14805](https://github.com/vercel/turborepo/pull/14805) · [#14800](https://github.com/vercel/turborepo/pull/14800)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>

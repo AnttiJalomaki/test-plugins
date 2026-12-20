@@ -1,141 +1,167 @@
 # Clustering and System Roles
 
-## Migrate cluster schemas and automate pcs
+## Cluster configuration, validation, and resource management
 
-### Pacemaker CIB schema on upgrade (10.0)
+### Pacemaker CIB schema on upgrade
+Version boundary: Changed in 10.0
 
-Inspect `validate-with` using `pcs cluster cib` before upgrading. The upgrade converts legacy promotable clones and splits location constraints with multiple top-level rules into separate constraints under `pacemaker-4.0`. It removes Nagios and Upstart resources, RKT bundles, and lifetime elements, and translates `stonith-action=poweroff` to `off`. A fencing-device `action` parameter no longer supplies the cluster's default fencing action.
+Ensure the CIB has a supported `validate-with` value before upgrading. Migration sets it to `pacemaker-4.0`, converts legacy `master` resources to promotable clones, and splits location constraints with multiple top-level rules. It also ignores a fence device’s `action` parameter as a default fencing action and defaults `concurrent-fencing` to `true`.
 
-### pcs command migrations (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-Use `pcs status pcsd` or `pcs pcsd status` in place of `pcs cluster pcsd-status`, and `pcs pcsd certkey` in place of `pcs cluster certkey`. Use `pcs resource defaults update` or `pcs resource op defaults update` to set defaults, and use `config` for commands such as `pcs property config` and `pcs tag config`. Replace `master` and `slave` roles with `Promoted` and `Unpromoted`, and run `pcs cluster cib-upgrade` to split legacy multi-rule location constraints.
+### pcs resource validation and confirmation
+Version boundary: Changed in 10.0
 
-### pcs resource validation and confirmation flags (10.0)
+Resource creation and updates ask the resource agent to validate parameters. Validation warns by default, and `--agent-validation` turns invalid parameters into errors. Use `--yes` to confirm destructive actions and `--force` to override validation errors.
 
-`pcs` asks resource agents to validate parameters on create and update. Add `--agent-validation` to make invalid parameters fail the command. Use `--yes` for potentially destructive confirmations, `--force` for validation overrides, and `--overwrite` to replace a `pcs cluster report` file.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Cluster resource deletion checks (10.2)
+### pcs waits and resource queries
+Version boundary: Added in 10.0
 
-Stop running unmanaged resources before invoking `pcs resource delete`, which now rejects their deletion. Offline CIB edits with `-f` warn when live cleanup is skipped, and `--no-stop` replaces the deprecated use of `--force` to skip stopping resources.
+`pcs status wait` waits for Pacemaker to finish applying Cluster Information Base (CIB) changes. Use `pcs status query resource` commands to check resource state, type, or placement from scripts. The older `--wait` option is deprecated on most resource commands, with `restart` and `move` excepted, and on `pcs cluster node add-guest` and `add-remote`.
 
-### pcs scripting and configuration export (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-Use `pcs status wait` followed by `pcs status query resource` commands to wait for the CIB to settle and check resource state, replacing most uses of per-command `--wait`. The `resource defaults`, `resource op defaults`, `tag config`, and `stonith level config` subcommands accept `--output-format=json` for parsing or `--output-format=cmd` for replayable configuration.
+### Machine-readable pcs configuration output
+Version boundary: Added in 10.1
 
-### Cluster resource and CIB management (10.1)
+`pcs alert config`, `pcs node attribute`, and `pcs node utilization` accept `--output-format` with `text` (the default), `json`, or `cmd`. The `cmd` format emits commands that recreate the configuration.
 
-`pcs alert config`, `pcs node attribute`, and `pcs node utilization` support `--output-format=json` for scripts or `--output-format=cmd` for replay. `pcs resource meta` now supports bundles, and `pcs status`, `pcs cluster edit`, and `pcs cluster cib-push` report CIB validation results.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Booth ticket cleanup (10.0)
+### Cluster configuration validation in pcs
+Version boundary: Changed in 10.1
 
-After running `pcs booth ticket remove` or pulling a configuration with a ticket removed, run `pcs booth ticket cleanup <ticket>` to remove the retained ticket state from the CIB.
+`pcs status`, `pcs cluster edit`, and `pcs cluster cib-push` now run Pacemaker’s CIB validation and display the results.
 
-## Configure fencing, remote nodes, and recovery
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Cluster fencing defaults (10.1)
+### pcs validation of resource meta attributes
+Version boundary: Added in 10.2
 
-`pcs` blocks changes that would leave a cluster without fencing unless explicitly overridden. If `devices` is omitted from a `fence_sbd` resource, the agent uses `SBD_DEVICE` from `/etc/sysconfig/sbd`.
+`pcs` warns when a resource or fencing-device meta attribute name is unknown. The check applies when creating resources or fencing devices, setting their `meta` attributes, or creating or updating their defaults.
 
-### Pacemaker Remote fencing on quorum loss (10.1-update-2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-`fence-remote-without-quorum` defaults to `false`. When a partition loses quorum, Pacemaker avoids fencing a Remote node if its managing resource can recover on a quorate node.
+### pcs deletion and offline cleanup
+Version boundary: Changed in 10.2
 
-### Pacemaker remote TLS certificates (10.0)
+When `-f` skips live cleanup for `pcs resource delete`, `pcs cluster node remove-remote`, or `pcs booth remove`, `pcs` warns that you must finish cleanup on the active cluster. Use `--no-stop` to explicitly skip resource stopping before deletion. Using `--force` for that purpose is deprecated. Stop running unmanaged resources before deleting them, as `pcs resource delete` now rejects those requests.
 
-Create a remote connection with `pcs cluster node add-guest` or `pcs cluster node add-remote`. To switch it from a pre-shared key to X.509 authentication, configure `PCMK_ca_file`, `PCMK_cert_file`, `PCMK_key_file`, and optionally `PCMK_crl_file` on every cluster and remote node.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Pacemaker panic policy (10.0)
+## Fencing, Pacemaker Remote, and resource agents
 
-In `/etc/sysconfig/pacemaker`, set `PCMK_panic_action=off` or `PCMK_panic_action=sync-off` to leave the node powered off after a panic.
+### Pacemaker Remote certificate authentication
+Version boundary: Added in 10.0
 
-### Pacemaker IPC buffer setting (10.1-update-2)
+New Pacemaker Remote connections start with pre-shared keys. To use X.509 certificates, set `PCMK_ca_file`, `PCMK_cert_file`, `PCMK_key_file`, and optionally `PCMK_crl_file` on every cluster node and Pacemaker Remote node.
 
-`PCMK_ipc_buffer` is deprecated. Pacemaker now handles large IPC messages without a fixed buffer limit, so large clusters can drop this manual tuning.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-## Configure cluster network and encrypted-volume resources
+### SBD device selection by the fence agent
+Version boundary: Changed in 10.1
 
-### Cluster network resource behavior (10.1)
+When a `fence_sbd` resource omits its `devices` parameter, the agent takes the device from `SBD_DEVICE` in `/etc/sysconfig/sbd`.
 
-`IPaddr2` now treats a down link as a resource failure by default, which allows failover. Set `check_link_status=false` to retain the old monitoring behavior.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Secondary interfaces for awsvip (10.1)
+### Protection against removing the last fencing mechanism
+Version boundary: Changed in 10.1
 
-Set `interface` on an `awsvip` resource to place the VIP on a secondary NIC.
+`pcs` blocks changes that would leave a cluster without any fencing by default. For example, removing the last STONITH resource fails if SBD is disabled.
 
-### Encrypted volumes in Pacemaker (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Use the `crypt` resource agent to manage a local or network volume encrypted with `cryptsetup`. It supports unlocking via `key_file` or network-bound unlocking through Clevis and Tang.
+### Pacemaker Remote fencing on quorum loss
+Version boundary: Changed in 10.1
 
-## Export and configure HA clusters
+With the new default `fence-remote-without-quorum=false`, Pacemaker skips fencing a remote node after its partition loses quorum if the resource that manages it can recover on a quorate node.
 
-### HA cluster role node settings and export (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Use `ha_cluster_node_options` for node addresses and SBD options. These values take precedence when merged with `ha_cluster`. The role can export an existing Corosync configuration into a format suitable for recreating the cluster.
+### IPaddr2 checks link state by default
+Version boundary: Changed in 10.1
 
-### HA cluster and Podman system role updates (10.1)
+The Pacemaker `IPaddr2` agent now reports resource failure when its interface enters `DOWN` or `LOWERLAYERDOWN`, allowing the cluster to fail over. Set the resource parameter `check_link_status=false` to disable this check.
 
-The `ha_cluster` export now includes primitives, groups, clones, bundles, and repository, firewall, SELinux, and `pcsd` settings. To use the Podman role's TOML formatter for all configurations, set `podman_use_new_toml_formatter: true`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### HA cluster role exports (10.2)
+### Pacemaker agent for encrypted volumes
+Version boundary: Added in 10.1
 
-The `ha_cluster` role now exports `ha_cluster_constraints_location`, `ha_cluster_constraints_colocation`, `ha_cluster_constraints_order`, and `ha_cluster_constraints_ticket`. It also exports `ha_cluster_cluster_properties`, `ha_cluster_resource_defaults`, and `ha_cluster_resource_operation_defaults`.
+The `crypt` resource agent manages local or network volumes through `cryptsetup`. It can unlock the volume using a `key_file` or network-bound unlocking with Tang and Clevis.
 
-## Configure storage, user services, and boot entries with roles
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Storage system role volume growth (10.0)
+### Firewall backend for the portblock resource agent
+Version boundary: Changed in 10.2
 
-Set `grow_to_fill: true` on an LVM pool to have the `storage` role resize its physical volumes after the underlying devices are expanded. The `snapshot` role also supports LVM thin-pool snapshots and detects the pool type automatically.
+`portblock` uses nftables by default. Set the agent's `firewall` parameter to `iptables` where the older backend is required.
 
-### systemd system role user units (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Use the `systemd_units_user` mapping, keyed by existing account names, to specify per-user units. The reserved `root` entry describes system units. An unknown account produces an error.
+## Cluster configuration exports
 
-### Bootloader system role defaults (10.1)
+### Cluster configuration exported by the ha_cluster role
+Version boundary: Changed in 10.1
 
-Set `default: true` on a single kernel entry to select it for boot. Quote boot option values such as `value: "on"`, since the role rejects YAML boolean and null values for boot options.
+Export now includes resource primitives, groups, clones, and bundles in the role's input format. It also picks up repository, firewall, SELinux, cloud-agent, and pcsd permission settings from the source cluster, so the exported variables can recreate more of the deployment.
 
-## Configure networking and authentication with roles
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Network system role activation and route selection (10.0)
+### Additional ha_cluster exports
+Version boundary: Added in 10.2
 
-Within `network_connections`, `autoconnect_retries` controls retries after autoconnection failure. Under `ip`, set `wait_ip` to `any`, `ipv4`, `ipv6`, or `ipv4+ipv6`, and use `src` under a route entry to set its preferred source address.
+The role exports the `ha_cluster_constraints_location`, `ha_cluster_constraints_colocation`, `ha_cluster_constraints_order`, and `ha_cluster_constraints_ticket` variables. It also exports `ha_cluster_cluster_properties`, `ha_cluster_resource_defaults`, and `ha_cluster_resource_operation_defaults`.
 
-### sshd system role configuration and restart (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Move values from the deprecated `sshd` variable to `sshd_config`. `sshd_allow_restart` defaults to `true` so the role can restart the service when changes to environment or `/etc/sysconfig/` files require it.
+## System roles for hosts, networking, and applications
 
-### Active Directory integration role (10.1)
+### RHEL system roles on ostree systems
+Version boundary: Added in 10.2
 
-The role lowercases the SSSD realm section by default. Set `ad_integration_sssd_realm_preserve_case: true` to retain inventory case, `ad_integration_sssd_remove_duplicate_sections: true` to merge duplicate sections, or `ad_integration_manage_packages: false` when packages are provisioned separately.
+RHEL system roles can build and manage immutable systems using `ostree`. This support currently excludes the `nbde_client` role.
 
-### SSH password authentication with Ansible (10.1-update-2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-For Ansible connections that authenticate with an SSH password, install `sshpass` explicitly on the control node. The `ansible-core` RPM does not pull it in.
+### Kernel argument values in the bootloader role
+Version boundary: Changed in 10.1
 
-## Configure logs and metrics with roles
+The `bootloader` system role rejects Boolean and null values for kernel arguments. Quote a literal value such as `value: "on"` so YAML passes it as a string.
 
-### Logging system role custom formats (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Define formats under `logging_custom_templates` and reference one by `template` in a `files` or `forwards` output. Set `logging_files_template_format` or `logging_forwards_template_format` to apply a template by default. Use `logging_custom_config_files` to copy whole configuration snippets to the service's configuration directory.
+### Activation checks in the network system role
+Version boundary: Added in 10.0
 
-### Journal and metrics system role inputs (10.1)
+Set `network_connections[].ip.wait_ip` to `any`, `ipv4`, `ipv6`, or `ipv4+ipv6` to declare which stacks must be configured before the connection counts as activated. Set `autoconnect_retries` on the connection to control NetworkManager’s automatic retries.
 
-Use `journald_system_keep_free` to reserve disk space for other uses, in megabytes. Use `metrics_optional_domains` to enable additional PCP PMDAs, and `metrics_from_spark: true` or `metrics_into_spark: true` to collect or export Spark metrics.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Grafana TLS through the metrics role (10.2)
+### IPv6 ipsets in the firewall system role
+Version boundary: Added in 10.2
 
-Use `metrics_grafana_certificates` to have the certificate role provision TLS credentials on managed nodes. Use `metrics_grafana_cert` and `metrics_grafana_private_key` for existing managed-node files, or the corresponding `_src` variables to copy them from the controller.
+Use IPv6 addresses in `ipset_entries` for `hash:ip` or `hash:net` sets, with additional options in `ipset_options`. Keep IPv4, IPv6, and MAC addresses in separate `ipset_entries` lists.
 
-## Configure registries and SQL Server with roles
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Podman system role registry configuration (10.0)
+### TOML formatter in the podman system role
+Version boundary: Added in 10.1
 
-Set `podman_registry_username` and `podman_registry_password` together for role-managed pulls. Use `podman_credential_files` to deploy auth files for unattended pulls. The role also accepts registry TLS material in `podman_registry_certificates` and per-specification `validate_certs` overrides.
+Set `podman_use_new_toml_formatter: true` to opt in to a formatter that can generate TOML tables and inline tables for Podman configuration. The role keeps the old formatter by default.
 
-### SQL Server role tools and self-signed TLS (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-`mssql_tools_versions` defaults to version 18 and can select both 17 and 18. When `mssql_tls_enable: true` uses a self-signed certificate with tools 18, set `mssql_tls_self_sign: true` so the role passes `-C` to `sqlcmd`.
+### ODBC license variable in the mssql system role
+Version boundary: Deprecated in 10.1
 
-### SQL Server ODBC license variable (10.1-update-2)
+Use `mssql_accept_microsoft_odbc_driver_for_sql_server_eula` for ODBC driver versions 17 and 18. The older `mssql_accept_microsoft_odbc_driver_17_for_sql_server_eula` variable still works and prompts you to use the replacement.
 
-Set `mssql_accept_microsoft_odbc_driver_for_sql_server_eula: true` when accepting the ODBC driver license through the `mssql` role. It applies to drivers 17 and 18, and the old variable with `_17_` in its name is deprecated.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## Related tasks
+
+- [SSH configuration variable in the sshd system role](security-and-compliance.md#ssh-configuration-variable-in-the-sshd-system-role), [AD integration role domain section names](identity-and-directory-services.md#ad-integration-role-domain-section-names), [Package installation in the AD integration role](identity-and-directory-services.md#package-installation-in-the-ad-integration-role)

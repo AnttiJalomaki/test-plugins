@@ -1,102 +1,91 @@
 # Responses and middleware
 
-## Automatic content length and middleware
+## Axum
 
-In Axum 0.8.0, Axum defers setting `Content-Length` until after middleware
-runs. Middleware that adds a body can leave the automatic header unset.
+### Automatic content length is set after middleware
+Version boundary: Changed in 0.8.0
 
-## Response parts can set status
+Middleware can add a body without setting `Content-Length` itself because axum waits until after middleware to set it.
 
-**Unreleased — axum-core.** An `IntoResponseParts` implementation can read
-the status with `ResponseParts::status` and change it through `status_mut`.
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
 
-```rust
-use axum_core::response::{IntoResponseParts, ResponseParts};
-use http::StatusCode;
-use std::convert::Infallible;
+### Invalid redirect locations yield HTTP 500
+Version boundary: Changed in 0.8.5
 
-struct Created;
+Constructing a `Redirect` with a location that is invalid as a header value succeeds. Converting it with `IntoResponse` returns HTTP 500.
 
-impl IntoResponseParts for Created {
-    type Error = Infallible;
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.5>
 
-    fn into_response_parts(self, mut parts: ResponseParts) -> Result<ResponseParts, Self::Error> {
-        *parts.status_mut() = StatusCode::CREATED;
-        Ok(parts)
-    }
-}
+## axum-extra
 
-async fn create() -> (Created, &'static str) {
-    (Created, "created")
-}
-```
+### `option_layer` uses Axum’s response body type
+Version boundary: Changed in 0.12.0
 
-## Unknown response body sizes
+`option_layer` maps the wrapped service’s response body to `axum::body::Body`. Type bounds on the resulting service must account for that body type.
 
-### Constructing a HEAD response
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.0>
 
-**Unreleased — axum-core.** Use `Body::unknown` when constructing a `HEAD`
-response if the size of the corresponding `GET` body is unknown.
+### Pretty JSON responses end with a newline
+Version boundary: Changed in 0.12.3
 
-### Unit, header-map, and extension responses
+`ErasedJson::pretty` appends a newline to the response body.
 
-**Unreleased — axum-core.** Converting `()` to a response produces a body
-with an unknown size, which also affects standalone `HeaderMap` and
-`Extensions` responses. An automatic `Content-Length: 0` is no longer
-inferred for these responses.
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.3>
 
-## Unit as a response part
+### File range responses handle empty files
+Version boundary: Changed in 0.12.3
 
-Starting in axum-core 0.4.3, `()` implements `IntoResponseParts`. A generic
-response tuple can use it when the only value to send is the body, as in
-`((), "ok")`.
+`FileStream::try_range_response` can handle an empty file without triggering integer underflow.
 
-## Chained byte-buffer responses
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.3>
 
-Axum-core 0.1.2 adds `IntoResponse` for `bytes::buf::Chain`, so a handler
-can return a chained buffer directly.
+### File response filenames escape quotes and backslashes
+Version boundary: Changed in 0.12.6
 
-```rust
-use axum_core::response::IntoResponse;
-use bytes::{Buf, Bytes};
+`Attachment` and `FileStream` escape double quotes and backslashes in `Content-Disposition` filenames to prevent header parameter injection.
 
-async fn handler() -> impl IntoResponse {
-    Bytes::from_static(b"hello ").chain(Bytes::from_static(b"world"))
-}
-```
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.6>
 
-## Middleware body types and alternatives
+### Log an internal error and return HTTP 500
+Version boundary: Added in 0.10.0
 
-In axum-extra 0.12.0, responses from services wrapped with `option_layer`
-have body type `axum::body::Body`. Update any service bounds that still
-expect the original response body type.
+Use the `InternalServerError` response to log an internal error while sending HTTP 500 to the client.
 
-Starting in axum-extra 0.5.0, `Either` implements Tower's `Layer` and
-`Service` traits. Use it when two middleware or service branches need to
-share a concrete type.
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
 
-## Pretty JSON response bodies
+## axum-core
 
-Starting in axum-extra 0.12.3, `ErasedJson::pretty` appends a newline to
-the response body. Include it in snapshots and exact body comparisons.
+### Custom response parts can set the HTTP status (unreleased)
+Version boundary: unversioned, documented as of 2026-12-20
 
-## Invalid redirect locations
+An `IntoResponseParts` implementation can read the status with `ResponseParts::status` and set it through `ResponseParts::status_mut`. For example, `*parts.status_mut() = http::StatusCode::ACCEPTED;` sets HTTP 202.
 
-From Axum 0.8.5, constructing a `Redirect` with a location that cannot be
-encoded as a header succeeds. Converting that redirect into a response
-returns HTTP 500.
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
 
-## Download filenames and empty-file ranges
+### Response bodies can declare an unknown size (unreleased)
+Version boundary: unversioned, documented as of 2026-12-20
 
-Starting in axum-extra 0.12.6, `Attachment` and `FileStream` escape `"`
-and `\` in `Content-Disposition` filenames. Pass the original filename to
-the response constructor.
+`Body::unknown` models a body of unknown size, which can help when handling `HEAD` requests.
 
-Starting in axum-extra 0.12.3, `FileStream::try_range_response` handles
-empty files without an integer underflow. Use that release or later if a
-ranged download can target a zero-byte file.
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
 
-## Internal error responses
+### Unit responses have an unknown body size (unreleased)
+Version boundary: unversioned, documented as of 2026-12-20
 
-From axum-extra 0.10.0, `InternalServerError` logs the supplied error and
-returns HTTP 500.
+Converting `()` with `IntoResponse` yields a body of unknown size. This also applies to conversions that delegate to it, including `HeaderMap` and `Extensions`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
+
+### Unit works as a no-op response part
+Version boundary: Added in 0.4.3
+
+`()` implements `IntoResponseParts`, so a response tuple such as `((), "ok")` can use it as an empty response part.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>
+
+### Chained byte buffers can be returned directly
+Version boundary: Added in 0.1.2
+
+`bytes::Chain<T, U>` implements `IntoResponse`, so a handler can return the result of `bytes::Buf::chain` as its response body.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-core/CHANGELOG.md>

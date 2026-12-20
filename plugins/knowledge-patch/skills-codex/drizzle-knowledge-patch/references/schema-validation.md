@@ -1,59 +1,83 @@
 # Schema Validation
 
-## Integration and schema targets
-
-### Built-in Zod integration
-Starting with `drizzle-orm@1.0.0-beta.15`, install `zod` alongside the ORM and import the schema generators from `drizzle-orm/zod`. The deprecated `drizzle-zod` package still works, and future updates go to the built-in integration.
+## Schema generation
 
 ### Select schemas for views and enums
-`createSelectSchema()` accepts PostgreSQL views and standalone enums. A view produces an object schema for its selected fields, and an enum produces a schema for its values.
+Version boundary: unversioned, documented as of 2026-12-20
+
+Pass a view or a PostgreSQL enum directly to `createSelectSchema()` to validate the view's row shape or an individual enum value.
 
 ```ts
-import { pgEnum } from 'drizzle-orm/pg-core';
+import { pgEnum, pgTable, pgView, text } from 'drizzle-orm/pg-core';
 import { createSelectSchema } from 'drizzle-orm/zod';
 
 const roles = pgEnum('roles', ['admin', 'basic']);
+const users = pgTable('users', { name: text().notNull() });
+const usersView = pgView('users_view').as((qb) => qb.select().from(users));
 const roleSchema = createSelectSchema(roles);
-roleSchema.parse('admin');
+const usersViewSchema = createSelectSchema(usersView);
 ```
 
-## Field customization and coercion
+Source: <https://orm.drizzle.team/docs/zod#select-schema>
 
 ### Field refinements and replacements
-In the second argument to a schema generator, a field callback runs before Drizzle applies the column's nullability and optionality. Passing a Zod schema directly takes over the whole field, so declare any required `.nullable()` or `.optional()` on that schema.
+Version boundary: unversioned, documented as of 2026-12-20
+
+Pass a callback in the second argument's field map to modify the generated field schema before Drizzle applies nullability and optionality. Pass a Zod schema in the same map to replace the entire field schema, including its nullability.
 
 ```ts
-import { jsonb, pgTable, text } from 'drizzle-orm/pg-core';
+import { json, pgTable, text } from 'drizzle-orm/pg-core';
 import { createSelectSchema } from 'drizzle-orm/zod';
 import { z } from 'zod/v4';
 
-const profiles = pgTable('profiles', { bio: text(), settings: jsonb() });
-const profileSchema = createSelectSchema(profiles, {
+const users = pgTable('users', { bio: text(), preferences: json() });
+const userSchema = createSelectSchema(users, {
   bio: (schema) => schema.max(1000),
-  settings: z.object({ theme: z.string() }).nullable(),
+  preferences: z.object({ theme: z.string() }),
 });
 ```
 
+Source: <https://orm.drizzle.team/docs/zod#refinements>
+
 ### Zod instance and coercion options
-`createSchemaFactory({ zodInstance: z })` binds the returned generators to an extended Zod instance, so refinements can call its methods, such as `.openapi()` from `@hono/zod-openapi`. Use `coerce: true` for all supported coercions or pass a per-type map such as `{ date: true }` to generate `z.coerce.date()` for date-valued columns.
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `createSchemaFactory({ zodInstance })` with an extended Zod instance so that field callbacks can use its methods. Set `coerce: true` to enable coercion across data types or pass an object to select types.
 
 ```ts
 import { createSchemaFactory } from 'drizzle-orm/zod';
-import { z } from '@hono/zod-openapi';
 
-const { createInsertSchema } = createSchemaFactory({
-  zodInstance: z,
-  coerce: { date: true },
-});
+const { createInsertSchema } = createSchemaFactory({ coerce: { date: true } });
 ```
 
-## Generated validation behavior
+Source: <https://orm.drizzle.team/docs/zod#factory-functions>
+
+## Generated constraints
 
 ### Generated string constraints
-PostgreSQL `bit({ dimensions })` generates `z.string().regex(/^[01]+$/).max(dimensions)`, so shorter nonempty bit strings can pass. PostgreSQL and MySQL `char({ length })` generate exact-length checks, and `varchar({ length })` generates a maximum-length check.
+Version boundary: unversioned, documented as of 2026-12-20
+
+PostgreSQL `bit` accepts a nonempty string of zeroes and ones up to the configured width. Length-configured PostgreSQL and MySQL `char` require an exact length, while MySQL `tinytext`, `text`, `mediumtext`, and `longtext` use maximum string lengths of 255, 65,535, 16,777,215, and 4,294,967,295 respectively.
+
+Source: <https://orm.drizzle.team/docs/zod#data-type-reference>
 
 ### Generated numeric bounds
-The generated Zod schemas for PostgreSQL `real` and MySQL `float` use the signed 24-bit integer bounds, and PostgreSQL `doublePrecision`, MySQL `double` and `real`, and SQLite `real` use the signed 48-bit integer bounds. MySQL's unsigned `float` and `double` use the corresponding unsigned bounds, and `year()` validates integers from 1901 through 2155.
+Version boundary: unversioned, documented as of 2026-12-20
+
+PostgreSQL `real` and MySQL `float` use signed 24-bit bounds, while PostgreSQL `doublePrecision`, MySQL `double` and `real`, and SQLite `real` use signed 48-bit bounds. MySQL's unsigned `float` and `double` use the corresponding unsigned ranges, and `year` accepts integers from 1901 through 2155.
+
+Source: <https://orm.drizzle.team/docs/zod#data-type-reference>
+
+### Vector and array dimensions
+Version boundary: unversioned, documented as of 2026-12-20
+
+PostgreSQL `vector` and `halfvec` generate number arrays whose length must match the configured dimensions, and `sparsevec` generates a string schema. A sized PostgreSQL column array generates an array of the base schema with the specified exact length.
+
+Source: <https://orm.drizzle.team/docs/zod#data-type-reference>
 
 ### Shallow JSON validation
-Generated JSON validators check the top-level value as a JSON primitive, record, or array and accept arbitrary nested values. Supply a field refinement or replacement schema to enforce the nested shape.
+Version boundary: unversioned, documented as of 2026-12-20
+
+The generated schemas for PostgreSQL `json` and `jsonb`, MySQL `json`, and SQLite JSON modes accept JSON primitives, records, and arrays. Record values and array elements use `z.any()`.
+
+Source: <https://orm.drizzle.team/docs/zod#data-type-reference>

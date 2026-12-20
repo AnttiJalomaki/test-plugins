@@ -1,207 +1,217 @@
 # Synchronization and channels
 
-## Broadcast channels
-
-### Broadcast cloning soundness
-
-*Tokio; batch `1.42.0`.*
-
-*Tokio; batch `1.44.0`.*
-
-*Tokio; batch `1.38.2`.*
-
-Use 1.42.1 when broadcasting `Send + !Sync` values. This patch
-synchronizes receiver calls to `Clone::clone` on the same value.
-On the Tokio 1.38 line, upgrade to 1.38.2 for this broadcast soundness fix.
-On the 1.44 line, use 1.44.2 or later for the broadcast cloning fix for
-`Send + !Sync` payloads.
-
-### Receiverless broadcast senders in 1.43.3
-
-*Tokio; batch `1.43.0`.*
-
-Starting in 1.43.3, a broadcast channel created with `broadcast::Sender::new(capacity)` starts closed because it has no receivers. Call `sender.subscribe()` to open it for delivery.
-
-### Waiting for broadcast receivers to leave
-
-*Tokio; batch `1.44.0`.*
-
-Use `sender.closed().await` to wait until there are no broadcast receivers, such as when a producer should stop generating values once its last subscriber leaves.
-
-### Weak broadcast senders
-
-*Tokio; batch `1.44.0`.*
-
-Use `sender.downgrade()` to keep a `broadcast::WeakSender` that allows the send side to close when the last strong sender is dropped. Call `weak.upgrade()` to get an `Option<Sender<T>>` before sending.
-
-## mpsc receiving and permits
-
-### Receiving batches
-
-*Tokio; batch `1.41.0`.*
-
-Use `receiver.blocking_recv_many(&mut buffer, limit)` in synchronous code to append up to `limit` messages to a `Vec` and get the number received. For a positive limit, a return value of zero means the channel is closed and drained.
-
-```rust
-let (tx, mut rx) = tokio::sync::mpsc::channel(8);
-tx.blocking_send(42).unwrap();
-let mut batch = Vec::new();
-assert_eq!(rx.blocking_recv_many(&mut batch, 8), 1);
-```
-
-*Tokio; batch `1.47.0`.*
-
-In 1.47.4, `recv_many` can reuse a nonempty output vector when the channel is closed. With a positive limit, a return value of zero means the channel is closed and drained, even if the vector still holds messages from previous calls.
-
-### Closed receivers and outstanding send permits
-
-*Tokio; batch `1.43.0`.*
-
-Starting in 1.43.4, after `Receiver::close()` the mpsc receiver's `try_recv()` returns `TryRecvError::Disconnected` once buffered messages are drained and outstanding permits are released, even if a sender handle remains alive.
-
-*Tokio; batch `1.47.0`.*
-
-Starting in 1.47.5, if a closed bounded mpsc channel has no queued messages and still has an outstanding send permit, `try_recv()` returns `TryRecvError::Empty` because the permit can still be used to send.
-
-### Releasing owned mpsc permits wakes receivers
-
-*Tokio; batch `1.47.0`.*
-
-In 1.47.5, `OwnedPermit::release()` wakes a waiting receiver so that it can finish receiving when the channel is closed and drained and the last permit is released.
-
-### mpsc wakeups after cancelling reservations
-
-*Tokio; batch `1.53.0`.*
-
-Cancelling a queued `Sender::reserve()` or `Sender::reserve_many()` wakes a waiting receiver when the cancellation returns permits. A closed, drained receiver can then finish once the last permit is returned.
-
-### mpsc receiver waker lifetime
-
-*Tokio; batch `1.53.0`.*
-
-Dropping an `mpsc::Receiver` or `mpsc::UnboundedReceiver` now releases its registered waker even if sender handles are still alive.
-
-### mpsc length underflow
-
-*Tokio; batch `1.47.0`.*
-
-Tokio 1.47.5 fixes an underflow in mpsc `len()` that could produce an invalid queue length.
-
-### Owned mpsc permit channel identity
-
-*Tokio; batch `1.46.0`.*
-
-Use `permit.same_channel(&other_permit)` to compare two `tokio::sync::mpsc::OwnedPermit` values, or `permit.same_channel_as_sender(&sender)` to compare a permit with a bounded `Sender`. Both compare the underlying channel.
+## mpsc channels
 
 ### Unwind-safe mpsc types
+Version boundary: Changed in 1.40.0
 
-*Tokio; batch `1.40.0`.*
+Tokio’s `mpsc` channel types implement `std::panic::UnwindSafe`, allowing closures passed to `catch_unwind` to capture them by value.
 
-Tokio mpsc types now implement `std::panic::UnwindSafe`, allowing them to be moved into `catch_unwind` closures that satisfy the other unwind-safety bounds.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
 
-## Watch and oneshot state
+### Batched blocking mpsc receives
+Version boundary: Added in 1.41.0
 
-### Default watch sender
-
-*Tokio; batch `1.39.0`.*
-
-`tokio::sync::watch::Sender<T>` implements `Default` when `T: Default`, with `T::default()` as the initial watched value.
-
-### Marking a watch value as seen
-
-Since 1.36, `watch::Receiver::mark_unchanged()` advances that receiver to the current version without borrowing the value. The next `changed().await` waits for a new version while the channel stays open.
-
-### Change status on a borrowed watch value
-
-Since 1.20, `watch::Ref::has_changed()` can report whether the borrowed value was new to the receiver when it was acquired. Read the flag from the `Ref` returned by `borrow_and_update()` to handle the same value that the receiver marked seen.
-
-### Oneshot receiver state
-
-*Tokio; batch `1.44.0`.*
-
-`Receiver::is_empty()` reports whether there is a value available now. `Receiver::is_terminated()` becomes true after the receiver yields a value or a closed-channel error through `.await` or `try_recv()`.
+`mpsc::Receiver::blocking_recv_many` lets synchronous code receive a batch from a bounded Tokio channel. It appends up to the supplied limit to the buffer and returns the number of messages received.
 
 ```rust
-let (tx, mut rx) = tokio::sync::oneshot::channel();
-assert!(rx.is_empty());
-assert!(!rx.is_terminated());
-tx.send(42).unwrap();
-assert_eq!(rx.try_recv().unwrap(), 42);
-assert!(rx.is_terminated());
-```
+use tokio::sync::mpsc;
 
-### Oneshot receiver waker lifetime
-
-*Tokio; batch `1.50.0-update-2`.*
-
-Dropping a polled `tokio::sync::oneshot::Receiver` now releases its registered waker even if the sender is still alive.
-
-## Notifications and single assignment
-
-### Must-use notification futures
-
-*Tokio; batch `1.41.0`.*
-
-`Notify::notified()` returns a `Notified` future marked `#[must_use]`. Await or poll the future to wait for a notification.
-
-### Owned notification futures
-
-Since 1.47, `Arc<Notify>::notified_owned()` returns an `OwnedNotified` without a borrow lifetime. Use `notify.clone().notified_owned()` to move the wait into a spawned task while keeping your own `Arc`.
-
-### Most-recent-first notification
-
-Tokio 1.38 adds `Notify::notify_last()` to wake the most recently queued waiter. Use it when that waiter should run before older waiters.
-
-### `Notify` broadcast priority
-
-*Tokio; batch `1.51.0`.*
-
-When both can complete a `Notified` future, `Notify` gives `notify_waiters()` precedence over a single-waiter notification.
-
-### SetOnce publication and cancellation-safe waiting
-
-*Tokio; batch `1.47.0`.*
-
-`tokio::sync::SetOnce<T>` lets one caller publish a value with `set` and lets readers wait asynchronously for initialization with `wait().await`.
-
-```rust
-async fn read_value() -> u32 {
-    let value = tokio::sync::SetOnce::new();
-    assert!(value.set(42).is_ok());
-    *value.wait().await
+fn receive_batch(rx: &mut mpsc::Receiver<u32>, messages: &mut Vec<u32>) -> usize {
+    rx.blocking_recv_many(messages, 32)
 }
 ```
 
-*Tokio; batch `1.48.0-update-2`.*
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-`tokio::sync::SetOnce::wait()` is cancellation-safe. If another `tokio::select!` branch wins, a later call to `wait()` can still observe the published value.
+### Disconnection after closing an mpsc receiver
+Version boundary: Changed in 1.43.4
 
-## Semaphores and reader limits
+After `mpsc::Receiver::close()`, `Receiver::try_recv()` returns `TryRecvError::Disconnected` once the channel has fully drained.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Channel identity for owned mpsc permits
+Version boundary: Added in 1.46.0
+
+`tokio::sync::mpsc::OwnedPermit::same_channel` compares an owned permit’s channel with another owned permit’s channel. `same_channel_as_sender` compares it with a `Sender`’s channel.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.46.0>
+
+### Batched receives on closed mpsc channels
+Version boundary: Changed in 1.47.4
+
+Calling `recv_many` on a closed mpsc channel with a nonempty destination vector no longer panics.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### mpsc length underflow
+Version boundary: Changed in 1.47.5
+
+Tokio fixes an underflow when calculating an mpsc channel’s `len()`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Receiver wakeups on owned mpsc permit release
+Version boundary: Changed in 1.47.5
+
+`mpsc::OwnedPermit::release()` now notifies waiting receivers when it releases the permit.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Outstanding permits on closed mpsc channels
+Version boundary: Changed in 1.47.5
+
+If no message is ready and the closed channel still has outstanding permits, `mpsc::Receiver::try_recv()` returns `TryRecvError::Empty`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### mpsc receiver waker lifetime
+Version boundary: Changed in 1.53.0
+
+Dropping an `mpsc::Receiver` or `mpsc::UnboundedReceiver` drops its stored receive waker even while senders still exist.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+
+### mpsc receiver wakeups when queued reservations return permits
+Version boundary: Changed in 1.53.0
+
+An mpsc receiver now wakes when a queued `Sender::reserve()` or `Sender::reserve_many()` operation returns permits to the channel.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+
+## Broadcast and watch channels
+
+### Default watch sender
+Version boundary: Added in 1.39.0
+
+`watch::Sender` implements `Default`, so a sender for a defaultable type can be constructed with `tokio::sync::watch::Sender::<u32>::default()`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
+
+### Cooperative watch and broadcast receivers
+Version boundary: Changed in 1.41.0
+
+`watch::Receiver::changed` and `broadcast::Receiver::recv` participate in cooperative scheduling and can yield when the task runs out of budget, even when a value is ready.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Broadcast channel soundness
+Version boundary: Changed in 1.42.1
+
+The broadcast channel accepts `Send` values that are `!Sync`. This release fixes a soundness issue by synchronizing `clone()` calls for those values.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Initial broadcast sender state
+Version boundary: Changed in 1.43.3
+
+A sender created by `broadcast::Sender::new()` starts in the closed state.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Waiting for broadcast receivers to close
+Version boundary: Added in 1.44.0
+
+A producer can await `broadcast::Sender::closed()` to learn when the channel has no remaining receivers.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
+
+### Weak broadcast senders
+Version boundary: Added in 1.44.0
+
+`tokio::sync::broadcast::WeakSender` refers to a broadcast sender without keeping the sending side of the channel open.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
+
+### Broadcast soundness on the 1.44 release line
+Version boundary: Changed in 1.44.2
+
+On the 1.44 release line, the broadcast soundness fix for messages whose type is `Send` and `!Sync` is available starting in 1.44.2.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Broadcast soundness on the 1.38 release line
+Version boundary: Changed in 1.38.2
+
+The broadcast channel soundness fix for `Send` values that are `!Sync` is available on the 1.38 release line starting in 1.38.2.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.38.2>
+
+## One-shot channels
+
+### One-shot receiver state
+Version boundary: Added in 1.44.0
+
+`oneshot::Receiver::is_terminated()` checks whether the receiver has completed. `is_empty()` checks for a queued value and can be true while the receiver is still waiting for a send.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
+
+### One-shot receiver waker lifetime
+Version boundary: Changed in 1.50.0
+
+Dropping a `tokio::sync::oneshot::Receiver` also drops its stored receive waker.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Notifications
+
+### Waking the newest Notify waiter
+Version boundary: Added in 1.38.0
+
+`tokio::sync::Notify::notify_last()` wakes the most recently registered waiter.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Must-use notification futures
+Version boundary: Changed in 1.41.0
+
+The `Notified` future returned by `Notify::notified()` is marked `#[must_use]`. Discarding it triggers the `unused_must_use` lint.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Priority of `notify_waiters()`
+Version boundary: Changed in 1.51.0
+
+`tokio::sync::Notify` gives `notify_waiters()` priority when notifications overlap.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Semaphores, locks, and single-assignment values
+
+See also [Nonzero `RwLock` reader limit](../SKILL.md#nonzero-rwlock-reader-limit).
+
+### Single-assignment synchronization
+Version boundary: Added in 1.47.0
+
+`tokio::sync::SetOnce<T>` shares a value that can be set once, similar to `std::sync::OnceLock<T>`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.47.0>
+
+### Cancel safety of `SetOnce::wait`
+Version boundary: unversioned, documented as of 2025-10-14
+
+`tokio::sync::SetOnce::wait()` is cancel-safe, so a `tokio::select!` branch can drop and recreate the wait when another branch wins.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
+
+### Forgetting permits on a closed semaphore
+Version boundary: Changed in 1.51.1
+
+A closed `tokio::sync::Semaphore` stays closed when permits are forgotten.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Semaphore acquisition limit
+Version boundary: Changed in 1.51.5 and 1.53.2
 
-*Tokio; batch `2026-10-tokio-rs-tokio-release-notes`.*
+Semaphore acquisition now checks the requested permit count against `Semaphore::MAX_PERMITS`.
 
-Tokio 1.51.5 and 1.53.2 add a check against `Semaphore::MAX_PERMITS` on acquisition. Keep requested permit counts within that limit.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.51.5>, <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.2>
 
 ### Blocking semaphore acquisition
+Version boundary: Added in 1.54.0
 
-*Tokio; batch `2026-10-tokio-rs-tokio-release-notes`.*
+`tokio::sync::Semaphore` gains `blocking_acquire` methods for waiting for permits from synchronous code.
 
-Tokio 1.54 adds blocking acquisition to `tokio::sync::Semaphore`. In synchronous code, use `let permit = semaphore.blocking_acquire()?;` to hold a permit until the guard is dropped.
-
-### Closed semaphores in 1.51.1
-
-*Tokio; batch `1.51.0`.*
-
-`Semaphore::forget_permits` now preserves the closed state after `close()`, so subsequent acquisitions still fail.
-
-### Splitting and merging semaphore permits
-
-Tokio 1.38 adds `permit.split(n)` to transfer held permits into a second guard. Use `permit.merge(other)` from 1.22 onward to combine guards from the same semaphore and release their permits together on drop.
-
-### Positive `RwLock` reader limit
-
-*Tokio; batch `1.47.0`.*
-
-Starting in 1.47.5, pass a positive reader limit to `tokio::sync::RwLock::with_max_readers(value, max_readers)`.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>

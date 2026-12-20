@@ -1,73 +1,105 @@
 # Storage, Databases, and Network Services
 
-## PostgreSQL stream migration
+## Volumes and snapshots
 
-### PostgreSQL 15 retirement (Fedora 42)
+### Device Mapper VDO
+Version boundary: Added in Fedora 41
 
-Fedora 42 retires PostgreSQL 15 and offers 16 by default and 17 as an alternative. Back up the data before upgrading the package set, then migrate by dump and restore or install `postgresql-upgrade` and run `postgresql-setup --upgrade` for the fast upgrade to 16. [Migration steps](https://web.archive.org/web/2025/https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#postgresql-15-retirement)
+Fedora provides the `dm-vdo` target for inline deduplication, compression, and thin provisioning and the `vdo` user tools, including `vdoformat` and `vdostats`. The release notes strongly recommend managing the volumes with `lvm2` and direct users of existing `kvdo` volumes to the `kvdo` documentation before upgrading.
 
-### PostgreSQL 18 is the default stream (Fedora 43)
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#dm-vdo-and-vdo-user-tools>
 
-The default PostgreSQL server and `libpq` stream move from 16 to 18 under Fedora’s versioned packaging. Plan a major-version data migration when switching an existing server to the new default. [PostgreSQL change](https://fedoraproject.org/wiki/Changes/PostgreSQL_18)
+### Stratis snapshot reversion
+Version boundary: Added in Fedora 41
 
-## MySQL stream selection and package names
+Use the Stratis filesystem subcommands `schedule-revert` and `cancel-revert` to manage a pending snapshot reversion. The snapshot overwrites its origin filesystem when the pool next starts, such as after stopping and restarting the pool.
 
-### MySQL 8.4 is the default stream (Fedora 43)
+Source: <https://docs.fedoraproject.org/en-US/fedora/f41/release-notes/sysadmin/#Stratis-3.7>
 
-The default MySQL stream moves from 8.0 to 8.4. Use versioned RPM names such as `mysql8.0-server` or `mysql8.4-server` to select the server stream explicitly. [MySQL packaging change](https://fedoraproject.org/wiki/Changes/switch_distribution_default_MySQL_from_8.0_to_8.4)
+### Stratis encryption bindings
+Version boundary: Changed in Fedora 42
 
-### Legacy community-mysql RPM names are removed (Fedora 44)
+Stratis 3.8 allows up to 15 encryption bindings per pool, including multiple keyring or Clevis bindings. On pool start, `--unlock-method=any` can try available methods, `--token-slot` selects a binding, and `--capture-key` or `--keyfile-path` supplies a passphrase or keyfile. Unbinding now requires `--token-slot`, and rebinding requires it when there is more than one binding of the same type.
 
-Update dependency declarations and provisioning that still use `community-mysql*` names to the current MySQL names, such as `mysql-server`. [MySQL package names](https://fedoraproject.org/wiki/Changes/Remove_community-mysql_names)
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#Stratis-3.8>
 
-## MariaDB stream selection and system upgrades
+## Database and directory-server upgrades
 
-### MariaDB 11.8 is the distribution default (Fedora 44)
+### Redis-to-Valkey migration
+Version boundary: Changed in Fedora 41
 
-Unversioned RPM names such as `mariadb-server` now select the 11.8 stream. Keep `mariadb10.11-server` if you need to stay on 10.11 and perform the database upgrade explicitly when switching streams. [MariaDB upgrade](https://fedoraproject.org/wiki/Changes/switch_distribution_default_MariaDB_from_10.11_to_11.8#Upgrade/compatibility_impact)
+The OS upgrade replaces `redis` with `valkey` via `valkey-compat`. The compatibility package migrates data and configuration for most common setups, and the Valkey systemd units provide Redis aliases such as `redis.service`.
 
-### MariaDB stream on system upgrade (44-ga-release)
+Source: <https://fedoraproject.org/wiki/Changes/Replace_Redis_With_Valkey>
 
-Upgrading Fedora to 44 preserves the installed MariaDB stream. An existing 10.11 installation stays on 10.11 through the OS upgrade. [Fedora 44 release announcement](https://fedoramagazine.org/announcing-fedora-linux-44/)
+### PostgreSQL 15 retirement
+Version boundary: Removed in Fedora 42
 
-## Valkey and directory service migration
+PostgreSQL 16 is the default and 17 is available as an alternative. To migrate a PostgreSQL 15 cluster using the fast upgrade to 16, stop `postgresql` and back up `/var/lib/pgsql/data/` before replacing the old RPMs, then install `postgresql-upgrade` and run `postgresql-setup --upgrade` before restoring configuration and restarting the service.
 
-### Redis to Valkey on upgrade (Fedora 41)
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#postgresql-15-retirement>
 
-`valkey-compat` replaces the installed `redis` RPM and migrates configuration and data for common setups. The Valkey systemd units provide Redis aliases such as `redis.service`, so check custom configurations and unit overrides when verifying the migration.
+### PostgreSQL default stream
+Version boundary: Changed in Fedora 43
 
-### 389 Directory Server switches to LMDB (Fedora 43)
+PostgreSQL 18 replaces 16 as the default stream for the `postgresql` and `libpq` components in Fedora's versioned package layout.
 
-Migrate instances using Berkeley DB to LMDB before upgrading to Fedora 43’s `389-ds-base` 3.1.3. [Directory Server change](https://fedoraproject.org/wiki/Changes/389_Directory_Server_3.1.3)
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#PostgreSQL_18>
 
-## VDO, Stratis, and disk encryption
+### MySQL default stream
+Version boundary: Changed in Fedora 43
 
-### Kernel VDO support (Fedora 41)
+MySQL 8.4 replaces 8.0 as the distribution default. The versioned server packages `mysql8.4-server` and `mysql8.0-server` still select their respective streams explicitly.
 
-Fedora 41 ships the `dm-vdo` device mapper target and the `vdo` tools, including `vdostats`. Manage VDO volumes with `lvm2` and check the migration requirements for any volume created with the older `kvdo` module. [kvdo documentation](https://github.com/dm-vdo/kvdo)
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#Switch_the_distribution_default_version_of_MySQL_from_MySQL_8.0_to_MySQL_8.4>
 
-### Stratis snapshot reversion (Fedora 41)
+### Legacy MySQL package names
+Version boundary: Removed in Fedora 44
 
-Use the `stratis filesystem schedule-revert` subcommand to queue a snapshot to replace its originating filesystem, or `stratis filesystem cancel-revert` to cancel it. The change takes effect the next time the pool starts, for example after stopping and restarting the pool.
+Fedora removes the use of `community-mysql*` names from its packages.
 
-### Stratis encryption bindings (Fedora 42)
+Source: <https://fedoraproject.org/wiki/Releases/44/ChangeSet#Remove_'community-mysql'_names>
 
-Stratis 3.8 supports up to 15 encryption bindings per pool, including multiple keyring keys or Clevis bindings. For `stratis pool start`, use `--unlock-method=any`, select a binding with `--token-slot`, or supply a passphrase with `--capture-key` or `--keyfile-path`. Unbinding requires `--token-slot`, and rebinding requires it when multiple bindings use the same mechanism.
+### MariaDB default stream and 10.11 alternative
+Version boundary: Changed in Fedora 44
 
-### OPAL2 encryption in Anaconda (Fedora 41)
+Unversioned packages such as `mariadb-server` now select MariaDB 11.8. Administrators need to handle the database upgrade and can still select 10.11 explicitly with `mariadb10.11-server`.
 
-When configuring disk encryption during installation, Anaconda can optionally use native hardware encryption on TCG OPAL2 drives.
+Source: <https://fedoraproject.org/wiki/Changes/switch_distribution_default_MariaDB_from_10.11_to_11.8>
 
-## File management and network services
+### MariaDB stream on system upgrade
+Version boundary: Changed in Fedora 44
 
-### Cockpit Files replaces Navigator (Fedora 42)
+Existing MariaDB 10.11 installations stay on 10.11 when the operating system is upgraded to Fedora 44.
 
-`cockpit-files` replaces `cockpit-navigator` and puts the File browser under Tools. Creating symlinks still requires another tool.
+Source: <https://fedoramagazine.org/announcing-fedora-linux-44/>
 
-### Apache Traffic Server 10 configuration (Fedora 42)
+### 389 Directory Server database backend
+Version boundary: Changed in Fedora 43
 
-The `trafficserver` upgrade converts `/etc/trafficserver/records.config` to `records.yaml`. Update automation that manages the old file and check any plugins or features against the 10.x upgrade notes. [Upgrade notes](https://web.archive.org/web/20251209014623/https://docs.trafficserver.apache.org/en/10.0.x/release-notes/upgrading.en.html)
+Starting with `389-ds-base` 3.1.3, the directory server requires LMDB for active databases. Instances still using Berkeley DB must migrate their data.
 
-### OpenDMARC tool packages (Fedora 42)
+Source: <https://fedoraproject.org/wiki/Releases/43/ChangeSet#389_Directory_Server_-_read-only_BDB_support>
 
-Install the supporting tools you use separately from `opendmarc`: `opendmarc-check`, `opendmarc-expire`, `opendmarc-import`, `opendmarc-importstats`, `opendmarc-params`, or `opendmarc-reports`.
+## Web, mail, and server management
+
+### Traffic Server configuration migration
+Version boundary: Changed in Fedora 42
+
+The Traffic Server 10 upgrade automatically converts `/etc/trafficserver/records.config` to `records.yaml`. Deployments that use removed features or APIs may need additional changes.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#trafficserver-10>
+
+### OpenDMARC tool subpackages
+Version boundary: Changed in Fedora 42
+
+Install supporting tools separately when needed. The split packages are `opendmarc-check`, `opendmarc-expire`, `opendmarc-import`, `opendmarc-importstats`, `opendmarc-params`, and `opendmarc-reports`.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#opendmarc-split>
+
+### Cockpit Files replaces Navigator
+Version boundary: Changed in Fedora 42
+
+`cockpit-files` replaces `cockpit-navigator` and appears as **Tools → File browser**. The replacement still lacks support for creating symlinks.
+
+Source: <https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#cockpit-navigator-replaced>

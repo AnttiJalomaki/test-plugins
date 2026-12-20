@@ -1,183 +1,230 @@
 # Devices and Administrative Tools
 
-## Device ownership and access rules
+## Udev rules, events, and the control interface
 
-### Device owner identity restrictions
+### Udev test commands are read-only
+Version boundary: Changed in v256
 
-(258) Udev ignores `OWNER=` and `GROUP=` values that name non-system users or groups, and networkd refuses them in `User=` and `Group=` for TUN/TAP devices. Check existing rules with `udevadm verify` or `udevadm test`.
+`udevadm test` and `udevadm test-builtin` no longer write sysfs attributes, sysctls, or the udev database. For example, `udevadm test-builtin net_setup_link /sys/class/net/eth0` reports the matching `.link` file without changing the interface settings.
 
-(260) Udev accepts non-system users and groups in `OWNER=` and `GROUP=` again, and networkd accepts them in `User=` and `Group=` in TUN/TAP `.netdev` files. Both log deprecation warnings for these assignments.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg49813.html>
 
-### Udev access rules must cover device changes (258)
+### Case-insensitive udev attribute matches
+Version boundary: Added in v257
 
-Logind now emits `change` events so that udev can update device ACLs. Put rules that assign `uaccess` in files with a numeric prefix below 73 and match every action except removal.
+Prefix the quoted match value with `i` for case-insensitive matching. For example, `ATTR{manufacturer}==i"example", ENV{ID_EXAMPLE_DEVICE}="1"` sets the property for any capitalization of the manufacturer value.
 
-```udev
-ACTION!="remove", SUBSYSTEM=="hidraw", TAG+="uaccess"
-```
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-### Terminal devices are private by default (258)
+### sd-device monitors can use an external event loop
+Version boundary: Added in v257
 
-TTY and PTY device nodes now default to mode `0600`, equivalent to starting with `mesg n`. Distributions can restore the old default at build time with `-Dtty-mode=0620`.
+Use `sd_device_monitor_get_fd()`, `sd_device_monitor_get_events()`, and `sd_device_monitor_get_timeout()` to integrate a device monitor into another event loop, and `sd_device_monitor_receive()` to consume events.
 
-### PTP and RTC ownership and PTP permissions
+Source: <https://github.com/systemd/systemd/releases/tag/v257>
 
-(258-release-notes) Udev now assigns its standard `clock` group to PTP and RTC device nodes. Account for the new group when packaging services that need access to those clocks.
+### Udev access rules must cover device changes
+Version boundary: Changed in v258
 
-(260) Udev sets `/dev/ptp*` to mode `0664`. Clock modification still requires write access on kernels with the PTP permission fix, which is in Linux 6.15 and was backported to 6.12.68, 6.6.122, 6.1.162, 5.15.199, and 5.10.249.
+Logind now triggers `change` events and udev applies the ACLs. Set `TAG+="uaccess"` on both `add` and `change` events in a rules file numbered below 73. The release recommends matching every action except removal, for example `ACTION!="remove", SUBSYSTEM=="hidraw", TAG+="uaccess"`.
 
-## Udev rule matching and event diagnostics
+Source: systemd-v258-news.md
 
-### Udev test commands simulate rule effects (256)
+### Device ownership is restricted to system identities
+Version boundary: Changed in v258
 
-`udevadm test` and `udevadm test-builtin` leave sysfs, sysctls, and the udev database untouched. For example, `udevadm test-builtin net_setup_link /sys/class/net/eth0` reports the matching `.link` file without changing link settings.
+Udev ignores non-system users and groups in `OWNER=` and `GROUP=`, and networkd refuses them in `User=` and `Group=` for TUN/TAP `.netdev` files. Use `udevadm verify` or `udevadm test` to check existing rules.
 
-### Udev rules can ignore attribute case (257)
+Source: systemd-v258-news.md
 
-Prefix the match string with `i` to match a sysfs attribute case-insensitively, as in `ATTR{foo}==i"abcd"`.
+### Udev rules can dump an event as JSON
+Version boundary: Added in v259
 
-### Udev rules can dump an event as JSON (259)
-
-Use `OPTIONS="dump-json"` on a matching udev rule to dump the current event state, with output similar to `udevadm test --json=short`.
-
-### Confidential VM matches in udev rules (258.10-261.2)
-
-Use `CONST{cvm}` to match the confidential virtualization type independently of the VM's hypervisor type.
+Use `OPTIONS="dump-json"` in a udev rule to emit the event state at that point, in a format similar to `udevadm test --json=short`.
 
 ```udev
-CONST{cvm}=="tdx", ENV{CVM_TDX}="1"
+SUBSYSTEM=="block", OPTIONS="dump-json"
 ```
 
-### Exact udev builtin names (258.10-261.2)
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-Use the full builtin name in udev rules such as `IMPORT{builtin}="path_id"`. Builtin command names now require an exact match.
+### Non-system device owners work again with warnings
+Version boundary: Changed in v260
 
-### Attribute existence filters in udevadm (258.10-261.2)
+Udev again accepts non-system users and groups in `OWNER=` and `GROUP=`, and networkd again accepts them in `User=` and `Group=` for TUN/TAP `.netdev` files. Both log warnings because this support is deprecated, discouraged, and scheduled for removal in a future release.
 
-`udevadm info --export-db --attr-match=vendor` selects devices that have the `vendor` sysfs attribute. The attribute filter accepts a name without a value.
+Source: systemd-v260-news.md
 
-### Waiting for device removal (258.10-261.2)
+### Udev identifies internal and external devices
+Version boundary: Added in v260
 
-`udevadm wait --removed` takes precedence over initialization checks. In v261.2, `udevadm settle` rejects positional device arguments, so use `udevadm wait` for a particular device.
+`ID_INTEGRATION` replaces `ID_INPUT_JOYSTICK_INTEGRATION` and applies to devices with `ID_BUS` set. For USB, a port with `removable` set to `fixed` gives `internal`, and `removable` or `unknown` gives `external`.
 
-### Hardware database queries under an alternate root (258.10-261.2)
+Source: systemd-v260-news.md
 
-`udevadm hwdb` honors `--root=` when querying the hardware database.
+### Device removal takes precedence in udevadm wait
+Version boundary: Changed in v261.2, v260.4, v259.8, v258.10
 
-### Udev control switches to Varlink (2026-09-systemd-systemd-release-notes)
+With `udevadm wait --removed`, waiting for removal takes precedence over waiting for device initialization.
 
-Clients of the old udev control protocol must migrate to Varlink, which `udevadm` now uses unconditionally. `/run/udev/control` is a symlink to the Varlink socket.
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
 
-## Device naming and classification
+### Udev rules can match confidential virtualization
+Version boundary: Changed in v261.2, v260.4, v259.8, v258.10
 
-### Disk links can distinguish cloned filesystems (256-release-notes)
+Udev rules accept `CONST{cvm}` as a match key for confidential virtualization.
 
-Use `/dev/disk/by-path/<device-path>/by-uuid/<uuid>` or the corresponding `by-label` link to select a filesystem on a particular storage path when multiple devices have identical filesystem IDs.
+Source: <https://api.github.com/repos/systemd/systemd/compare/v261.1...v261.2>, <https://api.github.com/repos/systemd/systemd/compare/v260.3...v260.4>, <https://api.github.com/repos/systemd/systemd/compare/v259.7...v259.8>, <https://api.github.com/repos/systemd/systemd/compare/v258.9...v258.10>
 
-### Unqualified NVMe links now identify namespace 1 (257)
+### Udev's control socket uses Varlink only
+Version boundary: Removed in v262
 
-A `/dev/disk/by-id/nvme-*` link without a namespace identifier now targets namespace 1 and is omitted if that namespace is absent. Use the namespace-qualified link when identifying any other namespace.
+`udevadm` always uses Varlink. `/run/udev/control` is a symlink to the Varlink socket and no longer accepts requests using the legacy protocol.
 
-### Udev creates links by partition designator (258-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
 
-The `dissect_image` builtin identifies partitions using the disk-image dissection rules. The shipped udev rules use those results to expose the discovered partitions under `/dev/disk/by-designator/`.
+## Device identity, naming, and access
 
-### Udev identifies virtual block device subsystems (259)
+### Persistent disk paths combine physical path and filesystem identity
+Version boundary: Added in v256
 
-`ID_BLOCK_SUBSYSTEM` identifies the subsystem for block devices without a regular bus, such as loop, device mapper, MD, and zram devices.
+Udev creates paths such as `/dev/disk/by-path/<path>/by-uuid/<uuid>` and `/dev/disk/by-path/<path>/by-label/<label>`. The physical path distinguishes devices with identical filesystem identifiers, such as a disk and its clone.
 
-### Udev creates persistent GPIO links (259-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-Use the `/dev/gpio/by-id/` symlinks generated by udev to identify GPIO devices.
+### Hwdb filters attributes used for interface names
+Version boundary: Added in v256
 
-### Udev identifies internal and external devices (260)
+Set hwdb properties `ID_NET_NAME_ALLOW_<sysfsattr>=0|1` and `ID_NET_NAME_ALLOW=0|1` to filter which sysfs attributes udev can use to generate interface names. Filtering can keep newly exposed attributes from changing names after a kernel upgrade.
 
-Use `ID_INTEGRATION=internal` or `external` for devices with `ID_BUS=`. For USB, a port with `removable=fixed` is internal and a removable or unknown port is external. This property replaces `ID_INPUT_JOYSTICK_INTEGRATION=`.
+Source: <https://github.com/systemd/systemd/releases/tag/v256>
 
-### Serial and flash device units change visibility (257-release-notes)
+### NVMe symlinks without a namespace ID
+Version boundary: Changed in v257
 
-Serial ports get `.device` units only when they have an assigned I/O port or memory region. MTD flash devices now also get `.device` units.
+A `/dev/disk/by-id/nvme-*` symlink without a namespace identifier now points only to namespace 1 and is omitted if that namespace is absent. Use the symlinks that encode the namespace for stable references on multi-namespace devices.
 
-## Input, displays, and console configuration
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-### X11 input drivers take over special-key mappings (257-release-notes)
+### Serial port device units require resources
+Version boundary: Changed in v257
 
-Before upgrading to v258, update `xf86-input-evdev` to at least 2.11.0 and `xf86-input-libinput` to at least 1.5.0. The drivers preserve the X11 mappings for microphone mute and touchpad on, off, and toggle when udev stops remapping them to F20–F23.
+A serial port now appears as a `.device` unit only if it has an assigned I/O port or memory. A unit that depends on a serial device can no longer rely on a placeholder port appearing.
 
-### Boot restores dimmer backlight levels (260-release-notes)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-Systemd now clamps restored backlight brightness to a minimum of 1% at boot, down from 5%. This clamp applies only when restoring brightness during boot.
+### Terminal devices default to mode 0600
+Version boundary: Changed in v258
 
-### Console fonts support scaling (2026-09-systemd-systemd-release-notes)
+TTY and PTY device nodes default to mode `0600`, which makes `mesg n` the default. Packagers can restore the old default with the Meson option `-Dtty-mode=0620`.
 
-Set `FONT_SCALE=200%` in `vconsole.conf`, pass `vconsole.font_scale=200%` on the kernel command line, or supply the `vconsole.font_scale` credential. Values are rounded to the nearest supported scale of 100% or 200%.
+Source: systemd-v258-news.md
 
-### Terminal size queries use CSI 18 (260-release-notes)
+### Udev exposes image partitions by designator
+Version boundary: Added in v258
 
-Systemd queries terminal dimensions using `CSI 18`, which leaves the cursor in place. Terminal emulators need to respond to that sequence for these queries to work.
+The `dissect_image` udev builtin identifies Discoverable Disk Image partitions by their role. New udev rules use it to create partition symlinks in `/dev/disk/by-designator/`.
 
-### TTY-dependent color depth (260-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Set `SYSTEMD_COLORS=auto-16`, `auto-256`, or `auto-24bit` to choose a color depth for output to a non-dumb TTY. With any of these values, output to files, pipes, or dumb terminals is uncolored.
+### Udev identifies virtual block device subsystems
+Version boundary: Added in v259
 
-## Tmpfiles and sysusers configuration paths
+Match `ID_BLOCK_SUBSYSTEM` in udev rules to distinguish virtual block devices such as loopback, device mapper, MD, and zram. Udev sets it only for block devices without a regular bus.
 
-### Tmpfiles and sysusers open relative paths directly (256)
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-An argument such as `./app.conf` or `staging/app.conf` now opens the path relative to the working directory. Supply a bare filename to use the standard configuration search.
+### Udev creates GPIO symlinks by ID
+Version boundary: Added in v259
 
-## Tmpfiles removal, purge, and validation
+GPIO devices now get udev-generated symlinks under `/dev/gpio/by-id/`.
 
-### Tmpfiles respects nested exclusions during removal (256)
+Source: <https://github.com/systemd/systemd/releases/tag/v259>
 
-With an `R /srv/app` stanza and an `x /srv/app/keep` stanza, removal now honors the exclusion for `/srv/app/keep`. Nested configuration also applies to `D` stanzas.
+### PTP device nodes allow unprivileged reads
+Version boundary: Changed in v260
 
-### Tmpfiles purge scope and opt-in
+Udev now sets `/dev/ptp*` to mode `0664`, allowing unprivileged read-only access. Stable kernels should include the PTP permission fix that keeps clock changes write-restricted, present in Linux 6.15 and backported in 6.12.68, 6.6.122, 6.1.162, 5.15.199, and 5.10.249.
 
-(256) In v256, `--purge` removes files and directories created by the selected tmpfiles configuration. Preview the paths before undoing package setup.
+Source: systemd-v260-news.md
 
-```sh
-systemd-tmpfiles --dry-run --purge ./app.conf
-```
+### Persistent interface names for MCTP
+Version boundary: Added in v260
 
-(257) `systemd-tmpfiles --purge` requires at least one named configuration file and only acts on entries marked with `$`. For example, put `d$ /var/lib/demo 0750 root root -` in `demo.conf` and preview with `systemd-tmpfiles --dry-run --purge ./demo.conf`.
+Udev's persistent interface naming now covers MCTP devices, using the `mc` prefix.
 
-### Tmpfiles can skip symlinks with missing targets (257)
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-Use `L?` to create a symlink only when its target exists, as in `L? /etc/demo.conf - - - - /usr/share/demo/default.conf`.
+### Lower minimum backlight brightness at boot
+Version boundary: Changed in v260
 
-### Tmpfiles rejects unused arguments (2026-09-systemd-systemd-release-notes)
+When restoring saved backlight brightness at boot, systemd now clamps it to a minimum of 1% (previously 5%). The clamp applies only during boot.
 
-A non-empty argument field on a `tmpfiles.d` line type that does not consume it now fails validation. Remove previously ignored argument values from shipped snippets.
+Source: <https://github.com/systemd/systemd/releases/tag/v260>
 
-### Tmpfiles removal rules can use age during cleaning (2026-09-systemd-systemd-release-notes)
+## Tmpfiles creation, removal, and cleanup
 
-`systemd-tmpfiles --clean` now honors the age field on `r` and `R` lines.
+### Tmpfiles purge can delete pre-existing data
+Version boundary: Added in v256
 
-## Kernel module loading and sysctl
+`systemd-tmpfiles --purge` can remove existing data at paths in the loaded tmpfiles rules, even if tmpfiles never created the data. In v256 the option can run against the global configuration. V256.1 requires explicit input. `systemd-tmpfiles --purge --dry-run ./app.conf` previews the effect for one file.
 
-### Modules-load processes configured modules in parallel (259)
+Source: systemd-lwn-v256-release.md
 
-Systemd-modules-load now loads configured modules concurrently. Use explicit module dependencies where loading order matters.
+### Tmpfiles purge requires an opt-in flag
+Version boundary: Changed in v257
 
-### Sysctl takes inline assignments (259-release-notes)
+`systemd-tmpfiles --purge` now acts only on rules marked with `$`. To make an existing directory rule eligible for purging, use a type such as `d$ /var/lib/example 0750 root root -`.
 
-Pass assignments as positional arguments with `--inline`. For example, `systemd-sysctl --inline 'vm.swappiness=10'` applies that setting directly.
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-### Sysctl can verify applied values (2026-09-systemd-systemd-release-notes)
+### Tmpfiles symlinks that require an existing target
+Version boundary: Added in v257
 
-Use `systemd-sysctl --verify --strict` on targeted settings to treat a failed or mismatched read-back as an error. Verification is off by default because the kernel can normalize values.
+Use `L? /run/example - - - - /usr/share/example` to create a symlink only when `/usr/share/example` exists. Tmpfiles skips the rule when the target is absent.
 
-### Sysctl can save and remove runtime snippets (2026-09-systemd-systemd-release-notes)
+Source: <https://www.mail-archive.com/systemd-devel@lists.freedesktop.org/msg50398.html>
 
-`systemd-sysctl --save=FILENAME` writes the settings it is about to apply to a snippet in `/run/sysctl.d/`. `--revert=FILENAME` removes that snippet before loading the remaining configuration.
+### The legacy lock directory is deprecated
+Version boundary: Deprecated in v258
 
-## CLI metadata and identifier output
+Systemd schedules its support for `/run/lock/` for removal in v259. Software that still needs that path can ship a `tmpfiles.d` rule to create it. Services should store locks in a directory allocated by `RuntimeDirectory=`, and programs run directly by users should use `$XDG_RUNTIME_DIR`.
 
-### CLI metadata is available as JSON (2026-09-systemd-systemd-release-notes)
+Source: <https://github.com/systemd/systemd/releases/tag/v258>
 
-Tools with `--help` also accept `--introspect-cli` to emit machine-readable verbs and options. The JSON schema is experimental.
+### Tmpfiles rejects unused argument fields
+Version boundary: Changed in v262
 
-### Single-ID JSON and new IDs (258.10-261.2)
+A nonempty argument on a line type that has no use for that field now causes tmpfiles configuration rejection. Audit shipped snippets that previously only generated a warning.
 
-In v261.2, `systemd-id128` honors JSON output for commands that produce a single ID and rejects `--app-specific=` with the `new` verb.
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Tmpfiles ages apply to removal entries during cleaning
+Version boundary: Changed in v262
+
+`systemd-tmpfiles --clean` now honors the age field on `r` and `R` entries.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Tmpfiles data-directory specifier
+Version boundary: Added in v262
+
+`%D` expands to `/usr/share` in system mode and to `$XDG_DATA_HOME` in user mode.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+## Sysctl verification and runtime configuration
+
+### Sysctl can verify writes by reading values back
+Version boundary: Added in v262
+
+`systemd-sysctl --verify` treats failed readbacks and mismatched values as write failures. Verification is off by default because kernels can normalize values. For exact checks, the notes call for `--strict` and targeted configuration.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>
+
+### Sysctl runtime snippets can be saved and removed
+Version boundary: Added in v262
+
+`systemd-sysctl --save=FILENAME` writes loaded settings into a snippet under `/run/sysctl.d/` before applying them. `--revert=FILENAME` removes the named runtime snippet before reading the remaining configuration.
+
+Source: <https://github.com/systemd/systemd/releases/tag/v262>

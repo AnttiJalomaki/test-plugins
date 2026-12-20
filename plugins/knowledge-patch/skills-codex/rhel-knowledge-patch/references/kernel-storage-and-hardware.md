@@ -1,168 +1,238 @@
 # Kernel, Storage, and Hardware
 
-## Kernel boot options, mitigations, and hardware drivers
+## Kernel interfaces, parameters, and drivers
 
-### Waived kernel features (10.0)
+### io_uring availability and default
+Version boundary: Changed in 10.0
 
-Waived kernel features are disabled by default. The `rh_waived` kernel boot parameter opts in to their use.
+`io_uring` is a Technology Preview and `kernel.io_uring_disabled=2` blocks new instances for every process by default. Set it to `1` to permit processes with `CAP_SYS_ADMIN` or membership in the group configured by `kernel.io_uring_group`, or to `0` to permit all processes. Existing instances remain usable.
 
-### Shared-memory huge pages (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-Use `transparent_hugepage_shmem=` to set the allocation policy of the internal shmem mount, and `thp_shmem=` to set a per-size default. For example, `thp_shmem=2M:within_size` applies that policy to 2 MiB pages.
+### io_uring support
+Version boundary: Changed in 10.2
 
-### Kernel mitigation options (10.1)
+The asynchronous I/O interface `io_uring` graduates from Technology Preview to supported status.
 
-`indirect_target_selection=on` and `tsa=on` are defaults on affected CPUs. `indirect_target_selection=vmexit` selects guest/host isolation and requires current microcode for the IBPB fix, while `tsa=user` or `tsa=vm` narrows mitigation to that transition.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Microcode boot option migration (10.2)
+### x86 microcode minimum revision parameter
+Version boundary: Removed in 10.2
 
-Replace the removed x86 argument `microcode.force_minrev=` with the `force_minrev` option of `microcode=` to control minimum microcode revision enforcement.
+Use `microcode=force_minrev` in place of `microcode.force_minrev=` to set minimum revision enforcement for the x86 runtime microcode loader.
 
-### Real-time kernel packaging and entropy defaults (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-The real-time kernel includes KVM modules directly, so the separate `kernel-rt-kvm` package is removed. `rng-tools` disables the jitter entropy source by default, and hosts without hardware entropy can enable it in `/etc/sysconfig/rngd`.
+### AF_VSOCK network namespace modes
+Version boundary: Added in 10.2
 
-### Secure Boot shim trust (10.1)
+The read-only `net.vsock.ns_mode` reports a namespace's mode. `global` shares CID allocation and connectivity with other global namespaces, and `local` confines both to the namespace. Set `net.vsock.child_ns_mode=local` before creating children to isolate them. The first successful write locks the setting, changes then fail with `EBUSY`, and selecting `global` from a local namespace fails with `EPERM`.
 
-The signed `aarch64` shim now uses the UEFI CA 2023 signing chain. Check firmware trust for that CA when deploying on ARM with Secure Boot enabled.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Unified kernel images in BLS (10.2)
+### Watchdog for fanotify permission events
+Version boundary: Added in 10.2
 
-Put the BLS snippet under `/boot/efi/loader/entries/` and use the `efi` key to point to a unified kernel image on the EFI System Partition, for example `efi /EFI/Linux/kernel-6.12.0-197.el10-UKI.efi`.
+Write a timeout to `/proc/sys/fs/fanotify/watchdog_timeout` to enable the watchdog, which is disabled by default. It records the task name and PID in the system log when a permission event causes a hang.
 
-### GPU and accelerator driver installation (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Install the AppStream `rhel-drivers` package and run `rhel-drivers install --auto-detect` to install matching driver stacks from the RHEL extensions and supplementary channels. The kernel drivers are signed for Secure Boot and receive updates through DNF.
+### Per-size shared-memory huge pages
+Version boundary: Added in 10.1
 
-## Kernel diagnostics and crash dumps
+`thp_shmem=2M:within_size` selects the `within_size` huge page policy for 2 MiB pages on the kernel’s internal shared-memory mount. The argument accepts individual sizes and ranges, and it can be repeated to set policies for multiple sizes.
 
-### Runtime EFI pstore activation (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-On a UEFI system with no pstore backend registered, run `echo N > /sys/module/efi_pstore/parameters/pstore_disable` to register EFI pstore without a reboot.
+### Realtime kernel packaging for KVM
+Version boundary: Changed in 10.1
 
-### Crash-dump loading and log extraction (10.0)
+The realtime kernel package includes the KVM modules. The separate `kernel-rt-kvm` package is no longer built.
 
-Use the `kexec_file_load` syscall in place of the removed `kexec_load` on all architectures. To extract the kernel log from a vmcore on kernels 5.10 and later, use `makedumpfile --dump-dmesg vmcore dmesg.txt` in place of `crash --log`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Kdump to encrypted storage (10.2)
+### Accelerator drivers through AppStream
+Version boundary: Added in 10.1
 
-On x86_64, run `kdumpctl setup-crypttab` to pass the LUKS volume key to the crash kernel so it can write `vmcore` to encrypted storage.
+The `rhel-drivers` installer in AppStream can install partner GPU and AI accelerator stacks such as NVIDIA CUDA and AMD ROCm from the Extensions and Supplementary channels. Kernel drivers are signed and work with Secure Boot, and regular updates use DNF.
 
-## Asynchronous I/O
-
-### io_uring availability and default (10.0)
-
-`io_uring` is a Technology Preview and defaults to `kernel.io_uring_disabled=2`, which prevents creation of new rings. `sysctl -w kernel.io_uring_disabled=0` allows all processes to create rings. Setting it to `1` permits `CAP_SYS_ADMIN` or membership in the group configured by `kernel.io_uring_group`, which defaults to `-1`.
-
-### io_uring support (10.2)
-
-RHEL 10.2 supports the `io_uring` interface, which was a Technology Preview in 10.0.
-
-## Multipath configuration and daemon access
-
-### Device-mapper multipath reload and socket activation (10.0)
-
-`multipathd` still starts at boot, but `multipathd.socket` is disabled by default, so block-device events and client commands may leave a stopped daemon stopped. A normal reload now updates only changed devices. Use `multipathd reconfigure all` to reload every device.
-
-### Multipath target-port-group selection (10.0)
-
-`detect_pgpolicy` defaults to `yes` and selects `group_by_prio` for ALUA or sysfs prioritizers, overriding a configured grouping policy. Enable `detect_pgpolicy_use_tpg` to select `group_by_tpg` for eligible paths, or set `detect_pgpolicy no` to honor the configured policy. `group_by_tpg` requires every path to use the `alua` or `sysfs` prioritizer.
-
-```conf
-defaults {
-    detect_pgpolicy yes
-    detect_pgpolicy_use_tpg yes
-}
+```sh
+dnf install rhel-drivers
+rhel-drivers install --auto-detect
 ```
 
-### Removed multipath settings (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Remove `multipath_dir`, `config_dir`, `bindings_file`, `wwids_file`, `prkeys_file`, `getuid_callout`, and `disable_changed_wwids` from migrated `multipath.conf` files. Older `default_*` settings for selector, path grouping, UID, features and path checking are also unrecognized.
+## Kernel images, boot entries, and crash dumps
 
-### Multipath socket access from containers (10.1)
+### Unified kernel images in BLS entries
+Version boundary: Added in 10.2
 
-Bind-mount `/run/multipathd.socket` into a container to access the host multipath daemon. The daemon also continues to listen on its abstract socket.
+Put the BLS snippet in `/boot/efi/loader/entries` and use `efi` to name the unified kernel image relative to the EFI System Partition. For example:
 
-### Unmapped multipath devices (10.2)
+```text
+title RHEL 10.2 UKI
+version 6.12.0-197.el10.x86_64
+efi /EFI/Linux/kernel-6.12.0-197.el10-UKI.efi
+```
 
-Set `purge_disconnected yes` in the `defaults`, `devices`, or `multipaths` section of `multipath.conf` to have `multipathd` remove disconnected SCSI devices when a LUN is unmapped.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## NVMe devices and encrypted storage transports
+### Removing the virtual-machine UKI package
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Native NVMe multipathing (10.0)
+Uninstalling `kernel-uki-virt` while the system runs a conventional kernel can also remove that kernel. To avoid this, the release notes direct administrators to remove the contents of `kernel-uki-virt` manually and prohibit using `dnf`, `yum`, or `rpm` for the removal.
 
-Native NVMe multipathing is always enabled and `nvme_core.multipath` was removed. Migrate NVMe over RDMA or Fibre Channel from DM Multipath to native multipathing before an upgrade.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### NVMe self-encrypting drive automation (10.0)
+### Kernel argument values in the bootloader role
+Version boundary: Changed in 10.1
 
-Use `nvme sed discover /dev/nvme0n1` to inspect Opal support. The `initialize`, `lock`, `unlock`, `password`, and `revert` subcommands automate device operations, and `revert -e` erases the drive.
+The `bootloader` system role rejects Boolean and null values for kernel arguments. Quote a literal value such as `value: "on"` so YAML passes it as a string.
 
-### NVMe device quirks (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Use the kernel argument `nvme.quirks=7710:2267:bogus_nid,^identify_cns` to override quirks by vendor and product ID. Separate device entries with hyphens and quirk names with commas, and prefix a quirk with `^` to disable it.
+### Kdump to encrypted storage
+Version boundary: Added in 10.2
 
-### NVMe namespace names after reboot (10.1-update-2)
+On x86_64, run `kdumpctl setup-crypttab` to opt in to passing the LUKS volume key to the crash kernel so it can write `vmcore` to a LUKS-encrypted volume.
 
-The updated 10.1 kernel restores synchronous NVMe namespace scanning. This fixes the reassignment of `/dev/nvmeXnY` names across reboots that was introduced by asynchronous namespace scanning.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### NFS and NVMe transport encryption (10.0)
+## Multipathing, NVMe, and SCSI
 
-NFS over TLS is fully supported. General-purpose kernel TLS and NVMe/TCP encryption with TLS pre-shared keys are Technology Previews. NVMe/TCP boot via the NVMe Boot Firmware Table (NBFT) is also a Technology Preview on select server platforms.
+### Device-mapper multipath reload and socket activation
+Version boundary: Changed in 10.0
 
-### NVMe/TCP TLS key compatibility (Technology Preview) (10.2)
+`multipathd` still starts at boot, but `multipathd.socket` is disabled by default, so block-device events and multipath commands do not restart a stopped daemon. `systemctl reload multipathd.service` and `multipathd reconfigure` reload only changed devices. Use `multipathd reconfigure all` to reload every device.
 
-The TLS PSK derivation change affects keys imported with `nvme-cli` before 2.16 or `libnvme` before 1.16. Use `--compat` when importing a PSK for an older target, or re-provision the PSK if the target has upgraded and still rejects it.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-## LVM, VDO, RAID, and persistent reservations
+### File-based multipathd command socket
+Version boundary: Added in 10.1
 
-### VDO control and reporting interfaces (10.0)
+`multipathd` listens for commands on `/run/multipathd.socket` alongside its abstract socket. Bind-mount the file socket into a container to communicate with the host daemon.
 
-The in-kernel `dm-vdo` driver replaces `kmod-kvdo`. For target statistics and configuration, use `dmsetup message <name> 0 stats`, `dmsetup status <name>`, or `dmsetup table <name>` in place of VDO-specific sysfs files.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### Periodic RAID consistency checks (10.0)
+### Purging unmapped SCSI devices with multipathd
+Version boundary: Added in 10.2
 
-`raid-check.service` is enabled and scheduled by default after boot.
+Set `purge_disconnected yes` in the `defaults`, `devices`, or `multipaths` section of `multipath.conf` to have `multipathd` remove disconnected SCSI devices automatically.
 
-### LVM RAID recovery (10.1)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-`lvconvert --repair /dev/VG/LV` can reintegrate temporarily missing RAID4, RAID5, or RAID6 devices after they reappear, even when the number lost exceeded the array's redundancy. Unmount the filesystem and deactivate the volume before repairing it.
+### ALUA target-port-group selection
+Version boundary: Added in 10.0
 
-### LVM persistent reservations (10.2)
+For ALUA or sysfs prioritizers, `detect_pgpolicy` defaults to `yes` and selects `group_by_prio`. Enable `detect_pgpolicy_use_tpg` to group by ALUA target port group, which keeps membership stable when priorities change. All paths on a `group_by_tpg` device need the `alua` or `sysfs` priority function.
 
-Manage persistent reservations at volume-group scope with `lvmpersist(8)` when multiple hosts use shared block storage.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-## Filesystem formats and compatibility
+### Native NVMe multipathing
+Version boundary: Changed in 10.0
 
-### XFS V4 format removal (10.0)
+Native NVMe multipath is permanently enabled, and `nvme_core.multipath` was removed. DM Multipath is no longer supported for NVMe over RDMA or Fibre Channel.
 
-RHEL 10 cannot mount XFS V4 filesystems. Migrate by backing up the files, creating an XFS V5 filesystem, and restoring the files.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### XFS format defaults and compatibility (10.0-update-2)
+### NBFT configuration for NVMe/TCP boot
+Version boundary: Changed in 10.1
 
-New XFS filesystems with metadata CRCs (`crc=1`) enable `nrext64` by default, and RHEL 9.8 can mount filesystems with `metadir`. Update third-party metadata readers to handle `nrext64`, `parent`, and `metadir`.
+`nm-initrd-generator` reads the NVMe Boot Firmware Table and creates the required connections during early boot, replacing the `95nvmf` dracut module for that setup. NVMe/TCP boot using NBFT is a Technology Preview on select server platforms.
 
-### XFS zoned format support (10.0-update-2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Avoid creating XFS filesystems with `zoned` for RHEL deployments. The kernel configuration lacks the realtime subvolume support this format requires, so these filesystems might fail to mount.
+### NVMe device quirks on the kernel command line
+Version boundary: Added in 10.2
 
-### Online XFS checking and shrinking (10.0)
+Use `nvme.quirks=` to augment the built-in quirks by four-digit hexadecimal vendor and product ID. Separate quirks with commas and devices with hyphens, and prefix a quirk with `^` to disable it.
 
-`xfs_scrub` can check mounted metadata as a Technology Preview, with repair still offline. Preview shrinking via `xfs_growfs` is limited to unused space in the final allocation group. Mounting XFS with blocks larger than the system page size is a separate Technology Preview.
+```text
+nvme.quirks=7710:2267:bogus_nid,^identify_cns-9900:7711:broken_msi
+```
 
-### SMB reparse points (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-The CIFS client creates native SMB symlinks by default. Use `reparse=nfs` or `reparse=wsl` as a mount option to create special files through the corresponding reparse-point format.
+### NVMe/TCP TLS key imports
+Version boundary: Changed in 10.2
 
-### GFS2 support boundary (10.0)
+NVMe/TLS remains a Technology Preview, but standard PSK derivation changes what `gen-tls-key` and `check-tls-key` accept compared with `nvme-cli` before 2.16 and `libnvme` before 1.16. Use `--compat` when importing a PSK for an existing out-of-spec target and reprovision the PSKs if connections still fail with that flag after upgrading the target.
 
-The Resilient Storage Add-On, including GFS2, is unsupported on RHEL 10 hosts. The `gfs2` system role on a RHEL 10 control node can still configure GFS2 and associated Pacemaker resources on a RHEL 9 cluster.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Bootable snapshots and snapshot inspection
+## VDO, LVM, and RAID
 
-### Bootable system snapshots (10.0)
+### VDO statistics and control
+Version boundary: Changed in 10.0
 
-The `snapm` package provides system-state snapshots and integrates with Boom Boot Manager to boot or roll back to those snapshots.
+The in-kernel `dm-vdo` driver replaces `kmod-kvdo`. VDO-specific sysfs settings were removed apart from the module’s `log_level`. Use `dmsetup message stats`, `dmsetup status`, or `dmsetup table` for statistics and configuration reporting.
 
-### Snapshot set inspection (10.2)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-Snapshot Manager 0.7 adds `snapm snapset mount`, `umount`, `exec`, and `shell` to mount snapshot sets and run commands or shells inside them.
+### LVM RAID repair after missing devices return
+Version boundary: Changed in 10.1
+
+`lvconvert --repair /dev/VG/LV` can reintegrate temporarily missing devices into RAID4, RAID5, or RAID6 once they reappear, even if the outage exceeded the RAID level's fault tolerance. Unmount the filesystem and deactivate the LV before repair.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### Automatic RAID consistency checks
+Version boundary: Changed in 10.0
+
+`raid-check.service` is enabled by default and runs RAID consistency checks at scheduled intervals after boot.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### Persistent reservations on LVM volume groups
+Version boundary: Added in 10.2
+
+LVM can manage persistent reservations at the volume-group level to control access to shared block storage. See the shipped `lvmpersist(8)` man page.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+## XFS maintenance and compatibility
+
+### XFS V4 mounts
+Version boundary: Removed in 10.0
+
+RHEL 10 cannot mount XFS filesystems with the V4 on-disk format. To migrate the data, back it up on the old filesystem, create a V5 filesystem with `mkfs.xfs`, and restore the backup.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### XFS extent counters and on-disk compatibility
+Version boundary: Changed in 10.0
+
+New filesystems default to `nrext64` for larger extent counters, which requires the `mkfs.xfs -m crc=1` format. Third-party metadata parsers must handle the layouts introduced by `nrext64`, `parent`, and `metadir`. RHEL 9.8 and later can mount and read newer formats such as `metadir`. The `zoned` feature requires kernel options that are disabled in RHEL, so it is unavailable in supported environments.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### Online XFS checking and shrinking
+Version boundary: Added in 10.0
+
+`xfs_scrub` can check mounted XFS metadata as a Technology Preview, with online repair disabled. Limited shrinking via `xfs_growfs` is also a Technology Preview. The requested size must be within the last allocation group, and the range removed must contain neither data nor metadata.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### XFS blocks larger than the system page
+Version boundary: Added in 10.1
+
+Mounting XFS filesystems with blocks larger than the system page is a Technology Preview. For example, an XFS filesystem with 16 KiB blocks can be mounted on an x86-64 system with 4 KiB pages.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## System snapshots
+
+### RPM database location for system snapshots
+Version boundary: Changed in 10.0
+
+The RPM database moved from `/var/lib/rpm` to `/usr/lib/sysimage/rpm`. A system snapshot that includes `/usr` now includes the RPM database for rollback.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### Snapshot Manager mount and comparison commands
+Version boundary: Added in 10.2
+
+With `snapm` 0.7.0, use the `snapset mount` and `snapset umount` subcommands to mount or unmount entire snapshot sets, or `snapset exec` and `snapset shell` to run a command or shell in one. The difference engine can compare snapshot sets with each other or with the running system and emit formats such as `json`, `diff`, and `tree`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>

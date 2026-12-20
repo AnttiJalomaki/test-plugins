@@ -1,112 +1,101 @@
 # Clients, Authentication, and Command-Line Tools
 
-## Authentication and TLS
+For PostgreSQL 19 entries, see [PostgreSQL 19 Beta 3 prerelease availability](../SKILL.md#august-2026-release-availability).
+
+## Authentication and session authorization
 
 ### Session authorization after a privilege change
+Version boundary: Changed in 17.0
 
-Source batch: `17.0`.
+`SET SESSION AUTHORIZATION` checks the initial session user's superuser status when the command runs, replacing the check against the status at connection time.
 
-`SET SESSION AUTHORIZATION` checks whether the original login role is a superuser at the time the command runs. A promotion or demotion after login can therefore change which session identities the connection can assume.
+Source: postgres-17.0.md
 
-### OAuth validator configuration
+### RADIUS authentication
+Version boundary: Removed in 19.0
 
-Source batch: `18.0`.
+The server no longer supports RADIUS authentication.
 
-Use the `oauth` authentication method in `pg_hba.conf` and configure the token-validator library in `oauth_validator_libraries`. An OAuth-enabled source build uses `--with-libcurl`.
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### MD5 authentication warnings
+Version boundary: Added in 19.0
+
+The server warns after successful MD5 password authentication. You can disable the warning with `md5_password_warnings`.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Password expiration warnings
+Version boundary: Added in 19.0
+
+`password_expiration_warning_threshold` controls how far in advance the server warns that a password will expire. The default warning period is seven days.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
 
 ### Accepting delegated Kerberos credentials
+Version boundary: unversioned, documented as of 2026-12-20
 
-Source batch: `release-catalog`.
-
-On PostgreSQL 16, enable `gss_accept_delegation` on the server to accept Kerberos credentials that GSSAPI clients delegate. [Server setting](https://www.postgresql.org/docs/16/runtime-config-connection.html#GUC-GSS-ACCEPT-DELEGATION)
+Enable the server setting `gss_accept_delegation` to accept delegated Kerberos credentials.
 
 ```conf
 gss_accept_delegation = on
 ```
 
-### Password expiration warnings
+Source: <https://www.postgresql.org/about/featurematrix/>
 
-Source batch: `2026-11-postgresql-release-notes`.
+### TLS 1.3 cipher suite allowlist
+Version boundary: unversioned, documented as of 2026-12-20
 
-`password_expiration_warning_threshold` sets how early the server warns that a password is about to expire. It defaults to seven days.
+Use the server setting `ssl_tls13_ciphers` to control which cipher suites are allowed for TLS 1.3 connections.
 
-### MD5 authentication warnings
+Source: <https://www.postgresql.org/about/featurematrix/>
 
-Source batch: `2026-11-postgresql-release-notes`.
+## libpq and notifications
 
-Successful MD5 password authentication now issues a warning. Set `md5_password_warnings = off` to suppress it.
+### Buffered pipeline synchronization in libpq
+Version boundary: Added in 17.0
 
-### RADIUS authentication removal
+`PQsendPipelineSync()` queues a synchronization point and flushes to the server only when the output buffer reaches its size threshold. `PQpipelineSync()` sends a synchronization point and flushes the buffer.
 
-Source batch: `2026-11-postgresql-release-notes`.
+Source: postgres-17.0.md
 
-PostgreSQL 19 removes RADIUS authentication. Replace any `radius` rules in `pg_hba.conf` before upgrading.
+### libpq fast-path calls
+Version boundary: Deprecated in 18.4
 
-### TLS configuration
+`PQfn()` is deprecated because its interface cannot check the output buffer size for non-integer results.
 
-Source batch: `18.0`.
-
-`ssl_groups` accepts a colon-separated list such as `ssl_groups = 'X25519:prime256v1'`, defaults to a list that includes X25519, and accepts `ssl_ecdh_curve` as a compatibility alias. Set TLS 1.3 cipher suites separately with `ssl_tls13_ciphers`, also as a colon-separated list.
-
-## libpq cancellation and pipelines
-
-### Encrypted and nonblocking libpq cancellation
-
-Source batch: `17.0`.
-
-Create a cancellation connection with `PQcancelCreate()`, use `PQcancelBlocking()` or drive `PQcancelStart()` and `PQcancelPoll()`, then release it with `PQcancelFinish()`. The cancellation connection can use encryption when the original connection uses it.
-
-### Buffered libpq pipeline synchronization
-
-Source batch: `17.0`.
-
-`PQsendPipelineSync(conn)` queues a pipeline synchronization point and can send buffered data when the output buffer reaches its size threshold. Use `PQflush(conn)` to drive immediate transmission.
-
-## psql interaction and pipelines
-
-### Stopping a psql watch on a row count
-
-Source batch: `17.0`.
-
-Use `\watch min_rows=1` after a query to end the watch when the query returns zero rows.
-
-### Inspecting configuration in psql
-
-Source batch: `release-catalog`.
-
-Use `\dconfig work_mem` in psql to display the value of a named server configuration parameter. [psql `\dconfig`](https://www.postgresql.org/about/featurematrix/detail/psql-dconfig/)
-
-### psql pipelines
-
-Source batch: `18.0`.
-
-Use `\startpipeline` to queue commands without waiting after each one and `\endpipeline` to collect results and return to normal execution.
-
-```text
-\startpipeline
-SELECT 1;
-SELECT 2;
-\endpipeline
-```
-
-### Null values in psql crosstabs
-
-Source batch: `2026-11-postgresql-release-notes`.
-
-`\crosstabview` now uses the display string set with `\pset null`.
-
-## Benchmark command options
-
-### pgbench database and debug options
-
-Source batch: `17.0`.
-
-In scripts, use `pgbench --debug shop` to turn on debug output. The short option `-d` now takes the database name, as does `--dbname`.
-
-## Notification connection recovery
+Source: <https://www.postgresql.org/docs/release/18.4/>
 
 ### Notification processing errors
+Version boundary: Changed in 17.8
 
-Source batch: `17.0`.
+An error while a backend processes a `NOTIFY` message is now fatal and closes the listening connection. The disconnect signals that the listener may have missed notifications.
 
-From 17.8, a server error while processing a received `NOTIFY` closes the listening connection. Reconnect, issue `LISTEN` again, and refresh application state if missed notifications could leave it stale.
+Source: <https://www.postgresql.org/docs/17/release-17-8.html>
+
+## psql and pgbench
+
+### `pgbench` database and debug options
+Version boundary: Changed in 17.0
+
+Use `pgbench --debug` in place of the old debug flag `-d`. `-d` now takes a database name and is short for `--dbname`.
+
+```sh
+pgbench --debug -d benchdb
+```
+
+Source: postgres-17.0.md
+
+### Null display in psql crosstabs
+Version boundary: Changed in 19.0
+
+The `\crosstabview` command now honors `\pset null` for NULL display.
+
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### Inspecting server settings in psql
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `\dconfig` in psql to list server configuration settings.
+
+Source: <https://www.postgresql.org/about/featurematrix/>

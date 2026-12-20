@@ -1,132 +1,110 @@
 # SQL, Types, and Schema Design
 
-## Partitioning and constraint declarations
+## Constraints and triggers
 
-### Exclusion constraints on partitioned tables
+### Repairing foreign keys after partition detach
+Version boundary: Changed in 17.1
 
-Source batch: `17.0`.
+A table detached on a pre-17.1 release could be missing enforcement triggers for foreign keys referencing a partitioned table. Drop and recreate each affected constraint on the detached table, and correct any violating rows before retrying a failed constraint creation.
 
-Include all partition-key columns in the exclusion constraint and compare them for equality so conflicts land in the same partition. For a table partitioned by `room_id`, a constraint can use `EXCLUDE USING gist (room_id WITH =, occupied WITH &&)` with `btree_gist` installed for an integer `room_id`.
+Source: postgres-17.1.md
 
-### Partitioned-table access methods
+### Repairing self-referential foreign keys on partitioned tables
+Version boundary: Changed in 17.5
 
-Source batch: `17.0`.
+Drop and recreate a partitioned table’s self-referential foreign key if partitions were created or attached on a pre-17.5 release after the key was defined. If existing rows violate the constraint, correct them before retrying.
 
-A partitioned table can set the default access method for new partitions that omit an explicit method. Use `ALTER TABLE app.events SET ACCESS METHOD DEFAULT;` to reset the parent's override.
+Source: postgres-17.5.md
 
-### Unenforced constraints
+### Collations on foreign keys
+Version boundary: Changed in 18.0
 
-Source batch: `18.0`.
+The referencing and referenced columns must use either deterministic collations or the same nondeterministic collation. If an existing foreign key violates that rule, change the schema before restoring a dump or running `pg_upgrade`.
 
-`CHECK` and foreign key constraints can be declared `NOT ENFORCED`, for example `ALTER TABLE orders ADD CONSTRAINT positive_total CHECK (total > 0) NOT ENFORCED;`. PostgreSQL records the constraint without checking writes against it. Inspect `pg_constraint.conenforced` to distinguish it from an enforced constraint.
+Source: <https://www.postgresql.org/docs/18/release-18.html>
 
-### Named and staged `NOT NULL` constraints
+### Inheritance of not-null constraints
+Version boundary: Added in 18.0
 
-Source batch: `18.0`.
-
-`NOT NULL` constraints can be named and appear in `pg_constraint`. Add one with `NOT VALID` to check new writes immediately and validate existing rows separately.
-
-```sql
-ALTER TABLE accounts ADD CONSTRAINT accounts_email_nn NOT NULL email NOT VALID;
-ALTER TABLE accounts VALIDATE CONSTRAINT accounts_email_nn;
-```
-
-## Login and deferred triggers
-
-### Login event triggers
-
-Source batch: `17.0`.
-
-`CREATE EVENT TRIGGER ... ON login` runs an event-trigger function when a client connects to that database. Set `event_triggers = off` to disable event triggers temporarily while debugging.
+`NOT NULL` constraints have names in `pg_constraint`. On a local table, change a named constraint's inheritance with `ALTER CONSTRAINT ... INHERIT` or `ALTER CONSTRAINT ... NO INHERIT`.
 
 ```sql
-CREATE FUNCTION log_login() RETURNS event_trigger LANGUAGE plpgsql AS $$
-BEGIN
-  RAISE LOG 'login by %', session_user;
-END;
-$$;
-CREATE EVENT TRIGGER log_login ON login EXECUTE FUNCTION log_login();
+ALTER TABLE invoices ALTER CONSTRAINT invoices_amount_not_null NO INHERIT;
 ```
 
-### Role for deferred `AFTER` triggers
+Source: <https://www.postgresql.org/docs/18/release-18.html>
 
-Source batch: `18.0`.
+### Constraints after concurrent hash partition detach
+Version boundary: Changed in 18.1
 
-An `AFTER` trigger runs under the role active when its event was queued. If a transaction changes roles before `COMMIT`, deferred triggers still run under the role that queued each event.
+`ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY` skips copying a hash partitioning constraint to the detached table. The copied hash expression could depend on the former parent's OID and cause problems on restore or after dropping the parent.
 
-## Time zone input and interpretation
+Source: postgres-18.1.md
+
+### Restoring foreign-key deferrability
+Version boundary: Changed in 18.4
+
+A `DEFERRABLE INITIALLY DEFERRED` foreign key could lose its deferrability after being switched to `NOT ENFORCED` and back to `ENFORCED`. After updating, you can repair an affected constraint by repeating that transition.
+
+Source: <https://www.postgresql.org/docs/release/18.4/>
+
+### Role for deferred triggers
+Version boundary: Changed in 18.0
+
+An `AFTER` trigger runs as the role active when its event was queued. A later role change before commit therefore leaves the execution role of an already queued trigger the same.
+
+Source: <https://www.postgresql.org/docs/18/release-18.html>
+
+## Time zones
 
 ### Time zone input for `to_timestamp`
+Version boundary: Added in 17.0
 
-Source batch: `17.0`.
-
-In a `to_timestamp` format template, `TZ` accepts time zone abbreviations and numeric offsets, while `OF` accepts numeric offsets.
+`to_timestamp(text, text)` accepts abbreviations or numeric UTC offsets with `TZ`. Use `OF` when the field accepts numeric offsets only.
 
 ```sql
-SELECT to_timestamp('2024-09-26 12:00 +02:00', 'YYYY-MM-DD HH24:MI OF');
+SELECT to_timestamp('2024-09-26 13:15 UTC', 'YYYY-MM-DD HH24:MI TZ');
 ```
+
+Source: postgres-17.0.md
 
 ### Time zone abbreviation precedence
+Version boundary: Changed in 18.0
 
-Source batch: `18.0`.
+A time zone abbreviation is resolved against the session's current time zone first, then against `timezone_abbreviations`. An abbreviation defined in both can therefore resolve differently after upgrading.
 
-An ambiguous abbreviation now resolves against the session's `TimeZone` first. The server consults `timezone_abbreviations` when the session zone does not define the abbreviation.
+Source: <https://www.postgresql.org/docs/18/release-18.html>
 
-### Time zone changes in tzdata 2026c
+### Time-zone changes in tzdata 2026c
+Version boundary: Changed in 14.24
 
-Source batch: `14.24`.
+`America/Edmonton` switches to year-round UTC−06 beginning in November 2026, with `CST` as its assumed abbreviation, which could change. `Africa/Casablanca` switches to year-round UTC+00 without daylight-saving transitions on September 20, 2026.
 
-`America/Edmonton` moves to year-round UTC−06 in November 2026, with `CST` as the abbreviation in this data release. `Africa/Casablanca` moves to year-round UTC+00 on September 20, 2026.
+Source: <https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/>
 
-## PL/pgSQL declarations
+## UUIDs
 
-### PL/pgSQL type references
+### Shifting the timestamp in `uuidv7()`
+Version boundary: unversioned, documented as of 2025-09-25
 
-Source batch: `17.0`.
-
-Append `[]` to a non-array `%TYPE` or `%ROWTYPE` reference in a declaration, for example `ids orders.id%TYPE[];` or `rows orders%ROWTYPE[];`. A `%TYPE` reference can also name a field of a composite type.
-
-## UUID generation and inspection
-
-### Shifting the timestamp in a UUIDv7
-
-Source batch: `18-uuid-guide`.
-
-Pass an optional `interval` to `uuidv7()` to offset the timestamp embedded in the generated UUID.
+`uuidv7()` accepts an optional `interval` that shifts the timestamp encoded in the generated UUID.
 
 ```sql
-SELECT uuidv7(interval '-1 hour');
+SELECT uuidv7(interval '1 day');
 ```
+
+Source: <https://www.postgresql.org/docs/18/functions-uuid.html>
 
 ### Extracting a UUID timestamp
+Version boundary: unversioned, documented as of 2025-09-25
 
-Source batch: `18-uuid-guide`.
+`uuid_extract_timestamp(uuid)` returns a `timestamp with time zone` for version 1 and version 7 UUIDs, and `NULL` for other versions. The extracted value can differ from the actual generation time, depending on the implementation that generated the UUID.
 
-`uuid_extract_timestamp(uuid)` returns `timestamp with time zone` for UUID versions 1 and 7 and `NULL` for other versions. How closely the extracted timestamp matches the actual generation time depends on the UUID generator.
-
-```sql
-SELECT uuid_extract_timestamp('019535d9-3df7-79fb-b466-fa907fa17f9e'::uuid);
-```
+Source: <https://www.postgresql.org/docs/18/functions-uuid.html>
 
 ### Extracting a UUID version
+Version boundary: unversioned, documented as of 2025-09-25
 
-Source batch: `18-uuid-guide`.
+`uuid_extract_version(uuid)` returns the version as a `smallint` for UUIDs of the variants described by RFC 9562 and returns `NULL` for other variants.
 
-`uuid_extract_version(uuid)` returns the version as `smallint` for UUIDs with a supported RFC 9562 variant and `NULL` for other variants.
-
-```sql
-SELECT uuid_extract_version('41db1265-8bc1-4ab3-992f-885799a4af1d'::uuid); -- 4
-```
-
-## Pattern matching with collations
-
-### `LIKE` with nondeterministic collations
-
-Source batch: `release-catalog`.
-
-PostgreSQL 18 supports `LIKE` under a nondeterministic collation, so a case-insensitive ICU collation can apply to wildcard patterns. [Collation support](https://www.postgresql.org/docs/18/collation.html#COLLATION-NONDETERMINISTIC)
-
-```sql
-CREATE COLLATION app_ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
-SELECT 'PostgreSQL' LIKE 'postgre%' COLLATE app_ci; -- true
-```
+Source: <https://www.postgresql.org/docs/18/functions-uuid.html>

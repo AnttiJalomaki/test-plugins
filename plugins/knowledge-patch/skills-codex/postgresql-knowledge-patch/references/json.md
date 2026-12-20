@@ -1,160 +1,128 @@
 # SQL/JSON and JSON Processing
 
-## Constructing, serializing, and converting JSON
+For PostgreSQL 19 entries, see [PostgreSQL 19 Beta 3 prerelease availability](../SKILL.md#august-2026-release-availability).
+
+## JSON construction
 
 ### Query-fed `json_array`
+Version boundary: unversioned, documented as of 2024-09-26
 
-Source batch: `17-json-guide`.
-
-The query form takes a single-column `SELECT` and always skips SQL `NULL` rows. The expression-list form gives you a choice with `NULL ON NULL` or `ABSENT ON NULL`.
+`json_array(SELECT ...)` requires a single-column query and always skips SQL NULLs.
 
 ```sql
-SELECT json_array(SELECT n FROM (VALUES (1), (NULL), (2)) AS t(n) RETURNING jsonb);
+SELECT json_array(SELECT x FROM (VALUES (1), (NULL)) AS v(x)); -- [1]
 ```
+
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
 ### Empty query results in JSON arrays
+Version boundary: Changed in 19.0
 
-Source batch: `2026-11-postgresql-release-notes`.
-
-`SELECT json_array(SELECT 1 WHERE false);` now returns `[]`. Update callers that handled an empty result by testing for SQL `NULL`.
-
-### JSON object keys and duplicate-key validation
-
-Source batch: `17-json-guide`.
-
-`json_object` accepts `VALUE` or `:` between key and value, rejects SQL `NULL` keys, and keeps null-valued pairs unless you specify `ABSENT ON NULL`. `WITH UNIQUE KEYS` rejects duplicates in the constructor, while `IS JSON ... WITH UNIQUE KEYS` checks every object in the input, including objects inside arrays.
+When its query returns zero rows, `json_array(SELECT ...)` now returns `[]`. Earlier versions returned SQL `NULL`.
 
 ```sql
-SELECT json_object('id' VALUE 3, 'note' VALUE NULL ABSENT ON NULL WITH UNIQUE KEYS),
-       '[{"id":1,"id":2}]' IS JSON ARRAY WITH UNIQUE KEYS;
+SELECT json_array(SELECT 1 WHERE false);
 ```
 
-### Binary JSON serialization
+Source: <https://www.postgresql.org/docs/19/release-19.html>
 
-Source batch: `17-json-guide`.
+### Key types in `json_object`
+Version boundary: unversioned, documented as of 2024-09-26
 
-`json_serialize` defaults to `text` and also accepts character types and `bytea` in `RETURNING`. For UTF-8 bytes, use `json_serialize(jsonb '{"id": 3}' RETURNING bytea)`.
+`json_object` converts keys to `text`, rejects SQL NULL keys, and rejects key expressions of types that have a cast to `json`. To use a string from a JSON field as a key, extract it as text with `->>`.
+
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
+
+## Record conversion
 
 ### Preflight for `jsonb_populate_record`
+Version boundary: unversioned, documented as of 2024-09-26
 
-Source batch: `17-json-guide`.
-
-`jsonb_populate_record_valid` checks whether populating a particular composite type would succeed, including checks such as the target field's length limit.
-
-```sql
-CREATE TYPE short_code AS (code char(2));
-SELECT jsonb_populate_record_valid(NULL::short_code, '{"code":"ABC"}'); -- false
-```
-
-### JSON null conversion and removal
-
-Source batch: `18.0`.
-
-`SELECT 'null'::jsonb::integer;` now returns SQL `NULL`. Pass `true` as the second argument to `json_strip_nulls` or `jsonb_strip_nulls` to strip null array elements as well as null-valued object fields.
-
-## Paths, predicates, conversions, and regular expressions
-
-### Path matches and predicate results
-
-Source batch: `17-json-guide`.
-
-Use `@?` or `jsonb_path_exists` with a path that emits matching items. Use `@@` or `jsonb_path_match` for a predicate check that itself emits one Boolean or null result, since even a false result counts as an item for an existence check. Inside a strict path, `exists(@.name)` yields unknown on a missing field, so it can guard subsequent access.
+`jsonb_populate_record_valid` checks whether a JSON object can populate the target record without an error, including whether field values fit the target types.
 
 ```sql
-SELECT jsonb_path_query_array('{"id":1}', 'strict $ ? (exists (@.name)).name'); -- []
+CREATE TYPE label_pair AS (label char(2));
+SELECT jsonb_populate_record_valid(NULL::label_pair, '{"label":"abc"}'); -- false
 ```
 
-### Lax unwrapping with recursive descent and filters
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
-Source batch: `17-json-guide`.
+## JSON paths
 
-Lax mode unwraps arrays one level per evaluation step. This can duplicate matches when `.**` finds both an array and its elements, or make a filter return matching elements of arrays the preceding step selected. Use `strict` when you need recursive descent without that implicit unwrapping.
+### Lax path unwrapping
+Version boundary: unversioned, documented as of 2024-09-26
+
+In lax mode, `.**` can visit an array and its elements, so an accessor that implicitly unwraps the array can yield duplicate matches. Use strict mode with `.**` to avoid those duplicates.
 
 ```sql
-SELECT jsonb_path_query_array('{"segments":[{"HR":73}]}', 'strict $.**.HR'); -- [73]
+SELECT jsonb_path_query_array('{"segments":[{"HR":72}]}', 'lax $.**.HR'), -- [72, 72]
+       jsonb_path_query_array('{"segments":[{"HR":72}]}', 'strict $.**.HR'); -- [72]
 ```
+
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
 ### Typed `jsonpath` conversions
+Version boundary: unversioned, documented as of 2024-09-26
 
-Source batch: `17-json-guide`.
-
-For JSON numbers or strings, `.number()` produces `numeric`, and `.decimal(precision, scale)` can round to a specified scale. `.datetime(template)` infers a temporal type from the template fields and requires exact separator matches. Use the `jsonb_path_*_tz` functions for comparisons that require conversion using the session `TimeZone`.
+In a path, `.decimal(precision, scale)` rounds a JSON number or numeric string using integer precision and scale, and `.boolean()` accepts JSON booleans, numbers, and strings. The `.time_tz()` and `.timestamp_tz()` methods parse strings as time and timestamp with time zone, respectively, and accept a fractional-second precision.
 
 ```sql
 SELECT jsonb_path_query('1234.5678', '$.decimal(6, 2)'); -- 1234.57
 ```
 
-### `jsonpath` regular expression literals
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
-Source batch: `17-json-guide`.
+## SQL/JSON queries and tables
 
-`like_regex` runs on PostgreSQL's POSIX engine and takes a JSON path string literal, so double regex backslashes inside the pattern. The `q` flag quotes the entire pattern for a literal substring search.
+### SQL/JSON errors during parsing and evaluation
+Version boundary: unversioned, documented as of 2024-09-26
 
-```sql
-SELECT jsonb_path_query_array('["123", "x12"]', $p$$[*] ? (@ like_regex "^\\d+$")$p$);
-```
+For `JSON_EXISTS`, `JSON_QUERY`, and `JSON_VALUE`, parsing errors from the implicit cast of the input document to `jsonb` are always raised, regardless of `ON ERROR`. In `JSON_QUERY`, `ON ERROR` handles path evaluation errors, result coercion errors, and errors evaluating the `ON EMPTY` expression.
 
-## SQL/JSON query results and error handling
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
-### `JSON_EXISTS` and error handling
+### `JSON_QUERY` wrapping and quotes
+Version boundary: unversioned, documented as of 2024-09-26
 
-Source batch: `17-json-guide`.
-
-`JSON_EXISTS` tests whether a path yields an item. Path evaluation errors default to `FALSE ON ERROR`, with `TRUE`, `UNKNOWN` (SQL `NULL`), and `ERROR` also available. All three SQL/JSON query functions support named `PASSING` variables, and errors casting the input document to `jsonb` propagate before their `ON ERROR` clauses apply.
+Multiple matches trigger `ON ERROR` under the default `WITHOUT WRAPPER`. `WITH WRAPPER` wraps even a single match, while `WITH CONDITIONAL WRAPPER` wraps only multiple matches, and neither wrapper can be combined with `OMIT QUOTES`.
 
 ```sql
-SELECT JSON_EXISTS(jsonb '{"a":[1,2]}', 'strict $.a[*] ? (@ > $x)'
-                   PASSING 1 AS x ERROR ON ERROR);
+SELECT JSON_QUERY(jsonb '[1,2]', '$[*]' WITH CONDITIONAL WRAPPER); -- [1, 2]
 ```
 
-### `JSON_QUERY` result shape and fallbacks
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
-Source batch: `17-json-guide`.
+### `JSON_TABLE` column semantics and error scope
+Version boundary: unversioned, documented as of 2024-09-26
 
-`JSON_QUERY` defaults to `jsonb` without a wrapper, so multiple matches trigger `ON ERROR`. `WITH WRAPPER` always wraps and `WITH CONDITIONAL WRAPPER` wraps multiple results. Scalar strings keep their quotes by default, and `OMIT QUOTES` requires an unwrapped result. `ON EMPTY` and `ON ERROR` default to SQL `NULL` and also accept `ERROR`, `EMPTY ARRAY`, `EMPTY OBJECT`, or `DEFAULT` with an expression.
+A regular `JSON_TABLE` column uses `JSON_VALUE` semantics for scalar types by default and switches to `JSON_QUERY` semantics for nonscalar types or when `FORMAT JSON`, a wrapper, or a quote clause is specified. Table-level `ON ERROR` applies only to the top-level row path, and column evaluation and coercion errors follow the individual column's `ON ERROR`.
 
-```sql
-SELECT JSON_QUERY(jsonb '[1,2]', '$[*]' WITH CONDITIONAL WRAPPER EMPTY ARRAY ON EMPTY);
-```
-
-### `JSON_VALUE` scalar coercion
-
-Source batch: `17-json-guide`.
-
-`JSON_VALUE` requires a single scalar, removes string quotes, and defaults to `text` unless you specify `RETURNING`. A JSON null becomes SQL `NULL` in `JSON_VALUE` and stays JSON null in `JSON_QUERY`. `DEFAULT` can supply a typed fallback on a missing result or an error such as a failed conversion.
-
-```sql
-SELECT JSON_VALUE(jsonb '"unknown"', '$' RETURNING integer DEFAULT 0 ON ERROR);
-```
-
-## Relational projection and nested paths
-
-### `JSON_TABLE` columns and error scope
-
-Source batch: `17-json-guide`.
-
-`JSON_TABLE` emits one row per row-path match and can reference a preceding `FROM` item directly. A column without `PATH` uses its name as the JSON key. Scalar columns use `JSON_VALUE` semantics, while `FORMAT JSON`, wrapper or quotes options, and non-scalar types use `JSON_QUERY` semantics. An `EXISTS` column uses `JSON_EXISTS` semantics. Table-level `EMPTY ON ERROR` applies to the row path, and columns have their own error clauses.
-
-```sql
-SELECT jt.*
-FROM (VALUES ('[{"id":3,"parts":[1,2]}]'::jsonb)) AS src(doc),
-     JSON_TABLE(src.doc, '$[*]' COLUMNS (
-       id integer ERROR ON ERROR,
-       parts jsonb,
-       has_parts boolean EXISTS PATH '$.parts'
-     ) EMPTY ON ERROR) AS jt;
-```
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
 
 ### Sibling `NESTED PATH` rows and ordinality
+Version boundary: unversioned, documented as of 2024-09-26
 
-Source batch: `17-json-guide`.
-
-Each child match repeats the parent columns, and sibling paths contribute separate rows with `NULL` in the other sibling's columns. `FOR ORDINALITY` starts at 1 and each nested path has its own counter.
+Sibling `NESTED PATH` clauses emit separate rows with NULLs in the other sibling's columns. Each nested path has its own `FOR ORDINALITY` counter starting at 1.
 
 ```sql
-SELECT * FROM JSON_TABLE(jsonb '{"a":[1,2],"b":[3]}', '$' COLUMNS (
-  parent_pos FOR ORDINALITY,
-  NESTED PATH '$.a[*]' COLUMNS (a_pos FOR ORDINALITY, a integer PATH '$'),
-  NESTED PATH '$.b[*]' COLUMNS (b_pos FOR ORDINALITY, b integer PATH '$')
-));
+SELECT * FROM JSON_TABLE(jsonb '{"a":[10,20],"b":[30]}', '$'
+  COLUMNS (
+    NESTED PATH '$.a[*]' COLUMNS (a_pos FOR ORDINALITY, a int PATH '$'),
+    NESTED PATH '$.b[*]' COLUMNS (b_pos FOR ORDINALITY, b int PATH '$')
+  )) AS jt;
 ```
+
+Source: <https://www.postgresql.org/docs/17/functions-json.html>
+
+## Index expressions
+
+### JSON null-stripping functions in index expressions
+Version boundary: Changed in 18.3
+
+New clusters and clusters upgraded with `pg_upgrade` to 18.3 or later mark `json_strip_nulls()` and `jsonb_strip_nulls()` immutable again. On an existing cluster created with 18.0 through 18.2, if the volatility marking affects your use of these functions, run this catalog update as superuser in each affected database and in `template0` and `template1`.
+
+```sql
+UPDATE pg_catalog.pg_proc SET provolatile = 'i' WHERE oid IN ('3261','3262');
+```
+
+Source: <https://www.postgresql.org/docs/18/release-18-3.html>

@@ -2,144 +2,171 @@
 
 ## Model tests and fit measures
 
+### Goodness-of-fit index names
+Version boundary: Changed in 0.7-2
+
+In `fitMeasures()`, `gfi` now returns the Maydeu-Olivares et al. (2024) index. Request `gfi_lisrel` or `agfi_lisrel` for the previous GFI or AGFI, respectively.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
 ### Browne's residual-based test with ML
+Version boundary: Changed in 0.7-3
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+With `estimator = "ML"`, lavaan now computes the model-based normal-theory Browne test (`"browne.residual.nt.model"`) by default and shows it alongside the standard chi-square test in the summary. In small samples its type I error rates are much closer to nominal.
 
-With `estimator = "ML"`, lavaan now computes the model-based normal-theory residual test (`"browne.residual.nt.model"`) by default and shows it alongside the conventional chi-square test in the summary.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
 ### Corrected model-test statistics
+Version boundary: Added in 0.7-2
 
-*Attribution: `0.7-2`.*
+The new test statistics include Foldnes–Moss–Grønneberg and Hayakawa corrections. The corrected test selections listed in the release are `test = "mean.var.adjusted.corrected"` and `test = "scaled.shifted.corrected"`.
 
-Foldnes–Moss–Grønneberg tests are now available. Select a Hayakawa test with `test = "mean.var.adjusted.corrected"` or `test = "scaled.shifted.corrected"`. See `?lavTest` and `?lavTestLRT`.
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Explicit robust test selection
+Version boundary: unversioned, documented as of 2026-12-20
+
+Set `test = "robust"` in the fitting call to request a robust test statistic explicitly.
+
+Source: <https://lavaan.ugent.be/tutorial/est.html>
 
 ### Robust score and Wald tests
+Version boundary: Changed in 0.7-2
 
-*Attribution: `0.7-2`.*
+When the model uses a robust estimator, `lavTestScore()` and `lavTestWald()` now also report scaled, adjusted, and robust versions of their test statistics.
 
-With a robust estimator, `lavTestScore()` and `lavTestWald()` also report scaled, adjusted, and robust versions of their test statistics.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
 ### Nesting and equivalence checks
+Version boundary: Changed in 0.7-3
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+Use the new `lavTestNET()` to test models for nesting or equivalence. `lavTestLRT()` now checks nesting with `check_nested = TRUE` and warns when the models were fitted to different data.
 
-Use `lavTestNET()` to test model nesting and equivalence. `lavTestLRT()` checks nesting with `check_nested = TRUE` and warns when the models were fitted to different data.
-
-### Goodness-of-fit index names
-
-*Attribution: `0.7-2`.*
-
-`fitMeasures()` adds the Maydeu-Olivares et al. (2024) GFI. To retrieve the previous GFI and AGFI, use `lavaan::fitMeasures(fit, c("gfi_lisrel", "agfi_lisrel"))`.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
 ### Fit indices with full-information ML
+Version boundary: unversioned, documented as of 2026-12-20
 
-*Attribution: `cfa-modeling`.*
+For continuous data with observations missing completely at random (MCAR) or missing at random (MAR), `missing = "ML"` enables full-information ML. The fit automatically estimates the unrestricted (h1) model, so all common fit indices remain available.
 
-With `missing = "ML"` for continuous data, lavaan automatically fits the unrestricted (H1) model so the usual fit indices remain available.
+Source: <https://lavaan.ugent.be/tutorial/est.html>
 
-## Robust standard errors
+## Standard errors and effects
 
 ### Robust standard errors for ordered and mixed data
+Version boundary: Changed in 0.7-3
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+For categorical data, WLSMV, ULSMV, and related estimators now use observed information for the sandwich bread, with observed derivatives for continuous variables in mixed ordered and continuous data. The change can slightly alter only the robust standard errors, and `information_bread = "expected"` restores the previous standard errors.
 
-WLSMV, ULSMV, and related estimators now use observed information for the sandwich bread with ordered data. Mixed ordered and continuous data also use observed derivatives for the continuous variables. Set `information_bread = "expected"` to reproduce the 0.7-2 standard errors.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
 ### Sandwich information and small-sample corrections
+Version boundary: Added in 0.7-3
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+Set `information_bread` to choose the information used for the sandwich bread independently of the meat. Use `information_meat_hc` to select an HC1, HC2, or HC3 small-sample correction for robust sandwich standard errors.
 
-Use `information_bread` to choose the information matrix for the sandwich bread independently of the meat. Use `information_meat_hc` to select an HC1, HC2, or HC3 small-sample correction for robust standard errors.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-## Effects and defined parameters
+### Uncertainty for direct, indirect, and total effects
+Version boundary: Added in 0.7-2
 
-### Effect estimates and standard errors
+Use `lavEffects()` for direct, indirect, and total effects with delta-method, Monte Carlo, or bootstrap standard errors.
 
-*Attribution: `0.7-2`.*
-
-`lavEffects()` estimates total, indirect, and direct effects with delta-method, Monte Carlo, or bootstrap standard errors.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
 ### Uncertainty for defined parameters
+Version boundary: Added in 0.7-2
 
-*Attribution: `0.7-2`.*
+Set `se_def = "mc"` for Monte Carlo standard errors and confidence intervals on parameters defined with `:=`. The `se_delta_second_order` option is also available for second-order delta-method inference.
 
-For parameters defined with `:=`, set `se_def = "mc"` to obtain Monte Carlo standard errors and confidence intervals. The new `se_delta_second_order` option enables the second-order delta method.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-## Structured-after-measurement models
+## Residuals and fit inspection
 
-### Structured-after-measurement inference
+### Residual analysis
+Version boundary: Changed in 0.7-2
 
-*Attribution: `0.7-2`.*
+Use `lavResiduals(fit, output = "text")` for tables of the largest residuals. The function now supports per-element standard errors and z-tests, conditional and multilevel fits, and a user-supplied saturated model via `h1`.
 
-`sam()` now supports cluster-robust standard errors for single-level clustered data and local standard errors and a corrected structural test for two-level models. `sam_method = "global"` gains the Yuan–Chan rescaled test.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-`conditional_x = TRUE` now works with continuous and categorical data, including ordinal indicators and ordered outcomes, with a corrected structural test and robust standard errors. `se = "twostep.huber.white"` is experimental, and `se = "local"` now also works with `estimator = "PML"`.
+### Parameter table selector
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Missing data and truncation in local SAM
+`lavInspect(fit, what = "list")` returns the same parameter table as `parTable(fit)`, with columns such as `group`, `free`, `label`, and `start`.
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+Source: <https://lavaan.ugent.be/tutorial/inspect.html>
 
-Local `sam()` models with latent interactions now accept `missing = "ml"`. The local options `lambda1_floor` and `lambda2_floor` provide debiased truncation of the lambda correction for small samples or low reliability, with standard errors that account for the truncation.
+### Inspection selectors for data, constraints, and random starts
+Version boundary: Added in 0.7-3
 
-### Inference for the local SAM structural model
+New `lavInspect()` and `lavTech()` selectors include `"sampling_weights"` and `"patterns_stats"` for data and sample statistics, `"constraints"` and `"con_jac"` for constraints and their Jacobian, and `"rstarts"` for random-start results.
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-Adjusted Hayakawa test statistics are now available for the structural part of local `sam()` models. With `se = "local"`, the structural sandwich now uses observed information for its bread.
-
-### Diagnostics for SAM fits
-
-*Attribution: `0.7-2`.*
-
-Pass a `sam()` fit to `fitMeasures()`, `lavResiduals()`, or `modindices()`.
-
-## Residuals and factor-score prediction
-
-### Residual diagnostics
-
-*Attribution: `0.7-2`.*
-
-`lavaan::lavResiduals(fit, output = "text")` shows tables of the largest residuals. The function provides standard errors and z-tests for individual residuals, supports conditional-x and multilevel models, and accepts a user-supplied saturated model through `h1`.
+## Factor scores and casewise distances
 
 ### Factor-score prediction
-
-*Attribution: `0.7-2`.*
+Version boundary: Added in 0.7-2
 
 `lavPredict()` can now return standard errors for categorical factor scores and accepts `newdata` for two-level models.
 
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
 ### Factor-score transformation with categorical or incomplete data
+Version boundary: Changed in 0.7-3
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+`lavPredict(fit, transform = TRUE)` now supports categorical data and fits that use `missing = "ml"`.
 
-`lavPredict(fit, transform = TRUE)` now also works for categorical fits and fits using `missing = "ml"`.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Casewise Mahalanobis distances
+### Casewise distances for categorical data
+Version boundary: Added in 0.7-2
 
-*Attribution: `0.7-2`.*
+Casewise Mahalanobis distances (`mdist`) in `lavPredict()` and `lavInspect()` now also support categorical and ordered data.
 
-The `mdist` diagnostics in `lavPredict()` and `lavInspect()` now support categorical and ordered data.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-## Inspection and refitting
+## SAM inference and diagnostics
 
-### Parameter table extraction
+### Inference for clustered and multilevel SAM
+Version boundary: Added in 0.7-2
 
-*Attribution: `cfa-groups-diagnostics`.*
+With `sam()`, single-level clustered models support cluster-robust standard errors, and two-level models support local standard errors and a corrected structural test. Global SAM (`sam.method = "global"`) supports the Yuan–Chan rescaled test.
 
-Use `what = "list"` to retrieve the parameter table with free-parameter indices, labels, starting values, estimates, and standard errors. The result is equivalent to `parTable(fit)`.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-```r
-lavaan::lavInspect(fit, what = "list")
-```
+### Conditional covariates and standard errors in SAM
+Version boundary: Added in 0.7-2
 
-### Inspection selectors for data, constraints, and random starts
+With `sam()`, `conditional_x = TRUE` supports continuous and categorical data, including ordinal indicators and ordered outcomes, with robust standard errors and a corrected structural test. The `se = "twostep.huber.white"` option is experimental, and `se = "local"` now also works with `estimator = "PML"`.
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-`lavInspect()` and `lavTech()` now accept `what` selectors such as `"sampling_weights"` and `"patterns_stats"`, `"constraints"` and `"con_jac"` for constraints and their Jacobian, and `"rstarts"` for random-start results.
+### Inference for the local SAM structural model
+Version boundary: Changed in 0.7-3
 
-### Unrestricted sample statistics for refitting
+The corrected Hayakawa adjusted test statistics are now available for the structural part of a local `sam()` model. With `se = "local"`, the structural sandwich bread now uses observed information.
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-`lavH1()` computes unrestricted sample statistics with optional standard errors. Set `output = "lavMoments"` to obtain input for refitting from summary statistics alone, including two-stage and least-squares estimation.
+### Truncation of lambda corrections in local SAM
+Version boundary: Added in 0.7-3
+
+The local SAM options `lambda1_floor` and `lambda2_floor` provide debiased truncation of the lambda correction in small samples or low-reliability settings. The standard errors account for the truncation.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Missing data in local SAM with latent interactions
+Version boundary: Added in 0.7-3
+
+Local `sam()` models with latent interactions now support `missing = "ml"`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Diagnostics for SAM fits
+Version boundary: Added in 0.7-2
+
+You can now call `fitMeasures()`, `lavResiduals()`, and `modindices()` on objects returned by `sam()`.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>

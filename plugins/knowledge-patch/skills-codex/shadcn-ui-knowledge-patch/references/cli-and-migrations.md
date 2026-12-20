@@ -1,58 +1,11 @@
 # CLI Workflows and Migrations
 
-## Compatibility and migrations
+## Component installs and documentation
 
-### Class utility package migration
+### Preview registry installs and updates
+Version boundary: Added in 4
 
-New registry components import `{ cn }` from `cn`, and `add` installs the package when an item needs it. `init` generates `lib/utils.ts` with `export { cn } from "cn"`, so existing imports from that module still work.
-
-```sh
-pnpm dlx shadcn@latest migrate cn
-```
-
-The migration rewrites imports and `twMerge(clsx(...))` calls, then removes `clsx` and `tailwind-merge` once they have no remaining references.
-
-Starting in 4.20.0, the `cn` migration can also replace `cnfast` with `cn` in Tailwind CSS v4 projects. (Source: `2026-09-shadcn-release-notes`.)
-
-Starting in 4.20.1, the `cn` migration preserves leading comments in source files it rewrites. (Source: `2026-09-shadcn-release-notes`.)
-
-### Icon library migration
-
-`migrate icons` rewrites imports and JSX usage in the configured UI directory, reports unmapped icons, installs the target package, and updates `iconLibrary` on unscoped runs. Supply a file or glob after `icons` to scope the rewrite, and choose from `lucide`, `tabler`, `hugeicons`, `phosphor`, `remixicon`, and legacy `radix`.
-
-```sh
-pnpm dlx shadcn@latest migrate icons --from lucide --to phosphor --yes
-```
-
-### Right-to-left migration
-
-`migrate rtl` sets `rtl: true` in `components.json` and converts physical classes such as `ml-4` to logical classes such as `ms-4`, adding `rtl:` variants where needed. It scans the configured UI directory by default and accepts a file or glob for a scoped run.
-
-```sh
-pnpm dlx shadcn@latest migrate rtl "src/components/ui/**"
-```
-
-### Unified Radix package migration
-
-`migrate radix` replaces imports from individual `@radix-ui/react-*` packages with imports from `radix-ui` and adds that package to `package.json`. It scans the configured UI directory by default and accepts a file or glob.
-
-```sh
-pnpm dlx shadcn@latest migrate radix src/components/ui/dialog.tsx
-```
-
-### Inlining shared Tailwind utilities
-
-`eject` replaces `@import "shadcn/tailwind.css"` with the stylesheet contents in global CSS and removes the `shadcn` dependency. In a monorepo, target the workspace containing `components.json` and the global stylesheet.
-
-```sh
-pnpm dlx shadcn@latest eject -c packages/ui
-```
-
-## Inspection and installation previews
-
-### Read-only registry installation previews
-
-`add` has three read-only flags. `--dry-run` previews the install, `--diff` compares registry files with local copies to check for updates, and `--view` displays the registry payload. (Source: `4`.)
+Use `add --dry-run`, `add --diff`, or `add --view` to inspect a registry install before it writes files. Use `--diff` to check for registry updates against your local files.
 
 ```sh
 pnpm dlx shadcn@latest add button --dry-run
@@ -60,94 +13,175 @@ pnpm dlx shadcn@latest add button --diff
 pnpm dlx shadcn@latest add button --view
 ```
 
-Give `add --diff` or `add --view` a path to restrict the preview to a single file.
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-```sh
-pnpm dlx shadcn@latest add button --diff button.tsx
-```
+### File-level registry previews
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Inspect project configuration
+Pass a file path to `add --diff` to narrow the diff to that file, as in `pnpm dlx shadcn@latest add button --diff components/ui/button.tsx`. Pass the same path to `--view` to see the file contents.
 
-`info` reports framework and version, CSS variables, installed components, and links to their documentation and examples. (Source: `4`.)
+Source: <https://ui.shadcn.com/docs/cli>
 
-```sh
-pnpm dlx shadcn@latest info
-```
+### Style filtering in bulk adds and the component picker
+Version boundary: Changed in 4.22.1
 
-### Component documentation lookup
+`shadcn add --all` and the component picker include only components available for the project's style.
 
-`docs` prints links to a component's documentation, example source, and primitive API reference. (Source: `4`.)
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.22.1>
 
-```sh
-pnpm dlx shadcn@latest docs combobox
-```
+### Inspect the current project with `info`
+Version boundary: Changed in 4
 
-`docs --base` overrides the project base for the lookup and accepts `base`, `radix`, or `aria`. Pass `--json` for machine-readable output.
+`shadcn info` reports the project's framework, version, CSS variables, and installed components. It also shows where to find component docs and examples.
 
-```sh
-pnpm dlx shadcn@latest docs combobox --base aria --json
-```
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-Starting in 4.21.1, `shadcn docs` limits link rewriting to the `ui.shadcn.com` host. (Source: `2026-10-shadcn-release-notes`.)
+### Find component documentation links
+Version boundary: Added in 4
 
-### Registry discovery and pagination
+`pnpm dlx shadcn@latest docs combobox` returns links to the component's documentation, example source, and primitive API reference.
 
-Use `view` to inspect an item's code and dependencies before installing it, `search` to query one or more registries, and `list` to see all items from a registry. (Source: `3.0`.)
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
+
+### Documentation for a chosen component base
+Version boundary: unversioned, documented as of 2026-12-20
+
+`docs` defaults to the current project's base. Override it with `--base base`, `--base radix`, or `--base aria`, as in `pnpm dlx shadcn@latest docs combobox --base aria`.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+### Documentation link rewriting
+Version boundary: Changed in 4.21.1
+
+`shadcn docs` rewrites links only when the link host is `ui.shadcn.com`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.1>
+
+## Registry discovery
+
+### Registry discovery commands
+Version boundary: Added in 3.0
+
+Use `view` to inspect an item's code and dependencies before installing it, `search` to query one or more registries, and `list` to list all items from a registry.
 
 ```sh
 pnpm dlx shadcn view @acme/auth-system
-pnpm dlx shadcn search @acme @tweakcn -q dark
+pnpm dlx shadcn search @tweakcn -q "dark"
 pnpm dlx shadcn list @acme
 ```
 
-`search` and `list` display up to 100 items per registry by default. Page through results with `--limit` and `--offset`.
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
+
+### Registry result pagination
+Version boundary: unversioned, documented as of 2026-12-20
+
+`search` and its alias `list` accept `--limit` to cap the results per registry (default 100) and `--offset` to skip items (default 0). For example, `pnpm dlx shadcn@latest search @shadcn --limit 20 --offset 20` skips the first 20 items.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+## Component and utility migrations
+
+### `cn` migration for Tailwind CSS v4 projects
+Version boundary: Added in 4.20.0
+
+Use the `cn` migration to replace `clsx`, `tailwind-merge`, and `cnfast` in Tailwind CSS v4 projects.
 
 ```sh
-pnpm dlx shadcn@latest list @acme --limit 25 --offset 25
+npx shadcn migrate cn
 ```
 
-### Style filtering in bulk adds and the picker
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.20.0>
 
-Starting in 4.22.1, `shadcn add --all` and the component picker include only components available for the project's style. (Source: `2026-10-shadcn-release-notes`.)
+### Leading comments during `cn` migration
+Version boundary: Changed in 4.20.1
 
-## Project discovery and dependency operations
+`shadcn migrate cn` preserves leading comments.
 
-### Unreadable directories during project discovery
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.20.1>
 
-File scans and monorepo target resolution skip unreadable directories and continue through accessible paths. (Source: `4.16.1-4.18.0`.)
+### Direct `cn` imports and the utils re-export
+Version boundary: unversioned, documented as of 2026-12-20
 
-### UTF-8 byte order marks in project configuration
+Registry components, blocks, and examples import `cn` directly from the `cn` package, and `shadcn add` installs the package when the registry item declares it. `shadcn init` installs the package and generates this re-export in `lib/utils.ts` so existing imports from that file still work.
 
-Starting in 4.21.2, the CLI accepts a leading UTF-8 byte order mark in `components.json` and `package.json`. (Source: `2026-10-shadcn-release-notes`.)
+```ts
+export { cn } from "cn"
+```
 
-### npm audit and funding checks
+Source: <https://ui.shadcn.com/docs/changelog>
 
-Starting in 4.21.2, the CLI skips npm audit and funding checks when using npm to install or remove dependencies or to create a project. (Source: `2026-10-shadcn-release-notes`.)
+### Icon library migration
+Version boundary: unversioned, documented as of 2026-12-20
 
-## Agent integration and MCP
+`migrate icons` rewrites imports and JSX in the UI directory, installs the target library, and updates `iconLibrary` in `components.json` on project-wide runs. It supports `lucide`, `tabler`, `hugeicons`, `phosphor`, `remixicon`, and legacy `radix`, and reports any icons it leaves in place for lack of an equivalent.
+
+```sh
+pnpm dlx shadcn@latest migrate icons --from lucide --to phosphor --yes
+pnpm dlx shadcn@latest migrate icons "src/components/**" --from lucide --to tabler
+```
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+### Right-to-left migration
+Version boundary: unversioned, documented as of 2026-12-20
+
+`pnpm dlx shadcn@latest migrate rtl` sets `rtl: true` in `components.json`, converts physical utilities such as `ml-4` to logical ones such as `ms-4`, and adds `rtl:` variants where needed. It processes the configured UI directory by default and accepts a file or quoted glob after `rtl`.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+### Unified Radix package migration
+Version boundary: unversioned, documented as of 2026-12-20
+
+`pnpm dlx shadcn@latest migrate radix` rewrites individual `@radix-ui/react-*` imports to use `radix-ui` in the configured UI directory and adds that package to `package.json`. You can pass a file or quoted glob to scope the migration and remove unused individual Radix packages after it completes.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+### Inlining shared Tailwind utilities
+Version boundary: unversioned, documented as of 2026-12-20
+
+`eject` inlines `shadcn/tailwind.css` into the global stylesheet and removes the `shadcn` dependency, which irreversibly ends automatic updates to those utilities. In a monorepo, target the workspace containing `components.json` and the global stylesheet, as in `pnpm dlx shadcn@latest eject -c packages/ui`.
+
+Source: <https://ui.shadcn.com/docs/cli>
+
+## Agent skill and MCP
 
 ### CLI skill for coding agents
+Version boundary: Added in 4.0
 
-Install the shadcn skill to give coding agents component APIs and CLI and registry workflows for both Radix and Base UI projects. (Source: `4`.)
+Install the shadcn skill with `pnpm dlx skills add shadcn/ui` to give coding agents CLI and registry workflows and component patterns for both Radix and Base UI.
 
-```sh
-pnpm dlx skills add shadcn/ui
-```
+Source: <https://ui.shadcn.com/docs/changelog/2026-03-cli-v4>
 
-### MCP server setup
+### MCP support for multiple registries
+Version boundary: Changed in 3.0
 
-Run `mcp init` to set up the server for a project. It works with all of the project's registries, including projects configured with multiple registries. (Source: `3.0`.)
+The MCP server automatically works with all registries in a project, including when the project uses multiple registries. Run this command to add the server to your project.
 
 ```sh
 pnpm dlx shadcn@latest mcp init
 ```
 
-### MCP protocol and server API
+Source: <https://ui.shadcn.com/docs/changelog/2025-08-cli-3-mcp>
 
-In 4.23.0, `shadcn mcp` uses MCP TypeScript SDK v2 (`@modelcontextprotocol/server`) and supports protocol `2026-07-28` alongside earlier versions. The server exported by `shadcn/mcp` is now an `McpServer`, with `server.registerTool(...)` for tools and `server.server.setRequestHandler(...)` for low-level request handlers. (Source: `2026-10-shadcn-release-notes`.)
+## Project discovery and package management
 
-```ts
-import { createServer } from "shadcn/mcp"
+### Unreadable directories during project discovery
+Version boundary: Changed in 4.18.0
 
-const server = createServer() // Create a fresh instance per connection.
-```
+The CLI skips unreadable directories during file scans and monorepo target resolution, so a file scan can continue past a directory that would have caused `EACCES`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.18.0>
+
+### UTF-8 byte order marks in project configuration
+Version boundary: Changed in 4.21.2
+
+The CLI accepts a leading UTF-8 byte order mark in `components.json` and `package.json`.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.2>
+
+### npm audit and funding checks
+Version boundary: Changed in 4.21.2
+
+When the CLI uses npm to install or remove dependencies or to create a project, it skips `npm audit` and the funding check.
+
+Source: <https://github.com/shadcn-ui/ui/releases/tag/shadcn%404.21.2>

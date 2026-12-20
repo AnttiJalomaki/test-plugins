@@ -1,99 +1,107 @@
 # Database-Specific Behavior
 
-Batch attribution: `0.9.0`, `changelog`, and `2026-11-sqlx-release-notes`.
-Individual change versions are retained below where the guidance supplies them.
-
 ## MySQL
 
-### RSA authentication without TLS
+### MySQL RSA authentication without TLS
+Version boundary: Changed in 0.9.0
 
-For MySQL connections without TLS, enable `mysql-rsa` alongside `mysql` when
-`caching_sha2_password` or `sha256_password` requires RSA password encryption.
+RSA password encryption for `caching_sha2_password` and `sha256_password` requires the separate `mysql-rsa` Cargo feature when TLS is off. Prefer TLS and only enable `mysql-rsa` if you must connect without TLS to a server that requires RSA authentication.
 
 ```toml
 [dependencies]
 sqlx = { version = "0.9.0", features = ["runtime-tokio", "mysql", "mysql-rsa"] }
 ```
 
-### TLS server name
+Source: <https://docs.rs/crate/sqlx/0.9.0>
 
-Use `MySqlConnectOptions::tls_sni_servername()` or the `tls-sni-servername`
-URL parameter to supply a TLS SNI name separately from the connection host.
+### MySQL text and connection collations
+Version boundary: Changed in 0.9.0
+
+Nonbinary collations are treated as compatible with `str`, so some text columns that previously inferred `Vec<u8>` now infer `String`. SQLx sends `SET NAMES utf8mb4` by default and lets the server pick the collation, while either `MySqlConnectOptions::charset()` or `MySqlConnectOptions::collation()` implies `set_names(true)`.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### MySQL TLS server name
+Version boundary: Added in 0.9.1
+
+Use `MySqlConnectOptions::tls_sni_servername` or the `tls-sni-servername` URL parameter to set the TLS SNI name separately from the connection host.
 
 ```text
 mysql://user@192.0.2.10/app?tls-sni-servername=db.example.com
 ```
 
-### Affected-row counts
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-SQLx can now enable or disable the MySQL `CLIENT_FOUND_ROWS` connection flag.
-For an `UPDATE`, `rows_affected()` counts matched rows with the flag enabled
-and changed rows with it disabled.
+### MySQL affected-row counts
+Version boundary: Added in 0.9.1
 
-### Connection collations
+SQLx can enable or disable the MySQL `CLIENT_FOUND_ROWS` connection flag. It controls whether an `UPDATE` reports matched rows or changed rows.
 
-In 0.9, SQLx sends `SET NAMES utf8mb4` by default and lets the server select
-the collation. Setting `charset()` or `collation()` on `MySqlConnectOptions`
-implies `set_names(true)`.
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
 ### MySQL 9 vector columns
+Version boundary: Added in 0.9.1
 
-SQLx 0.9.1 can decode MySQL 9 `VECTOR` columns in query results.
+The MySQL driver can decode MySQL 9 `VECTOR` columns in query results.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
 ## PostgreSQL
 
-### Advisory lock guards
+### PostgreSQL advisory lock guard
+Version boundary: Changed in 0.9.0
 
-In 0.9, remove the lifetime argument from explicit `PgAdvisoryLockGuard`
-types. Advisory lock acquisition is now cancellation-safe.
+`PgAdvisoryLockGuard` loses its lifetime parameter, and PostgreSQL advisory lock acquisition is now cancellation-safe.
 
-### Options and passfile escaping
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-SQLx 0.9 automatically escapes values passed to `PgConnectOptions::options()`,
-so pass values without pre-escaping them. It also interprets backslash escapes
-in the password field of `.pgpass`.
+### PostgreSQL connection escaping
+Version boundary: Changed in 0.9.0
 
-### Connection address and TLS name
+`PgConnectOptions::options()` automatically escapes option values, so manual escaping may produce incorrect results. SQLx now also interprets backslash escapes in the password field of `.pgpass`.
 
-In 0.9.1, `hostaddr` (`PGHOSTADDR`) supplies the IP address to connect to and
-bypasses DNS resolution. Set `host` (`PGHOST`) alongside it to supply the
-server name for TLS SNI when applicable.
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-```sh
-export PGHOST=db.example.com PGHOSTADDR=192.0.2.10
-```
+### PostgreSQL interval infinity checks
+Version boundary: Added in 0.9.1
 
-### Interval infinity checks
+`PgInterval` provides checks for infinity, so code can distinguish infinite intervals from finite ones.
 
-`PgInterval` now provides infinity checks. Use them before treating a
-PostgreSQL interval as a finite duration.
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-## IPv6 connection URLs
+### PostgreSQL `hostaddr` and TLS
+Version boundary: Changed in 0.9.1
 
-SQLx 0.9.1 supports bracketed IPv6 literals in connection URLs and passes
-the IP address to TLS where applicable, for example
-`postgres://user:password@[::1]:5432/database`.
+Set `hostaddr` or `PGHOSTADDR` to the connection IP address to bypass DNS resolution. SQLx still uses `host` for TLS Server Name Indication (SNI), if applicable.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
 ## SQLite
 
-### Feature flags and extension loading
+### SQLite integer decoding
+Version boundary: Changed in 0.8.0
 
-In 0.9, enable `sqlite-deserialize` for `SqliteConnection::serialize()` and
-`deserialize()`, or `sqlite-unlock-notify` for SQLite unlock notifications.
-Enable `sqlite-load-extension` for `SqliteConnectOptions::extension()` or
-`extension_with_entrypoint()`. Extension loading requires unsafe opt-in,
-including when configuring extension paths and entry points for the macros
-or CLI in `sqlx.toml`.
+SQLite integer decoding returns an overflow error when a value does not fit the target Rust type. Some `query!()` results may infer `i64` where they previously inferred `i32`.
 
-### Value ownership and decoding
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-In 0.9, `SqliteValue` is `!Sync` and `SqliteValueRef` is `!Send`. Clone an
-owned value or protect shared access with a `Mutex`, and convert a value
-reference to owned before sending it across threads. Once a value has been
-decoded as a borrowed `&str` or `&[u8]`, decoding that value as a different
-type returns an error.
+### SQLite API feature gates and extension loading
+Version boundary: Changed in 0.9.0
 
-### Read-only statement counts
+Enable the non-default `sqlite-deserialize` feature for both `SqliteConnection::serialize()` and `deserialize()`, `sqlite-load-extension` for `SqliteConnectOptions::extension()` and `extension_with_entrypoint()`, or `sqlite-unlock-notify` for internal unlock notification support. SQLite extension loading, including via `sqlx.toml` for query macros and the CLI, is now unsafe.
 
-A read-only SQLite statement now reports zero from `rows_affected()`,
-including after a write on the same connection.
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### SQLite value sharing and decoding
+Version boundary: Changed in 0.9.0
+
+`SqliteValue` is now `!Sync` (clone it or wrap it in a `Mutex`), and `SqliteValueRef` is now `!Send` (convert it to an owned value). Once a SQLite value or a reference derived from it has been decoded as a borrowed `&[u8]` or `&str`, decoding the same value as another type returns an error.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### SQLite read-only statement counts
+Version boundary: Changed in 0.9.1
+
+Read-only SQLite statements report zero from `rows_affected()`.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>

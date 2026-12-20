@@ -1,237 +1,367 @@
 # Admin, storefront, and tooling
 
-## Admin components, views, and routes
+## Admin extensions and views
+
+### Admin extensions in plugins
+Version boundary: Added in 2.3.0
+
+Medusa can load Admin extensions from plugins and from source. Plugin builds include Admin extensions.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.3.0>
 
 ### DataTable component
+Version boundary: Added in 2.4.0
 
-*(2.4.0)*
+`@medusajs/ui` exports `DataTable`, an opinionated component built on `Table` and `@tanstack/react-table` that supports pagination, sorting, filtering, row selection, and commands.
 
-`@medusajs/ui` adds `DataTable` for tables with pagination, sorting, filtering, row selection, and commands.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.4.0>
 
-### View configuration APIs
+### Admin extensions in packaged plugins
+Version boundary: Changed in 2.7.0
 
-*(2.10.0)*
+Authors of packaged Admin extensions must add the `./admin` export to the plugin's `package.json` so the dashboard can import the built extensions. The root app and sources containing `medusa-plugin-options.json` still load as local extensions through a virtual module.
 
-View configuration is feature-flagged and adds a Settings Module, API routes for view configuration, and an API for column introspection. [Feature flag](https://github.com/medusajs/medusa/pull/13171) · [View configuration routes](https://github.com/medusajs/medusa/pull/13177) · [Column introspection](https://github.com/medusajs/medusa/pull/13183)
+```json
+{
+  "exports": {
+    "./admin": {
+      "import": "./.medusa/server/src/admin/index.mjs",
+      "require": "./.medusa/server/src/admin/index.js",
+      "default": "./.medusa/server/src/admin/index.js"
+    }
+  }
+}
+```
 
-### Additional columns in entity views
-
-*(2.11.0)*
-
-Admin entity views support configurable additional columns. [Entity view columns](https://github.com/medusajs/medusa/pull/13566)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
 ### Admin route extension subpaths
+Version boundary: Changed in 2.7.0
 
-*(2.7.0)*
+Admin route extensions accept empty subpaths.
 
-Admin route extensions now accept an empty subpath. [Route extension change](https://github.com/medusajs/medusa/pull/12030)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-### Admin extension routes
+### View configuration APIs
+Version boundary: Added in 2.10.0
 
-*(2.12.0)*
+Medusa adds feature-flagged view configuration routes and an API for column introspection.
 
-Custom Admin routes support React Router's splat and optional segments. Admin also supports custom route ranking. [Route segments](https://github.com/medusajs/medusa/pull/13547) · [Route ranking](https://github.com/medusajs/medusa/pull/13946)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
 
-### Right-to-left Admin layouts
+### Environment variables in plugin Admin extensions
+Version boundary: Added in 2.11.0
 
-*(2.11.0)*
+The Admin bundler forwards environment variables to Admin extensions supplied by plugins.
 
-The Admin dashboard supports right-to-left layouts. [Dashboard layout](https://github.com/medusajs/medusa/pull/11252)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
-## Admin editing and operations
+### Additional columns in entity views
+Version boundary: Added in 2.11.0
+
+Admin entity views support configuring additional columns.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
+
+### Custom Admin route matching
+Version boundary: Added in 2.12.0
+
+Custom Admin routes support React Router splat and optional segments. Admin also supports ranking custom routes.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
+
+## Admin settings and customer records
 
 ### Admin metadata forms
+Version boundary: Added in 2.5.0
 
-*(2.5.0)*
+Merchants can edit metadata on the Product Collection and Order pages in Admin.
 
-Edit metadata from the Product Collection and Order pages in Admin.
-
-### Product tag metadata
-
-*(2.10.0)*
-
-Add and edit metadata on product tags from Admin. [Product tag metadata](https://github.com/medusajs/medusa/pull/13272)
-
-### Stock location metadata in Admin
-
-*(2.14.0)*
-
-Edit `metadata` from the stock-location form in Admin. [Stock location metadata](https://github.com/medusajs/medusa/pull/15025)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
 
 ### Admin defaults for sales channels and stock locations
+Version boundary: Added in 2.5.0
 
-*(2.5.0)*
+Admins can update the default sales channel and default stock location from the dashboard.
 
-Admins can change the default sales channel and the default stock location in the dashboard.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
 
 ### Customer addresses in Admin
+Version boundary: Added in 2.7.0
 
-*(2.7.0)*
+Admins can add customer addresses from the dashboard, with JavaScript SDK support for customer addresses.
 
-Manage customer addresses from Admin or use the JS SDK's customer-address operations. [Customer address support](https://github.com/medusajs/medusa/pull/11871)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
 
-### Admin user deletion
+### Locations & Shipping pagination
+Version boundary: Changed in 2.11.0
 
-*(2.12.0)*
+The Locations & Shipping settings page can browse beyond the first 20 locations.
 
-Admin users can delete other users. [User deletion](https://github.com/medusajs/medusa/pull/13960)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
-### Locations and Shipping pagination
+## Localization and translations
 
-*(2.11.0)*
+### Additional Admin languages
+Version boundary: Added in 2.4.0
 
-The Locations and Shipping settings can now display more than 20 locations. [Location listing](https://github.com/medusajs/medusa/pull/13571)
+Medusa Admin adds Macedonian, Romanian, Simplified Chinese, Persian, Czech, Arabic, and Mongolian.
 
-### Admin upload size limit
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.4.0>
 
-*(2.12.0)*
+### Greek Admin locale
+Version boundary: Added in 2.5.0
 
-The Admin dashboard limits file uploads to 1 MB per file. [Dashboard upload limit](https://github.com/medusajs/medusa/pull/13981)
+Medusa Admin is available in Greek.
 
-### Admin notification channel
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
 
-*(2.13.0)*
+### Additional Admin languages
+Version boundary: Added in 2.7.0
 
-The Admin notification drawer fetches notifications with `channel=feed`. Custom notifications intended for the drawer must use the `feed` channel and supply content in the format it expects. [Drawer filter](https://github.com/medusajs/medusa/pull/14549)
+The dashboard adds Lithuanian, Vietnamese, and Korean translations.
 
-## Store and Admin product queries
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.7.0>
+
+### Right-to-left Admin layouts
+Version boundary: Added in 2.11.0
+
+The Admin dashboard supports right-to-left layouts.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
+
+### Admin localization
+Version boundary: Added in 2.12.0
+
+Admin menu item extensions support translated labels. Admin also registers the Portuguese (Portugal) locale (`pt-PT`).
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
+
+### Translation settings for custom data models
+Version boundary: Changed in 2.13.0
+
+Translations remains experimental. Marking any text property with `.translatable()` makes its entity available in Admin, where merchants select which fields to translate.
+
+```ts
+const Store = model.define("store", {
+  name: model.text().translatable(),
+})
+```
+
+If you already translate custom data models, remove the discontinued `entities` option from the Translation Module in `medusa-config.ts`, mark the applicable fields with `.translatable()`, and configure the entities in the new Admin management view. Existing translations are preserved on upgrade.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
+
+### Tax-line translations
+Version boundary: Added in 2.13.0
+
+The experimental translation feature supports tax lines.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
+
+### Default locales
+Version boundary: Added in 2.13.0
+
+Lithuanian (`lt-LT`) and Mongolian (`mn-MN`) are in the default locale list.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
+
+### Admin languages and date formatting
+Version boundary: Added in 2.14.0
+
+Admin adds Croatian and a British English option for European-style date and time formatting. The Turkish translation is now complete.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
+
+### Finnish and Swedish Admin locales
+Version boundary: Added in 2.21.1
+
+Admin is available in Finnish (`fi`) and Swedish (`sv`).
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.21.1>
+
+### Persian default locale
+Version boundary: Added in 2.22.1
+
+The Translation Module seeds `fa-IR` as a default locale.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>
+
+### Request locale for Store product options
+Version boundary: Changed in 2.22.3
+
+Store API product option routes use the request locale.
+
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.3>
+
+## Product catalog APIs
 
 ### Store product type and tag endpoints
+Version boundary: Added in 2.4.0
 
-*(2.4.0)*
+The Store API exposes endpoints for product types and product tags.
 
-Store API clients can now access product types and tags through dedicated endpoints.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.4.0>
 
-### Variant query inputs
-
-*(2.5.0)*
+### Variant query parameters
+Version boundary: Changed in 2.5.0
 
 Variant query parameters accept `sku`. In `StoreGetProductsParams`, the fields under `variants.options` are optional.
 
-### Variant search by product properties
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.5.0>
 
-*(2.8.0)*
+### Store collection ID filter
+Version boundary: Added in 2.11.0
 
-Product Module variant searches can now match properties of the parent product. [Variant search](https://github.com/medusajs/medusa/pull/12391)
+The Store collections endpoint accepts an `id` filter.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
 ### Variant identifier filters
+Version boundary: Added in 2.14.0
 
-*(2.14.0)*
+Both the Store and Admin APIs support filtering by variant `sku`, `barcode`, `ean`, and `upc`.
 
-The Store and Admin APIs can filter by variant `barcode`, `ean`, and `upc` alongside `sku`. [Variant filters](https://github.com/medusajs/medusa/pull/14826)
-
-### Store collection filtering
-
-*(2.11.0)*
-
-Filter `GET /store/collections` by `id` to fetch specific collections. [Collection filters](https://github.com/medusajs/medusa/pull/13555)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
 ### Deprecated options in Admin product updates
+Version boundary: Changed in 2.21.2
 
-*(2026-09-medusajs-medusa-release-notes)*
+Admin product update requests may omit deprecated options.
 
-In 2.21.2, Admin product update requests can omit the deprecated `options` field. [Product update request](https://github.com/medusajs/medusa/pull/16959)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.21.2>
 
-## Product CSV import and export
+## Product CSV imports and exports
 
-### Product CSV metadata
+### Product and variant metadata in CSV imports
+Version boundary: Changed in 2.10.0
 
-*(2.10.0)*
+Product CSV imports now handle product and variant metadata when those values are present.
 
-Product CSV imports now accept metadata for products and variants. [CSV metadata handling](https://github.com/medusajs/medusa/pull/13304)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.10.0>
 
-### Product CSV export
+### Product export behavior
+Version boundary: Changed in 2.14.0
 
-*(2.14.0)*
+Product exports include variant images and support the `sales_channel_id` filter.
 
-Product exports now include variant images and handle the `sales_channel_id` filter. [Variant images](https://github.com/medusajs/medusa/pull/14886) · [Sales channel filter](https://github.com/medusajs/medusa/pull/14450)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
 ### Region prices in product CSV imports
+Version boundary: Changed in 2.22.1
 
-*(2026-10-medusajs-medusa-release-notes)*
+Product imports accept the region price columns generated by product exports.
 
-A product CSV export's region price columns can be imported back into Medusa. [Region price import](https://github.com/medusajs/medusa/pull/17464)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>
 
-### Filters on Admin product exports
+### Product list filters in Admin exports
+Version boundary: Changed in 2.22.1
 
-*(2026-10-medusajs-medusa-release-notes)*
+Admin applies the active product list filters to product exports.
 
-Exporting products from the Admin product list applies the active list filters to the export. [Filtered product exports](https://github.com/medusajs/medusa/pull/17469)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.22.1>
 
-## Admin languages, menu localization, and locales
+## File uploads
 
-### Admin translations
+### Direct file uploads
+Version boundary: Added in 2.8.0
 
-*(2.4.0)*
+The File Module and its providers add methods for direct uploads, allowing clients to upload directly to a supported file provider.
 
-Admin adds Macedonian, Romanian, Simplified Chinese, Persian, Czech, Arabic, and Mongolian.
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.8.0>
 
-*(2.5.0)*
+### Base64 payloads for Admin uploads
+Version boundary: Changed in 2.11.0
 
-Admin adds a Greek translation.
+`/admin/uploads` now passes base64-encoded file contents to file providers. The bundled local and S3 providers handle the change. Custom providers must accept base64, and the release recommends supporting both base64 and the previous binary encoding.
 
-*(2.7.0)*
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.11.0>
 
-Admin adds Lithuanian, Vietnamese, and Korean translations.
+### Admin upload size limit
+Version boundary: Changed in 2.12.0
 
-*(2.14.0)*
+The Admin dashboard limits file uploads to 1 MB.
 
-Admin adds British English for European-style date and time formatting, adds Croatian, and completes the Turkish translation. [British English](https://github.com/medusajs/medusa/pull/14902) · [Croatian](https://github.com/medusajs/medusa/pull/14919) · [Turkish](https://github.com/medusajs/medusa/pull/14991)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
 
-*(2026-09-medusajs-medusa-release-notes)*
+### File size in S3 presigned upload URLs
+Version boundary: Changed in 2.23.1
 
-Admin adds Finnish (`fi`) and Swedish (`sv`) in 2.21.1. [Finnish](https://github.com/medusajs/medusa/pull/16746) · [Swedish](https://github.com/medusajs/medusa/pull/16808)
+The S3 file provider signs the file size into the presigned upload URL. S3 rejects uploads whose content length differs from the signed size.
 
-### Admin menu localization
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.23.1>
 
-*(2.12.0)*
+## Notifications
 
-Admin menu item extensions support translated labels, and Admin registers a European Portuguese (`pt-PT`) locale. [Translated menu labels](https://github.com/medusajs/medusa/pull/13843) · [European Portuguese locale](https://github.com/medusajs/medusa/pull/13935)
+### Notification sender and provider data
+Version boundary: Added in 2.12.0
 
-### Mongolian locale
+The notification model can store a `from` value and provider-specific data.
 
-*(2.13.0)*
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.12.0>
 
-The default locale list now includes `mn-MN`. [Locale registration](https://github.com/medusajs/medusa/pull/14487)
+### Admin notification channel
+Version boundary: Changed in 2.13.0
 
-## Project scaffolding, API specifications, and MCP
+The Admin notification drawer fetches notifications with a fixed `channel=feed` filter. Use the `feed` channel for notifications intended for the drawer.
 
-### Project names cannot contain dots
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
 
-*(2.9.0)*
+### SendGrid notification arguments
+Version boundary: Added in 2.14.0
 
-`create-medusa-app` now rejects project names containing a dot. [Project name validation](https://github.com/medusajs/medusa/pull/13042)
+The SendGrid notification provider supports custom arguments on email notifications.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
+
+## Project scaffolding and tooling
+
+### Project names with dots
+Version boundary: Changed in 2.9.0
+
+`create-medusa-app` rejects project names containing a dot.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.9.0>
 
 ### Package manager selection for new projects
+Version boundary: Changed in 2.13.0
 
-*(2.13.0)*
+`create-medusa-app` installs with the package manager used to launch it. Override the selection with `--use-npm`, `--use-yarn`, or `--use-pnpm`.
 
-`create-medusa-app` installs dependencies with the package manager used to launch it. Override the choice with `--use-npm`, `--use-yarn`, or `--use-pnpm`. [Package manager support](https://github.com/medusajs/medusa/pull/14443)
-
-```sh
-pnpm dlx create-medusa-app@latest
+```bash
+npx create-medusa-app@latest --use-pnpm
 ```
 
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
+
+### Build with a missing configuration file
+Version boundary: Changed in 2.13.0
+
+`medusa build` tolerates a missing Medusa configuration file.
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.13.0>
+
 ### Monorepo scaffolding
+Version boundary: Changed in 2.14.0
 
-*(2.14.0)*
+Both `create-medusa-app` and `medusa new` now scaffold the `dtc-starter` monorepo with separate backend and storefront packages. The `medusa-starter-default` and Next.js Starter Storefront repositories are deprecated in favor of the unified starter.
 
-`create-medusa-app` and `medusa new` now scaffold `dtc-starter` with separate backend and storefront packages. The standalone `medusa-starter-default` and `nextjs-starter-medusa` templates are deprecated. [Scaffolding change](https://github.com/medusajs/medusa/pull/14999)
+```bash
+yarn dlx create-medusa-app@latest my-medusa-store
+```
+
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
 ### Versioned OpenAPI output
+Version boundary: Added in 2.14.0
 
-*(2.14.0)*
+The OpenAPI CLI supports versioning its generated specifications.
 
-The OpenAPI CLI can version generated specifications. [OpenAPI output versioning](https://github.com/medusajs/medusa/pull/15123)
+Source: <https://api.github.com/repos/medusajs/medusa/releases/tags/v2.14.0>
 
-### MCP write access
+### Medusa MCP write access
+Version boundary: unversioned, documented as of 2026-11-26
 
-*(2026-11-medusajs-medusa-release-notes)*
+Medusa MCP supports write access and has **MCP and Connectors** settings.
 
-Medusa MCP supports write access through the **MCP and Connectors** settings. [MCP access settings](https://github.com/medusajs/medusa/pull/18010)
-
-### Docs MCP authentication
-
-*(2026-11-medusajs-medusa-release-notes)*
-
-The Docs MCP server can be accessed without authentication. [Docs MCP access](https://github.com/medusajs/medusa/pull/17981)
+Source: <https://github.com/medusajs/medusa/releases/tag/v2.23.1>

@@ -1,325 +1,401 @@
 # Native Addons, Embedding, and Builds
 
-## Foreign function interface
+## Native addons and Node-API
 
-### Current event loop for native calls
+### Reference deletion in Node-API finalizers
+Version boundary: Changed in 23.5.0
 
-*Source batch: `26.6.0`.*
+Node-API finalizers can call `napi_delete_reference()`.
 
-With `node:ffi` enabled, call `getCurrentEventLoop()` to obtain the calling thread's libuv event loop pointer for native functions that take a `uv_loop_t*`. [FFI event loop](https://github.com/nodejs/node/pull/64323)
-
-### Experimental foreign function interface
-
-*Source batch: `nodejs-26.6.0-changelog-part-002`.*
-
-In 26.1.0, `node:ffi` can load dynamic libraries and call native symbols. Enable it with `node --experimental-ffi app.mjs`, or use `node --experimental-ffi --permission --allow-ffi app.mjs` with the Permission Model. [FFI module and startup flags](https://github.com/nodejs/node/pull/62072)
-
-### Fast FFI calls after library close in 26.7.0
-
-*Source batch: `nodejs-26.6.0-changelog-part-001`.*
-
-Fast `node:ffi` callables now reject calls after their shared library closes. Finish using those callables before closing the library. [Closed library calls](https://github.com/nodejs/node/pull/64860)
-
-### FFI floating-point type names
-
-*Source batch: `26.7.0-update-2`.*
-
-Use `'float32'` and `'float64'` to declare single- and double-precision types in `node:ffi` signatures. [FFI type names](https://github.com/nodejs/node/pull/64874)
-
-### FFI function signatures in 26.3.0
-
-*Source batch: `nodejs-26.6.0-changelog-part-002`.*
-
-Use the canonical signature properties with `DynamicLibrary.getFunction()` and `getFunctions()` because the aliases were removed. Reserve `'void'` for the return type and use an empty parameter list for a native function with no arguments. [Signature aliases](https://github.com/nodejs/node/pull/63482) · [Parameter validation](https://github.com/nodejs/node/pull/63504)
-
-### FFI pointer buffers
-
-*Source batch: `26.8.0`.*
-
-FFI pointer parameters reject direct `SharedArrayBuffer` inputs and detached `ArrayBuffer` objects or views. To pass an address backed by a `SharedArrayBuffer`, obtain it with `getRawPointer()`. [Shared buffers as arguments](https://github.com/nodejs/node/pull/65233) · [Detached buffers](https://github.com/nodejs/node/pull/65083) · [Detached views](https://github.com/nodejs/node/pull/65086) · [Raw pointer support](https://github.com/nodejs/node/pull/64864)
-
-### Platform library suffix for FFI
-
-*Source batch: `26.7.0-update-2`.*
-
-Use `ffi.suffix` when constructing shared-library paths for `node:ffi` to select the filename suffix for the current platform. [FFI library paths](https://github.com/nodejs/node/pull/64805)
-
-### Scoped FFI library handles
-
-*Source batch: `nodejs-26.6.0-changelog-part-002`.*
-
-`DynamicLibrary` supports `Symbol.dispose` in 26.1.0. Declare a handle with `using` so the library closes when the enclosing scope exits. [Library disposal](https://github.com/nodejs/node/pull/62925)
-
-## Node-API memory, objects, and finalizers
-
-### ArrayBuffer-backed buffers in Node-API
-
-*Source batch: `23.0.0`.*
-
-`napi_create_buffer_from_arraybuffer` creates a `Buffer` over a byte range of an existing `ArrayBuffer`, sharing its backing memory.
-
-### Experimental Node-API declarations in `node.h`
-
-*Source batch: `25.2.0`.*
-
-`node.h` no longer defines `NAPI_EXPERIMENTAL` unconditionally. If a native build uses experimental Node-API declarations through that header, define `NAPI_EXPERIMENTAL` before including it. [Header change](https://github.com/nodejs/node/pull/60345)
-
-### Explicit Node-API header
-
-*Source batch: `26.0.0`.*
-
-`node.h` now brings in `node_api_types.h`. Include `<node_api.h>` directly in addons that call Node-API functions. [Header change](https://github.com/nodejs/node/pull/60496)
-
-### External backing memory for shared buffers
-
-*Source batch: `nodejs-26.6.0-changelog-part-002`.*
-
-Native addons can use `napi_create_external_sharedarraybuffer()` in 26.1.0 to expose existing native memory as a JavaScript `SharedArrayBuffer`. [External shared buffers](https://github.com/nodejs/node/pull/62623)
-
-### Finalization of aborted thread-safe functions
-
-*Source batch: `nodejs-26.6.0-changelog-part-002`.*
-
-In 26.1.0, an aborted Node-API thread-safe function runs its finalizer after its queue drains. Use that finalizer to release native state needed by queued work. [Thread-safe function finalization](https://github.com/nodejs/node/pull/61956)
-
-### Node-API object creation
-
-**Initial properties in Node-API object creation — `25.2.0`.**
-
-Native addons can use `napi_create_object_with_properties()` to create a JavaScript object with its initial properties in one call. [Node-API addition](https://github.com/nodejs/node/pull/59953)
-
-**Node-API object-creation symbol in 24.13.1 — `24.13.0`.**
-
-Use the corrected symbol `node_api_create_object_with_properties` in native addons. [Symbol correction](https://github.com/nodejs/node/pull/61319)
-
-### Node-API prototype setter in 24.13.1
-
-*Source batch: `24.13.0`.*
-
-Native addons can now set a JavaScript object's prototype directly through Node-API. [Prototype setter](https://github.com/nodejs/node/pull/60711)
-
-### Node-API references in finalizers
-
-*Source batch: `23.5.0`.*
-
-A Node-API finalizer can now call `napi_delete_reference()` directly to release a reference.
-
-### Node-API support for Float16Array in 24.13.1
-
-*Source batch: `24.13.0`.*
-
-Native addons can create and inspect `Float16Array` values through the Node-API typed-array functions. [Float16Array support](https://github.com/nodejs/node/pull/58879)
+Source: nodejs-23.5.0-changelog-v23.md
 
 ### Node-API version 10
+Version boundary: Added in 23.6.0
 
-*Source batch: `23.6.0`.*
+Native addons can target Node-API version 10 in this release.
 
-This release exposes Node-API version 10. Check `process.versions.napi` when selecting an addon build that requires that version.
-
-### Shared backing buffers for native typed arrays
-
-*Source batch: `24.18.0`.*
-
-Native addons can pass a `SharedArrayBuffer` as the backing buffer to `napi_create_typedarray()`. [Typed array backing buffers](https://github.com/nodejs/node/pull/62710)
-
-### Shared buffers in Node-API
-
-*Source batch: `24.9.0`.*
-
-Native addons can use the experimental `node_api_create_sharedarraybuffer()` and `node_api_is_sharedarraybuffer()` functions to create and identify JavaScript `SharedArrayBuffer` values.
-
-### Shared DataView buffers in Node-API in 24.13.1
-
-*Source batch: `24.13.0`.*
-
-`napi_create_dataview()` can take a `SharedArrayBuffer` as its backing buffer. [DataView backing buffers](https://github.com/nodejs/node/pull/60473)
-
-## Embedding and native addon ABI
-
-### ES modules in the C++ embedder API
-
-*Source batch: `24.14.0`.*
-
-The C++ embedder API gains initial support for loading ES modules in an embedded Node.js environment. [Embedder support](https://github.com/nodejs/node/pull/61548)
+Source: <https://nodejs.org/en/blog/release/v23.6.0#commits>
 
 ### Native addon ABI
+Version boundary: Changed in 24.0.0
 
-**Native addon ABI — `24.0.0`.**
+The native addon ABI identifier `NODE_MODULE_VERSION` is 137.
 
-Use builds targeting `NODE_MODULE_VERSION` 137 for native addons tied to the Node.js module ABI.
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
-**Native addon ABI — `26.0.0`.**
+### SharedArrayBuffer in Node-API
+Version boundary: Added in 24.9.0
 
-Build ABI-bound native addons for `NODE_MODULE_VERSION` 147. [ABI change](https://github.com/nodejs/node/commit/75c3bcc3ec)
+Native addons can work with JavaScript `SharedArrayBuffer` values through Node-API.
+
+Source: <https://nodejs.org/en/blog/release/v24.9.0#commits>
+
+### Object creation with properties in Node-API
+Version boundary: Added in 24.12.0
+
+Native addons can use `napi_create_object_with_properties` to create a JavaScript object with its properties in a single call.
+
+Source: <https://nodejs.org/en/blog/release/v24.12.0#notable-changes>
+
+### SharedArrayBuffer backed by native memory
+Version boundary: Added in 24.16.0
+
+Native addons can use `napi_create_external_sharedarraybuffer()` to expose existing native memory as a JavaScript `SharedArrayBuffer`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Finalizing aborted Node-API thread-safe functions
+Version boundary: Changed in 24.16.0
+
+When a Node-API thread-safe function is aborted, its finalizer runs after its queue drains.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### SharedArrayBuffer backing for Node-API typed arrays
+Version boundary: Changed in 24.18.0
+
+Native addons can pass a `SharedArrayBuffer` as the backing buffer to `napi_create_typedarray()`.
+
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
+
+### Native addon ABI version
+Version boundary: Changed in 25.0.0
+
+The native addon ABI identifier `NODE_MODULE_VERSION` is 141.
+
+Source: <https://nodejs.org/en/blog/release/v25.0.0#semver-major-commits>
+
+### Experimental Node-API opt-in in native addons
+Version boundary: Changed in 25.2.0
+
+Including `node.h` no longer defines `NAPI_EXPERIMENTAL` unconditionally. Addons that relied on that implicit definition now need to opt in explicitly.
+
+Source: <https://nodejs.org/en/blog/release/v25.2.0#commits>
+
+### Float16Array support in Node-API
+Version boundary: Added in 25.4.0
+
+Native addons can now work with `Float16Array` values through Node-API.
+
+Source: <https://nodejs.org/en/blog/release/v25.4.0#commits>
+
+### SharedArrayBuffer backing for Node-API DataViews
+Version boundary: Changed in 25.4.0
+
+`napi_create_dataview` now accepts a `SharedArrayBuffer` as the backing buffer.
+
+Source: <https://nodejs.org/en/blog/release/v25.4.0#commits>
+
+### Object creation helper name in Node-API
+Version boundary: Changed in 25.5.0
+
+Use `node_api_create_object_with_properties` for the Node-API helper that creates an object with its properties in a single call.
+
+Source: <https://nodejs.org/en/blog/release/v25.5.0#commits>
 
 ### OpenSSL contexts in native addons
+Version boundary: Added in 25.9.0
 
-*Source batch: `25.9.0`.*
+Native addons can access OpenSSL contexts through the C++ API `crypto::GetSSLCtx`.
 
-Native addons can access OpenSSL contexts through the C++ `crypto::GetSSLCtx` API. [Native crypto API](https://github.com/nodejs/node/pull/62254)
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>
 
-### Registering embedder contexts
+### Native addon ABI
+Version boundary: Changed in 26.0.0
 
-*Source batch: `24.18.0`.*
+The native addon ABI identifier `NODE_MODULE_VERSION` is 147.
 
-The C++ embedder API exposes `node::RegisterContext` to register a V8 context as Node.js-managed. [Context registration](https://github.com/nodejs/node/pull/62322)
+Source: <https://nodejs.org/en/blog/release/v26.0.0#semver-major-commits>
 
-### Removed C++ embedding APIs
+### Node-API header inclusion
+Version boundary: Changed in 26.0.0
 
-*Source batch: `25.0.0`.*
+`node.h` includes `node_api_types.h` in place of `node_api.h`. Native code that relied on `node.h` for Node-API function declarations needs to include `node_api.h` directly.
 
-Update embedders that use `node::EmitBeforeExit`, `node::EmitExit`, `node::CreatePlatform`, `node::FreePlatform`, `node::InitializeNodeWithArgs`, or the `node.h` callback helpers that take no async context. These APIs were removed. [Exit helpers](https://github.com/nodejs/node/pull/58469) · [Platform and initialization helpers](https://github.com/nodejs/node/pull/58470) · [Callback helpers](https://github.com/nodejs/node/pull/58471)
+Source: <https://nodejs.org/en/blog/release/v26.0.0#semver-major-commits>
 
-### Shared library symbols in 24.13.1
+### Cleanup hooks for `node::ObjectWrap`
+Version boundary: Added in 26.4.0
 
-*Source batch: `24.13.0`.*
+Native addons that use `node::ObjectWrap` can now use its cleanup hooks.
 
-Shared `libnode` builds now export V8 `libplatform` symbols for embedders. [Shared library exports](https://github.com/nodejs/node/pull/61144)
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
 
-## Platform support and source builds
+## Embedding Node.js
+
+### ES modules in the embedder API
+Version boundary: Added in 24.14.0
+
+The Node.js embedder API has initial support for loading ES modules in native host applications.
+
+Source: nodejs-24.14.0-changelog-v24.md
+
+### Registering an embedder context
+Version boundary: Added in 24.18.0
+
+Embedders can use `node::RegisterContext` to register a context as managed by Node.js.
+
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
+
+## Foreign function interface
+
+### Experimental foreign function interface
+Version boundary: Added in 26.1.0
+
+Enable `node:ffi` with `--experimental-ffi` to load dynamic libraries and call native symbols. With the Permission Model enabled, it also requires `--allow-ffi`. A `DynamicLibrary` supports `Symbol.dispose` for use with `using`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
+
+### FFI function signature aliases
+Version boundary: Removed in 26.3.0
+
+The experimental FFI API removed aliases for function signature properties. Signatures that used aliases must use the canonical property names.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
+
+### Experimental fast FFI calls
+Version boundary: Added in 26.4.0
+
+The experimental fast FFI call API supports AArch64 and x86_64. This release also extends fast FFI support to almost all other platforms.
+
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
+
+### Event loop access from FFI
+Version boundary: Added in 26.6.0
+
+The FFI API exposes `getCurrentEventLoop()` for native integrations that need Node.js’s current event loop.
+
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
+
+### Fast FFI calls after library closure
+Version boundary: Changed in 26.7.0
+
+The experimental fast FFI path rejects calls to functions from a library after it closes.
+
+Source: <https://nodejs.org/en/blog/release/v26.7.0>
+
+### Fast FFI integer ranges
+Version boundary: Changed in 26.7.0
+
+Experimental fast FFI calls validate integer arguments against the range of their declared type, including 32-bit integers.
+
+Source: <https://nodejs.org/en/blog/release/v26.7.0>
+
+### Buffer inputs for FFI pointers
+Version boundary: Changed in 26.8.0
+
+FFI's `getRawPointer()` accepts `SharedArrayBuffer` values. Direct pointer arguments reject `SharedArrayBuffer` values and detached `ArrayBuffer` and `ArrayBufferView` inputs.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### Platform-specific FFI library suffix
+Version boundary: unversioned, documented as of 2026-08-05
+
+Use `ffi.suffix` to construct a shared-library path with the platform-specific suffix.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
+
+### FFI floating-point type names
+Version boundary: unversioned, documented as of 2026-08-05
+
+The FFI type names include `float32` and `float64`.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
+
+## Source builds and platform support
+
+### Source build toolchains
+Version boundary: Changed in 23.0.0
+
+Node.js source builds use C++20 and warn if GCC is older than 12.2. AIX builds use GCC 12.
+
+Source: <https://nodejs.org/en/blog/release/v23.0.0#semver-major-commits>
 
 ### Amaro in GN builds
+Version boundary: Added in 23.3.0
 
-*Source batch: `23.3.0`.*
+GN source builds now accept the `node_use_amaro` build flag.
 
-GN builds now honor the `node_use_amaro` build argument. Set `node_use_amaro = false` to build without Amaro.
+Source: <https://nodejs.org/en/blog/release/v23.3.0#commits>
 
-### Cross-compilation emulator
+### QUIC build opt-in
+Version boundary: Changed in 23.9.0
 
-*Source batch: `26.5.0`.*
+All QUIC support now requires enabling a compile-time flag that defaults to off.
 
-Source builds can now set an emulator through `./configure` for cross-compilation. [Emulator configuration](https://github.com/nodejs/node/pull/53899)
+Source: <https://nodejs.org/en/blog/release/v23.9.0#commits>
 
-### Deprecated source-build flag
+### Control Flow Guard for Windows builds
+Version boundary: Added in 23.10.0
 
-*Source batch: `26.8.0`.*
+Windows source builds can now opt in to Control Flow Guard.
 
-Remove `--enable-static` from configure commands. The option is deprecated because it is already enabled unconditionally. [Configure flag deprecation](https://github.com/nodejs/node/pull/65103)
-
-### Experimental features in source builds
-
-*Source batch: `24.18.0`.*
-
-Use `./configure --enable-all-experimentals` to enable experimental features at build time. [Build flag](https://github.com/nodejs/node/pull/62755)
-
-### Intel macOS release support
-
-*Source batch: `nodejs-26.6.0-changelog-part-002`.*
-
-In 26.3.0, Intel macOS moves to Tier 2. Universal binaries still cover both Intel and Apple Silicon Macs, but their availability may end during the Node.js 26 release line. [macOS release support](https://github.com/nodejs/node/pull/63055)
-
-### Linux x64 musl archives
-
-*Source batch: `24.20.0`.*
-
-The release checksum manifest lists `node-v24.20.0-linux-x64-musl.tar.xz` and `node-v24.20.0-linux-x64-musl.tar.gz` for Linux x64 systems using musl. [Release checksums](https://nodejs.org/en/blog/release/v24.20.0#shasums)
-
-### Minimum Rust compiler version
-
-*Source batch: `26.7.0`.*
-
-Source builds that use Rust now require `rustc` 1.86 or later. [Rust compiler requirement](https://github.com/nodejs/node/pull/64543)
-
-### OpenHarmony source builds in 24.2.0
-
-*Source batch: `nodejs-24.20.0-changelog-part-004`.*
-
-Node.js can now be built from source for OpenHarmony. [Build support](https://github.com/nodejs/node/pull/58350)
-
-### OpenSSL 4.0 source builds
-
-*Source batch: `25.9.0`.*
-
-Node.js can compile and link against OpenSSL 4.0. [OpenSSL 4.0 build support](https://github.com/nodejs/node/pull/62410)
+Source: <https://nodejs.org/en/blog/release/v23.10.0#commits>
 
 ### Platform and build requirements
+Version boundary: Changed in 24.0.0
 
-**Platform and build requirements — `23.0.0`.**
+The minimum supported macOS version is 13.5, and macOS source builds require Xcode 16.1 or later. ARMv7 support is experimental, and support for 32-bit PowerPC and 32-bit s390 was removed.
 
-Windows now requires Windows 10 or later on a supported 64-bit architecture. Source builds use C++20, warn on GCC versions older than 12.2, and use GCC 12 on AIX. Native addons tied to the Node.js module ABI need builds for `NODE_MODULE_VERSION` 131.
+Source: <https://nodejs.org/en/blog/release/v24.0.0#semver-major-commits>
 
-**Platform and build requirements — `24.0.0`.**
+### Compiler and Python requirements for source builds
+Version boundary: Changed in 24.0.0
 
-The macOS minimum is 13.5, ARMv7 support is experimental, and 32-bit PowerPC and s390 support ended. Source builds require Xcode 16.1 or later on macOS and ClangCL on Windows, and Python 3.8 support ended.
+Windows source builds require ClangCL after the removal of MSVC support. Source builds dropped support for Python 3.8.
 
-### Power and IBM Z build targets in 26.8.0
-
-*Source batch: `nodejs-26.6.0-changelog-part-001`.*
-
-The build now targets POWER9 and IBM z14 on the respective architectures. Check the target CPU generation before deploying a build to older hardware. [CPU build targets](https://github.com/nodejs/node/pull/65439)
-
-### Python 3.14 source builds in 24.13.1
-
-*Source batch: `24.13.0`.*
-
-Python 3.14 is now supported for building Node.js from source. [Build support](https://github.com/nodejs/node/pull/59983)
-
-### QUIC build default
-
-*Source batch: `23.9.0`.*
-
-QUIC support is disabled at compile time by default. Use a build with QUIC compiled in to enable it at runtime.
-
-### Rust for source builds with Temporal
-
-*Source batch: `26.0.0`.*
-
-Install `rustc` and `cargo` when building with Temporal enabled. The build honors the `CARGO` environment variable when choosing the executable. [Toolchain checks](https://github.com/nodejs/node/pull/61467) · [Cargo override](https://github.com/nodejs/node/pull/62421)
-
-### Shared libraries in source builds
-
-*Source batch: `25.4.0`.*
-
-Use `./configure --shared-hdr-histogram --shared-gtest` to build against externally provided HDR Histogram and GoogleTest libraries. The switches can also be used independently. [HDR Histogram](https://github.com/nodejs/node/pull/61280) · [GoogleTest](https://github.com/nodejs/node/pull/61279)
-
-### Shared SQLite build requirements
-
-*Source batch: `23.3.0`.*
-
-When building with `--shared-sqlite`, compile the linked SQLite library with both `SQLITE_ENABLE_SESSION` and `SQLITE_ENABLE_PREUPDATE_HOOK`.
-
-### Source builds and native addons
-
-*Source batch: `25.0.0`.*
-
-Source builds raise the minimum to Clang 19 and Xcode 16.4 on macOS, and Windows build scripts can drop the `vcbuild nocorepack` option. Build ABI-bound native addons for `NODE_MODULE_VERSION` 141. Opting into experimental Node-API with `NAPI_EXPERIMENTAL` now produces a warning. [Clang minimum](https://github.com/nodejs/node/pull/59048) · [Xcode minimum](https://github.com/nodejs/node/pull/60079) · [Windows build flag](https://github.com/nodejs/node/pull/57772) · [Addon ABI](https://github.com/nodejs/node/pull/59805) · [Node-API warning](https://github.com/nodejs/node/pull/58280)
-
-### Source builds on RISC-V
-
-*Source batch: `nodejs-26.6.0-changelog-part-002`.*
-
-Native `riscv64` source builds require GCC 14 or newer. [RISC-V compiler requirement](https://github.com/nodejs/node/pull/62607)
-
-### Source builds with debug symbols
-
-*Source batch: `25.4.0`.*
-
-Pass `./configure --debug-symbols` to compile with `-g` while keeping DCHECKs disabled. [Debug symbols flag](https://github.com/nodejs/node/pull/61100)
-
-### Source builds with shared nbytes
-
-*Source batch: `25.5.0`.*
-
-Pass `./configure --shared-nbytes` to build against an external nbytes library. [Configure flag](https://github.com/nodejs/node/pull/61341)
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
 ### Source builds without SQLite
+Version boundary: Added in 24.1.0
 
-*Source batch: `24.1.0`.*
+Node.js can now be configured at build time to omit the built-in SQLite module.
 
-Configure a source build with `--without-sqlite` to omit the `node:sqlite` built-in.
+Source: <https://nodejs.org/en/blog/release/v24.1.0#commits>
 
-```sh
-./configure --without-sqlite && make
-```
+### OpenHarmony source builds
+Version boundary: Added in 24.2.0
 
-### Supported platforms and source builds
+Node.js adds source-build support for OpenHarmony.
 
-*Source batch: `26.0.0`.*
+Source: <https://nodejs.org/en/blog/release/v24.2.0#commits>
 
-Source builds using GCC require 13.2 or newer, Windows builds use the Windows 11 SDK, and Python 3.9 support ended. AIX and IBM i builds target POWER9, and support for POWER8 and IBM z13 ended. [GCC](https://github.com/nodejs/node/pull/62555) · [Windows SDK](https://github.com/nodejs/node/pull/61973) · [Python](https://github.com/nodejs/node/pull/61177) · [AIX and IBM i](https://github.com/nodejs/node/pull/62296) · [Platform support](https://github.com/nodejs/node/pull/61005)
+### SQLite configuration in GN builds
+Version boundary: Changed in 24.6.0
+
+GN builds now honor the `node_use_sqlite` setting for built-in SQLite support.
+
+Source: <https://nodejs.org/en/blog/release/v24.6.0#commits>
+
+### Python 3.14 source builds
+Version boundary: Added in 24.13.1
+
+Node.js can be built from source with Python 3.14, including on Windows.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Shared HDR Histogram in source builds
+Version boundary: Added in 24.14.0
+
+Use `./configure --shared-hdr-histogram` to build Node.js against a shared HDR Histogram library.
+
+Source: nodejs-24.14.0-changelog-v24.md
+
+### Shared GoogleTest in source builds
+Version boundary: Added in 24.14.0
+
+Use `./configure --shared-gtest` to build with a shared GoogleTest library.
+
+Source: nodejs-24.14.0-changelog-v24.md
+
+### Build flag for experimental features
+Version boundary: Added in 24.18.0
+
+Use `./configure --enable-all-experimentals` to enable experimental features at build time.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Cryptography with BoringSSL
+Version boundary: Added in 24.18.0
+
+Builds using BoringSSL support ML-DSA and ML-KEM. Web Crypto on those builds also supports ChaCha20-Poly1305 and AES-KW.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Emulator selection for source builds
+Version boundary: Added in 24.19.0
+
+The source build’s `configure` script can now set an emulator.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
+
+### Source-build compiler requirements
+Version boundary: Changed in 25.0.0
+
+The minimum Clang version for building Node.js from source is 19. The minimum Xcode version for macOS source builds is 16.4.
+
+Source: <https://nodejs.org/en/blog/release/v25.0.0#2025-10-15-version-2500-current-rafaelgss>
+
+### Visual Studio workload on Windows
+Version boundary: Changed in 25.1.0
+
+The Windows tooling switches from the Visual Studio 2019 workload to the Visual Studio 2022 workload.
+
+Source: <https://nodejs.org/en/blog/release/v25.1.0#commits>
+
+### Debug symbols in source builds
+Version boundary: Added in 25.4.0
+
+Use `./configure --debug-symbols` to compile with `-g` while keeping DCHECKs disabled.
+
+Source: <https://nodejs.org/en/blog/release/v25.4.0#commits>
 
 ### Visual Studio 2026 source builds
+Version boundary: Added in 25.4.0
 
-*Source batch: `25.4.0`.*
+The Windows build supports Visual Studio 2026.
 
-Windows source builds now support Visual Studio 2026. [Visual Studio support](https://github.com/nodejs/node/pull/60727)
+Source: <https://nodejs.org/en/blog/release/v25.4.0#commits>
+
+### Shared nbytes in source builds
+Version boundary: Added in 25.5.0
+
+Use `./configure --shared-nbytes` to build Node.js against a shared nbytes library.
+
+Source: <https://nodejs.org/en/blog/release/v25.5.0#commits>
+
+### OpenSSL 4.0 source builds
+Version boundary: Added in 25.9.0
+
+Node.js can be compiled and linked against OpenSSL 4.0.
+
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>
+
+### Empty library-name options in source builds
+Version boundary: Changed in 25.9.0
+
+`configure.py` now accepts empty values for library-name flags.
+
+Source: <https://nodejs.org/en/blog/release/v25.9.0#commits>
+
+### Source build toolchains
+Version boundary: Changed in 26.0.0
+
+The GCC minimum is 13.2, Python 3.9 support was dropped, and the supported Windows SDK is the Windows 11 SDK. Builds with Temporal check for `cargo` and `rustc` and use the `CARGO` environment variable when it is set.
+
+Source: <https://nodejs.org/en/blog/release/v26.0.0>
+
+### Power and IBM Z platform support
+Version boundary: Changed in 26.0.0
+
+AIX and IBM i builds target POWER9. Support for POWER8 and IBM z13 was dropped.
+
+Source: <https://nodejs.org/en/blog/release/v26.0.0#semver-major-commits>
+
+### Intel Mac support and Universal binaries
+Version boundary: Changed in 26.3.0
+
+macOS x64 moves to Tier 2. Node.js intends to ship Universal binaries for Apple Silicon and Intel Macs for as long as practical, but may be unable to do so for the full lifetime of Node.js 26.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
+
+### Rust compiler requirement
+Version boundary: Changed in 26.7.0
+
+Source builds that use Rust require `rustc` 1.86 or newer.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
+
+### Static source-build flag
+Version boundary: Deprecated in 26.8.0
+
+The build setting controlled by `--enable-static` is always enabled, and the flag is deprecated.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### GCC for native RISC-V builds
+Version boundary: unversioned, documented as of 2026-12-20
+
+Native `riscv64` builds require GCC 14 or newer.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>

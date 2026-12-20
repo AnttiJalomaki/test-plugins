@@ -1,32 +1,69 @@
 # Migration and configuration
 
-## Migrate deprecated commands and flags
+## CLI installation and upgrades
 
-### Daemon-free execution
+### Platform binary package names
+Version boundary: Changed in 2.9.0
 
-`turbo run` and `turbo watch` now run without the daemon. Remove the deprecated `--daemon` and `--no-daemon` flags, `TURBO_DAEMON` environment variable, and `daemon` configuration key. (2.9.0)
+Platform binaries are published as scoped `@turbo/{platform}` packages. The Node shim also resolves legacy unscoped binary package names.
 
-### Run and cache flags
+Source: <https://turborepo.dev/blog/2-9>
 
-Migrate `--parallel` workflows to `persistent` tasks and `with` dependencies. Use `--cache=local:r,remote:r` for `--no-cache`, `--cache=remote:rw` for `--remote-only` or `TURBO_REMOTE_ONLY`, and `--cache=local:rw,remote:r` for `--remote-cache-read-only` or `TURBO_REMOTE_CACHE_READ_ONLY`. (2.9.0)
+### Catalog-aware upgrades
+Version boundary: Changed in 2.10.0
 
-### Prune scope and scan deprecations
+The migration codemod handles package-manager catalogs when upgrading Turborepo with `npx @turbo/codemod migrate`.
 
-Use a positional package name such as `turbo prune web` in places that pass the deprecated `turbo prune --scope=web` flag. (2.9.0)
+Source: <https://turborepo.dev/blog/2-10>
 
-`turbo scan` now emits a deprecation warning. (2.9.0)
+### Android support in Termux
+Version boundary: Added in 2.10.8
 
-### Removed cache integrations
+Turborepo runs on Android through Termux.
 
-Turborepo no longer uses incremental task caching. (2.10.12)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
 
-Turborepo 2.11.3 removes the experimental embedded `sccache` integration that used Remote Cache as a backend for Cargo compilation. [#13288](https://github.com/vercel/turborepo/pull/13288) · [#13293](https://github.com/vercel/turborepo/pull/13293) · [#14110](https://github.com/vercel/turborepo/pull/14110) (2026-09-turbo-release-notes-2)
+### Versioned standalone archives
+Version boundary: Added in 2.11.5
 
-## Configure schemas, inheritance, and tasks
+Turborepo publishes standalone `turbo` archives by version, so you can download a specific release without installing the npm package.
 
-### Installed and hosted schemas
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
 
-Point `$schema` in the root `turbo.json` at the installed `turbo` package to match editor validation and completion to your Turborepo version. Resolve the path from the config file, for example `../../node_modules/turbo/schema.json` in a nested package config. (2.4.0)
+### Standalone shell installers
+Version boundary: Added in 2.11.5
+
+Turborepo provides installer URLs for installing the standalone CLI with `curl | bash`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
+
+### Standalone installer upgrades and removal
+Version boundary: Changed in 2.11.6
+
+Rerunning the standalone installer can upgrade an existing installation. The POSIX installer gained an uninstall mode in 2.11.9.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Automatic CLI downloads
+Version boundary: Changed in 2.11.8
+
+Automatic downloads of Turbo use the repository's package manager.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>
+
+### Canary standalone installs
+Version boundary: Added in 2.11.11
+
+The standalone installers support canary releases.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Configuration files and schemas
+
+### Schema from the installed package
+Version boundary: Added in 2.4.0
+
+After installing dependencies, point the root `turbo.json` at the schema shipped with the installed version of `turbo`. A nested package configuration may need a path such as `../../node_modules/turbo/schema.json` to reach the root installation.
 
 ```json
 {
@@ -34,33 +71,71 @@ Point `$schema` in the root `turbo.json` at the installed `turbo` package to mat
 }
 ```
 
-Starting with 2.7.6, documentation snapshots are hosted on release-specific subdomains, such as `https://v2-7-6.turborepo.dev/docs`. When using a hosted `$schema` in `turbo.json`, use the subdomain for your installed version. (2.8.0)
+Source: <https://turborepo.dev/blog/turbo-2-4>
 
-### Migration codemods
+### JSONC configuration
+Version boundary: Added in 2.5.0
 
-`npx @turbo/codemod migrate` updates an existing versioned `$schema` reference during an upgrade. (2.6.0)
+Use `turbo.jsonc` for configuration with comments. Affected detection treats `turbo.jsonc` as a global dependency by default, and `turbo prune` copies it into the pruned workspace.
 
-The migration codemod handles package manager catalogs when upgrading Turborepo. Its transforms also accept `turbo.jsonc`. (2.10.0)
+Source: <https://turborepo.dev/blog/turbo-2-5>
 
-### JSONC and trailing commas
+### Trailing commas in `turbo.json`
+Version boundary: Added in 2.6.0
 
-`turbo.json` accepts trailing commas. (2.6.0)
+`turbo.json` accepts trailing commas.
 
 ```jsonc
 {
   "tasks": {
-    "build": {
-      "outputs": ["dist/**"],
-    },
+    "build": { "dependsOn": ["^build"] },
   },
 }
 ```
 
-Turborepo now discovers `turbo.jsonc` in individual workspace packages, so a package can use JSONC for its local task configuration. [#13875](https://github.com/vercel/turborepo/pull/13875) (2026-09-turbo-release-notes-1)
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-### Package configuration inheritance
+### Versioned schema upgrades
+Version boundary: Changed in 2.6.0
 
-List a workspace package by name in a package's `extends` array to inherit tasks from that package's `turbo.json`. This `apps/docs/turbo.json` inherits from the root configuration and the configuration of the `web` package. (2.7.0)
+The upgrade codemod updates `$schema` when the schema reference specifies a version.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Relative configuration directory
+Version boundary: Changed in 2.7.0
+
+Turborepo resolves a relative `TURBO_CONFIG_DIR_PATH` to an absolute path before validating it.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Versioned schema subdomains
+Version boundary: Changed in 2.8.0
+
+The docs recommend using a versioned subdomain for `$schema`. The codemod includes the `update-versioned-schema-json` transformer.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Grouped global configuration
+Version boundary: Added in 2.9.0
+
+Set `futureFlags.globalConfiguration` to `true` in `turbo.json` to opt in to moving top-level global settings under a `global` key.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Package-level JSONC
+Version boundary: Changed in 2.10.13
+
+Turborepo detects `turbo.jsonc` in individual workspace packages, for example `apps/web/turbo.jsonc`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
+
+## Task configuration and inheritance
+
+### Extending configurations from workspace packages
+Version boundary: Added in 2.7.0
+
+Reference another workspace package's `turbo.json` in `extends` by its package name. This `apps/docs/turbo.json` inherits tasks defined in the `web` package's configuration.
 
 ```json
 {
@@ -68,113 +143,163 @@ List a workspace package by name in a package's `extends` array to inherit tasks
 }
 ```
 
-Start an array with `$TURBO_EXTENDS$` to keep inherited entries and append local ones. The associated future flag is `turboExtendsKeyword`. This package configuration adds `.next/**` to the root build outputs. (2.7.0)
+Source: <https://turborepo.dev/blog/turbo-2-7>
 
-```json
-{
-  "extends": ["//"],
-  "tasks": {
-    "build": {
-      "outputs": ["$TURBO_EXTENDS$", ".next/**"]
-    }
-  }
-}
-```
+### Extending inherited arrays
+Version boundary: Added in 2.7.0
 
-### Global configuration and future flags
+Use `$TURBO_EXTENDS$` to append entries to an inherited array. For example, set the package's `tasks.build.outputs` to `["$TURBO_EXTENDS$", ".next/**"]` to keep the inherited outputs and add `.next/**`. An array without the keyword replaces the inherited array.
 
-Enable `futureFlags.globalConfiguration` to move repository-wide settings under a top-level `global` object in `turbo.json`. Future flags can be enabled individually and affect the global hash. (2.9.0)
+Source: <https://turborepo.dev/blog/turbo-2-7>
 
-```json
-{ "futureFlags": { "globalConfiguration": true } }
-```
+### Task descriptions
+Version boundary: Added in 2.8.0
 
-### Task descriptions and tags
-
-Set `description` on a task in `turbo.json` to record its purpose alongside its configuration. The field is informational and leaves task execution unchanged. (2.8.0)
+A task in `turbo.json` can have an optional `description` string. Descriptions are informational and have no effect on task execution.
 
 ```json
 {
   "tasks": {
-    "build": {
-      "description": "Compiles TypeScript and bundles the application"
-    }
+    "build": { "description": "Compiles TypeScript and bundles the application" }
   }
 }
 ```
 
-Turborepo 2.11.6 adds task tags that participate in configuration inheritance. The CLI can select tasks by tag, and `turbo query` exposes tags and supports filtering both tasks and packages by tag. [#14342](https://github.com/vercel/turborepo/pull/14342) · [#14343](https://github.com/vercel/turborepo/pull/14343) · [#14344](https://github.com/vercel/turborepo/pull/14344) · [#14345](https://github.com/vercel/turborepo/pull/14345) (2026-10-turbo-release-notes)
+Source: <https://turborepo.dev/blog/2-8>
 
-### Configuration directory resolution
+### Task tags
+Version boundary: Added in 2.11.6
 
-Turborepo resolves a relative `TURBO_CONFIG_DIR_PATH` to an absolute path before validating it. (2.7.0)
+Task tags participate in configuration inheritance, and the CLI can select tasks by tag. `turbo query` can expose and filter tags on both tasks and packages.
 
-## Provision tools with experimental repository setup
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>
 
-### Setup policy and native version declarations
+## Repository setup and locks
 
-Turborepo 2.11.8 introduces `turbo setup` behind a future flag. In 2.11.9, setup policy belongs in the root `turbo.json` and accepts CLI overrides. [#14361](https://github.com/vercel/turborepo/pull/14361) · [#14385](https://github.com/vercel/turborepo/pull/14385) · [#14541](https://github.com/vercel/turborepo/pull/14541) · [#14663](https://github.com/vercel/turborepo/pull/14663) (2026-10-turbo-release-notes)
+### Experimental repository setup
+Version boundary: Added in 2.11.8
 
-Setup resolves Node.js and JavaScript package managers from native version declarations, including independently pinned npm, modern and classic Yarn, and Bun. It also reads Go toolchain declarations, root Rust toolchain files, and root uv and Python version requests. Bun-only repositories can omit the Node.js declaration. [#14378](https://github.com/vercel/turborepo/pull/14378) · [#14382](https://github.com/vercel/turborepo/pull/14382) · [#14437](https://github.com/vercel/turborepo/pull/14437) · [#14560](https://github.com/vercel/turborepo/pull/14560) · [#14553](https://github.com/vercel/turborepo/pull/14553) · [#14550](https://github.com/vercel/turborepo/pull/14550) · [#14547](https://github.com/vercel/turborepo/pull/14547) · [#14552](https://github.com/vercel/turborepo/pull/14552) · [#14658](https://github.com/vercel/turborepo/pull/14658) (2026-10-turbo-release-notes)
+An experimental future flag enables `turbo setup` to provision repository tools. In 2.11.9, setup policy can be set only in the root `turbo.json`, with overrides at the CLI.
 
-### Managed commands and setup requirements
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
-`turbo run` and `turbo watch` activate tools provisioned by setup. Use `turbo exec` to run a standalone command in the managed environment. Before its removal in 2.11.11, the `verify-system` policy let setup lock and verify existing system Node.js and pnpm for repository commands. [#14711](https://github.com/vercel/turborepo/pull/14711) · [#14779](https://github.com/vercel/turborepo/pull/14779) · [#14568](https://github.com/vercel/turborepo/pull/14568) · [#14664](https://github.com/vercel/turborepo/pull/14664) · [#14713](https://github.com/vercel/turborepo/pull/14713) (2026-10-turbo-release-notes)
+### Toolchain locks and repair
+Version boundary: Added in 2.11.8
 
-Turborepo 2.11.11 removes the `verify-system` policy from `turbo setup` and drops the requirement to Git-ignore `.turbo/` before running setup. [#14821](https://github.com/vercel/turborepo/pull/14821) · [#14822](https://github.com/vercel/turborepo/pull/14822) (2026-11-turbo-release-notes)
+Setup can create or reconcile `turbo.lock`, explicitly refresh the lock, and force a reinstall of locked tools. It can provision Node.js and pnpm from a frozen lock, with frozen setup in CI supported in 2.11.9.
 
-Starting in 2.11.12, a managed run resolves the package manager separately for each task. [#15009](https://github.com/vercel/turborepo/pull/15009) (2026-11-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
-### Toolchain locks, readiness checks, and repair
+### Clone-local setup
+Version boundary: Added in 2.11.9
 
-`turbo setup` can create or reconcile `turbo.lock`, explicitly refresh its selections, and reinstall tools from the existing lock. Frozen setup in CI uses the locked selections, while `turbo setup --no-lock` provisions clone-local selections that plain `turbo run` can use and hash. [#14473](https://github.com/vercel/turborepo/pull/14473) · [#14474](https://github.com/vercel/turborepo/pull/14474) · [#14475](https://github.com/vercel/turborepo/pull/14475) · [#14492](https://github.com/vercel/turborepo/pull/14492) · [#14486](https://github.com/vercel/turborepo/pull/14486) · [#14729](https://github.com/vercel/turborepo/pull/14729) (2026-10-turbo-release-notes)
+Use `turbo setup --no-lock` to provision tools for the current clone without writing `turbo.lock`. Plain `turbo run` can activate those tools and include their selections in task hashes.
 
-Run `turbo setup --check` to verify installed tool readiness without changing the installation. Setup can also report what a first or refreshed lock would select, and plans and checks can report locked dependency actions. [#14467](https://github.com/vercel/turborepo/pull/14467) · [#14644](https://github.com/vercel/turborepo/pull/14644) · [#14571](https://github.com/vercel/turborepo/pull/14571) · [#14724](https://github.com/vercel/turborepo/pull/14724) (2026-10-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
-Turborepo 2.11.11 verifies managed tools during setup. A plain `turbo setup` repairs managed installations with a missing executable. [#14911](https://github.com/vercel/turborepo/pull/14911) · [#14954](https://github.com/vercel/turborepo/pull/14954) (2026-11-turbo-release-notes)
+### Setup plans and readiness
+Version boundary: Added in 2.11.8
 
-### Dependency installation and lifecycle scripts
+Use `turbo setup --check` to check installed tools without changing them. In 2.11.9, setup plans can show proposed first-lock and refresh actions, distinguish tool repair from lock changes, and report locked dependency actions in plans and checks.
 
-Plain `turbo setup` provisions tools and reports skipped dependency installs. When dependency setup is requested, it can install locked npm, pnpm, Yarn, and Bun dependencies, sync a uv workspace from `uv.lock`, and prefetch Cargo dependencies or Go modules. Use native package-manager configuration for lifecycle scripts. The setup-specific lifecycle controls were removed in 2.11.9. [#14650](https://github.com/vercel/turborepo/pull/14650) · [#14721](https://github.com/vercel/turborepo/pull/14721) · [#14726](https://github.com/vercel/turborepo/pull/14726) · [#14733](https://github.com/vercel/turborepo/pull/14733) · [#14734](https://github.com/vercel/turborepo/pull/14734) · [#14735](https://github.com/vercel/turborepo/pull/14735) · [#14736](https://github.com/vercel/turborepo/pull/14736) · [#14737](https://github.com/vercel/turborepo/pull/14737) · [#14816](https://github.com/vercel/turborepo/pull/14816) · [#14818](https://github.com/vercel/turborepo/pull/14818) (2026-10-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
-In 2.11.12, run `turbo setup --verbose` for more setup output. When dependency installation is enabled, setup runs the dependency installs in parallel. [#15015](https://github.com/vercel/turborepo/pull/15015) · [#15017](https://github.com/vercel/turborepo/pull/15017) (2026-11-turbo-release-notes)
+### Setup in pruned workspaces
+Version boundary: Added in 2.11.8
 
-### Download sources and shared tool storage
+`turbo prune` preserves setup lock declarations. As of 2.11.9, `turbo setup` can run in pruned output without a Git repository.
 
-Setup honors proxy and certificate settings and accepts credential-free download mirrors in the root policy. Offline setup can use verified tool artifacts from the shared download cache and install locked dependencies from native package-manager caches. [#14379](https://github.com/vercel/turborepo/pull/14379) · [#14545](https://github.com/vercel/turborepo/pull/14545) · [#14700](https://github.com/vercel/turborepo/pull/14700) · [#14535](https://github.com/vercel/turborepo/pull/14535) · [#14540](https://github.com/vercel/turborepo/pull/14540) · [#14759](https://github.com/vercel/turborepo/pull/14759) (2026-10-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
-Setup in 2.11.11 keeps per-repository state in the user store and shares installed tools across repositories in a content-addressed store that replaces the setup artifact cache. On macOS, managed tools live under `~/.local/share`. The shared store's automatic cleanup was removed before release. [#14920](https://github.com/vercel/turborepo/pull/14920) · [#14921](https://github.com/vercel/turborepo/pull/14921) · [#14923](https://github.com/vercel/turborepo/pull/14923) · [#14951](https://github.com/vercel/turborepo/pull/14951) · [#14952](https://github.com/vercel/turborepo/pull/14952) (2026-11-turbo-release-notes)
+### Removed setup requirements and policy
+Version boundary: Removed in 2.11.11
 
-### Additional tools and platform support
+`turbo setup` drops the `verify-system` policy and the requirement to Git-ignore `.turbo/`.
 
-Declare additional downloadable tools in the root setup policy to lock their artifacts alongside the native toolchains. Setup installs the binaries and makes them available to `turbo run` and `turbo exec`. [#14574](https://github.com/vercel/turborepo/pull/14574) · [#14575](https://github.com/vercel/turborepo/pull/14575) · [#14581](https://github.com/vercel/turborepo/pull/14581) · [#14706](https://github.com/vercel/turborepo/pull/14706) (2026-10-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-Linux setup selects artifacts for the host's libc. Managed provisioning supports native Windows x64, and setup rejects Windows ARM64 hosts even when the x64 CLI runs under emulation. [#14637](https://github.com/vercel/turborepo/pull/14637) · [#14584](https://github.com/vercel/turborepo/pull/14584) · [#14672](https://github.com/vercel/turborepo/pull/14672) (2026-10-turbo-release-notes)
+### Shared managed tool store
+Version boundary: Changed in 2.11.11
 
-### Shell activation and pruned workspaces
+Managed tools use a shared content-addressed store across repositories, and per-repository setup state moves into the user store. On macOS, managed tools are stored under `~/.local/share`. This release removes the separate setup artifact cache and automatic tool store cleanup.
 
-The shell hook activates managed tools in Bash, Zsh, fish, and PowerShell. Starting in 2.11.9, Unix shell-hook installation is opt-in. [#14603](https://github.com/vercel/turborepo/pull/14603) · [#14606](https://github.com/vercel/turborepo/pull/14606) · [#14813](https://github.com/vercel/turborepo/pull/14813) (2026-10-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-`turbo prune` carries setup lock declarations into the pruned workspace, where `turbo setup` can run without a Git repository. [#14459](https://github.com/vercel/turborepo/pull/14459) · [#14639](https://github.com/vercel/turborepo/pull/14639) (2026-10-turbo-release-notes)
+### Managed tool verification and repair
+Version boundary: Changed in 2.11.11
 
-## Install and update the CLI
+Setup takes over managed tool verification from ordinary runs. Plain `turbo setup` repairs managed installations whose executable is missing.
 
-### Platform packages and standalone installation
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
 
-Platform binaries are now published as `@turbo/<platform>` packages. The Node launcher still recognizes legacy unscoped platform packages. (2.9.0)
+### Setup progress and dependency installation
+Version boundary: Changed in 2.11.11
 
-Download a standalone `turbo` archive from the release for the version you want to install the CLI without npm. [2.11.5 release](https://github.com/vercel/turborepo/releases/tag/v2.11.5) · [#14322](https://github.com/vercel/turborepo/pull/14322) (2026-09-turbo-release-notes-3)
+Setup reports `turbo.lock` progress. Starting in 2.11.12, setup can install dependencies in parallel, and `turbo setup --verbose` enables verbose output.
 
-Turborepo publishes installer URLs for standalone installs with `curl | bash`. [#14325](https://github.com/vercel/turborepo/pull/14325) (2026-09-turbo-release-notes-3)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>, <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
 
-Rerun the standalone installer to upgrade an existing installation. The POSIX installer also has an uninstall mode. [#14330](https://github.com/vercel/turborepo/pull/14330) · [#14636](https://github.com/vercel/turborepo/pull/14636) (2026-10-turbo-release-notes)
+## Toolchain and dependency provisioning
 
-Starting in 2.11.11, the standalone installers support installing the canary version of Turborepo. [#14908](https://github.com/vercel/turborepo/pull/14908) (2026-11-turbo-release-notes)
+### JavaScript toolchain setup
+Version boundary: Added in 2.11.8
 
-### Automatic CLI downloads
+Setup reads native Node.js version and JavaScript package-manager declarations and can provision locked Node.js and pnpm as well as an independently pinned npm. In 2.11.9, setup also supports Yarn Classic, modern Yarn, and Bun, including Bun-only repositories without a Node.js declaration.
 
-When Turborepo downloads a CLI version automatically, it uses the repository's package manager. Corepack package-manager pins with SHA-224 integrity hashes are accepted. [#14360](https://github.com/vercel/turborepo/pull/14360) · [#14640](https://github.com/vercel/turborepo/pull/14640) (2026-10-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
 
-### Android support
+### Go, Python, and Rust toolchain setup
+Version boundary: Added in 2.11.9
 
-Turborepo runs on Android through Termux. (2.10.8)
+Setup can resolve and provision Go from Go toolchain declarations, uv and Python from root version requests, and Rust from root `rust-toolchain` files. It provisions locked Python through managed uv and locked Rust toolchains through repository-scoped rustup.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Dependency installation during setup
+Version boundary: Added in 2.11.9
+
+Plain `turbo setup` provisions tools and reports skipped dependency work. Setup can also install locked npm, pnpm, and Bun dependencies, install Yarn dependencies immutably, sync uv from the committed `uv.lock`, prefetch locked Cargo dependencies, or prefetch Go modules without changing `go.mod` or `go.sum`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Setup download sources
+Version boundary: Added in 2.11.8
+
+Tool downloads honor proxy and certificate settings. In 2.11.9, root setup policy can specify credential-free mirrors, and offline setup can reuse verified cached tool artifacts, trusted installations, and native dependency caches.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>, <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Additional repository tools
+Version boundary: Added in 2.11.9
+
+The root setup policy can declare additional tools. Setup locks and verifies their artifacts, detects changes to their declarations, and makes the installed binaries available to managed `turbo run` and `turbo exec` invocations.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Commands with managed tools
+Version boundary: Added in 2.11.9
+
+`turbo exec` runs a command in the managed environment, and `turbo run` and `turbo watch` can activate managed tools for tasks. The `verify-system` policy can lock and verify system Node.js and pnpm for use by `turbo run` and `turbo exec`, including on musl hosts.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Setup platforms
+Version boundary: Added in 2.11.9
+
+Managed setup supports native Windows x64 and refuses Windows ARM64 hosts, even with an emulated x64 Turbo binary. Linux setup selects artifacts based on the host's libc.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Shell activation for managed tools
+Version boundary: Added in 2.11.9
+
+A shell hook activates managed tools and exports runtime variables in Bash, Zsh, fish, and PowerShell. The Unix installer leaves the hook uninstalled by default.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.9>
+
+### Package managers in managed runs
+Version boundary: Changed in 2.11.12
+
+A managed run resolves the package manager for each task.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>

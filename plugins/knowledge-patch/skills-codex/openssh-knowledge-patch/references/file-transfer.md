@@ -1,54 +1,70 @@
 # File Transfer
 
-Each item is attributed to its source batch; release-note batch IDs are
-shown alongside the OpenSSH version they describe.
+## Transfer multiplexing
 
-## Multiplexed transfers
+### Multiplexing in `scp` and `sftp`
+Version boundary: Changed in 10.0
 
-### Multiplexed file transfers (10.0-10.3)
+`scp` and `sftp` pass `ControlMaster no` to `ssh`, so `ControlMaster yes` or `auto` in `ssh_config` no longer causes a transfer to create a master. Transfers can still reuse an existing master.
 
-In 10.0, `scp` and `sftp` pass `ControlMaster no` to `ssh`. To multiplex transfers, start the master with `ssh` first and point the transfer clients at its `ControlPath`.
+Source: <https://www.openssh.org/txt/release-10.0>
 
-## Remote-to-remote copying and transfer permissions
+## SCP transfers
 
-### Remote-to-remote scp deprecation (10.6; 2026-10-openssh-release-notes)
+### Permissions on `scp` transfers
+Version boundary: Changed in 10.3
 
-`scp -R` still performs the transfer from the source host in 10.6 and emits a deprecation warning on standard error. A future release will ignore `-R` and route the transfer through the machine running `scp`, which is already the default.
+Root downloads using legacy `scp -O` clear setuid and setgid bits unless `-p` is set. SFTP-mode directory uploads apply source modes to directories they create, and to existing directories only when `-p` is set.
 
-### Remote-to-remote scp destinations (10.4)
+Source: <https://www.openssh.org/txt/release-10.3>
 
-For remote-to-remote copies, 10.4 prevents a malicious server from writing files into the parent of the intended target directory.
+### Remote-to-remote scp destinations
+Version boundary: Changed in 10.4
 
-### scp transfer permissions (10.0-10.3)
+When `scp` copies between two remote hosts, it prevents writes to the parent of the intended target directory.
 
-10.3 clears setuid and setgid bits on root downloads in legacy `scp -O` mode unless `-p` is set. For recursive uploads over SFTP, existing destination directory modes are preserved unless `-p` is set.
+Source: <https://www.openssh.com/txt/release-10.4>
 
-## SFTP download containment
+### Remote-to-remote scp with -R
+Version boundary: Deprecated in 10.6
 
-### SFTP command-line download destinations (10.4)
+`scp -R` still runs the copy from a remote host and now emits a deprecation warning on standard error. A future release will ignore the flag and use the default behavior of relaying the copy through the host running `scp`.
 
-10.4 fixes a destination containment issue in command-line downloads such as `sftp host:/path .`. Update clients that use this form against untrusted servers to keep downloads in the intended local location.
+Source: <https://www.openssh.com/releasenotes.html>
 
-### Recursive SFTP download containment (10.6; 2026-10-openssh-release-notes)
+## SFTP transfers and server operations
 
-Recursive SFTP copies now validate server-returned paths more strictly to keep downloads inside the selected destination directory.
+### Command-line SFTP download destinations
+Version boundary: Changed in 10.4
 
-## SFTP server options and server-side copying
+`sftp` keeps downloads requested on the command line within the intended local destination, as in `sftp host:/path .`.
 
-### Long internal-sftp argument lists (10.4)
+Source: <https://www.openssh.com/txt/release-10.4>
 
-10.4 honors options after the ninth argument to `internal-sftp`. Review long invocations on upgrade because previously ignored restrictions can take effect.
+### Long internal-sftp command lines
+Version boundary: Changed in 10.4
 
-### SFTP server-side copies on the same inode (10.4)
+When `sshd` is configured to use `internal-sftp`, it now honors options that previously were silently discarded after the ninth argument.
 
-The SFTP `copy-data` extension now rejects copies that read and write the same inode, including between hard-linked paths.
+Source: <https://www.openssh.com/txt/release-10.4>
 
-## SFTP listings and directory creation
+### SFTP server-side copy restriction
+Version boundary: Changed in 10.4
 
-### Numeric SFTP listings (10.4)
+`sftp-server` rejects `copy-data` requests that read and write the same inode, including when the source and destination use different names for that inode.
 
-Inside `sftp`, `ls -ln` now displays numeric user and group IDs. Scripts that parse these listings should expect numbers in the owner and group columns.
+Source: <https://www.openssh.com/txt/release-10.4>
 
-### SFTP parent directory creation (10.6; 2026-10-openssh-release-notes)
+### Parent directory creation in SFTP
+Version boundary: Added in 10.6
 
-In `sftp`, `mkdir -p path/to/dir` creates missing remote parent directories and `lmkdir -p path/to/dir` does the same locally. Existing directories are accepted.
+The interactive SFTP commands `mkdir -p releases/2026/10` and `lmkdir -p downloads/2026/10` create missing parent directories on the remote or local side, respectively. Existing directories are accepted.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+### Recursive SFTP download paths
+Version boundary: Changed in 10.6
+
+`sftp` applies stricter checks to server-returned paths during recursive copies to help keep writes inside the intended local destination.
+
+Source: <https://www.openssh.com/releasenotes.html>

@@ -1,231 +1,239 @@
 # Utilities
 
-## Logical positioning, sizing, and spacing
+## Layout, spacing, and sizing
 
-### Logical insets (4.2.0)
+### Last-baseline alignment for individual items
+Version boundary: Added in 4.1
 
-Use `inset-s-*` and `inset-e-*` for inline-start and inline-end offsets, and `inset-bs-*` and `inset-be-*` for block-start and block-end offsets. Replace the deprecated `start-*` and `end-*` with `inset-s-*` and `inset-e-*`, respectively.
+Use `self-baseline-last` on a flex or grid item to align it by the baseline of its last line of text.
 
 ```html
-<div class="relative">
-  <span class="absolute inset-be-2 inset-e-2">Status</span>
+<div class="grid grid-cols-3 gap-2">
+  <p class="self-baseline-last">First line<br>Last line</p>
+  <p class="self-baseline-last">Label</p>
+  <p>Notes</p>
 </div>
 ```
 
-### Logical block spacing and borders (4.2.0)
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-1>
 
-Use `pbs-*` and `pbe-*` for block-start and block-end padding, `mbs-*` and `mbe-*` for margins, and `border-bs-*` and `border-be-*` for borders. The corresponding scroll spacing utilities are `scroll-pbs-*` and `scroll-pbe-*` for scroll padding and `scroll-mbs-*` and `scroll-mbe-*` for scroll margins.
+### Safe alignment in flex and grid
+Version boundary: Added in 4.1.0
 
-```html
-<section class="mbs-4 pbe-6 border-bs-2">Details</section>
-```
-
-### Logical sizing (4.2.0)
-
-Use `inline-*`, `min-inline-*`, and `max-inline-*` for inline size and its limits, and `block-*`, `min-block-*`, and `max-block-*` for block size and its limits. Both dimensions follow the writing mode.
+The safe alignment utilities are available for all alignment properties and work in both flex and grid layouts. They fall back to `start` when the container overflows.
 
 ```html
-<div class="inline-48 min-block-24">Content</div>
-```
-
-## Alignment, grid tracks, and containers
-
-### Last-baseline alignment for individual items (4.1)
-
-Use `self-baseline-last` to opt an individual flex or grid item into last-baseline alignment.
-
-```html
-<div class="grid grid-cols-3 items-start">
-  <span class="self-baseline-last">Price</span>
-  <span class="self-baseline-last">$10<br>per month</span>
-  <span>Monthly plan</span>
+<div class="flex w-32 justify-center-safe">
+  <span class="w-24 flex-none">Sales</span>
+  <span class="w-24 flex-none">Marketing</span>
 </div>
 ```
 
-### Safe alignment in flex and grid (4.1)
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-1#keep-content-visible-with-safe-alignment>
 
-Safe alignment works in both flex and grid. For example, `justify-center-safe` centers the grid tracks when they fit and falls back to start alignment when they overflow, keeping the leading edge accessible.
+### Logical block spacing and borders
+Version boundary: Added in 4.2.0
 
-```html
-<div class="grid w-32 grid-cols-[12rem] justify-center-safe overflow-x-auto">
-  <div>Wide grid content</div>
-</div>
-```
+Use `pbs-*`/`pbe-*` for block-start/end padding, `mbs-*`/`mbe-*` for margins, `scroll-pbs-*`/`scroll-pbe-*` for scroll padding, `scroll-mbs-*`/`scroll-mbe-*` for scroll margins, and `border-bs-*`/`border-be-*` for borders. For example, `class="pbs-4 mbe-2 border-bs-2"` sets block-start padding and border width and block-end margin.
 
-### Quarter-unit aspect ratios (4.2.0)
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
 
-`aspect-*` fractions accept values in quarter-unit increments. For example, `aspect-8.5/11` sets the aspect ratio for US Letter paper.
+### Logical sizing
+Version boundary: Added in 4.2.0
 
-### Spacing for implicit grid tracks (4.3.2)
+Use `inline-*`, `min-inline-*`, and `max-inline-*` for inline size and its limits, and `block-*`, `min-block-*`, and `max-block-*` for block size and its limits. For example, `class="inline-48 min-block-24"` sets `inline-size` and `min-block-size`.
 
-`auto-rows-*` and `auto-cols-*` accept bare spacing values. `auto-rows-12` and `auto-cols-16` set the height and width of implicit tracks to 12 and 16 times the theme spacing unit, respectively.
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
+### Logical insets
+Version boundary: Added in 4.2.0
+
+`inset-s-*` and `inset-e-*` set `inset-inline-start` and `inset-inline-end`. `inset-bs-*` and `inset-be-*` set `inset-block-start` and `inset-block-end`, as in `class="absolute inset-s-4 inset-be-2"`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
+### Quarter-unit aspect ratios
+Version boundary: Changed in 4.2.0
+
+`aspect-*` fractions accept values in increments of 0.25, as in `aspect-8.5/11`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
+### CSS zoom
+Version boundary: Added in 4.3.0
+
+A bare number sets a percentage, as in `class="zoom-125"` for 125%. Use `zoom-[1.1]` for an arbitrary factor or `zoom-(--preview-zoom)` for a CSS variable.
+
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
+
+### Spacing-scale sizes for implicit grid tracks
+Version boundary: Changed in 4.3.2
+
+The `auto-rows-*` and `auto-cols-*` utilities accept bare spacing-scale values to size implicit grid rows and columns.
 
 ```html
 <div class="grid auto-rows-12 auto-cols-16">
-  <div>Implicit grid cell</div>
+  <div class="col-start-2">Item</div>
 </div>
 ```
 
-### Size containers (4.3.0)
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
 
-`@container-size` sets `container-type: size`, so descendants can use container units such as `cqb` against the container’s block size. Use `@container-size/{name}` to name the container.
+### Generated CSS for spacing utilities at zero and one
+Version boundary: Changed in 4.3.1
+
+Spacing utilities such as `m-0` and `left-0` emit a literal `0`, so they no longer depend on `--spacing`. Utilities such as `m-1` and `left-1` emit `var(--spacing)` directly.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.1>
+
+### Zero spacing in `calc()`
+Version boundary: Changed in 4.3.3
+
+Tailwind optimizes `--spacing(0)` to `0px`, preserving its `<length>` type inside `calc()`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
+
+## Gradients, masks, and scrollbars
+
+### Custom hue interpolation in conic gradients
+Version boundary: Added in 4.0
+
+A bracketed modifier on `bg-conic` can set both the color space and the hue interpolation method. `bg-conic/[in_hsl_longer_hue]` uses the longer path around the HSL hue circle.
 
 ```html
-<div class="@container-size/preview h-48">
-  <div class="h-[50cqb]">Half the container’s block size</div>
-</div>
+<div class="size-24 bg-conic/[in_hsl_longer_hue] from-red-600 to-red-600"></div>
 ```
 
-## Scrollbars
+Source: <https://tailwindcss.com/blog/tailwindcss-v4>
 
-### Scrollbar width, colors, and gutters (4.3.0)
+### Composable gradient masks
+Version boundary: Added in 4.1
 
-`scrollbar-auto`, `scrollbar-thin`, and `scrollbar-none` set the scrollbar width. Use `scrollbar-thumb-*` and `scrollbar-track-*` together to set colors, including slash opacity modifiers, and choose `scrollbar-gutter-auto`, `scrollbar-gutter-stable`, or `scrollbar-gutter-both` to control gutter reservation.
-
-```html
-<div class="h-20 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-900/60 scrollbar-track-slate-100 scrollbar-gutter-stable">
-  <div class="h-40">Scrollable content</div>
-</div>
-```
-
-## Transforms and zoom
-
-### Z-axis rotation (4.0)
-
-Combine `rotate-z-*` with `rotate-x-*` on the same element. Use `perspective-distant` on the parent to give the X-axis tilt visible depth.
+Linear, radial, and conic gradient mask utilities can be combined on the same element. Radial stop colors and positions can be set independently, and `mask-radial-at-right` places the gradient center at the right edge.
 
 ```html
-<div class="perspective-distant">
-  <div class="rotate-x-51 rotate-z-43">Tilted card</div>
-</div>
-```
-
-### Z-axis translation and scaling (4.0.0)
-
-Use `translate-z-*` to offset an element in depth and `scale-z-*` to scale depth. Set `transform-3d` on the parent whose children should retain their depth.
-
-```html
-<div class="perspective-distant">
-  <div class="transform-3d scale-z-150">
-    <div class="translate-z-32">Foreground</div>
-  </div>
-</div>
-```
-
-### CSS zoom (4.3.0)
-
-A bare number in `zoom-*` is a percentage, so `zoom-125` sets `zoom: 125%`. Use `zoom-[1.1]` for an arbitrary value or `zoom-(--preview-zoom)` for a CSS variable.
-
-## Gradients and masks
-
-### Custom gradient interpolation (4.0)
-
-A bracketed gradient modifier accepts the full interpolation clause, including `in`. With `in hsl longer hue`, a conic gradient can sweep the color wheel and return to the same hue.
-
-```html
-<div class="size-24 rounded-full bg-conic/[in_hsl_longer_hue] from-red-600 to-red-600"></div>
-```
-
-### Composable gradient masks (4.1)
-
-Use `mask-t-*`, `mask-r-*`, `mask-b-*`, and `mask-l-*` to set gradient stops on individual edges. Edge masks can stack with radial and conic masks on the same element.
-
-```html
-<div class="size-32 bg-indigo-600 mask-r-from-80% mask-b-from-80% mask-radial-from-70% mask-radial-to-85%"></div>
-```
-
-### Radial mask stops and center (4.1.0)
-
-Set a radial mask stop's color and position with separate classes. Use `mask-radial-at-right` to move the gradient center to the right edge.
-
-```html
-<div class="size-32 bg-indigo-600 mask-radial-at-right
+<div class="h-24 w-48 bg-sky-600 mask-b-from-80%
             mask-radial-from-transparent mask-radial-from-15%
-            mask-radial-to-black mask-radial-to-55%"></div>
+            mask-radial-to-black mask-radial-to-55% mask-radial-at-right"></div>
 ```
 
-## Shadows and rings
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-1>
 
-### Stacking inset and outer shadows (4.0.0)
+### Linear masks on multiple edges
+Version boundary: Added in 4.1.0
 
-The `inset-shadow-*` and `inset-ring-*` utilities can stack with `shadow-*` and `ring-*` on the same element, giving you four box-shadow layers.
+The `mask-{t,r,b,l}-from-*` and `mask-{t,r,b,l}-to-*` utilities set the gradient stops for individual edges. You can apply masks to multiple edges of the same element.
 
 ```html
-<div class="shadow-md ring-1 inset-shadow-sm inset-ring-1">Card</div>
+<div class="h-24 w-48 bg-sky-600 mask-r-from-60% mask-r-to-95% mask-b-from-80%"></div>
 ```
 
-### Opacity on text-shadow sizes (4.1)
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-1#mask-elements-with-the-mask-utilities>
 
-Put the slash opacity modifier directly on a text-shadow size. With the default theme, `text-shadow-lg/50` has the same effect as `text-shadow-lg text-shadow-black/50`.
+### Scrollbar width, colors, and gutters
+Version boundary: Added in 4.3.0
+
+Use `scrollbar-auto`, `scrollbar-thin`, or `scrollbar-none` to set the width, and `scrollbar-thumb-*` and `scrollbar-track-*` to set colors with optional opacity modifiers. The gutter utilities are `scrollbar-gutter-auto`, `scrollbar-gutter-stable`, and `scrollbar-gutter-both`.
 
 ```html
-<h1 class="text-shadow-lg/50">Heading</h1>
+<div class="h-12 overflow-auto scrollbar-thin scrollbar-thumb-slate-900/60 scrollbar-track-slate-900/10 scrollbar-gutter-stable">
+  <div class="h-24">Scrollable content</div>
+</div>
 ```
 
-### Fractional opacity on named shadows (4.3.3-update-2)
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
 
-Named box, text, drop, and inset shadow sizes accept fractional percentages as slash modifiers.
+## Shadows and opacity
+
+### Stacking inset and outer shadows
+Version boundary: Added in 4.0.0
+
+The new `inset-shadow-*` and `inset-ring-*` utilities can stack with `shadow-*` and `ring-*`, for up to four box-shadow layers on one element.
 
 ```html
-<div class="shadow-sm/12.5 inset-shadow-sm/12.5">Card</div>
-<p class="text-shadow-sm/12.5">Heading</p>
-<img class="drop-shadow-sm/12.5" src="logo.svg" alt="Logo">
+<div class="shadow-md ring-1 inset-shadow-sm inset-ring-1">Preview</div>
 ```
 
-### Drop-shadow colors with calculated offsets (4.3.1)
+Source: <https://tailwindcss.com/blog/tailwindcss-v4#even-more-new-utilities-and-variants>
 
-A `drop-shadow-*` color utility can recolor a custom drop shadow whose value contains `calc()`. For example, use `drop-shadow-lifted drop-shadow-indigo-500` with this theme value.
+### Opacity on text-shadow sizes
+Version boundary: Added in 4.1
 
-```css
-@theme {
-  --drop-shadow-lifted: 0 calc(0.25rem + 1px) 0.5rem;
-}
-```
-
-## Typography and tab width
-
-### OpenType font features (4.2.0)
-
-Set `font-feature-settings` with `font-features-*` to enable features supported by the current font.
+A slash modifier on a text-shadow size sets the shadow opacity. `text-shadow-lg/50` is equivalent to `text-shadow-lg text-shadow-black/50`.
 
 ```html
-<p class="font-features-['ss01']">Alternate letterforms</p>
+<p class="text-shadow-lg/50">Preview</p>
 ```
 
-### Tab width (4.3.0)
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-1>
 
-`tab-2` sets `tab-size: 2` for literal tabs in preformatted text. Use `tab-[12px]` for a fixed tab width or `tab-(--tab-size)` to read it from a CSS variable.
+### Suggestions for named opacity modifiers
+Version boundary: Changed in 4.3.2
 
-```html
-<pre class="tab-2">&#9;Indented line</pre>
-```
+Tailwind uses `--opacity` theme values to suggest named opacity modifiers in class completions.
 
-### Spacing-based font sizes (4.3.2)
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
 
-Use `text-[--spacing(5)]` to set `font-size` to five times the theme spacing unit.
+### Fractional opacity on named shadow sizes
+Version boundary: Changed in 4.3.3
 
-```html
-<p class="text-[--spacing(5)]">Spacing-based text size</p>
-```
+Named shadow sizes accept fractional opacity modifiers, as in `shadow-sm/12.5`, `text-shadow-sm/12.5`, `drop-shadow-sm/12.5`, and `inset-shadow-sm/12.5`.
 
-## Spacing expressions and arbitrary lengths
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.3>
 
-### Spacing calculations in arbitrary values (4.0.0-configuration)
+## Typography
 
-`--spacing()` works inside arbitrary utility values. Use it in `calc()` to adjust a multiple of the theme's spacing unit by a fixed length.
+### OpenType font features
+Version boundary: Added in 4.2.0
+
+Use `font-features-*` to set `font-feature-settings`, for example `class="font-features-['ss01']"`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.0>
+
+### Tab width
+Version boundary: Added in 4.3.0
+
+Use `<pre class="tab-2">&#9;indented text</pre>` to render a two-space tab. Use `tab-[12px]` for a fixed length or `tab-(--tab-size)` to read the value from a CSS variable.
+
+Source: <https://tailwindcss.com/blog/tailwindcss-v4-3>
+
+### Font sizes from spacing expressions
+Version boundary: Changed in 4.3.2
+
+A class such as `text-[--spacing(4)]` generates a `font-size` declaration without a type hint.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.2>
+
+## Arbitrary values and modifiers
+
+### Spacing calculations in arbitrary values
+Version boundary: unversioned, documented as of 2025-01-22
+
+Tailwind can expand `--spacing()` inside an arbitrary utility value, including within `calc()`. This example sets block padding to four units of the theme's spacing scale minus one pixel.
 
 ```html
 <div class="py-[calc(--spacing(4)-1px)]">Content</div>
 ```
 
-### Generated CSS for zero and one spacing units (4.3.1)
+Source: <https://tailwindcss.com/docs/functions-and-directives#spacing-function>
 
-Spacing utilities such as `m-0` and `left-0` emit the literal `0`. Utilities such as `m-1` and `left-1` emit `var(--spacing)` directly.
+### Top-level exclamation marks in arbitrary properties
+Version boundary: Changed in 4.1.18
 
-### Zero spacing remains a length (4.3.3-update-2)
+Tailwind skips arbitrary property utilities with a top-level `!` in the value, such as `[color:red!important]`.
 
-`--spacing(0)` compiles to `0px` so it can be used as a length in expressions such as `calc(100% - --spacing(0))`.
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.1.18>
 
-### Viewport and font-relative lengths in arbitrary values (2026-11-tailwindcss-release-notes)
+### Unsupported and empty slash modifiers
+Version boundary: Changed in 4.3.4
 
-Tailwind recognizes units such as `dvmin`, `svi`, `cap`, and `rex` as lengths. For example, `text-[10dvmin]` sets `font-size` without a `length:` type hint.
+A modifier that a utility previously ignored now prevents CSS generation, as in `rounded-sm/[5]`, `shadow-sm/foo`, and `stroke-2/50`. Candidates with an empty additional modifier also generate no CSS, as in `bg-red-500/50/` and `group-hover/foo//bar:flex`.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>
+
+### Viewport and font-relative lengths in arbitrary values
+Version boundary: Changed in 4.3.4
+
+Arbitrary values recognize viewport units such as `dvmin` and `svi` and font-relative units such as `cap` and `rex` as lengths. For example, `text-[10dvmin]` sets `font-size` without a type hint.
+
+Source: <https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.4>

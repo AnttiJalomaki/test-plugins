@@ -1,87 +1,122 @@
 # Statistics and Graphics
 
-## Model methods, residuals, and influence
+## Tests and model diagnostics
 
-### S4 model statistics (r-4.6.0)
+### Wilcoxon inference with ties and asymptotic corrections
+Version boundary: Changed in R 4.6.0
 
-`confint.default()` works on S4 objects with suitable `coef()` and `vcov()` methods. The default `AIC()` and `BIC()` methods use the `stats4` generics when the `methods` namespace is loaded, so packages can drop an explicit `stats4` load for this purpose.
+`wilcox.test()` can compute exact conditional p-values when observations are tied. For asymptotic inference it can optionally use up to three Edgeworth correction terms.
 
-### Binomial identity links (r-4.6.0)
+```r
+wilcox.test(c(1, 2, 2, 4), exact = TRUE)
+wilcox.test(1:10, exact = FALSE, correct = 3)
+```
 
-`binomial(identity)` and `quasibinomial(identity)` now accept the unquoted identity link.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### GLM residuals and influence (r-4.6.0)
+### Wilcoxon p-values with Edgeworth corrections
+Version boundary: Changed in R 4.6.1
 
-`weighted.residuals()` returns weighted working residuals for GLMs, and `influence.glm()` exposes those as `wt.res` and deviance residuals as `dev.res`. Several GLM influence measures now use Pearson residuals and omit leave-one-out dispersion estimates for fixed-dispersion models.
+With `exact = FALSE` and Edgeworth corrections enabled, `wilcox.test()` now includes the previously missing normal-density factor `dnorm(z)` in the p-value calculation for both one- and two-sample tests.
 
-### GLM diagnostics from influence.measures() (2026-12-r-and-cran-documentation)
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-For GLMs, `influence.measures()` now picks up the diagnostic calculation changes already applied to `dffits()`, `dfbetas()`, and `covratio()`.
+### Exact Wilcoxon p-values near 0 or 1
+Version boundary: Changed in R 4.6.2
 
-## Wilcoxon inference
+With `exact = TRUE`, `wilcox.test()` now avoids severe cancellation when the p-value is close to 0 or 1.
 
-### Wilcoxon inference with ties (r-4.6.0)
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-`wilcox.test()` can perform exact conditional inference with tied observations. For asymptotic p-values, it can also include up to three Edgeworth correction terms in the normal approximation.
+### Stratified distribution-free one-way inference
+Version boundary: Added in R 4.6.0
 
-### Wilcoxon p-values with Edgeworth corrections (r-4.6.1)
+`stats::free1way()` provides likelihood- and permutation-based inference for stratified K-sample one-way layouts. Use `power.free1way.test()` for approximate power and sample-size planning, `rfree1way()` for simulations, and `plot()` or `ppplot()` for diagnostics.
 
-The correction in `wilcox.test(..., exact = FALSE, correct = k)` now includes the missing `dnorm(z)` factor in both one- and two-sample tests, changing affected approximate p-values.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Exact Wilcoxon p-values near the endpoints (2026-12-r-and-cran-documentation)
+### GLM residuals and influence measures
+Version boundary: Changed in R 4.6.0
 
-`wilcox.test(..., exact = TRUE)` is less susceptible to cancellation when computing p-values close to 0 or 1.
+`weighted.residuals()` now returns weighted working residuals for GLMs, and `influence.glm()` exposes both `wt.res` and `dev.res`. Several GLM influence measures now use Pearson residuals and skip leave-one-out dispersion estimates for models with fixed dispersion.
 
-## Stratified one-way inference
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Distribution-free stratified one-way inference (r-4.6.0)
+### Combined influence diagnostics
+Version boundary: Changed in R 4.6.2
 
-Use `stats::free1way()` for likelihood- or permutation-based inference in distribution-free stratified K-sample one-way layouts. Use `power.free1way.test()` for approximate power or sample-size planning, `rfree1way()` for simulation, and `plot()` or `ppplot()` for diagnostics.
+The diagnostics returned by `influence.measures()` now incorporate the earlier updates to `dffits()`, `dfbetas()`, and `covratio()`.
 
-## Time series, smoothing, sampling, and numeric functions
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### STL seasonal windows and robustness summaries (r-4.6.1)
+### STL seasonal windows and robustness summaries
+Version boundary: Changed in R 4.6.1
 
-`stl()` checks its tuning parameters in R, safely handles `s.window = 0`, and computes correctly with `s.window = 1`. Its `summary()` method mentions robustness weights only when robustness iterations ran.
+`stl()` now handles `s.window = 0` and `s.window = 1`. Its `summary()` method mentions robustness weights only if robustness iterations ran.
 
-### Empty kernel smoothing grids (2026-12-r-and-cran-documentation)
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-`ksmooth(1:3, 1:3, x.points = NULL)` now returns an empty pair of `x` and `y` results.
+## Sampling, smoothing, and special functions
 
-### Hypergeometric sampling for large populations (2026-12-r-and-cran-documentation)
+### Hypergeometric sampling for large populations
+Version boundary: Changed in R 4.6.2
 
-`rhyper()` selects its large-population algorithm when `m + n` exceeds `.Machine$integer.max`, even if each population count fits in an integer. This prevents integer overflow in calls such as `rhyper(1, .Machine$integer.max, 1, 1)`.
+`rhyper()` switches to its large-population sampling path when `m + n` exceeds `.Machine$integer.max`, avoiding integer overflow.
 
-### Infinite values in zapsmall() (r-4.6.1)
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-`zapsmall(x, digits = Inf)` returns `x` unchanged when `x` contains an `Inf` entry.
+### Empty evaluation grids in `ksmooth()`
+Version boundary: Changed in R 4.6.2
 
-### Bessel functions at very large orders (2026-12-r-and-cran-documentation)
+Explicitly passing `x.points = NULL` to `ksmooth()` now returns an empty pair of `x` and `y` results.
 
-Calls such as `besselI(1, 1e11)` and `besselK(1, -1e11)` now warn and return `NaN`.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-## Plot construction and fonts
+### Bessel functions at very large orders
+Version boundary: Changed in R 4.6.2
 
-### Plot drawing hooks (r-4.6.0)
+Calls such as `besselI(1, 1e11)`, `besselK(1, 1e11)`, and `besselK(1, -1e11)` now warn and return `NaN` for the excessive order magnitude.
 
-`hist()`, `barplot()`, and `bxp()` accept `panel.first`. `barplot()` and `bxp()` also gain `panel.last`, with both hooks available through `boxplot()`, for example `boxplot(mpg ~ cyl, data = mtcars, panel.first = grid())`.
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-### Plot limits from finite pairs (r-4.6.0)
+## Graphics
 
-Use `plot(x, y, lim2 = TRUE)` to compute default limits from observations where both coordinates are finite.
+### Base graphics panel hooks
+Version boundary: Added in R 4.6.0
 
-### Stacked bar order (r-4.6.0)
+`hist()` via `plot.histogram()`, `barplot()`, `bxp()`, and consequently `boxplot()` accept `panel.first`. `barplot()`, `bxp()`, and `boxplot()` also gain `panel.last`.
 
-Pass `orderH` to `barplot()` to sort the segments within each stacked bar by size.
+```r
+hist(c(1, 2, 2, 3), panel.first = grid())
+```
 
-### Data-frame plot formulas (r-4.6.0)
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-Use `plot(mtcars, formula = mpg ~ wt)` to supply a formula to the data-frame plotting method.
+### Axis limits using complete coordinate pairs
+Version boundary: Added in R 4.6.0
 
-### Residuals versus leverage smoother (r-4.6.0)
+With `lim2 = TRUE`, `plot.default()` uses only pairs in which both coordinates are finite when computing default `xlim` and `ylim`.
 
-`plot.lm()` omits the smoother by default in the residuals versus leverage plot. Restore it with `plot(fit, which = 5, panel.raw = panel.smooth)`.
+```r
+plot(c(1, 2, 100), c(1, 3, NA), lim2 = TRUE)
+```
 
-### Variable font axes (r-4.6.0)
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
 
-Pass named axis values to `glyphFont()`, for example `variations = c(wght = 100)`. Variable axes are supported on `quartz()` and Cairo-based devices other than `cairo_pdf()`.
+### Residuals-versus-leverage smoother
+Version boundary: Changed in R 4.6.0
+
+`plot.lm()` omits the smoother from the residuals-versus-leverage plot by default. Pass `panel.raw = panel.smooth` to restore it.
+
+```r
+plot(lm(mpg ~ wt, data = mtcars), which = 5, panel.raw = panel.smooth)
+```
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>
+
+### Variable font axes in graphics
+Version boundary: Added in R 4.6.0
+
+`glyphFont()` accepts a `variations` vector such as `c(wght = 100)` to select variable font axis values. Support currently covers `quartz()` and Cairo-based devices other than `cairo_pdf()`.
+
+Source: <https://cran.r-project.org/doc/manuals/r-release/NEWS.html>

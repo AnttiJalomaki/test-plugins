@@ -1,240 +1,97 @@
 ---
 name: python-knowledge-patch
-description: Python
-version: "3.15.2"
-license: MIT
-metadata:
-  author: Nevaberry
+description: Load when migrating to Python 3.13–3.15 or checking version-specific behavior, deprecations, and workflows in those releases.
 ---
 
+# Python 3.13–3.15
 
-# Python compatibility guidance
+## References
 
-Load this skill when updating Python applications, tooling, source builds, or C
-extensions. Use the topic references for complete details and version-specific
-conditions; the quick reference starts with compatibility changes.
-
-> [!CAUTION]
-> Guidance marked prerelease may change before stable release.
-
-## Topic index
-
-| Reference | Topics |
-| --- | --- |
-| [Build and distribution](references/build-and-distribution.md) | Installers, signatures, JIT, dependencies, build metadata, virtual environments |
-| [C API and extensions](references/c-api-and-extensions.md) | ABI targets, embedding, ownership, argument parsing, writers, ctypes |
-| [Concurrency and asyncio](references/concurrency-and-asyncio.md) | Tasks, cancellation, servers, threads, context, multiprocessing |
-| [Data, I/O, and serialization](references/data-io-and-serialization.md) | Containers, encodings, streams, archives, JSON, TOML, XML, dates, SQLite |
-| [Filesystems, operating systems, and platforms](references/filesystem-os-and-platforms.md) | Paths, permissions, processes, Windows encodings, Tkinter |
-| [Language and runtime](references/language-and-runtime.md) | Imports, startup, resources, syntax, flags, garbage collection |
-| [Networking and security](references/networking-and-security.md) | URLs, HTTP, email, cookies, TLS, IP addresses |
-| [Tooling, debugging, and testing](references/tooling-debugging-and-testing.md) | CLI parsing, debugging, profiling, warnings, logging, tests |
-| [Typing and introspection](references/typing-and-introspection.md) | Annotations, signatures, type relationships, ASTs, symbols, runtime inspection |
+- [Build and distribution](references/build-and-distribution.md)
+- [C API and extensions](references/c-api-and-extensions.md)
+- [Concurrency and asyncio](references/concurrency-and-asyncio.md)
+- [Data, I/O, and serialization](references/data-io-and-serialization.md)
+- [Filesystems, operating systems, and platforms](references/filesystem-os-and-platforms.md)
+- [Language and runtime](references/language-and-runtime.md)
+- [Networking and security](references/networking-and-security.md)
+- [Tooling, debugging, and testing](references/tooling-debugging-and-testing.md)
+- [Typing and introspection](references/typing-and-introspection.md)
 
 ## Breaking changes and deprecations
 
-### Import loaders
+### Asyncio task factories across patch releases
+Version boundary: Changed in 3.13.3
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+The new `**kwargs` forwarding in `asyncio.create_task()`, `loop.create_task()`, and `TaskGroup.create_task()` broke the custom task factory contract in 3.13.3. Python 3.13.4 restored the previous factory contract for the remainder of the 3.13 series and kept support for passing extra keyword arguments to `Task` and custom factories.
 
-The import system and its loaders drop `load_module()`. Custom loaders should
-implement `exec_module()` and use the module spec for import metadata. Read the
-cached bytecode path from `module.__spec__.cached` because import no longer sets
-`module.__cached__`.
+Source: <https://docs.python.org/3/3.13.html>
 
-### Resource anchors
+### AST constructor defaults and validation
+Version boundary: Changed in 3.13
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+Omitted optional, list, and `expr_context` fields default to `None`, `[]`, and `ast.Load()`, respectively. Missing required fields and unknown keyword arguments produce a `DeprecationWarning` and will raise an exception in 3.15. User-defined `ast.AST` subclasses opt in by defining `_field_types`.
 
-`importlib.resources.files()` drops the deprecated `package=` keyword. Pass the
-anchor positionally or use `files(anchor='mypackage')`.
+Source: <https://docs.python.org/3/3.13.html>
 
-### AST validation
+### Copying and pickling itertools iterators
+Version boundary: Removed in 3.14
 
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+Iterators from `itertools` no longer support `copy.copy()`, `copy.deepcopy()`, or pickling. These operations have emitted `DeprecationWarning` since 3.12.
 
-AST constructors now raise `TypeError` when you omit a required field or supply
-an unknown keyword. Instantiating abstract nodes such as `ast.expr` is deprecated
-for removal in 3.20.
+Source: <https://docs.python.org/3/3.14.html>
 
-### Code object line tables
+### Nested argparse groups
+Version boundary: Removed in 3.14
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+Calling `add_argument_group()` on an argument group now raises `ValueError`. On a mutually exclusive group, both `add_argument_group()` and `add_mutually_exclusive_group()` raise `ValueError`.
 
-`code.co_lnotab` was removed. Use `code.co_lines()` to iterate over bytecode offset
-ranges and their source line numbers.
+Source: <https://docs.python.org/3/3.14.html>
 
-### Iterator serialization
+### SQLite connection and callback arguments
+Version boundary: Changed in 3.15
 
-`itertools` iterators no longer support `copy.copy()`, `copy.deepcopy()`, or
-pickling. To resume iteration after serialization, save the input and progress
-separately so the iterator can be reconstructed.
+All `sqlite3.connect()` parameters after `database` are keyword-only. The first three arguments of `Connection.create_function()` and `create_aggregate()`, and the first argument of `set_authorizer()`, `set_progress_handler()`, and `set_trace_callback()`, are positional-only.
 
-### SQLite calling conventions
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
-`sqlite3.connect()` takes every argument after `database` by keyword, as in
-`sqlite3.connect(path, timeout=10)`. Pass the first three arguments to
-`create_function()` and `create_aggregate()` positionally, and pass the leading
-argument to `set_authorizer()`, `set_progress_handler()`, and
-`set_trace_callback()` positionally.
+### Path component prefixes
+Version boundary: Deprecated in 3.15.0a6
 
-### Date formats without a year
+`os.path.commonprefix()` is deprecated. Use `os.path.commonpath()` to find a shared prefix of whole path components.
 
-A format containing `%d` without a year directive now raises `ValueError`. When
-parsing a stand-alone month and day, supply a reference year that allows
-February 29, as in `datetime.strptime('02/29/2000', '%m/%d/%Y')`.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### UTF-8 defaults
+## Common workflows
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+### Declaring lazy imports
+Version boundary: Added in 3.15
 
-Python now enables UTF-8 mode by default. Pass an explicit `encoding=` to text
-I/O that reads or writes a legacy locale encoding.
+Use `lazy import` and `lazy from` at module scope to defer loading and any import error until the bound name is first used. Explicit lazy imports exclude `try`, `except`, and `finally` blocks, star imports, and future imports, while code that also runs on older Python versions can list fully qualified names in `__lazy_modules__` to make ordinary imports lazy on 3.15.
 
-### Path errors and recursive matching
+```python
+__lazy_modules__ = ["json"]
+import json
+lazy from pathlib import Path
+```
 
-`Path.exists()` and the file-type predicates now return `False` for any
-`OSError`. Use `Path.stat()` when callers need to distinguish a missing path from
-an access failure. In `Path.glob()` and `Path.rglob()`, a pattern ending in `**`
-now matches files as well as directories; use `root.glob("**/")` for directory-only
-results. Exceptions other than `OSError` subclasses propagate from
-`shutil.rmtree()` even with `ignore_errors=True`.
+Source: <https://docs.python.org/3.15/whatsnew/3.15.html>
 
-### Runtime checks on derived protocols
+### Nested package resource paths
+Version boundary: Changed in 3.13
 
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+`importlib.resources` accepts multiple positional path components in `is_resource()`, `path()`, and the binary and text variants of `open_*` and `read_*`. These functions are supported again, and the text variants now take `encoding` and `errors` by keyword.
 
-Apply `@typing.runtime_checkable` directly to a derived protocol used in
-`isinstance()` or `issubclass()`. Relying on the decorator from a parent protocol
-is deprecated and will raise `TypeError` in Python 3.20.
+```python
+from importlib.resources import read_text
 
-### ctypes structure layout
+text = read_text("importlib", "resources", "__init__.py", encoding="utf-8")
+```
 
-On non-Windows platforms, using `_pack_` alone to request the Microsoft layout
-is deprecated. Set `_layout_ = "ms"` before assigning `_fields_` when the structure
-must match the Microsoft ABI. Passing a string to `ctypes.POINTER()` is deprecated;
-define the structure first, then assign `_fields_` using the class itself for any
-self-referential pointer.
+Source: <https://docs.python.org/3/3.13.html>
 
-### C API replacements and ownership
+### Live asyncio task graphs
+Version boundary: Added in 3.14
 
-The Limited API drops `PySequence_Fast_GET_SIZE`, `PySequence_Fast_GET_ITEM`, and
-`PySequence_Fast_ITEMS`. Use public operations such as `PySequence_Size()` and
-`PySequence_GetItem()`, accounting for the new reference returned by the latter.
-`PyModule_Add(module, name, value)` consumes the caller's reference even on failure.
-`PyObject_GetBuffer()` and `PyBuffer_FillInfo()` raise `SystemError` for
-`PyBUF_READ` and `PyBUF_WRITE`; reserve those flags for memoryview APIs and use
-`PyBUF_WRITABLE` when requesting a writable buffer.
+Use `python -m asyncio ps PID` for a table of a running process’s tasks, coroutine stacks, and awaiters, or `python -m asyncio pstree PID` for a tree of the same relationships. If a cycle prevents tree construction, `pstree` reports an error and lists the cycle paths.
 
-## Imports, data, and annotations
-
-### Explicit lazy imports
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Use `lazy import json` or `lazy from decimal import Decimal` at module scope to
-defer loading until first use. Set `PYTHON_LAZY_IMPORTS=all` for automatic lazy
-imports. `sys.lazy_modules` is a set, and beta 3 removes the `none` mode.
-
-### Selective lazy imports
-
-Set `__lazy_modules__` to a container of fully qualified module names to defer
-regular imports and their errors until first use. A callback passed to
-`sys.set_lazy_imports_filter()` receives `(importing, imported, fromlist)` and
-returns `False` for imports that must load eagerly.
-
-### Frozen mappings and JSON arrays
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Use `frozendict({"region": "eu"})` for an immutable mapping that can be hashed when
-its keys and values are hashable. Pass `array_hook` to `json.load()` or
-`json.loads()` to transform each decoded array. For example,
-`json.loads('[{"ids": [1, 2]}]', array_hook=tuple, object_pairs_hook=frozendict)`
-produces nested tuples and frozen mappings.
-
-### Unresolved annotations and typed dictionary keys
-
-Use `inspect.signature(func, annotation_format=annotationlib.Format.FORWARDREF)`
-to retain unresolved annotations as forward references. With `Format.STRING`,
-call `sig.format(unquote_annotations=True)` to display annotation text without
-surrounding quotes. For typed dictionaries, use `closed=True` to forbid
-undeclared keys, or specify `extra_items` to give undeclared keys a value type.
-
-## Async tasks and thread context
-
-### Custom task factories
-
-In Python 3.14, `asyncio.create_task()`, `loop.create_task()`, and
-`TaskGroup.create_task()` forward keyword arguments to the task constructor or
-custom factory, including `name` and `context`. A factory can accept
-`(loop, coro, **kwargs)` and return `asyncio.Task(coro, loop=loop, **kwargs)` to
-preserve those options, including `context=None`. See the concurrency reference
-for the different factory contracts across 3.13 releases.
-
-### Task-group cancellation
-
-When an externally cancelled `asyncio.TaskGroup` also has to raise an
-`ExceptionGroup`, it reissues cancellation on the parent task so the next `await`
-can deliver `CancelledError`. Task groups preserve `Task.cancelling()`, and
-`Task.uncancel()` can rescind an undelivered cancellation when the count reaches zero.
-
-### Explicit group cancellation
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Call `group.cancel()` inside an `asyncio.TaskGroup` to cancel its unfinished tasks
-and exit the group without propagating a `CancelledError` from that cancellation.
-
-### Server closure
-
-`asyncio.Server.wait_closed()` waits for the server to close and its active
-connections to finish. Call `server.close()` first to stop accepting connections,
-then use `server.close_clients()` for graceful client closure or
-`server.abort_clients()` for immediate closure before awaiting `server.wait_closed()`.
-
-### Context inheritance and warning filters
-
-On free-threaded builds, a new `threading.Thread` defaults to a copy of the
-context of the caller of `start()`; other builds default to an empty context.
-Pass `context=contextvars.Context()` or `context=contextvars.copy_context()` when
-behavior needs to be independent of `-X thread_inherit_context`.
-`warnings.catch_warnings()` stores filters in a context variable when
-`sys.flags.context_aware_warnings` is true. The flag defaults to true on
-free-threaded builds and false on other builds. Enable it at startup with
-`python -X context_aware_warnings=1 app.py`.
-
-## Profiling and native extensions
-
-### Deterministic profiling
-
-`profiling.tracing` contains the deterministic profiler and `cProfile` remains
-an alias. Migrate from `profile` to `profiling.tracing` before `profile` is
-removed in 3.17.
-
-### Sampling captures
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-Use `python -m profiling.sampling` to sample Python processes. Use `--subprocesses`
-for separate profiles of spawned Python processes, `--live` for an interactive
-view, `--jsonl` for line-delimited data, or `--binary` for a capture to `replay`.
-
-### Sampling format compatibility
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-Beta 4 changed the binary profile format; recreate captures from earlier
-prereleases for replay on later builds. For async-aware capture, use
-`--gecko --async-aware` because `--binary` rejects `--async-aware`.
-
-### Free-threaded C iteration and ABI targets
-
-Hold a dictionary's critical section from `Py_BEGIN_CRITICAL_SECTION(dict)`
-through `Py_END_CRITICAL_SECTION()` around the entire `PyDict_Next()` loop on a
-free-threaded build. Acquire strong references to keys or values before releasing
-the section if they need to outlive it.
-To target `abi3t` directly, set `Py_TARGET_ABI3T`, use a `PyModExport_*` entry point,
-and migrate extension instance storage to the type-data API using a negative
-`basicsize` and `PyObject_GetTypeData()`. Build a separate `cp315t` extension if
-the extension or its build tooling cannot target `abi3t`.
+Source: <https://docs.python.org/3/3.14.html>

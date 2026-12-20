@@ -1,87 +1,259 @@
 # Developer tools and observability
 
-## Inspect runs and export graphs
+## Terminal UI
 
-### Live dependency graphs and graph export
+### Persistent terminal UI controls
+Version boundary: Changed in 2.4.0
 
-Run `turbo devtools` to explore the package and task dependency graphs in a browser. Both graphs reload as the repository changes. (2.7.0)
+The terminal UI restores the selected task, its pinned state, and task-list visibility on the next run. Use `p` to toggle whether the highlighted task stays selected as task states change, `h` to toggle the task list, `c` to copy mouse-selected logs to the clipboard, `j` and `k` to navigate tasks, `u` and `d` to scroll logs, and `m` to show all keybindings.
 
-`turbo run build --graph=graph.svg` now renders SVG directly. The `.png`, `.jpg`, `.pdf`, and `.json` graph exports are deprecated. Use `.svg`, `.html`, `.mermaid`, or `.dot` for graph files, or `turbo query` for structured graph data. (2.9.0)
+Source: <https://turborepo.dev/blog/turbo-2-4>
 
-`turbo run build --graph=graph.dot` writes a DOT graph without requiring Graphviz to be installed. (2.6.0)
+### Terminal task search
+Version boundary: Added in 2.6.0
 
-### Dry runs and cache provenance
+Press `/` in the terminal UI and enter a query to limit task selection to matching tasks.
 
-JSON dry runs (`turbo run dev --dry=json`) and run summaries (`--summarize`) report each task's `with` dependencies. (2.6.0)
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-Run summaries surface the cached result's Git commit SHA and dirty-state hash as cache metadata. (2.9.0)
+### Terminal UI with restricted logs
+Version boundary: Changed in 2.8.0
 
-### Profiles and experimental traces
+The terminal UI can display with `--output-logs=errors-only` or `--output-logs=none`.
 
-`turbo run build --profile` and `turbo run build --anon-profile` accept omitted filenames. `--profile` also writes a Markdown summary alongside the trace. (2.9.0)
+Source: <https://turborepo.dev/blog/2-8>
 
-Turborepo 2.11.12 introduces experimental `turbo trace`. Starting in 2.11.13, its graph directory is subject to the `cacheMaxAge` and `cacheMaxSize` limits. [#14992](https://github.com/vercel/turborepo/pull/14992) · [#15051](https://github.com/vercel/turborepo/pull/15051) (2026-11-turbo-release-notes)
+### Mouse-wheel task list scrolling
+Version boundary: Changed in 2.10.8
 
-### CLI and package-manager diagnostics
+Use the mouse wheel to scroll the task list in the terminal UI.
 
-In 2.11.11, `turbo info` reports declared package manager versions and whether standard input is a terminal. [#14830](https://github.com/vercel/turborepo/pull/14830) · [#14981](https://github.com/vercel/turborepo/pull/14981) (2026-11-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.8>
 
-Package-manager errors now report their source paths, so you can locate the file that triggered an error. [#14296](https://github.com/vercel/turborepo/pull/14296) (2026-09-turbo-release-notes-3)
+### Terminal UI clipboard over SSH
+Version boundary: Changed in 2.10.13
 
-## Use terminal controls and task logs
+Copying a selection from the terminal UI over SSH puts the selection on the local clipboard.
 
-### Terminal UI selection, search, and copying
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.13>
 
-The terminal UI restores the previous task selection, task-list visibility, and pinning across runs. Press `h` to toggle the list, `c` to copy mouse-selected logs to the clipboard, `j` or `k` to select a task, `p` to toggle pinning, `u` or `d` to scroll logs, and `m` to show all shortcuts. (2.4.0)
+### Terminal UI controls
+Version boundary: Added in 2.11.0
 
-Press `/` in the terminal UI and type a query to restrict task selection to matching entries. (2.6.0)
+During a run, toggle between the terminal UI and streamed logs or click a task row to select it. Releasing the mouse after making a text selection copies it to the clipboard.
 
-Use the mouse wheel to scroll the task list in the terminal UI. (2.10.8)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.0>
 
-You can switch between the terminal UI and streamed logs during a run. Click a task row to select it, or drag over log text and release the mouse to copy the selection. [#13203](https://github.com/vercel/turborepo/pull/13203) · [#13206](https://github.com/vercel/turborepo/pull/13206) · [#13208](https://github.com/vercel/turborepo/pull/13208) (2026-09-turbo-release-notes-2)
+## Run logs and diagnostics
 
-In `2.10.13-canary.1`, copying a selection in the terminal UI over SSH puts the text on your local clipboard. [#13847](https://github.com/vercel/turborepo/pull/13847) (github-releases)
+### Sidecars in run inspection
+Version boundary: Changed in 2.6.0
 
-### Restricted logs and color controls
+Dry-run output and run summaries include the task's `with` field.
 
-The terminal UI is shown with either `--output-logs=errors-only` or `--output-logs=none` when the TUI is selected. (2.8.0)
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-The `errorsOnlyShowHash` future flag controls task-hash display with `--output-logs=errors-only`. (2.8.0)
+### Logs for non-cached tasks
+Version boundary: Changed in 2.6.0
 
-Starting in 2.11.12, `--no-color` and `NO_COLOR` strip color from task output. [#15039](https://github.com/vercel/turborepo/pull/15039) (2026-11-turbo-release-notes)
+Turborepo creates log files for non-cached tasks.
 
-### Experimental timestamped and structured logs
+Source: <https://turborepo.dev/blog/turbo-2-6>
 
-Select the experimental timestamped stream UI to include timestamps in streamed task logs. (2.8.0)
+### Log files for non-cached tasks
+Version boundary: Changed in 2.7.0
 
-```bash
-turbo run build --ui=stream-with-experimental-timestamps
-```
+Turborepo reverted automatic log-file creation for non-cached tasks.
 
-Use `--json` to stream newline-delimited JSON with `timestamp` in epoch milliseconds, `source`, `level`, and `text` fields. `--log-file` keeps the normal terminal output and writes structured logs to `.turbo/logs/<epoch-millis>.json` by default. Supply a path with `--log-file=./build-log.json`. Both flags can be used together. (2.9.0)
+Source: <https://turborepo.dev/blog/turbo-2-7>
 
-```bash
-turbo run build --json --log-file=./build-log.json
-```
+### Experimental timestamps in streamed logs
+Version boundary: Added in 2.8.0
+
+The `stream-with-experimental-timestamps` UI mode adds timestamps to streamed task logs.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Task hashes in errors-only output
+Version boundary: Added in 2.8.0
+
+The `errorsOnlyShowHash` future flag lets errors-only log output show task hashes.
+
+Source: <https://turborepo.dev/blog/2-8>
+
+### Experimental structured logs
+Version boundary: Added in 2.9.0
+
+`turbo run build --json` streams newline-delimited JSON to the terminal, with `timestamp`, `source`, `level`, and `text` fields per record. `turbo run build --log-file` writes structured logs to `.turbo/logs/<epoch-millis>.json` while keeping normal terminal output. Use `--log-file=./build-log.json` for a custom path, and combine it with `--json` to stream JSON to the terminal as well.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Cache provenance in run summaries
+Version boundary: Added in 2.9.0
+
+Run summaries can surface the Git SHA and dirty hash recorded in cache metadata.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### CLI environment diagnostics
+Version boundary: Changed in 2.11.11
+
+`turbo info` reports declared package manager versions and whether standard input is a terminal.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### Color in task logs
+Version boundary: Changed in 2.11.12
+
+`--no-color` and `NO_COLOR` strip color from task output.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>
+
+## Devtools and graph exports
+
+### DOT graph export
+Version boundary: Changed in 2.6.0
+
+Export a DOT graph with `turbo run build --graph=tasks.dot` even on machines without Graphviz.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Devtools
+Version boundary: Added in 2.7.0
+
+Run `turbo devtools` to explore the package and task graphs. Both graphs reload as the repository changes.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Deprecated graph export formats
+Version boundary: Deprecated in 2.9.0
+
+For `.png`, `.jpg`, or `.pdf` graph exports, switch to `.svg`, `.html`, `.mermaid`, or `.dot`. SVG rendering is native, as in `turbo run build --graph=tasks.svg`. Use `turbo query` in place of `--graph` with a `.json` filename.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+## Metrics, profiles, and traces
 
 ### Experimental OpenTelemetry metrics
+Version boundary: Added in 2.9.0
 
-Enable `futureFlags.experimentalObservability` and configure `experimentalObservability.otel` in the root `turbo.json` to send run metrics such as `turbo.run.duration_ms` and `turbo.run.tasks.cached` to an OTLP collector. The `runAttributes` setting controls metric cardinality. (2.9.0)
+Enable experimental OTLP export in `turbo.json` to send metrics such as `turbo.run.duration_ms`, `turbo.run.tasks.cached`, and `turbo.run.tasks.failed` to a collector. The `runAttributes` setting gives you control over metric cardinality.
 
 ```json
 {
   "futureFlags": { "experimentalObservability": true },
   "experimentalObservability": {
-    "otel": { "enabled": true, "endpoint": "http://localhost:4317", "protocol": "grpc" }
+    "otel": {
+      "enabled": true,
+      "endpoint": "http://otel-collector.example.com:4317",
+      "protocol": "grpc"
+    }
   }
 }
 ```
 
-## Integrate editors and environment linting
+Source: <https://turborepo.dev/blog/2-9>
 
-### ESLint Flat Config
+### Profile filenames
+Version boundary: Changed in 2.9.0
 
-`eslint-config-turbo` and `eslint-plugin-turbo` support ESLint 9 Flat Config and remain compatible with ESLint 8. Spread the flat shareable config into the exported array, or register the plugin directly in `eslint.config.mjs`. (2.4.0)
+`--profile` and `--anon-profile` accept an omitted filename, as in `turbo run build --profile`. The `--profile` flag also writes a Markdown report alongside the trace.
+
+Source: <https://turborepo.dev/blog/2-9>
+
+### Experimental trace command
+Version boundary: Added in 2.11.12
+
+Turborepo provides an experimental `turbo trace` command. As of 2.11.13, its graph directory is subject to `cacheMaxAge` and `cacheMaxSize`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>, <https://github.com/vercel/turborepo/releases/tag/v2.11.13>
+
+## Local microfrontend development
+
+### Local microfrontend proxy
+Version boundary: Added in 2.6.0
+
+Put `microfrontends.json` in the parent app and run `turbo dev` to use the proxy at `localhost:3024`. This configuration sends `/docs` and its subpaths to port 3001 and all other requests to port 3000.
+
+```json
+{
+  "$schema": "https://turborepo.dev/microfrontends/schema.json",
+  "applications": {
+    "web": { "development": { "local": 3000 } },
+    "docs": {
+      "development": { "local": 3001 },
+      "routing": [{ "paths": ["/docs", "/docs/:path*"] }]
+    }
+  }
+}
+```
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Microfrontend proxy selection
+Version boundary: Added in 2.6.0
+
+Installing `@vercel/microfrontends` in the repository makes Turborepo use that package's proxy for local development.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Root microfrontend configuration
+Version boundary: Changed in 2.7.0
+
+Repositories using `@vercel/microfrontends` can place `microfrontends.json` at the repository root.
+
+Source: <https://turborepo.dev/blog/turbo-2-7>
+
+### Local microfrontend routing
+Version boundary: Changed in 2.11.6
+
+The local microfrontend proxy matches route patterns with negative lookaheads the same way production does.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.6>
+
+## Scaffolding and generators
+
+### Scaffolding without Git initialization
+Version boundary: Added in 2.6.0
+
+Pass `--no-git` to `create-turbo` to skip Git initialization.
+
+Source: <https://turborepo.dev/blog/turbo-2-6>
+
+### Concurrent generator runs
+Version boundary: Changed in 2.10.11
+
+Concurrent generator runs use separate configuration bundles to avoid interference between runs.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.10.11>
+
+### pnpm generators and esbuild
+Version boundary: Changed in 2.11.1
+
+Generators running under pnpm allow esbuild builds.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.1>
+
+### Generator exit status
+Version boundary: Changed in 2.11.11
+
+`turbo gen` propagates its child process's exit code.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+### Proxy bypass for downloads
+Version boundary: Changed in 2.11.11
+
+Downloads of examples and repositories honor `NO_PROXY`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.11>
+
+## Linting and editor tools
+
+### ESLint 9 Flat Config
+Version boundary: Added in 2.4.0
+
+`eslint-config-turbo` and `eslint-plugin-turbo` support ESLint 9 Flat Config and remain compatible with ESLint 8. Spread the preset array from `eslint-config-turbo` into your flat config, or register the plugin directly to enable its rule.
 
 ```js
 import turbo from "eslint-plugin-turbo";
@@ -94,72 +266,93 @@ export default [
 ];
 ```
 
-### Biome environment checks
+Source: <https://turborepo.dev/blog/turbo-2-4>
 
-Biome 2.3.10 detects the Turborepo domain from repository dependencies. Enable the nursery rule in `biome.json` to catch environment variables missing from the Turborepo configuration. (2.7.0)
+### Biome checks for undeclared environment variables
+Version boundary: Added in Biome 2.3.10
+
+Biome 2.3.10 and later automatically activates the Turborepo domain based on repository dependencies. The `noUndeclaredEnvVars` rule can flag undeclared environment variable usage that can cause unexpected cache hits, and must be enabled manually while it is in the nursery group.
 
 ```json
 {
   "linter": {
     "rules": {
-      "nursery": {
-        "noUndeclaredEnvVars": "error"
-      }
+      "nursery": { "noUndeclaredEnvVars": "error" }
     }
   }
 }
 ```
 
-### JSONC task references
+Source: <https://turborepo.dev/blog/turbo-2-7>
 
-The Turborepo language server resolves task references in JSONC configuration. [#14298](https://github.com/vercel/turborepo/pull/14298) (2026-09-turbo-release-notes-3)
+### Task references in JSONC editors
+Version boundary: Changed in 2.11.5
 
-## Scaffold and run generators
+The Turborepo language server resolves task references using the JSONC syntax tree, so editor navigation can resolve references in JSONC configuration files.
 
-### Scaffolding and downloads
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
 
-Use `npx create-turbo@latest --no-git` to scaffold a repository without initializing Git. (2.6.0)
+## Documentation and agent guidance
 
-In 2.11.11, downloads of examples and repositories honor `NO_PROXY`. [#14990](https://github.com/vercel/turborepo/pull/14990) (2026-11-turbo-release-notes)
+### Agent Skill
+Version boundary: Added in 2.8.0
 
-### Concurrent generators, pnpm, and exit status
+Install the Turborepo Agent Skill with `npx skills add vercel/turborepo` to give your coding agent Turborepo and monorepo guidance.
 
-Concurrent `turbo gen` invocations use separate configuration bundles, so overlapping runs can load their generator configurations independently. (2.10.11)
+Source: <https://turborepo.dev/blog/2-8>
 
-Turborepo 2.11.1 allows esbuild to build when running generators with pnpm. [#14103](https://github.com/vercel/turborepo/pull/14103) (2026-09-turbo-release-notes-2)
+### Markdown documentation
+Version boundary: Added in 2.8.0
 
-In 2.11.11, `turbo gen` propagates its child process's exit status, so scripts can use it to detect generator failures. [#14985](https://github.com/vercel/turborepo/pull/14985) (2026-11-turbo-release-notes)
+Request Markdown with `curl -sL -H 'Accept: text/markdown' https://turborepo.dev/repo/docs` or append `.md` to a documentation route, as in <https://turborepo.dev/docs.md>. Discover pages through the machine-readable sitemap at <https://turborepo.dev/sitemap.md>.
 
-## Read documentation and agent guidance
+Source: <https://turborepo.dev/blog/2-8>
 
-### Markdown, search, and bundled documentation
+### Versioned documentation
+Version boundary: Added in 2.7.6
 
-Request `Accept: text/markdown` or append `.md` to a page path, such as `/docs.md`, to retrieve Markdown. The documentation index is at `https://turborepo.dev/sitemap.md`. (2.8.0)
+Version-specific documentation is hosted on release subdomains. For example, the 2.7.6 docs are at <https://v2-7-6.turborepo.dev/docs>.
 
-```bash
-curl -sL -H 'Accept: text/markdown' https://turborepo.dev/repo/docs
-```
+Source: <https://turborepo.dev/blog/2-8>
 
-Pass a search query to `turbo docs` to print matching documentation pages in the terminal. (2.8.0)
+### Documentation search from the CLI
+Version boundary: Added in 2.8.0
 
-```bash
-turbo docs "package configurations"
-```
+Run `turbo docs "package configurations"` to print the documentation pages matching that query.
 
-The `turbo` npm package ships documentation for its version, so the docs are available locally after installation. [#14108](https://github.com/vercel/turborepo/pull/14108) (2026-09-turbo-release-notes-3)
+Source: <https://turborepo.dev/blog/2-8>
 
-The Turborepo docs expose WebMCP tools to compatible clients. [#14828](https://github.com/vercel/turborepo/pull/14828) (2026-10-turbo-release-notes)
+### Documentation bundled with the npm package
+Version boundary: Added in 2.11.5
 
-### Agent skills and built-in guidance
+The `turbo` npm package ships a local copy of the documentation for the installed release.
 
-Install the Turborepo skill to give a coding agent guidance on configuring and working in a Turborepo repository. (2.8.0)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
 
-```bash
-npx skills add vercel/turborepo
-```
+### Version-matched agent guidance
+Version boundary: Added in 2.11.5
 
-Turborepo provides agent guidance matched to the Turborepo release in use. [#14250](https://github.com/vercel/turborepo/pull/14250) (2026-09-turbo-release-notes-3)
+Turborepo provides coding-agent guidance that corresponds to the Turborepo release in use.
 
-Built-in agent guidance is disabled by default starting in 2.11.8. [#14490](https://github.com/vercel/turborepo/pull/14490) (2026-10-turbo-release-notes)
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.5>
 
-Turborepo 2.11.12 adds the `turborepo@add` skill. [#15014](https://github.com/vercel/turborepo/pull/15014) (2026-11-turbo-release-notes)
+### Agent guidance default
+Version boundary: Changed in 2.11.8
+
+Automatic agent guidance is disabled by default.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.8>
+
+### WebMCP for documentation
+Version boundary: Added in 2.11.10
+
+The Turborepo documentation site exposes WebMCP to clients that support it.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.10>
+
+### Turborepo add skill
+Version boundary: Added in 2.11.12
+
+Turborepo provides an agent skill named `turborepo@add`.
+
+Source: <https://github.com/vercel/turborepo/releases/tag/v2.11.12>

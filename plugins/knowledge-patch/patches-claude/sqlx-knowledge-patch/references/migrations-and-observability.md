@@ -1,49 +1,38 @@
 # Migrations and Observability
 
-## Constructing and configuring a migrator
+## Migrations
 
-SQLx 0.9 adds `Migrator::with_migrations()` for an explicit migration set,
-and `set_ignore_missing()` and `set_locking()` now return `&mut Self`.
-Custom migration drivers need to update their `Migrate` implementations
-for the 0.9 trait changes.
+### Migrator API changes
+Version boundary: Changed in 0.9.0
 
-## Migrations outside a transaction
+`Migrator::set_ignore_missing()` and `set_locking()` now return `&mut Self`, and the `Migrate` trait changes with per-crate configuration support. `sqlx::migrate::resolve_blocking()` becomes doc-hidden and SemVer-exempt.
 
-Put `-- no-transaction` on the first line of a PostgreSQL migration in 0.8
-or a SQLite migration in 0.9 to run it outside a transaction.
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### Migration filename validation
+Version boundary: Changed in 0.9.1
+
+The migrator rejects `.sql` files in the migration directory when their names fail SQLx's migration filename validation.
+
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
+
+### SQLite migrations outside a transaction
+Version boundary: Added in 0.9.0
+
+SQLite migrations now support the `-- no-transaction` directive at the start of the SQL file.
 
 ```sql
 -- no-transaction
-CREATE INDEX CONCURRENTLY users_email_idx ON users (email);
+VACUUM;
 ```
 
-## CLI migration target
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>
 
-Since 0.7.2, use `--target-version` with `sqlx migrate run` or
-`sqlx migrate revert` to select the target migration version.
+## Observability
 
-```sh
-sqlx migrate run --target-version 3
-```
+### Pool acquisition tracing field
+Version boundary: Changed in 0.9.0
 
-## Migration filename validation
+Consumers parsing SQLx tracing fields need to read `acquired_after_secs` in place of `aquired_after_secs`.
 
-SQLx 0.9.1 rejects `.sql` files in the migration directory whose filenames
-fail validation. Name migrations with a numeric version and a description,
-for example `20261117000000_create_users.sql`, and move unrelated SQL files
-out of the directory.
-
-## Database-specific transaction starts and state
-
-In 0.8.5, use `Connection::begin_with()` to start a transaction with a
-database-specific command and `Connection::is_in_transaction()` to check
-the connection's transaction state.
-
-```rust
-use sqlx::Connection;
-
-let tx = sqlite_conn.begin_with("BEGIN IMMEDIATE").await?;
-tx.commit().await?;
-```
-
-Batch attribution: `changelog`, `2026-11-sqlx-release-notes`.
+Source: <https://raw.githubusercontent.com/launchbadge/sqlx/main/CHANGELOG.md>

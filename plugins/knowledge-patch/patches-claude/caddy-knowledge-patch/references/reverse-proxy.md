@@ -1,158 +1,209 @@
 # Reverse proxy
 
-Source-batch footnotes preserve attribution; versions in the guidance identify specific behavior changes.
+## Upstream headers and HTTP transport
 
-## Forwarding identity and authorization headers
+### Reverse-proxy identity header
+Version boundary: Changed in 2.10.0
 
-### Reverse-proxy identity header[^source-1]
+The reverse proxy now identifies itself with a `Via` header, replacing the extra `Server` header it previously added.
 
-The reverse proxy identifies itself through `Via`. Update any checks that relied on its extra `Server` header.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
 
-### HTTPS upstream Host header[^source-2]
+### Placeholders in upstream TLS server names
+Version boundary: Changed in 2.10.1
 
-`reverse_proxy` now sets `Host` to `{upstream_hostport}` by default for HTTPS upstreams. If the backend routes on the original incoming host and port, preserve them explicitly.
+The reverse proxy handles placeholders in the configured upstream TLS server name when dialing the upstream connection.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
+
+### HTTP transport version validation
+Version boundary: Changed in 2.10.1
+
+The reverse proxy validates HTTP versions configured for its upstream HTTP transport and rejects invalid settings.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
+
+### Host header for HTTPS upstreams
+Version boundary: Changed in 2.11.1
+
+The reverse proxy now sets the outgoing `Host` header to `{upstream_hostport}` by default for HTTPS upstreams. For example, `reverse_proxy https://backend.example.net` sends the upstream hostname in `Host` automatically.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### Upstream keepalive with PROXY protocol
+Version boundary: Changed in 2.11.1
+
+Sending the PROXY protocol to an upstream now leaves the reverse proxy's keepalive setting in effect.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### Reverse-proxy trust pools over HTTP/3
+Version boundary: Changed in 2.11.6
+
+The reverse proxy now honors the configured `tls_trust_pool` when verifying an upstream with `versions 3`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
+
+### Proxy headers and trailers
+Version boundary: Changed in 2.11.8
+
+The proxy forwards request trailer values and preserves locally configured response headers when an upstream sends a 1xx response. It strips hop-by-hop headers from 1xx responses and from headers transferred by `copy_response_headers` in `handle_response`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+## Upstream selection and health checks
+
+### Separate upstream for active health checks
+Version boundary: Added in 2.9.0
+
+Use `health_upstream` to send active checks to a separate endpoint while normal requests still go to the configured proxy upstream. Checks can also specify a request method and body.
 
 ```caddyfile
-reverse_proxy https://backend.example.net {
-    header_up Host {http.request.hostport}
+reverse_proxy 127.0.0.1:8080 {
+    health_upstream 127.0.0.1:8081
+    health_uri /healthz
 }
 ```
 
-### Forward-auth header behavior on upgrade[^source-3][^source-4]
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
 
-In 2.9.0, a `forward_auth` `copy_headers` entry leaves the original request header alone when the authorization response omits the source header.
+### Zero-weight upstreams
+Version boundary: Changed in 2.9.0
 
-In 2.11.2, `forward_auth` clears client-supplied values for the destination headers named in `copy_headers`. If the authorization response omits a configured source header, the corresponding destination header is absent from the downstream request.
+The `weighted_round_robin` policy accepts a weight of zero, so a configured upstream can be left out of that policy's rotation.
 
-## Selecting backends and checking health
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
 
-### Zero-weight upstreams[^source-3]
+### Passive health checks for dynamic upstreams
+Version boundary: Changed in 2.11.2
 
-`lb_policy weighted_round_robin 5 0` excludes the second configured upstream from selection by that policy. The weights follow the configured upstream order.
+The reverse proxy now tracks dynamic upstreams, allowing configured passive health checks to apply to them.
 
-### Active checks through a separate endpoint[^source-3]
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
 
-`health_upstream` sends active checks to a separate endpoint while preserving the original backend address in `{http.reverse_proxy.active.target_upstream}`. Active probes can also specify a `health_method` and `health_body`.
+### In-flight requests in upstream status
+Version boundary: Changed in 2.11.2
 
-```caddyfile
-reverse_proxy app1:8080 app2:8080 {
-    health_uri /ready
-    health_upstream health-agent:9000
-    health_headers {
-        X-Backend {http.reverse_proxy.active.target_upstream}
-    }
-}
-```
+The admin API's `GET /reverse_proxy/upstreams` now accounts for all in-flight requests in its upstream status.
 
-### Active health-check port[^source-4]
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
 
-Active reverse-proxy probes now honor the configured `health_port`.
+### Active health check port
+Version boundary: Changed in 2.11.2
 
-### Active health-check isolation[^source-5]
+Active reverse proxy health checks now honor the configured `health_port`.
 
-Active reverse-proxy health is tracked per distinct check configuration. Handlers that share an upstream can use different probes without sharing failing health state.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
 
-### Passive health checks for dynamic upstreams[^source-4]
+### Active health-check state
+Version boundary: Changed in 2.11.6
 
-With passive health checks enabled, the reverse proxy tracks failures for dynamically discovered backends.
+The reverse proxy tracks active health separately for each distinct check configuration. Handlers that share an upstream can have different health results when their check configurations differ.
 
-### Upstream request counts[^source-4]
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
-The admin API's `GET /reverse_proxy/upstreams` includes all in-flight upstream requests in its counts.
+## Retries and dynamic upstreams
 
-## Retrying requests
+### Retrying by upstream response status
+Version boundary: Added in 2.11.3
 
-### Request bodies on dial retries[^source-4]
+`lb_retry_match` can use the upstream's response status to decide whether to retry.
 
-An upstream dial failure leaves the request body open for the reverse proxy to send on the next attempt.
+Source: <https://github.com/caddyserver/caddy/releases>
 
-### Response-based proxy retries in 2.11.3[^source-6]
+### Refreshing dynamic upstreams during retries
+Version boundary: Added in 2.11.3
 
-`lb_retry_match` can use the upstream response status when deciding whether to retry a request.
+The reverse proxy can clear its dynamic-upstream cache during retries so it can discover upstreams again.
 
-### Dynamic upstream refresh on retries in 2.11.3[^source-6]
+Source: <https://github.com/caddyserver/caddy/releases>
 
-The reverse proxy can clear a dynamic upstream cache during retries so it can resolve current backends before trying again.
+### Reverse-proxy retries
+Version boundary: Changed in 2.11.8
 
-### Reverse-proxy retries[^source-7]
+In `lb_retry_match`, a CEL expression must use response data to retry a successful response. Dial failures to FastCGI upstreams and dial failures wrapped by a forward proxy are eligible for the usual dial retries.
 
-Request-only CEL expressions in `lb_retry_match` no longer retry successful upstream responses. Reference response data in the expression to enable response-based retries. Dial failures to FastCGI backends or through a forward proxy now follow the normal dial retry rules.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
-## Configuring transport, streaming, and upgraded connections
+## WebSockets and streaming
 
-### Upstream TLS server-name placeholders[^source-8]
+### WebSockets from HTTP/2 clients
+Version boundary: Added in 2.9.0
 
-When the reverse proxy's HTTP transport opens an upstream TLS connection, it now uses the expanded value of a placeholder in `tls_server_name`.
+`reverse_proxy` translates HTTP/2 extended CONNECT for WebSockets into an upstream WebSocket upgrade and translates the response back for the HTTP/2 client.
 
-### HTTP transport version validation[^source-8]
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
 
-The reverse proxy rejects unsupported values in the HTTP transport's `versions` setting.
+### WebSockets from HTTP/3 clients
+Version boundary: Added in 2.11.1
 
-### TLS verification for HTTP/3 upstreams[^source-5]
+The reverse proxy can translate HTTP/3 extended CONNECT for WebSockets into an HTTP/1.1 upgrade to the upstream.
 
-With `versions 3`, the proxy's HTTP transport honors the configured `tls_trust_pool` and expands placeholders in `tls_server_name`.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
 
-### Upstream keepalive defaults[^source-2]
+### Reverse-proxy stream buffer size
+Version boundary: Added in 2.11.3
 
-The reverse proxy fills in defaults for omitted keepalive parameters when only some are configured. Enabling upstream PROXY protocol now leaves keepalive enabled according to the transport settings.
+The reverse proxy can configure the buffer size used to copy streamed data.
 
-### HTTP/2 WebSocket proxying[^source-3]
+Source: <https://github.com/caddyserver/caddy/releases>
 
-`reverse_proxy` accepts WebSockets over HTTP/2 extended CONNECT and translates them for upstream WebSocket upgrade handling. Extended CONNECT handling is specific to WebSockets.
+### TCP half-close on upgraded proxy streams
+Version boundary: Changed in 2.11.6
 
-### HTTP/3 WebSocket proxying[^source-2]
+The reverse proxy now propagates TCP half-closes on upgraded streams, allowing one direction to finish while the other can still send data.
 
-`reverse_proxy` accepts WebSockets over HTTP/3 extended CONNECT and converts them to HTTP/1.1 WebSocket upgrades for the upstream.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
 
-### Proxy stream buffer in 2.11.3[^source-6]
+### Incremental forwarding
+Version boundary: Added in 2.11.7
 
-The reverse proxy exposes a setting for the buffer used to copy streamed data.
+An upstream response with `Incremental: ?1` makes `reverse_proxy` forward it immediately, as with `flush_interval -1`, and makes `encode` stream it. If `request_buffers` or `response_buffers` would prevent incremental forwarding, Caddy returns HTTP 501. Set `proxy_status_name edge` in the reverse proxy block to include a `Proxy-Status` header explaining the refusal.
 
-### Incremental HTTP forwarding in 2.11.7[^source-5]
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.7>
 
-An upstream response with `Incremental: ?1` makes `reverse_proxy` forward it immediately, as with `flush_interval -1`, and makes `encode` stream it. If `request_buffers` or `response_buffers` prevents incremental forwarding, the proxy returns 501. Set `proxy_status_name edge` in the `reverse_proxy` block to include a `Proxy-Status` header explaining the refusal.
+## Forward authentication
 
-### TCP half-close on upgraded proxy streams[^source-5]
+### Identity headers copied by forward authentication
+Version boundary: Changed in 2.11.2
 
-`reverse_proxy` propagates a TCP half-close on an upgraded stream, allowing the other side to finish sending.
+`forward_auth` strips client-supplied values for identity headers named in `copy_headers` before using the authentication service's response headers.
 
-### Proxy trailers and interim headers[^source-7]
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
 
-The proxy forwards request trailer values and preserves configured response headers across upstream 1xx responses. It strips hop-by-hop fields from 1xx responses and when `copy_response_headers` copies upstream headers.
+## FastCGI and PHP
 
-## Forwarding requests to FastCGI and PHP
+### FastCGI request buffering
+Version boundary: Changed in 2.9.1
 
-### FastCGI request buffering in 2.9.1[^source-3]
+The reverse proxy now buffers requests to FastCGI upstreams by default.
 
-The FastCGI transport buffers request bodies by default so it can determine a content length before forwarding the request.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.1>
 
-### FastCGI environment[^source-5]
+### PHP front-controller fallback
+Version boundary: Changed in 2.11.8
 
-The FastCGI transport populates `SERVER_ADDR` by default. It excludes the incoming `Proxy` header from the backend's `HTTP_PROXY` environment variable.
+With the default `php_fastcgi` fallback, Caddy sends requests for missing paths to PHP as `index.php` even when that file is absent. `PATH_INFO` and `DOCUMENT_URI` use the normalized path, and `REQUEST_URI` retains the original request URI. FastCGI derives `SCRIPT_FILENAME` from the same normalized path used by path matchers.
 
-### PHP front-controller fallback[^source-7]
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
-The default `php_fastcgi` fallback sends missing paths to PHP as `index.php` even when that file is absent. If the site relies on the file server's 404 for such paths, review its FastCGI try policy.
+### FastCGI response status and length
+Version boundary: Changed in 2.11.8
 
-### FastCGI script path validation[^source-7]
+A FastCGI response with `Location` and no `Status` becomes an HTTP 302 redirect. When the application declares a `Content-Length`, Caddy limits the response body to that length.
 
-FastCGI derives `SCRIPT_FILENAME`, `PATH_INFO`, and `DOCUMENT_URI` from the normalized request path. In 2.11.9, requests return HTTP 400 if their escaped and decoded paths select different scripts or if a Windows script path uses an 8.3 alias or an NTFS alternate data stream.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
 
-### FastCGI environment precedence[^source-7]
+### FastCGI script path validation
+Version boundary: Changed in 2.11.9
 
-In 2.11.9, `HTTP_HOST` comes from the host Caddy routed. Explicit FastCGI `env` settings take precedence over `HTTP_*` environment values derived from request headers.
+FastCGI returns HTTP 400 if the escaped and decoded paths would select different scripts. On Windows it also rejects script paths with an NTFS 8.3 short-name component or an alternate data stream.
 
-### FastCGI response status and length[^source-7]
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.9>
 
-A FastCGI response with `Location` and no explicit `Status` becomes a 302. Caddy stops forwarding a FastCGI response body at its declared `Content-Length`.
+### FastCGI environment precedence
+Version boundary: Changed in 2.11.9
 
----
+`env` values configured in `php_fastcgi` or the FastCGI transport take precedence over request headers that map to the same `HTTP_*` name. For HTTP/2 requests, `HTTP_HOST` is derived from the routed host.
 
-[^source-1]: Source batch: `2.10.0`.
-[^source-2]: Source batch: `2.11.1`.
-[^source-3]: Source batch: `2.9.0`.
-[^source-4]: Source batch: `2.11.2`.
-[^source-5]: Source batch: `2026-10-caddyserver-caddy-release-notes`.
-[^source-6]: Source batch: `releases`.
-[^source-7]: Source batch: `2026-11-caddyserver-caddy-release-notes`.
-[^source-8]: Source batch: `2.10.1`.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.9>

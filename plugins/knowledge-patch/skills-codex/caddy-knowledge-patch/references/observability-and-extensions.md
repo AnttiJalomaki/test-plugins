@@ -1,188 +1,239 @@
 # Observability, CLI, builds, and extensions
 
-Release-note attributions: October release notes: `2026-10-caddyserver-caddy-release-notes`; November release notes: `2026-11-caddyserver-caddy-release-notes`.
+## Log configuration and access logs
 
-## Log output, permissions, rotation, and sampling
+### Default logger filters
+Version boundary: Changed in 2.10.1
 
-### Log file modes and sampling (2.9.0)
+The default logger now honors configured `include` and `exclude` namespace filters.
 
-Use `mode 0640` under `output file` to set the permissions of the log file, including an existing file. The global `log` block accepts a `sampling` block with `interval`, `first`, and `thereafter` to control how often repeated entries are kept.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
 
-### Log directory and rotation permissions (2.11.2)
+### Blocks on `log_skip`
+Version boundary: Changed in 2.10.1
 
-File log outputs can set directory permissions through `DirMode`. Rotated log files retain the configured file mode.
+The Caddyfile adapter rejects a block attached to `log_skip`.
 
-### Time-based log rotation (2.11.1)
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
 
-File log outputs can rotate on a time schedule as well as by file size.
+### Request and response bodies in access logs
+Version boundary: Added in 2.11.1
 
-### Log rotation compression (2.11.2)
+Use `log_append response_body {http.response.body}` on a site with access logging enabled to include the response body. The new `{http.request.body_base64}` placeholder represents the request body in Base64, and `log_append` has an early evaluation option.
 
-File log outputs can compress rotated logs with Zstandard. Use `roll_compression` in place of the deprecated `roll_gzip` option.
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
 
-```caddyfile
-log {
-    output file /var/log/caddy/access.log {
-        roll_compression zstd
-    }
-}
-```
+### Journald log encoding
+Version boundary: Added in 2.11.3
 
-### Log rotation intervals in days (October release notes)
+The journald encoder can wrap another log encoder. When wrapping JSON, it preserves the `ts` timestamp field.
 
-File log outputs now accept day durations, such as `roll_interval 7d`.
+Source: <https://github.com/caddyserver/caddy/releases>
 
-### Log sampling durations in 2.11.3
+### Log sampling intervals
+Version boundary: Changed in 2.11.3
 
-The Caddyfile accepts duration strings as the sampling `interval`.
+The Caddyfile accepts duration strings such as `1s` for the log sampling interval.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### Access log levels per request
+Version boundary: Added in 2.11.8
+
+On a site with access logging enabled, `log_level /healthz DEBUG` sets the access log level to `DEBUG` for requests to `/healthz`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+### Logger namespace inclusion
+Version boundary: Changed in 2.11.8
+
+A logger's `include` entry for a parent namespace now includes its child modules.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+## File log rotation
+
+### Time-based log rotation
+Version boundary: Added in 2.11.1
+
+File logs can rotate on a time schedule as well as by file size.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### Compression for rotated logs
+Version boundary: Changed in 2.11.2
+
+Use `roll_compression zstd` in a file log output block to compress rotated logs with Zstandard. The `roll_gzip` option is deprecated and will be removed in a future release. Use `roll_compression` instead.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
+
+### Log directory and rotated file permissions
+Version boundary: Changed in 2.11.2
+
+File log output can set directory permissions through `DirMode`. The configured `FileMode` now carries through log rotation.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
+
+### File log rotation intervals in days
+Version boundary: Changed in 2.11.6
+
+The `roll_interval` setting accepts the day suffix `d`, as in `roll_interval 7d`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
+
+## Metrics and tracing
+
+### Global and per-host metrics
+Version boundary: Changed in 2.9.0
+
+The Caddyfile `metrics` option now belongs directly in the global options block. Metrics are scoped to the active configuration, and host labels are opt-in.
 
 ```caddyfile
 {
-    log {
-        sampling {
-            interval 2s
-            first 10
-            thereafter 50
-        }
+    metrics {
+        per_host
     }
 }
 ```
 
-### Journald log encoding in 2.11.3
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
 
-The `journald` encoder wraps another log encoder for journald. A wrapped JSON encoder preserves the `ts` timestamp field.
+### Tracing span attributes
+Version boundary: Added in 2.11.0-beta.2
 
-## Access log values, filters, and levels
+Caddy's tracing module can add configured attributes to spans.
 
-### Request and response body logging (2.11.1)
+Source: <https://github.com/caddyserver/caddy/releases>
 
-`log_append` can record `{http.response.body}` and the request body, including `{http.request.body_base64}` for binary input. Its `early` option evaluates the value before downstream handlers run.
+### Pushing metrics with OTLP
+Version boundary: Added in 2.11.3
+
+Caddy can push metrics through the OpenTelemetry Protocol (OTLP).
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### Metrics for catch-all hosts
+Version boundary: unversioned, documented as of 2026-12-20
+
+With `per_host` enabled, HTTP servers group unconfigured hosts under `_other` by default, while HTTPS servers observe those hosts individually. For per-host labels on every HTTP host, set both `per_host` and `observe_catchall_hosts` in the global `metrics` block if potentially unbounded cardinality is acceptable.
+
+Source: <https://caddyserver.com/docs/caddyfile/options#metrics>
+
+## CLI commands and custom names
+
+### Formatting one config at a time
+Version boundary: Changed in 2.9.0
+
+`caddy fmt` rejects multiple file arguments and accepts a single path via `--config`, as in `caddy fmt --config ./Caddyfile`.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.9.0>
+
+### Standard input for `caddy adapt`
+Version boundary: Added in 2.10.1
+
+`caddy adapt` can read configuration from standard input, so it can adapt a generated configuration directly from a pipeline.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
+
+### Bcrypt cost in `caddy hash-password`
+Version boundary: Added in 2.10.1
+
+`caddy hash-password` accepts a cost parameter when generating a bcrypt password hash.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
+
+### JSON module inventory
+Version boundary: Added in 2.11.0-beta.2
+
+Run `caddy list-modules --json` to get the installed module inventory as JSON.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### CLI names for custom builds
+Version boundary: Added in 2.11.2
+
+Custom builds can use `CustomBinaryName` and `CustomLongDescription` to set the CLI's binary name and long description.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.2>
+
+## Go and dependency requirements
+
+### Go build requirement
+Version boundary: Changed in 2.10.0
+
+Caddy moved to Go 1.24 and switched to supporting only the latest Go minor release.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
+
+### DNS provider build compatibility
+Version boundary: Changed in 2.10.0
+
+Caddy builds that include a DNS provider module require a provider version compatible with the libdns 1.0 beta APIs.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.0>
+
+### Go 1.25 for builds
+Version boundary: Changed in 2.10.1
+
+Building Caddy 2.10.1 requires Go 1.25.0 or newer.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### Go build and release targets
+Version boundary: Changed in 2.11.1
+
+The first published stable 2.11 release is 2.11.1. Custom builds moved to Go 1.26, and the release dropped the `windows/arm` build target.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.1>
+
+### Go minimum for plugin dependencies
+Version boundary: Changed in 2.11.6
+
+Updating a plugin's Caddy dependency to 2.11.6 requires Go 1.26. The release notes direct maintainers to update that dependency only when an exported API the plugin uses changes.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.6>
+
+### Go version for release binaries
+Version boundary: Changed in 2.11.8
+
+Release binaries are built with Go 1.27. Go 1.26 remains the minimum for building Caddy.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.8>
+
+## Plugin APIs and event handling
+
+### App lookup after failed provisioning
+Version boundary: Changed in 2.10.1
+
+If an app fails to provision or validate, subsequent calls to `Context.App` or `Context.AppIfConfigured` report the failure.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.10.1>
+
+### State inherited by nested Caddyfile directives
+Version boundary: Added in 2.11.3
+
+Caddyfile directive parsers can use `Helper.BlockState` to pass state down to directives in nested blocks.
+
+Source: <https://github.com/caddyserver/caddy/releases>
+
+### Named-route context for Caddyfile plugins
+Version boundary: Added in 2.11.9
+
+A directive parser that receives `h httpcaddyfile.Helper` can call `h.IsNamedRoute()` to check whether the directive is inside a named route.
+
+Source: <https://github.com/caddyserver/caddy/releases/tag/v2.11.9>
+
+### Event handlers
+Version boundary: unversioned, documented as of 2026-12-20
+
+In the global `events` block, `on` binds a named event to a handler module. The third-party `exec` handler can pass event data to a script through placeholders.
 
 ```caddyfile
-:8080 {
-    log
-    log_append response_body {http.response.body}
-    respond "OK"
+{
+    events {
+        on cert_obtained exec ./my-script.sh {event.data.certificate_path}
+    }
 }
 ```
 
-### Access log levels by request (November release notes)
-
-Use `log_level` with a request matcher to set the access log entry's level.
-
-```caddyfile
-@healthchecks path /healthz
-log_level @healthchecks DEBUG
-```
-
-### Log filtering for cookies and queries (October release notes)
-
-Use the `set_cookie` log filter for response `Set-Cookie` fields. The `query` filter can now hash selected query parameter values.
-
-### Request failures in logs (October release notes)
-
-Reverse-proxy access logs record 499 when a client disconnects. Access logs also surface write timeout errors, and recovered handler panics are logged at ERROR level.
-
-### Blocks on `log_skip` (2.10.1)
-
-Caddyfile adaptation rejects blocks attached to `log_skip`. Use a matcher argument such as `log_skip /healthz`.
-
-### Default logger filters (2.10.1)
-
-The default logger now applies its configured `include` and `exclude` filters.
-
-### Logger namespace inclusion (November release notes)
-
-A log `include` entry for a parent namespace now includes its child modules. Site logger selection also matches the request host case-insensitively.
-
-## Metrics
-
-### Global and per-host metrics (2.9.0)
-
-Put `metrics` in the global options block, outside `servers`. Enable `per_host` inside the metrics block to add hostname labels. The active configuration determines the exported HTTP metrics, and the registry gains Go runtime and process collectors.
-
-### Catch-all host metrics (2.11.1)
-
-With per-host metrics enabled, `observe_catchall_hosts` opts in to tracking individual host labels for catch-all traffic.
-
-### Pushing metrics in 2.11.3
-
-Caddy can push metrics to an OpenTelemetry collector using OTLP.
-
-## Tracing and QUIC diagnostics
-
-### Tracing span IDs (2.9.0)
-
-With tracing enabled, access logs include `spanID` and Caddyfile handlers can use `{http.vars.span_id}` to read the current span ID.
-
-### Tracing configuration (2.11.1)
-
-The tracing module accepts custom span attributes. OpenTelemetry's `OTEL_TRACES_EXPORTER` environment variable selects the span exporter.
-
-### HTTP handler tracing
-
-Set `trace` in a `servers` block to log each invoked HTTP handler at `DEBUG` level. Enable that level with the global `debug` option, and account for handler configuration appearing in the logs.
-
-### QUIC diagnostics (2.9.0)
-
-Set `QLOGDIR` to a writable directory in the Caddy process environment to collect QUIC qlog traces.
-
-## CLI configuration input and module inventory
-
-### CLI input changes (2.9.0)
-
-`caddy add-package` accepts a version suffix in `<module>@<version>`. `caddy fmt --config ./Caddyfile` selects a single file, and passing multiple positional config paths now fails.
-
-### Standard input for adaptation in 2.10.1
-
-`caddy adapt` can read configuration from standard input.
-
-### Bcrypt cost in 2.10.1
-
-`caddy hash-password` accepts a cost parameter when generating a bcrypt hash.
-
-### Module inventory as JSON (2.11.1)
-
-Use `caddy list-modules --json` to read the installed module inventory in scripts.
-
-### Custom CLI branding (2.11.2)
-
-Custom builds can set `caddycmd.CustomBinaryName` and `caddycmd.CustomLongDescription` to change the binary name and long help description displayed by the CLI.
-
-## Build requirements and extension APIs
-
-### Go build requirement (2.10.0)
-
-The supported build toolchain moves to the latest Go minor release. Build 2.10.0 with Go 1.24 and 2.10.1 with Go 1.25.0 or newer.
-
-### Stable release and build targets (2.11.1)
-
-2.11.1 is the first stable 2.11 release. Custom builds use Go 1.26, and the release drops the 32-bit Windows ARM target (`windows/arm`).
-
-### Go minimum for plugin dependencies (October release notes)
-
-Go 1.26 is the minimum for builds using the 2.11.6 Caddy module, including plugins that update their Caddy dependency. The release guidance for plugin maintainers is to update the dependency when an exported API the plugin uses changes.
-
-### Go version in release binaries (November release notes)
-
-Official 2.11.8 binaries are built with Go 1.27.
-
-### DNS provider compatibility (2.10.0)
-
-Custom builds need DNS provider modules updated for the libdns 1.0 beta APIs. Upgrade the provider along with Caddy when rebuilding.
-
-### Event API migration (2.10.0)
-
-The `Event` type moved into the core package. Extensions that use the event type should reference `caddy.Event`.
-
-### App lookup after failed provisioning (2.10.1)
-
-Repeated calls to `Context.App` and `Context.AppIfConfigured` continue to return the error when the app fails provisioning or validation.
-
-### Caddyfile block state in 2.11.3
-
-Directive plugins can use `httpcaddyfile.Helper.BlockState` to pass state from enclosing Caddyfile blocks to nested directives.
-
-### Certificate event hooks
-
-In the global `events` block, `on cert_obtained exec ./reload.sh {event.data.certificate_path}` passes the certificate path to a script through the `exec` event-handler plugin.
+Source: <https://caddyserver.com/docs/caddyfile/options#on>

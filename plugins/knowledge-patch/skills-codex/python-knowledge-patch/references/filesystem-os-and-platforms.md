@@ -1,121 +1,94 @@
 # Filesystems, operating systems, and platforms
 
-## Probing and matching paths
+## Paths and directories
 
-### Cached path type queries (3.14.0)
+### Converting paths and complete file URLs
 
-`Path.info` caches file type queries and can already hold directory scan information on paths returned by `iterdir()`. Call `path.is_dir()` or `path.is_file()` directly when a fresh check matters.
+Version boundary: Added in 3.14.0b1
 
-### Path probing errors (3.14.0)
-
-`Path.exists()` and the file-type predicates now return `False` for any `OSError`. Use `Path.stat()` when callers need to distinguish a missing path from an access failure.
-
-### Directory-only recursive globs (whatsnew-3.13)
-
-In `Path.glob()` and `Path.rglob()`, a pattern ending in `**` now matches files as well as directories. Use `root.glob("**/")` to retain directory-only results.
-
-### Component-wise path prefixes (changelog-3-15)
-
-> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
-
-`os.path.commonprefix()` is deprecated. Use `os.path.commonpath()` for a shared prefix of whole path components.
-
-## Creating, linking, moving, and deleting paths
-
-### Private directories on Windows (3.13.0)
-
-`os.mkdir(path, mode=0o700)` now applies restricted permissions when creating a directory on Windows.
-
-### Permissions for intermediate directories (whatsnew-3.15)
-
-`os.makedirs()` and `Path.mkdir(parents=True)` accept `parent_mode=` for directories created along the way. For example, `Path('cache/reports').mkdir(mode=0o700, parents=True, parent_mode=0o750)` requests different modes for `reports` and a newly created `cache`.
-
-### Hard links to symlinks (3.14.0)
-
-On Linux, `os.link()` now follows a source symlink by default. Pass `follow_symlinks=False` to link the symlink itself. Windows raises an error for an explicit `follow_symlinks=True`, and macOS can reject `False` when the runtime lacks `linkat()`.
-
-### Symlink resolution during moves (3.15.0b3)
-
-> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
-
-`shutil.move()` resolves symlinks before checking whether the destination is inside the source directory. A destination that resolves to a path inside the source is rejected even when its written path is outside it.
-
-### Exceptions from recursive deletion (3.13.0)
-
-`shutil.rmtree()` applies its error handling to `OSError` subclasses. Exceptions of other types propagate even with `ignore_errors=True`.
-
-### Linux file status through `statx` (whatsnew-3.15)
-
-`os.statx()` exposes Linux extended file status on builds with glibc 2.28 or later running Linux 4.11 or later.
-
-## Spawning processes and querying the environment
-
-### Inherited environments and descriptor ranges with `posix_spawn()` (whatsnew-3.13)
-
-Pass `None` for `env` to inherit the current environment. On platforms with `os.POSIX_SPAWN_CLOSEFROM`, add a file action to close child descriptors starting at the specified number.
+Use `add_scheme=True` with `urllib.request.pathname2url()` to produce a complete `file:` URL and `require_scheme=True` with `url2pathname()` to read it back.
 
 ```python
-import os
+from urllib.request import pathname2url, url2pathname
 
-actions = [(os.POSIX_SPAWN_CLOSEFROM, 3)]
-pid = os.posix_spawn("/bin/true", ["true"], None, file_actions=actions)
-os.waitpid(pid, 0)
+url = pathname2url("/etc/hosts", add_scheme=True)  # On POSIX, file:///etc/hosts
+assert url2pathname(url, require_scheme=True) == "/etc/hosts"
 ```
 
-### Environment clearing audit event (3.15.0b3)
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Path component prefixes
+
+Version boundary: Deprecated in 3.15.0a6
+
+`os.path.commonprefix()` is deprecated. Use `os.path.commonpath()` to find a shared prefix of whole path components.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Modes for intermediate directories
 
 > **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-Audit hooks can observe `os.environ.clear()` through the new `os._clearenv` event.
+Version boundary: Added in 3.15.0b2
 
-### Username lookup failures (whatsnew-3.13)
+Set `parent_mode` on `os.makedirs()` or `pathlib.Path.mkdir()` to specify permissions for intermediate directories the call creates. For example, `os.makedirs("state/cache", mode=0o700, parent_mode=0o750)` gives the parent and leaf separate requested modes.
 
-`getpass.getuser()` now raises `OSError` when it cannot retrieve the username. Update handlers that previously caught `ImportError` or `KeyError` for this failure.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-## Memory-mapped files
+## Archives and package resources
 
-### Memory-map seek results (whatsnew-3.13)
+### Nested package resource paths
 
-`mmap.seek()` now returns the resulting absolute position. Memory maps also expose `seekable()` for file-like consumers that check this capability.
+Version boundary: Changed in 3.13
 
-### Memory-map handle ownership and resizing (whatsnew-3.15)
+`importlib.resources` accepts multiple positional path components in `is_resource()`, `path()`, and the binary and text variants of `open_*` and `read_*`. These functions are supported again, and the text variants now take `encoding` and `errors` by keyword.
 
-`mmap.mmap(..., trackfd=False)` on Windows leaves the supplied file handle unduplicated. `mmap.mmap.resize()` is now absent on platforms that lack support for the underlying operation.
+```python
+from importlib.resources import read_text
 
-## Locale queries
+text = read_text("importlib", "resources", "__init__.py", encoding="utf-8")
+```
 
-### Locale eras and alternate digits (3.14.0)
+Source: <https://docs.python.org/3/3.13.html>
 
-`locale.nl_langinfo(locale.ERA)` can now return several era definitions, and `locale.nl_langinfo(locale.ALT_DIGITS)` can return up to 100 digit symbols. Both use semicolon-delimited strings. Some lookups temporarily switch `LC_CTYPE` to the queried category's locale, which can affect other threads.
+### Tar links at the extraction destination
 
-### Locale modifiers and default-locale lookup (whatsnew-3.15)
+Version boundary: Changed in 3.15.2
 
-`locale.setlocale()` accepts language codes with `@` modifiers, which `locale.getlocale()` now preserves. The deprecation of `locale.getdefaultlocale()` has been reversed.
+`tarfile.tar_filter()` rejects link members whose path resolves to the extraction destination directory itself, matching `tarfile.data_filter()`.
 
-## Windows encodings and MIME mappings
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Legacy Windows standard stream encoding (2026-10-python-release-notes-1)
+### String forms of ZIP paths
 
-With `PYTHONLEGACYWINDOWSSTDIO` enabled, Windows console standard streams use the console code page.
+Version boundary: Changed in 3.15.2
 
-### Encoding queries for Windows devices (2026-10-python-release-notes-1)
+`str()` on a `zipfile.Path` uses `:zipfile:` in place of the archive filename when the archive has none, as with a ZIP opened from `io.BytesIO`. The string form of the archive root omits the trailing slash.
 
-`os.device_encoding(fd)` returns the console code page for any Windows console file descriptor and `None` for other character devices such as `NUL`. For the UTF-8 code page it returns `'utf-8'`.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Default MIME mappings on Windows (2026-10-python-release-notes-1)
+## Console encodings and readline
 
-Starting in 3.15.1, `mimetypes` uses the Windows registry as its only external source of MIME mappings during default initialization. Load custom MIME maps explicitly if they were previously discovered via `mimetypes.knownfiles`.
+### Detecting the readline backend
 
-## Tkinter callbacks, counts, and signals
+Version boundary: Added in 3.13.0a3
 
-### Typed Tkinter callback arguments (3.13.0)
+Use `readline.backend` to select backend-specific configuration. Its value is `"editline"` for libedit or `"readline"` for GNU Readline.
 
-With the new default `tkinter.wantobjects = 2`, registered callbacks can receive integers, floats, bytes or tuples according to Tcl’s internal representation. Code that needs string callback arguments can set `tkinter.wantobjects = 1` before creating `Tk()`.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
 
-### Integer counts in Tkinter text widgets (3.13.0)
+### Legacy standard stream encoding on Windows
 
-Use `text.count("1.0", "end", "chars", return_ints=True)` to get a single count as an integer, including `0` for an empty range.
+Version boundary: Changed in 3.15.1
 
-### Tkinter signal handlers on macOS (2026-10-python-release-notes-1)
+With `PYTHONLEGACYWINDOWSSTDIO` set, the standard streams use the console code page in place of the ANSI code page.
 
-Creating a `tkinter.Tk()` instance on macOS now preserves Python's handlers for SIGINT, SIGHUP, and SIGTERM. With the default Python SIGINT handler, Ctrl-C raises `KeyboardInterrupt`.
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>
+
+### Windows device encodings
+
+Version boundary: Changed in 3.15.1
+
+`os.device_encoding()` reports the code page for any Windows console file descriptor and returns `None` for other character devices such as `NUL`. The UTF-8 code page is reported as `"utf-8"` instead of `"cp65001"`.
+
+Source: <https://docs.python.org/3.15/whatsnew/changelog.html>

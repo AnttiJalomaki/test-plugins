@@ -1,104 +1,185 @@
-# Loaders, CLI, and Tiger Geocoder
+# Loaders, CLI, and TIGER geocoder
 
-## Database administration commands
+## Geocoder and address standardizer extensions
 
-### Database-wide postgis commands (3.5.0)
+### Standalone TIGER geocoder
+Version boundary: Added in 2025.1
 
-Use `postgis list-enabled` to list databases with PostGIS and `postgis list-all` to list all databases. `postgis status` now reports across all databases, and `postgis upgrade` upgrades every database that needs it.
+`postgis_tiger_geocoder` is now released separately. PostGIS 3.6 is the last series to bundle it, and PostGIS 3.7 ships without it. The standalone release requires PostgreSQL 16 or later and should work with any supported PostGIS version.
 
-## Loading and exporting spatial data
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
 
-### Loader command-line options (3.7.0alpha1)
-
-> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
-
-`shp2pgsql` and `raster2pgsql` now expose load actions as long options, accept long aliases for existing flags, and support `-if-not-exists` for idempotent creation. `shp2pgsql` can create `UNLOGGED` tables, set the feature ID column name, and emit `DROP TABLE` before prepare output with `--drop-table`.
-
-### Raster loader reprojection (3.7.0alpha1)
+### Standalone address standardizer
 
 > **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
 
-Use `raster2pgsql -s FROM_SRID:SRID` to reproject a raster from the source SRID to the target SRID.
+Version boundary: Removed in 3.7.0alpha1
 
-```sh
-raster2pgsql -s 3857:4326 input.tif public.imagery
-```
+The `address_standardizer` extension is no longer bundled with PostGIS. It moved to the standalone repository at <https://github.com/postgis/address_standardizer>.
 
-### Raster loader overviews (3.7.0alpha1)
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
 
-> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+### Extension upgrade fallback
+Version boundary: Changed in 2025.1
 
-`raster2pgsql -l` reuses matching overviews from the source raster. It leaves single-tile overviews unpadded unless padding is requested.
-
-### Shapefile exports (3.7.0alpha1)
-
-> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
-
-Query exports with `pgsql2shp` no longer need temporary-table privileges, and the tool recognizes query keywords case-insensitively. Geometry-only exports get a generated `GID` field, and numeric precision and scale are preserved in DBF metadata.
-
-## TIGER installation and extension upgrades
-
-### Standalone TIGER geocoder (2025.1)
-
-`postgis_tiger_geocoder` 2025.1 is the first standalone release. It requires PostgreSQL 16 or later and is expected to work with any supported PostGIS version. PostGIS 3.6 is the last series to bundle it, so install the geocoder separately with PostGIS 3.7. [Installation instructions](https://gitea.osgeo.org/postgis/postgis_tiger_geocoder/src/tag/2025.1/README.md#installing-the-extension)
-
-### Standalone TIGER geocoder 2025.2 (news)
-
-The PostGIS `3.7.0rc1` announcement recommends standalone `postgis_tiger_geocoder` 2025.2 for TIGER geocoding. [Geocoder release](https://postgis.net/2026/08/PostGIS-Tiger-Geocoder-2025.2/)
-
-### TIGER dataset and release numbering (2025.1)
-
-The loader uses the US Census TIGER 2025 dataset. Standalone geocoder versions now track the Census TIGER dataset year.
-
-### Extension upgrade fallback (2025.1)
-
-Start with `ALTER EXTENSION postgis_tiger_geocoder UPDATE`. If PostgreSQL reports no update path to 2025.1, or if upgrading from a development version, update through `"ANY"`.
+Run `ALTER EXTENSION postgis_tiger_geocoder UPDATE;` to upgrade an older release. If PostgreSQL reports no update path to 2025.1, or if you are upgrading from a development version, run both commands in order.
 
 ```sql
 ALTER EXTENSION postgis_tiger_geocoder UPDATE TO "ANY";
 ALTER EXTENSION postgis_tiger_geocoder UPDATE;
 ```
 
-### TIGER search path (2025.1)
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
 
-The extension no longer adds `tiger` to the database search path. Add `tiger` to the applicable `search_path` for unqualified calls, or call functions by their qualified names, such as `tiger.normalize_address(...)`.
+### TIGER geocoder schema qualification and geometry types
+Version boundary: Changed in 3.6.0
 
-### TIGER geocoder schema changes (3.6.0)
+On PostgreSQL 16 or later, the TIGER geocoder uses `@extschema:extension@` to schema-qualify dependent extensions. Geometry columns in TIGER tables switch to type modifiers.
 
-TIGER table geometry columns now use typmods. On PostgreSQL 16 or later, the extension scripts qualify dependency schemas using `@extschema:extension@`.
+Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
 
-### Building without the TIGER geocoder (3.6.0)
+### Building without the TIGER geocoder
+Version boundary: Added in 3.6.0
 
-Pass `--without-tiger` to `configure` to omit the TIGER geocoder from a source build.
+A source build can omit the TIGER geocoder with `./configure --without-tiger`.
 
-## TIGER loader schemas and indexes
+Source: <https://postgis.net/2025/09/PostGIS-3.6.0/>
 
-### Loader identifier quoting (2025.1)
+### TIGER schema in the search path
+Version boundary: Changed in 2025.1
 
-The TIGER loader now quotes schema and table names as SQL identifiers. Mixed-case names therefore retain their case in the generated SQL.
+The extension no longer adds `tiger` to the database's `search_path`. Users are expected to add it themselves.
 
-### Loader data schema (2025.1)
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
 
-TIGER shell loader scripts now create the `tiger_data` schema.
+## TIGER data loading and indexing
 
-### Index generation for LIKE searches (2025.1)
+### TIGER dataset and release numbering
+Version boundary: Changed in 2025.1
 
-`missing_indexes_generate_script()` now emits SP-GiST index definitions for the geocoder's `LIKE` search helpers.
+The geocoder loads U.S. Census TIGER 2025 data. Standalone release numbers are based on the TIGER dataset year current at release time.
 
-## Address normalization and geocoding
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
 
-### Country names in addresses (2025.1)
+### Loader identifier quoting
+Version boundary: Changed in 2025.1
 
-The built-in `normalize_address()` strips trailing country names before parsing. Related normalization wrappers also handle country information.
+The TIGER loader uses `quote_ident` for schema and table names.
 
-### Address fragments containing regex metacharacters (2025.1)
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
 
-`normalize_address()` escapes user-supplied address fragments before inserting them into regular expressions, so regex metacharacters in those fragments are treated literally.
+### Loader data schema
+Version boundary: Changed in 2025.1
 
-### State highway addresses (2025.1)
+The TIGER loader shell scripts create the `tiger_data` schema.
 
-State-highway geocoding accepts the `SH` abbreviation and compact forms such as `SH121`.
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
 
-### Highway names in intersections (2025.1)
+### Index generation for LIKE searches
+Version boundary: Changed in 2025.1
 
-`geocode_intersection()` accepts irregular spacing in highway names, including both `I- 635` and `I-635`.
+`missing_indexes_generate_script()` generates SP-GiST indexes for its `LIKE` search helpers.
+
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
+
+## Address parsing and geocoding
+
+### Trailing country names in addresses
+Version boundary: Changed in 2025.1
+
+The built-in `normalize_address()` strips trailing country names before parsing an address.
+
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
+
+### Regular-expression characters in address fragments
+Version boundary: Changed in 2025.1
+
+`normalize_address()` escapes user-provided address fragments before inserting them into regular expressions, so regex metacharacters in those fragments are treated literally.
+
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
+
+### State highway addresses
+Version boundary: Changed in 2025.1
+
+State highway geocoding accepts the `SH` abbreviation and compact inputs such as `SH121`.
+
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
+
+### Highway names in intersections
+Version boundary: Changed in 2025.1
+
+`geocode_intersection()` tolerates irregular spacing in highway names, such as `I- 635` and `I-635`.
+
+Source: <https://postgis.net/2026/06/PostGIS-Tiger-Geocoder-2025.1/>
+
+## PostGIS command-line utilities
+
+### Database-wide `postgis` commands
+Version boundary: Changed in 3.5.0
+
+The new `postgis list-enabled` and `postgis list-all` commands list databases with PostGIS enabled and all databases, respectively. `postgis status` now reports on all databases, and `postgis upgrade` upgrades every database that needs an upgrade.
+
+Source: <https://git.osgeo.org/gitea/postgis/postgis/raw/tag/3.5.0/NEWS>
+
+### Utility installation directory
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+Version boundary: Changed in 3.7.0alpha1
+
+PostGIS utilities install into the directory returned by `pg_config --bindir` by default.
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+
+## Shapefile and raster tools
+
+### Shapefile and raster loader options
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+Version boundary: Added in 3.7.0alpha1
+
+Both `shp2pgsql` and `raster2pgsql` expose loader actions as long options, provide long aliases for existing options, and accept `-if-not-exists` to make creation actions idempotent. `shp2pgsql` can create `UNLOGGED` tables and choose the feature ID column name. Use `--drop-table` to emit a `DROP TABLE` before the prepare output.
+
+```sh
+shp2pgsql --drop-table -p parcels.shp public.parcels
+```
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+
+### Permissions for shapefile query exports
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+Version boundary: Changed in 3.7.0alpha1
+
+`pgsql2shp` can export query results without temporary-table privileges.
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+
+### IDs for geometry-only shapefile exports
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+Version boundary: Changed in 3.7.0alpha1
+
+`pgsql2shp` generates a `GID` field for geometry-only shapefile exports.
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+
+### Numeric metadata in shapefile exports
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+Version boundary: Changed in 3.7.0alpha1
+
+`pgsql2shp` preserves numeric precision and scale in exported DBF metadata.
+
+Source: <https://postgis.net/2026/07/PostGIS-3.7.0alpha1/>
+
+### Shapefile export query keywords
+Version boundary: Changed in 3.7.0
+
+`pgsql2shp` recognizes query keywords regardless of letter case.
+
+Source: <https://postgis.net/docs/release_notes.html#release_notes_3_7_0>

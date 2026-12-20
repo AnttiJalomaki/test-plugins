@@ -1,251 +1,186 @@
 # Terminal, Issuing, Tax, and Risk
 
-## Collect payments and configure Terminal readers
+- [Node SDK Terminal, Issuing, Tax, and Risk changes](node-sdk.md#terminal-issuing-tax-and-risk)
 
-### Terminal saved-card consent
+## Terminal readers and card-present payments
 
-(2024-09-30.acacia)
+### Terminal card-saving consent
+Version boundary: Changed in 2024-09-30.acacia
 
-When saving a card with Terminal, migrate from the customer-consent flag to the required `allow_redisplay` setting. [Terminal consent change](https://docs.stripe.com/changelog/acacia/2024-09-30/terminal-remove-customer-consent-require-allow-redisplay)
+Terminal replaces its previous card-saving consent input with required `allow_redisplay`.
 
-### Interac capture
+Source: <https://docs.stripe.com/changelog/acacia>
 
-(2025-03-31.basil)
+### Terminal card-present data
+Version boundary: Added in 2024-09-30.acacia
 
-Use automatic capture for Interac card-present payments. Basil removes manual capture for these payments. [Interac capture change](https://docs.stripe.com/changelog/basil/2025-03-31/deprecate-interac-present-manual-capture-method)
+`card_present` PaymentMethods can report offline collection through Terminal's mobile SDKs. Wallet details are available on both `card_present` Charges and PaymentMethods.
 
-### Card-present response details
+Source: <https://docs.stripe.com/changelog/acacia>
 
-(2024-09-30.acacia)
+### Terminal reader Wi-Fi configuration
+Version boundary: Added in 2025-03-31.basil
 
-`card_present` PaymentMethods expose offline collection details for payments collected through Terminal mobile SDKs. Wallet details are available on both `card_present` Charges and PaymentMethods.
+Terminal supports configuring Wi-Fi for readers.
 
-### Terminal reader reboot window
+Source: <https://docs.stripe.com/changelog/basil>
 
-(2024-09-30.acacia)
+### Card-present capture on PaymentIntents
+Version boundary: Added in 2025-11-17.clover
 
-Terminal reader configuration supports a reboot window so you can schedule automatic reboots outside operating hours.
+PaymentIntents can specify a capture method specifically for card-present payments.
 
-### Terminal reader Wi-Fi
+Source: <https://docs.stripe.com/changelog/clover>
 
-(2025-03-31.basil)
+### Terminal Wi-Fi credentials
+Version boundary: Added in 2026-02-25.clover
 
-Terminal supports configuring Wi-Fi for readers. [Reader Wi-Fi configuration](https://docs.stripe.com/changelog/basil/2025-03-31/terminal-wifi-configuration)
+You can upload Wi-Fi certificates and private keys for Terminal readers.
 
-### Terminal Location fields in Japan
+Source: <https://docs.stripe.com/changelog/clover>
 
-(2025-09-30.clover)
+### Terminal reader action error details
+Version boundary: Added in 2026-05-27.dahlia
 
-Terminal Locations support Japan-specific fields. Include them when provisioning readers at Japanese locations that need the additional location data. [Japanese Location fields](https://docs.stripe.com/changelog/clover/2025-09-30/add-japan-fields-to-terminal-locations)
+A server-driven reader action failure can identify whether the error originated in the Stripe API or on the reader.
 
-### WisePad 3 splash screens
+Source: <https://docs.stripe.com/changelog/dahlia>
 
-(2025-09-30.clover)
+## Issuing cards and authorizations
 
-Terminal supports setting a custom splash screen on WisePad 3 readers. [WisePad 3 splash screens](https://docs.stripe.com/changelog/clover/2025-09-30/custom-bbpos-wisepad3-splash-screens)
+### Physical Issuing card address validation
+Version boundary: Changed in 2024-09-30.acacia
 
-### Terminal reader action failures
+Issuing adds address validation for physical cards and changes the shipping address validation default.
 
-(2026-07-29.dahlia)
-
-Server-driven reader actions expose API error details that distinguish API-originated failures from reader-originated failures. [Reader action errors](https://docs.stripe.com/changelog/dahlia/2026-05-27/terminal-reader-action-failures-error-details)
-
-### Terminal hardware configuration
-
-(2026-10-stripe-release-notes)
-
-Terminal Configurations accept `reader_security` and `stripe_t600`. Reader responses and list filters distinguish `stripe_t600` from `simulated_stripe_t600`, and Account Sessions can expose `terminal_hardware_orders` and `terminal_hardware_shop`. [Terminal configuration and embedded components](https://github.com/stripe/stripe-node/pull/2893)
-
-### Terminal developer kit reader types
-
-(2026-11-stripe-release-notes)
-
-Reader responses and list filters accept these `device_type` values for developer kits: `stripe_s700_devkit`, `stripe_s710_devkit`, `stripe_t600_devkit`, `verifone_ux700_devkit`, and `verifone_v660p_devkit`. [Terminal reader types](https://github.com/stripe/stripe-node/pull/2919)
-
-## Issue cards and process authorizations
-
-### Issuing shipping address validation
-
-(2024-09-30.acacia)
-
-Physical card creation supports shipping address validation, and the default validation behavior changes in this version. Set the validation option explicitly if the card creation flow depends on a specific mode. [Default change](https://docs.stripe.com/changelog/acacia/2024-09-30/card-shipping-status-submitted-address-validation)
-
-### Issuing card shipping and response timestamps
-
-(2026-07-29.dahlia)
-
-Issuing shipping addresses accept a business name. Handle Correos as a card shipping carrier in the EU. [Shipping address business name](https://docs.stripe.com/changelog/dahlia/2026-07-29/issuing-cards-shipping-address-business-name) · [Correos shipping](https://docs.stripe.com/changelog/dahlia/2026-07-29/adds-correos-as-an-issuing-card-shipping-carrier-in-the-eu)
-
-(2026-11-stripe-release-notes)
-
-The Node SDK now types `Issuing.Card.shipping.shipped_at` and `Issuing.Card.shipping.delivered_at` as required response properties. [Issuing shipping fields](https://github.com/stripe/stripe-node/pull/2919)
-
-### Issuing physical card personalization
-
-(2025-09-30.clover)
-
-Issuing physical cards support a second printed line. [Second printed line](https://docs.stripe.com/changelog/clover/2025-09-30/issuing_card_second_line)
+Source: <https://docs.stripe.com/changelog/acacia>
 
 ### Issuing authorization fallback
+Version boundary: Added in 2025-03-31.basil
 
-(2025-03-31.basil)
+Issuing has a reason code for authorizations created while Stripe is unavailable.
 
-Authorization reason handling must accept the new reason for authorizations created during processor unavailability. [Network fallback reason](https://docs.stripe.com/changelog/basil/2025-03-31/new-network-fallback-issuing-authorization-reason-code)
+Source: <https://docs.stripe.com/changelog/basil>
 
-### Issuing authorization webhook content negotiation
+### Issuing authorization webhook headers
+Version boundary: Changed in 2025-03-31.basil
 
-(2025-03-31.basil)
+The HTTP `Accept` header on Issuing authorization webhooks now specifies JSON.
 
-Issuing authorization webhook requests specify `Accept: application/json`. [Authorization webhook header](https://docs.stripe.com/changelog/basil/2025-03-31/issuing-json-webhook)
+Source: <https://docs.stripe.com/changelog/basil>
 
 ### Expired Issuing authorizations
+Version boundary: Added in 2025-03-31.basil
 
-(2025-03-31.basil)
+Issuing Authorization objects can have the status `expired`.
 
-Handle `expired` as an Issuing Authorization status. [Authorization expiration](https://docs.stripe.com/changelog/basil/2025-03-31/issuing-authorizations-expired)
+Source: <https://docs.stripe.com/changelog/basil>
 
-### Issuing authorization risk levels
+### Issuing fraud signals
+Version boundary: Added in 2025-11-17.clover
 
-(2025-09-30.clover)
+Issuing Card objects can indicate that they were reported as compromised. Issuing Authorizations include fraud risk assessments.
 
-Issuing Authorizations switch to standard risk level values. Update mappings that use the previous Issuing-specific values. [Authorization risk levels](https://docs.stripe.com/changelog/clover/2025-09-30/risk-levels-issuing-authorizations)
+Source: <https://docs.stripe.com/changelog/clover>
+
+### Card-presence spending controls
+Version boundary: Added in 2026-04-22.dahlia
+
+Issuing can allow or block authorizations based on whether the card was physically present.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Optional Visa Issuing card reference
+Version boundary: Changed in 2026-03-25.dahlia
+
+The Visa card reference ID on an Issuing Token is optional.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
+
+### Virtual card payment limits
+Version boundary: Added in 2026-03-25.dahlia
+
+A virtual Issuing card can automatically cancel after a specified number of payments.
+
+Source: <https://docs.stripe.com/changelog/dahlia>
 
 ### Issuing authorization history reason
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-(sdk-stable-through-2026-08-10)
+`Issuing.Authorization.request_history[].reason` can contain `stripe_internal_error`.
 
-Handle `stripe_internal_error` in `Issuing.Authorization.request_history[].reason`. [Node authorization type](https://github.com/stripe/stripe-node/pull/2795) · [Python authorization type](https://github.com/stripe/stripe-python/pull/1857)
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-### Issuing dispute fund deductions
+### Issuing card shipping
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-(2024-09-30.acacia)
+Issuing Card creation and update requests accept `shipping.business_name`, which is also available on the returned Card. The returned `shipping.carrier` can be `correos`.
 
-Subscribe to the new Issuing dispute webhook event to detect when funds are deducted as part of a dispute. [Fund deduction event](https://docs.stripe.com/changelog/acacia/2024-09-30/issuing-webhook-fund-deduction)
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-### Visa Issuing Token card references
+## Tax and tax IDs
 
-(2026-07-29.dahlia)
+### Customer tax IDs
+Version boundary: Added in 2024-09-30.acacia
 
-Treat the card reference ID as optional on Visa Issuing Tokens. [Optional card reference](https://docs.stripe.com/changelog/dahlia/2026-03-25/visa-card-reference-id-optional)
+Customer tax IDs can represent a Swiss UID or a Croatian Personal Identification Number (`hr_oib`). Checkout Sessions and Payment Links can require a customer tax ID.
 
-### Virtual Issuing card payment limits
+Source: <https://docs.stripe.com/changelog/acacia>
 
-(2026-07-29.dahlia)
+### Tax transactions and registrations
+Version boundary: Added in 2024-09-30.acacia
 
-Set a payment count limit to automatically cancel a virtual Issuing card after the configured number of payments. [Card lifecycle controls](https://docs.stripe.com/changelog/dahlia/2026-03-25/issuing-card-lifecycle-controls)
+Tax Transaction creation accepts a posting time, and Tax Registration creation can specify US state sales tax elections. Connect embedded components support tax settings and registrations.
 
-### Issuing card presence controls
+Source: <https://docs.stripe.com/changelog/acacia>
 
-(2026-07-29.dahlia)
+### Automatic tax transactions on PaymentIntents
+Version boundary: Added in 2025-11-17.clover
 
-Issuing spending controls can allow or block authorizations based on whether the card was physically present. [Card presence spending control](https://docs.stripe.com/changelog/dahlia/2026-04-22/issuing-card-presence-spending-control)
+Stripe Tax can automatically commit tax transactions when you use PaymentIntents, replacing manual commits through multiple webhooks for that flow.
 
-## Calculate, register, and report taxes
+Source: <https://docs.stripe.com/changelog/clover>
 
-### Customer tax ID types
+### Customer tax ID type
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-(2024-09-30.acacia)
+`ic_nif` is accepted in tax ID creation, customer creation, invoice preview, and Tax Calculation requests. It can also appear on Tax IDs and in tax ID details on Checkout Sessions, Invoices, Tax Calculations, and Tax Transactions.
 
-Customer tax IDs support the Swiss UID and the Croatian Personal Identification Number (`hr_oib`).
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-### Canary Islands tax IDs
+### Parking tax types
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-(2026-07-29.dahlia)
+`mass_transit_parking_tax` and `parking_tax` are supported in tax breakdowns, Tax Rate types, and manual invoice line tax amounts. In Node, both values are also accepted at `country_options.us.type` in Tax Registration creation requests.
 
-Tax ID collection and validation can use the Canary Islands tax ID type. [Canary Islands tax ID](https://docs.stripe.com/changelog/dahlia/2026-07-29/canary-islands-tax-id-type)
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-### Tax transaction posting time
+## Disputes and Radar
 
-(2024-09-30.acacia)
+### Dispute details and notifications
+Version boundary: Added in 2024-09-30.acacia
 
-Supply a posting time when creating a Tax Transaction to control when it is posted. [Posting time](https://docs.stripe.com/changelog/acacia/2024-09-30/tax-posting-time-on-creation)
+Disputes can expose a case type for card disputes or a dispute type for Amazon Pay. Issuing sends a webhook event when funds are deducted as part of a dispute.
 
-### US state sales tax elections
+Source: <https://docs.stripe.com/changelog/acacia>
 
-(2024-09-30.acacia)
+### Smart Disputes evidence groups
+Version boundary: Changed in 2025-09-30.preview
 
-When creating a Tax Registration for a US state, you can specify its sales tax election. [Sales tax elections](https://docs.stripe.com/changelog/acacia/2024-09-30/support-us-state-sales-tax-elections-api)
+In public preview, Smart Disputes groups related fields within `recommended_evidence` so you can identify the evidence fields you have to provide together.
 
-### Tax calculation provider
+Source: <https://docs.stripe.com/changelog/clover>
 
-(2025-09-30.clover)
+### Card network on disputes
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-Tax settings expose the tax calculation provider. [Tax calculation provider](https://docs.stripe.com/changelog/clover/2025-09-30/tax-calculation-provider)
+Disputes expose the card network at `payment_method_details.card.network`.
 
-### Parking tax registrations
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>
 
-(2026-07-29.dahlia)
+### Radar referrer on PaymentIntents
+Version boundary: Added in Node v22.4.0 and Python v15.4.0
 
-Tax supports parking tax registration types in the United States. [US parking tax registrations](https://docs.stripe.com/changelog/dahlia/2026-07-29/us-parking-tax-registration-types)
+PaymentIntent creation and confirmation requests accept `radar_options.referrer`.
 
-### Parking tax rates and breakdowns
-
-(sdk-stable-through-2026-08-10)
-
-Use `mass_transit_parking_tax` and `parking_tax` as `tax_type` values on Tax Rates and inline invoice line tax rate data under `tax_amounts[].tax_rate_data`. Handle those values in Tax Calculation summary and line item breakdowns and in shipping tax breakdowns on Calculations and Transactions. [Node tax types](https://github.com/stripe/stripe-node/pull/2795) · [Python tax types](https://github.com/stripe/stripe-python/pull/1857)
-
-### Public preview of ticket tax
-
-(2026-07-29.dahlia; public preview)
-
-Calculate tax for ticket sales using the event location. Tax also exposes US registration types and tax breakdown values for these transactions. [Ticket tax](https://docs.stripe.com/changelog/dahlia/2026-03-25/stripe-tax-ticket-sales-event-location)
-
-### Tax locations, product details, and registrations
-
-(2026-10-stripe-release-notes)
-
-Create, list, or retrieve `Tax.Location`, set `line_items[].performance_location` on a calculation, and handle `performance` as a sourcing result. Products and inline product data accept `tax_details`, `TaxCode` exposes `requirements`, and registration country options drop `igic` for the affected EU countries and add `bw`, `ci`, `gh`, and `mu` in October Endive. [Tax inputs and responses](https://github.com/stripe/stripe-node/pull/2832) · [New registration countries](https://github.com/stripe/stripe-node/pull/2893)
-
-### Spanish IGIC tax registration
-
-(2026-11-stripe-release-notes)
-
-Use `type: 'igic'` under `country_options.es` when creating a Spanish IGIC tax registration. Create requests and returned registrations also expose `country_options.es.igic`. [Spanish tax registration options](https://github.com/stripe/stripe-node/pull/2919)
-
-### Report run tax invoice month
-
-(2026-11-stripe-release-notes)
-
-Set `parameters.tax_invoice_month` when creating a Reporting Report Run. The returned `Reporting.ReportRun` exposes it under the same path. [Report run parameters](https://github.com/stripe/stripe-node/pull/2919)
-
-## Handle risk evaluations and disputes
-
-### Radar manual review values
-
-(2025-09-30.clover)
-
-Radar manual review responses can contain additional enum values. Update parsers that validate them against a fixed set. [Manual review enum additions](https://docs.stripe.com/changelog/clover/2025-09-30/radar-manual-review-enum)
-
-### Radar referrer
-
-(2026-07-29.dahlia)
-
-PaymentIntents accept a referrer in their Radar options. [Radar referrer parameter](https://docs.stripe.com/changelog/dahlia/2026-07-29/radar-options-referrer)
-
-### Radar evaluation results
-
-(2026-10-stripe-release-notes)
-
-Handle `rerouted` as a Payment Evaluation outcome and a nullable `signals.fraudulent_payment.score`. Evaluations also expose `signals.early_fraud_warning` and `signals.fraudulent_dispute`. [Radar response changes](https://github.com/stripe/stripe-node/pull/2832)
-
-### Klarna chargeback loss reason
-
-(2025-09-30.clover)
-
-Dispute reason handling can distinguish Klarna chargeback losses using the documented reason in the Disputes API. [Klarna dispute reason](https://docs.stripe.com/changelog/clover/2025-09-30/chargeback-loss-reason)
-
-### Dispute network data
-
-(2026-07-29.dahlia)
-
-The Disputes API supports Mastercard compliance disputes. Dispute payment method details also expose the card network. [Mastercard compliance disputes](https://docs.stripe.com/changelog/dahlia/2026-06-24/mastercard-compliance-disputes) · [Dispute card network](https://docs.stripe.com/changelog/dahlia/2026-07-29/dispute-payment-method-details-card-network)
-
-### Dispute appeals and response types
-
-(2026-10-stripe-release-notes)
-
-Dispute updates accept `evidence.appeal` and `intended_submission_method`. Read the actual method from `evidence_details.submission_method` and handle `appeal_needs_response` and `appeal_under_review` in the dispute state machine. [Dispute fields and states](https://github.com/stripe/stripe-node/pull/2893)
-
-(2026-11-stripe-release-notes)
-
-The Node SDK now types `Dispute.evidence.appeal` as a required response property. [Dispute response type](https://github.com/stripe/stripe-node/pull/2919)
+Source: <https://api.github.com/repos/stripe/stripe-node/releases/tags/v22.4.0>, <https://api.github.com/repos/stripe/stripe-python/releases/tags/v15.4.0>

@@ -1,69 +1,71 @@
 # Groups, Multilevel Models, and Weights
 
-## Multiple-group specifications
+## Multiple-group CFA
 
 ### Group-specific starting values
+Version boundary: unversioned, documented as of 2026-12-20
 
-*Attribution: `cfa-groups-diagnostics`.*
-
-Put the vector inside `start()` to set one starting value per group in group order.
-
-```r
-model <- "textual =~ x4 + start(c(1.2, 0.6))*x5 + x6"
-fit <- lavaan::cfa(model, data = lavaan::HolzingerSwineford1939, group = "school")
-```
-
-### Equality constraints on covariances
-
-*Attribution: `cfa-groups-diagnostics`.*
-
-In `group.equal`, `"residuals"` constrains observed residual variances. Use `"residual.covariances"` for observed residual covariances and `"lv.covariances"` for latent (residual) covariances.
+To initialize a loading differently in each group, pass a vector to `start()` with one value per group in group order.
 
 ```r
-model <- "
-  visual =~ x1 + x2 + x3
-  textual =~ x4 + x5 + x6
-"
-fit_cov <- lavaan::cfa(model, data = lavaan::HolzingerSwineford1939,
-                       group = "school", group.equal = "lv.covariances")
+fit <- lavaan::cfa(
+  'textual =~ x4 + start(c(1.2, 0.6))*x5 + x6',
+  data = lavaan::HolzingerSwineford1939,
+  group = "school"
+)
 ```
+
+Source: <https://lavaan.ugent.be/tutorial/groups.html>
+
+### Equality constraints on observed residual covariances
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `group.equal = "residual.covariances"` to constrain observed residual covariances across groups. The `"residuals"` keyword covers observed residual variances.
+
+Source: <https://lavaan.ugent.be/tutorial/groups.html>
 
 ## Two-level models
 
-### Two-level least squares
+### Two-level least-squares estimation
+Version boundary: Added in 0.7-2
 
-*Attribution: `0.7-2`.*
+Two-level models support WLS and DWLS, including WLSMV for categorical data. These models also support exogenous covariates through `fixed_x` and `conditional_x`.
 
-Two-level models now support WLS and DWLS, including WLSMV for categorical data. Exogenous covariates are supported through `fixed_x` and `conditional_x`.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
 ### Random slopes in two-level models
+Version boundary: Added in 0.7-2
 
-*Attribution: `0.7-2`.*
+Use the `rv()` modifier to specify random slopes in continuous two-level models. These models support ML with `nlminb` or EM, robust MLR standard errors, empirical Bayes predictions, and both complete data and `missing = "ml"`.
 
-The new `rv()` model modifier specifies random slopes for continuous two-level models. These models support ML estimation through `nlminb` or EM, robust MLR standard errors, and empirical-Bayes predictions with complete data or `missing = "ml"`.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Optimizer default for two-level models with missing data
+### Optimizer default for incomplete two-level data
+Version boundary: Changed in 0.7-2
 
-*Attribution: `0.7-2`.*
+With a two-level model and `missing = "ml"`, lavaan now defaults to `optim_method = "em"`.
 
-Two-level models now default to `optim_method = "em"` when fitted with `missing = "ml"`.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-### Fit measures by level
+### Level-specific model fit
+Version boundary: Added in 0.7-2
 
-*Attribution: `0.7-2`.*
+Multilevel summaries can show fit measures based on partially saturated models for each level. The `fit_by_level` option controls this, and `fitMeasures(fit, level = ...)` requests measures for a specific level.
 
-Multilevel summaries now show level-specific fit measures based on partially saturated models. Retrieve them with a call such as `lavaan::fitMeasures(fit, level = 1)`. The `fit_by_level` option controls this behavior.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
 ## Sampling weights
 
-### Sampling weights
+### Sampling-weight semantics
+Version boundary: Changed in 0.7-2
 
-*Attribution: `0.7-2`.*
+Use `sampling_weights_type` to distinguish design weights from frequency weights. Weights now normalize within each group by default, and least-squares estimators use a weighted Gamma matrix (`NACOV`).
 
-Use `sampling_weights_type` to distinguish design weights from frequency weights. Weights now normalize within each group by default, and least-squares estimators use a weighted Gamma (NACOV) matrix.
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
 ### Sampling weights with two-stage missing-data estimation
+Version boundary: Added in 0.7-3
 
-*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+Both `missing = "two.stage"` and `missing = "robust.two.stage"` now support sampling weights.
 
-Sampling weights are now supported with `missing = "two.stage"` and `missing = "robust.two.stage"`.
+Source: <https://lavaan.ugent.be/history/dot7.html>

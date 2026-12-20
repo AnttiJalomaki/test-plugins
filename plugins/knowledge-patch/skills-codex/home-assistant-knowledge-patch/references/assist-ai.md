@@ -1,68 +1,322 @@
 # Assist, Voice, and AI
 
-## AI conversation debugging
+- [Assist setup and satellites](#assist-setup-and-satellites)
+- [Voice commands and speech](#voice-commands-and-speech)
+- [Conversation agents and AI actions](#conversation-agents-and-ai-actions)
+- [MCP and LLM tools](#mcp-and-llm-tools)
+- [Assist and conversation changes](breaking-changes.md#assist-and-conversation-changes)
 
-(2025.12)
+## Assist setup and satellites
 
-Open the debug interface in the voice assistant configuration panel to inspect the system prompt and tool calls for an AI conversation. [Conversation debugging](https://www.home-assistant.io/blog/2025/12/03/release-202512/#get-insight-into-your-ai-conversations)
+### Default exposure of new entities to Assist
+Version boundary: Added in 2025.1
 
-## AI suggestions when saving automations and scripts
+Use the toggle in Voice Assistant settings to control whether newly added entities are exposed to Assist by default.
 
-(2025.8)
+Source: <https://www.home-assistant.io/blog/2025/01/03/release-20251/>
 
-Set a default AI Task entity and enable **AI suggestions** to show **Suggest with AI** in the save dialog for names, descriptions, categories, and labels. The request sends the full automation or script, existing automation and script names, and labels to the configured AI. [AI suggestions](https://www.home-assistant.io/blog/2025/08/06/release-20258/#work-faster-with-suggest-with-ai-buttons)
+### Calls to analog Assist phones
+Version boundary: Added in 2025.2
 
-## AI Task image generation and source attachments
+On an analog phone set up for Assist, `assist_satellite.announce` rings the phone and plays the message when someone picks up. The new `assist_satellite.start_conversation` action speaks first and starts a two-way conversation, which requires an LLM-based conversation agent in this release.
 
-(2025.10)
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
 
-Call `ai_task.generate_image` with an image-capable AI Task entity and optionally attach source media to transform. In later actions, use `{{ generated.url }}` for the generated image path and prepend your Home Assistant base URL when an absolute URL is needed. [AI Task image generation](https://www.home-assistant.io/blog/2025/10/01/release-202510/#ai-task---draw-me-a-sheep)
+### Exposed entities list filter
+Version boundary: Added in 2025.2.5
 
-```yaml
-actions:
-  - action: ai_task.generate_image
-    data:
-      entity_id: ai_task.image_generator
-      task_name: Garden illustration
-      instructions: Draw a watercolor of a herb garden.
-    response_variable: generated
-```
+The command that lists exposed entities can filter its results by assistant.
 
-(2025.10-update-2)
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
 
-In the image-generation action's `data`, set `attachments` to a media source ID and its MIME type. [Doorbell automation example](https://www.home-assistant.io/blog/2025/10/01/release-202510/#ai-task---draw-me-a-sheep)
+### Automation-initiated conversations on ESPHome
+Version boundary: Added in 2025.4
 
-```yaml
-attachments:
-  media_content_id: media-source://media_source/local/doorbell_test.png
-  media_content_type: image/png
-```
+Automations can now use `assist_satellite.start_conversation` to speak first and listen for a reply on ESPHome-based voice assistants. This requires an LLM integration and supports a custom sound before the prompt.
 
-## AI Task support for `anthropic`
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
 
-(2025.12-update-2)
+### Voice Wizard setup choices
+Version boundary: Changed in 2025.4
 
-The `anthropic` integration can now provide an AI Task entity for use in automations and scripts. [Integration](https://www.home-assistant.io/integrations/anthropic)
+The Voice Wizard guides setup for compatible devices based on your language, the features you want, and the device's capabilities. Speech-to-Phrase is one of the local options.
 
-## Assist in quick search
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
 
-(2026.8-2)
+### Alexa Devices integration
+Version boundary: Added in 2025.6
 
-Start an Assist command directly from quick search. [Assist in quick search](https://www.home-assistant.io/blog/2026/08/05/release-20268/#other-noteworthy-changes)
+Use the Alexa Devices integration to connect to and control Amazon Echo, Fire TV, and other Alexa-enabled devices.
 
-## Assist questions and conversations from automations
+Source: <https://www.home-assistant.io/blog/2025/06/11/release-20256/>
 
-(2025.2)
+### Alexa Devices country site autodetection
+Version boundary: Changed in 2025.8.3
 
-Target an analog phone configured as an Assist satellite with `assist_satellite.announce` to call it and play a message when someone answers. With an LLM-based conversation agent, `assist_satellite.start_conversation` can call the phone, speak the opening message, and listen for a response.
+The Alexa Devices integration can automatically detect the country site.
 
-(2025.4)
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-With an LLM conversation agent, target an ESPHome Assist satellite with `assist_satellite.start_conversation` to speak a prompt from an automation and listen for the reply. The satellite can play a custom sound before speaking the prompt.
+### Alexa Devices sound list
+Version boundary: Changed in 2025.9
 
-(2025.7)
+The sound list matches the Alexa mobile app, and the `variant` parameter is no longer required. Check that sounds selected in existing automations are still in the list.
 
-Use `assist_satellite.ask_question` with expected sentences so the local Speech-to-Phrase pipeline can recognize the replies. Set `response_variable` to branch on the matched answer's `id` and use any captured `slots` in later actions. [Ask Question](https://www.home-assistant.io/blog/2025/07/02/release-20257/#let-assist-ask-the-questions)
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Two wake words per voice satellite
+Version boundary: Added in 2025.10
+
+ESPHome-based voice satellites can expose a second wake word and an associated Assist pipeline on the device page. Assign each wake word its own assistant to use different languages or different local and cloud pipelines on the same device.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Google Assistant SDK text commands
+Version boundary: Changed in 2025.10.2
+
+The Google Assistant SDK exposes the `google_assistant_sdk.send_text_command` action again.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### VoIP announcement error recovery
+Version boundary: Changed in 2025.11.3
+
+The VoIP integration resets its state if an announcement encounters an error.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Experimental Android wake word detection
+Version boundary: Added in 2026.3
+
+On Android, open **Settings** → **Companion App** → **Assist for Android** and turn on **Enable wake word detection**. The app detects **Okay Nabu**, **Hey Jarvis**, or **Hey Mycroft** locally and can open Assist even when the phone is locked. Only the fastest nearby satellite responds, including when several Android devices are listening. Continuous detection affects battery life, and automations can start or stop it through Companion notification commands.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Alexa Devices playback and voice events
+Version boundary: Added in 2026.6
+
+Echo devices can expose media player entities with playback, volume, and mute controls. The integration also exposes an event entity for heard voice commands that automations can react to.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Wyoming satellite announcement protocols
+Version boundary: Changed in 2026.6.2
+
+FFmpeg playback for Wyoming satellite announcements accepts only a restricted set of protocols.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Alexa Devices events in virtual groups
+Version boundary: Changed in 2026.6.4
+
+The Alexa Devices integration removes event entities from virtual groups.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### Alexa lists and Echo communication switches
+Version boundary: Added in 2026.7
+
+Alexa Devices exposes Alexa shopping and to-do lists as to-do entities. It also exposes switches for announcements and communications on Echo devices.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Wyoming pipeline errors
+Version boundary: Changed in 2026.7.2
+
+An error in a Wyoming satellite pipeline no longer triggers an automatic pipeline restart.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+### Experimental Cloud speech-to-text
+Version boundary: Added in 2026.9
+
+Home Assistant Cloud subscribers can opt in to an experimental speech-to-text engine in **Settings** → **System** → **Labs**. The test may be temporary and retains the guarantee that audio is neither logged, stored, nor used for training.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+### Alexa Devices voice events after reload
+Version boundary: Changed in 2026.11.2
+
+Reloading Alexa Devices no longer replays the last voice command as a voice event.
+
+Source: <https://github.com/home-assistant/core/releases/tag/2026.11.2>
+
+## Voice commands and speech
+
+### Assist broadcasts
+Version boundary: Added in 2025.2
+
+The Broadcast intent sends a spoken message to every other voice assistant in the home. Where the intent is available in your language, try “Broadcast it is time for dinner.”
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Assist thermostat setpoints
+Version boundary: Added in 2025.2
+
+Assist can set a thermostat's target temperature by voice. A request such as “Set the temperature to 19 degrees” targets your area when it has its own thermostat or your floor when you have a central unit, and you can also name a specific device.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Assist follow-up questions
+Version boundary: Added in 2025.4
+
+When any LLM supported by Home Assistant asks a question, Assist keeps listening for the reply without requiring the wake word again.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### HomeKit television power control
+Version boundary: Added in 2025.4
+
+You can turn televisions exposed by the HomeKit integration on or off from HomeKit.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Lawn mower support in Google Assistant and HomeKit
+Version boundary: Added in 2025.4
+
+The Google Assistant and HomeKit integrations can expose lawn mower devices.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### Cloud text-to-speech voice styles
+Version boundary: Added in 2025.5
+
+Home Assistant Cloud subscribers can choose text-to-speech variants with styles such as friendly, angry, sad, or whisper. Voice options also gain Assamese, both Inuktitut scripts, Oriya, Punjabi, and Latin-script Serbian.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Shopping list completion in Assist
+Version boundary: Added in 2025.7
+
+Voice commands can mark shopping list items as completed.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Google Generative AI text-to-speech
+Version boundary: Added in 2025.7
+
+Google Generative AI supports text-to-speech with 30 voices and 24 languages. A style instruction such as asking for cheerful delivery can control how the speech sounds.
+
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
+
+### Streaming Cloud text-to-speech
+Version boundary: Added in 2025.8
+
+Home Assistant Cloud voices can start generating speech before the full AI response is ready.
+
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
+
+### English fuzzy matching in Assist
+Version boundary: Added in 2025.9
+
+The default non-LLM agent supports fuzzy intent matching for English voice pipelines only.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Assist volume and fan-speed intents
+Version boundary: Added in 2025.9
+
+Built-in voice intents can change the volume of active media players and control fan speeds.
+
+Source: <https://www.home-assistant.io/blog/2025/09/03/release-20259/>
+
+### Assist confirmation for commands in the satellite's area
+Version boundary: Changed in 2025.10
+
+When every action from a voice command takes place in the voice satellite's own area, Assist plays a short beep in place of the spoken confirmation. This applies to assistants without AI.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### Assist lawn mower intents
+Version boundary: Added in 2025.10
+
+Lawn mower entities support the start mowing and dock intents for voice control.
+
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
+
+### ElevenLabs speech-to-text
+Version boundary: Added in 2025.11
+
+ElevenLabs can now serve as a speech-to-text provider.
+
+Source: <https://www.home-assistant.io/blog/2025/11/05/release-202511/>
+
+### Assist removal of to-do items
+Version boundary: Added in 2026.3
+
+Ask Assist to remove an item from a to-do list using the new remove-item intent.
+
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
+
+### Voice commands for vacuum area cleaning
+Version boundary: Added in 2026.4
+
+Assist can now send a supported vacuum to a mapped area with a voice command such as “Clean the kitchen.”
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Room cleaning from Google Assistant
+Version boundary: Added in 2026.7
+
+Use Google Assistant to send a robot vacuum to a specific room.
+
+Source: <https://www.home-assistant.io/blog/2026/07/01/release-20267/>
+
+## Conversation agents and AI actions
+
+### Calendar events for LLM conversation agents
+Version boundary: Added in 2025.2
+
+Expose your calendar entities to let LLM-based conversation agents retrieve today's and this week's events.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Command history for the LLM fallback
+Version boundary: Changed in 2025.2
+
+The default conversation agent and its LLM-based fallback share command history, so a follow-up handled by the fallback can refer to an earlier command handled locally.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### Streaming responses in Assist text chat
+Version boundary: Added in 2025.3
+
+Assist streams replies in text chat when you use an LLM conversation agent. Commands execute as they arrive, before the rest of the reply finishes generating.
+
+Source: <https://www.home-assistant.io/blog/2025/03/05/release-20253/>
+
+### Web search in conversation integrations
+Version boundary: Added in 2025.4
+
+The OpenAI Conversation and Google AI Conversation integrations can search the web. As of 2025.4.1, the ability to enable Google Search in the Google AI integration depends on Assist availability.
+
+Source: <https://www.home-assistant.io/blog/2025/04/02/release-20254/>
+
+### To-do list items for conversation agents
+Version boundary: Added in 2025.5
+
+The new to-do list tool lets LLM-based voice or chat assistants fetch the items in your to-do lists.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### PDFs in the OpenAI Conversation content action
+Version boundary: Added in 2025.5
+
+The OpenAI Conversation integration's **Generate content** action accepts PDFs, so an automation can ask it to summarize a PDF report.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Gemma models in Google Generative AI
+Version boundary: Changed in 2025.5.3
+
+Gemma models work with the Google Generative AI integration.
+
+Source: <https://www.home-assistant.io/blog/2025/05/07/release-20255/>
+
+### Ask Question action for Assist
+Version boundary: Added in 2025.7
+
+Use `assist_satellite.ask_question` in an automation to ask a question and act on the reply. Define expected sentences so Speech-to-Phrase can train on them, and use the response's `id` and `slots` to branch on a matching answer.
 
 ```yaml
 actions:
@@ -75,233 +329,23 @@ actions:
           sentences:
             - "genre {genre}"
     response_variable: answer
-  - condition: template
-    value_template: "{{ answer.id == 'genre' }}"
-  - action: music_assistant.play_media
-    target:
-      entity_id: media_player.living_room_speakers
-    data:
-      media_id: "My {{ answer.slots.genre }} playlist"
-      media_type: playlist
 ```
 
-(2025.7-update-2)
+For a matching reply, `answer.id` is `genre` and `answer.slots.genre` contains the spoken genre. The action also accepts optional `preannounce` and `preannounce_media_id` fields.
 
-Import the release’s blueprint to run different actions for a yes or no answer from an Assist satellite. It includes alternate replies such as “Make it so” and “Let’s not.” [Import the blueprint](https://my.home-assistant.io/redirect/blueprint_import?blueprint_url=https%3A%2F%2Fwww.home-assistant.io%2Fblueprints%2Fblog%2F2025-07%2Fask_yes_no_question.yaml)
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
 
-## Assist response details
+### Ollama thinking option
+Version boundary: Added in 2025.7
 
-(2026.4)
+Ollama exposes a configuration option for its `think` parameter.
 
-In the desktop web Assist dialog, expand **Show details** on an AI agent's response to inspect its thinking steps, tool calls, arguments, and results. [Assist response details](https://www.home-assistant.io/blog/2026/04/01/release-20264/#what-is-an-ai-powered-assist-thinking)
+Source: <https://www.home-assistant.io/blog/2025/07/02/release-20257/>
 
-## Assistant troubleshooting tools and permissions
+### AI Task action
+Version boundary: Added in 2025.8
 
-(2026-11-home-assistant-documentation)
-
-An administrator can attach an LLM API to a conversation agent or MCP server to enable diagnostics and actions, including searching action definitions, calling actions, and reloading integrations. System log access requires administrator privileges, the MCP server can expose read-only tools, and only the user who started a conversation can continue it. [Troubleshooting tools](https://www.home-assistant.io/blog/2026/11/04/release-202611/#your-ai-assistant-can-help-troubleshoot)
-
-## Built-in Assist voice commands
-
-(2025.9)
-
-The default conversation agent supports fuzzy intent matching for English. Built-in intents also let you adjust active media players’ volume and set fan speeds. [Assist changes](https://www.home-assistant.io/blog/2025/09/03/release-20259/#other-noteworthy-changes)
-
-## Calendar access for conversation agents
-
-(2025.2)
-
-Expose calendar entities to Assist so an LLM-based conversation agent can retrieve today's and this week's events.
-
-## Cloud speech synthesis and styles
-
-(2025.5)
-
-Home Assistant Cloud text-to-speech offers voice variants with styles such as friendly, angry, sad, or whisper. Available variants depend on the language and voice. [Voice variants](https://www.home-assistant.io/blog/2025/05/07/release-20255/#lots-of-new-text-to-speech-voice-variants-for-home-assistant-cloud-subscribers)
-
-(2025.8)
-
-Home Assistant Cloud voices can begin speaking an Assist reply while the conversation agent is still generating it. [Cloud voice streaming](https://www.home-assistant.io/blog/2025/08/06/release-20258/#streaming-text-to-speech-for-home-assistant-cloud)
-
-## Cloud speech-to-text preview
-
-(2026.9)
-
-Cloud subscribers can enable the new speech-to-text engine in **Settings > System > Labs**. [Speech-to-text preview](https://www.home-assistant.io/blog/2026/09/02/release-20269/#test-the-new-voice-processing)
-
-## Complete shopping list items with Assist
-
-(2025.7)
-
-Ask Assist to check off or mark a named shopping list item as complete. [Shopping list intent](https://www.home-assistant.io/blog/2025/07/02/release-20257/#other-noteworthy-changes)
-
-## Continued LLM conversations in Assist
-
-(2025.4)
-
-When a supported LLM asks a question, Assist continues listening for the reply without another wake word.
-
-## Conversation agents through LiteLLM and llama.cpp
-
-(2026.8)
-
-Connect a LiteLLM proxy to create one conversation agent per configured model. The llama.cpp integration can connect to a local llama.cpp server or another OpenAI-compatible endpoint, with separate model and instructions per agent. [LiteLLM](https://www.home-assistant.io/integrations/litellm) · [llama.cpp](https://www.home-assistant.io/integrations/llama_cpp)
-
-## Conversation fallback history
-
-(2025.2)
-
-The default conversation agent and its LLM fallback now share command history. A follow-up handled by the fallback can refer to a command handled locally earlier in the conversation.
-
-## Conversation reasoning and thinking options
-
-(2025.7)
-
-Set the Ollama integration's `think` option to control whether the model uses thinking mode. [Ollama changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-(2026.1-update-2)
-
-Set reasoning effort to `xhigh` in the `openai_conversation` integration for models that support it. [Conversation integration](https://www.home-assistant.io/integrations/openai_conversation)
-
-(2026.9)
-
-The `google_generative_ai_conversation` integration offers a thinking budget for the 2.5 series and a thinking level for the 3 series. [Reasoning settings](https://www.home-assistant.io/blog/2026/09/02/release-20269/#noteworthy-improvements-to-existing-integrations)
-
-## Date and time serialization in conversation tool results
-
-(2026.1-update-2)
-
-Starting in 2026.1.1, tool results sent to `anthropic` can include time objects. Home Assistant serializes these values as JSON. [Time serialization](https://github.com/home-assistant/core/pull/160459)
-
-(2026.2)
-
-Starting in 2026.2.2, Google Generative AI handles JSON serialization of `datetime` objects in tool results. The OpenAI, Ollama, OpenRouter, and Cloud conversation integrations handle serialization of `time` objects in tool results. [2026.2.2 notes](https://www.home-assistant.io/blog/2026/02/04/release-20262/#202622---february-13)
-
-## Default Assist exposure
-
-(2025.1)
-
-Use the toggle in Voice Assistant settings to control whether newly added entities are exposed to Assist by default.
-
-## ElevenLabs speech-to-text
-
-(2025.11)
-
-ElevenLabs can now provide speech-to-text for a Home Assistant voice pipeline. [ElevenLabs](https://www.home-assistant.io/integrations/elevenlabs)
-
-## Experimental Android wake words
-
-(2026.3)
-
-Enable **Wake word detection** under **Settings > Companion App > Assist for Android** and choose **Okay Nabu**, **Hey Jarvis**, or **Hey Mycroft** to open Assist even on a locked phone. Detection runs on the phone and can be started or stopped from automations using Companion App notification commands. [Android wake words](https://www.home-assistant.io/blog/2026/03/04/release-20263/#wake-word-detection-on-your-android-phone-experimental) · [Notification commands](https://companion.home-assistant.io/docs/notifications/notification-commands#wake-word-detection)
-
-## Fish Audio text-to-speech
-
-(2026.1-update-2)
-
-Use the Fish Audio integration to generate speech from text in Home Assistant. [Fish Audio](https://www.home-assistant.io/integrations/fish_audio)
-
-## Gemma support in Google Generative AI
-
-(2025.5-update-2)
-
-Starting in 2025.5.3, the Google Generative AI integration works with Gemma models. [Gemma compatibility](https://github.com/home-assistant/core/pull/145479)
-
-## Google Assistant SDK text commands
-
-(2025.10-update-2)
-
-The `google_assistant_sdk.send_text_command` action is available again in 2025.10.2. [Text command action](https://github.com/home-assistant/core/pull/153735)
-
-## Google Assistant stop commands for covers and valves
-
-(2025.12)
-
-Starting in 2025.12.4, Google Assistant treats a cover or valve with an assumed state or a reported position as running so it accepts stop commands. [Cover and valve stop commands](https://github.com/home-assistant/core/pull/158919)
-
-## Google Assistant vacuum room commands
-
-(2026.7)
-
-You can ask Google Assistant to send a supported robot vacuum to clean a specific room. [Vacuum room commands](https://www.home-assistant.io/blog/2026/07/01/release-20267/#other-noteworthy-changes)
-
-## Google Generative AI default and text-to-speech
-
-(2025.7)
-
-The integration now defaults to Gemini 2.5 Flash. Its text-to-speech support accepts delivery instructions in the prompt, such as asking the voice to speak cheerfully. [Google Generative AI changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#noteworthy-improvements-to-existing-integrations)
-
-## In-area Assist confirmations
-
-(2025.10)
-
-Built-in Assist plays a short beep in place of its spoken confirmation when all effects of a command are in the satellite's area. AI-enabled assistants still give spoken responses. [Assist confirmations](https://www.home-assistant.io/blog/2025/10/01/release-202510/#beep-boop)
-
-## KNX assistant tools
-
-(2026-11-home-assistant-documentation)
-
-Attach the KNX LLM API to a conversation agent or MCP server to expose tools for the telegram store, project file, and data point types. [KNX tools](https://www.home-assistant.io/blog/2026/11/04/release-202611/#your-ai-assistant-can-help-troubleshoot)
-
-## Lawn mower exposure
-
-(2025.4-update-2)
-
-Lawn mower entities can be exposed through the Google Assistant and HomeKit integrations. [Google Assistant](https://www.home-assistant.io/integrations/google_assistant) · [HomeKit](https://www.home-assistant.io/integrations/homekit)
-
-## Lawn mower voice commands
-
-(2025.10)
-
-Exposed lawn mower entities now support Assist intents to start mowing and return to the dock. [Release notes](https://www.home-assistant.io/blog/2025/10/01/release-202510/#other-noteworthy-changes)
-
-## LLM tool names in custom prompts
-
-(2026.9)
-
-Tool names now use the offering integration's domain as a prefix followed by two underscores. Update tools named explicitly in prompts, for example to `homeassistant__GetLiveContext` and `intent__HassTurnOn`. [LLM tool names](https://github.com/home-assistant/core/pull/179938)
-
-## Model Context Protocol integrations
-
-(2025.2)
-
-Use Model Context Protocol Server to expose Home Assistant tools to external MCP clients. Use Model Context Protocol to give a Home Assistant conversation agent access to tools from external MCP servers.
-
-## OpenAI content generation action
-
-(2025.4)
-
-Use the OpenAI conversation integration's new content generation action from an automation or script. [OpenAI conversation](https://www.home-assistant.io/integrations/openai_conversation)
-
-## OpenRouter integration
-
-(2025.8)
-
-Set up OpenRouter to use models available through its API in automations. [OpenRouter](https://www.home-assistant.io/integrations/open_router)
-
-## PDF input for content generation
-
-(2025.5)
-
-`openai_conversation.generate_content` accepts PDFs, so automations can use it to summarize a report. [OpenAI Conversation](https://www.home-assistant.io/integrations/openai_conversation/#service-openai_conversationgenerate_content)
-
-## Removing to-do items through Assist
-
-(2026.3)
-
-Ask Assist to remove a named item from a to-do list using the new remove-item intent. [Assist changes](https://www.home-assistant.io/blog/2026/03/04/release-20263/#other-noteworthy-changes)
-
-## Streaming Assist text chat
-
-(2025.3)
-
-Assist text chat now displays responses from an LLM conversation agent as they arrive. Commands can execute while the agent is still generating the reply.
-
-## Structured AI Task output and selectors
-
-(2025.8)
-
-Add an **AI Task** sub-entry to a supported AI integration to call `ai_task.generate_data` from automations, scripts, or template entities, with optional camera or file attachments. For structured output, declare selector fields under `structure` and read them from the response’s `data` object, as in this example using the default AI Task entity set in **Settings > System > General**. [AI Task](https://www.home-assistant.io/blog/2025/08/06/release-20258/#integrate-ai-into-your-workflow-using-ai-task)
+Add an **AI Task** sub-entry to a supported AI integration, then call `ai_task.generate_data` from an automation, script, or template entity to get text or structured data from instructions and optional camera or file attachments. Set a default AI Task entity in **Settings > System > General** to omit the entity from the action call.
 
 ```yaml
 template:
@@ -312,7 +356,7 @@ template:
       - action: ai_task.generate_data
         data:
           task_name: Count birds
-          instructions: Count the birds visible in the camera image.
+          instructions: Count the birds in this image.
           structure:
             birds:
               selector:
@@ -322,70 +366,156 @@ template:
             media_content_type: image/jpeg
         response_variable: result
     sensor:
-      - name: Coop bird count
+      - name: Birds in coop
         state: "{{ result.data.birds }}"
 ```
 
-(2025.8-update-2)
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-Use 2025.8.3 or later when defining a structured output field with an object selector for an AI Task from the `openai_conversation` integration. [Object selector conversion fix](https://github.com/home-assistant/core/pull/150916)
+### Suggest with AI in save dialogs
+Version boundary: Added in 2025.8
 
-## Thermostat targets from voice
+Configure a default AI Task entity and enable **AI suggestions** to show the suggestion button when saving an automation or script. It suggests a name, description, category, and label by sending the full contents of the automation or script, plus the names of your other automations, scripts, and labels, to the LLM.
 
-(2025.2)
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-“Set the temperature to 19 degrees” sets the target temperature and can resolve a thermostat from the satellite's area or floor. Name the device in the request to target it explicitly.
+### OpenAI Conversation attachments
+Version boundary: Added in 2025.8
 
-## To-do lists in Assist
+The OpenAI Conversation integration supports camera and file attachments.
 
-(2025.5)
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-With a tool-capable conversation agent, Assist can fetch to-do list items for voice and chat requests. [To-do list tool](https://www.home-assistant.io/blog/2025/05/07/release-20255/#noteworthy-improvements-to-existing-integrations)
+### Object selectors in OpenAI structured output
+Version boundary: Changed in 2025.8.3
 
-## Two wake words per voice satellite
+OpenAI Conversation correctly converts object selectors used in structured AI Task output.
 
-(2025.10)
+Source: <https://www.home-assistant.io/blog/2025/08/06/release-20258/>
 
-Configure a second wake word and its Assist pipeline on a supported ESPHome voice satellite. Assigning a different pipeline to each wake word lets a single satellite serve two languages or offer both local and cloud Assist. [Wake words](https://www.home-assistant.io/blog/2025/10/01/release-202510/#hello-hola)
+### AI Task image generation
+Version boundary: Added in 2025.10
 
-## Unquoted phone numbers in voice notifications
+Call `ai_task.generate_image` on an AI Task entity that supports image generation. You can attach an existing image as input and append `generated_image.url` to your Home Assistant base URL to use the generated image in a notification.
 
-(2026-11-home-assistant-core-release-notes)
+```yaml
+actions:
+  - action: ai_task.generate_image
+    data:
+      entity_id: ai_task.google_ai_task
+      task_name: Illustrate the front door
+      instructions: Turn the attached image into a watercolor illustration.
+      attachments:
+        media_content_id: media-source://media_source/local/doorbell.png
+        media_content_type: image/png
+    response_variable: generated_image
+```
 
-Starting in 2026.11.3, Twilio Call and ClickSend TTS accept unquoted E.164 phone numbers in YAML, such as `+12025550123`. [E.164 number handling](https://github.com/home-assistant/core/pull/193434)
+Source: <https://www.home-assistant.io/blog/2025/10/01/release-202510/>
 
-## Voice broadcasts
+### AI conversation diagnostics
+Version boundary: Added in 2025.12
 
-(2025.2)
+Open the debug interface from the voice assistant configuration panel to inspect the system prompt and tool calls for an AI conversation.
 
-Say “Broadcast it is time for dinner” to relay the message to the other voice assistants in the home. Intent availability depends on the configured language.
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
-## Voice commands for vacuum areas
+### Anthropic AI Task entities
+Version boundary: Added in 2025.12
 
-(2026.4)
+The Anthropic integration provides AI Task entities for automations and scripts that use the AI Task action.
 
-Ask Assist to “clean the kitchen” to send a supported vacuum to that area once the vacuum's segments are mapped to Home Assistant areas. [Voice area cleaning](https://www.home-assistant.io/blog/2026/04/01/release-20264/#other-noteworthy-changes)
+Source: <https://www.home-assistant.io/blog/2025/12/03/release-202512/>
 
-## VoIP announcement error recovery
+### OpenAI reasoning effort
+Version boundary: Added in 2026.1
 
-(2025.11-update-2)
+The OpenAI integration adds GPT-5.2 and GPT-5.2-pro support and an `xhigh` reasoning effort option.
 
-Starting in 2025.11.3, the VoIP integration resets its state after an announcement error. [VoIP announcements](https://github.com/home-assistant/core/pull/156384)
+Source: <https://www.home-assistant.io/blog/2026/01/07/release-20261/>
 
-## Wake-word response across Android and voice satellites
+### Date and time values in conversation tool results
+Version boundary: Changed in 2026.2.2
 
-(2026.3-update-2)
+OpenAI, Ollama, Open Router, and Cloud conversation tool results can serialize `time` objects to JSON. Google Generative AI tool results can serialize `datetime` objects.
 
-When a wake word is detected by more than one device, only the fastest responds. This applies both to multiple Android phones and to Android phones used alongside voice satellites. [Android wake words](https://www.home-assistant.io/blog/2026/03/04/release-20263/#wake-word-detection-on-your-android-phone-experimental)
+Source: <https://www.home-assistant.io/blog/2026/02/04/release-20262/>
 
-## Web search in conversation agents
+### Anthropic structured tool outputs
+Version boundary: Added in 2026.3
 
-(2025.4)
+The Anthropic integration supports native structured outputs for tool calls on models 4.5 and newer.
 
-The OpenAI and Google AI conversation integrations can use web search. Starting in 2025.4.1, enabling Google Search depends on Assist availability. [Google Search option change](https://github.com/home-assistant/core/pull/141712)
+Source: <https://www.home-assistant.io/blog/2026/03/04/release-20263/>
 
-## Wyoming satellite announcement URLs
+### Assist conversation details on desktop
+Version boundary: Added in 2026.4
 
-(2026.6-update-2)
+In the desktop web interface only, expand **Show details** on an LLM-powered Assist response to inspect its thinking steps and its tool calls, arguments, and results.
 
-Version 2026.6.2 restricts which URL protocols FFmpeg accepts for Wyoming satellite announcements. Check the protocol used by custom announcement sources when upgrading. [Wyoming protocol restriction](https://github.com/home-assistant/core/pull/173381)
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### OpenAI Conversation GPT-5.4 models
+Version boundary: Added in 2026.4
+
+The OpenAI Conversation integration supports GPT-5.4 and GPT-5.4-pro, including reasoning effort options.
+
+Source: <https://www.home-assistant.io/blog/2026/04/01/release-20264/>
+
+### Web fetch for conversation agents
+Version boundary: Added in 2026.6
+
+Conversation agents configured through the `anthropic` integration can use the web fetch tool to retrieve live web content.
+
+Source: <https://www.home-assistant.io/blog/2026/06/03/release-20266/>
+
+### LiteLLM conversation agents
+Version boundary: Added in 2026.8
+
+Connect a hosted or self-hosted LiteLLM proxy to Home Assistant. The integration creates a conversation agent for each configured model.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### llama.cpp conversation agents
+Version boundary: Added in 2026.8
+
+Connect a local llama.cpp server or another OpenAI-compatible endpoint as a conversation agent. You can configure multiple agents with their own models and instructions.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Assist from Quick search
+Version boundary: Added in 2026.8
+
+Start an Assist command directly from Quick search.
+
+Source: <https://www.home-assistant.io/blog/2026/08/05/release-20268/>
+
+### Gemini thinking options
+Version boundary: Added in 2026.9
+
+The Gemini integration offers a thinking budget for Gemini 2.5 models and a thinking level for Gemini 3 models.
+
+Source: <https://www.home-assistant.io/blog/2026/09/02/release-20269/>
+
+## MCP and LLM tools
+
+### Model Context Protocol
+Version boundary: Added in 2025.2
+
+The Model Context Protocol integration lets conversation agents use tools from external MCP servers. The Model Context Protocol Server integration exposes Home Assistant tools to external MCP clients.
+
+Source: <https://www.home-assistant.io/blog/2025/02/05/release-20252/>
+
+### LLM tools and MCP permissions
+Version boundary: Added in 2026.11
+
+An administrator must attach an LLM API to a conversation agent or the MCP server to expose it. The Home Assistant API adds system information, action search and execution, and integration listing and reload tools. Reading system logs requires an administrator. The MCP server can be configured to expose only read-only tools, and only the user who started an AI conversation can continue it.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#your-ai-assistant-can-help-troubleshoot>
+
+### KNX LLM API
+Version boundary: Added in 2026.11
+
+Administrators can attach the KNX LLM API to a conversation agent or the MCP server to expose tools for the telegram store, project file, and data point types.
+
+Source: <https://www.home-assistant.io/blog/2026/11/04/release-202611/#your-ai-assistant-can-help-troubleshoot>

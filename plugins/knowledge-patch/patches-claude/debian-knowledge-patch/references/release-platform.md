@@ -1,136 +1,205 @@
 # Release and platform
 
-## Architecture eligibility and binary compatibility
+## Release support, architectures, and cloud images
 
-### i386 and armel upgrade limits (13-known-issues)
+### Bookworm transitions to Long Term Support
+Version boundary: Changed in Debian 12.15
 
-Trixie’s i386 packages require SSE2 and are intended for legacy userspace on amd64. Trixie is the last armel release, and its packaged kernels support only the Raspberry Pi 1, Zero and Zero W, so other armel upgrades require a third-party kernel.
+Bookworm's final point release ends support from the Debian Release Team, Debian Security Team, and Debian Backports. The Debian Long Term Support team continues to cover some architectures through June 30, 2028.
 
-### Standalone i386 upgrades (13-whats-new)
+Source: <https://www.debian.org/News/2026/2026071102.en.html>
 
-Trixie’s in-place upgrade path excludes standalone Bookworm `i386` systems.
+### Automatic PAC and BTI on arm64
+Version boundary: Added in Debian 13 (trixie)
 
-### armel installation eligibility (13.0)
+On arm64, Debian enables Pointer Authentication (PAC) and Branch Target Identification (BTI) automatically on hardware that supports them.
 
-Trixie supports `armel` only for upgrades of existing installations.
+Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
 
-### 64-bit `time_t` ABI on 32-bit ARM (13-whats-new)
+### Debian 13 support deadlines
+Version boundary: Added in Debian 13.0
 
-Trixie uses a 64-bit `time_t` ABI on every architecture except `i386`. On `armel` and `armhf`, many libraries kept their SONAME across the ABI change, so rebuild third-party binaries and packages and test them for silent data loss.
+Debian 13 has full Debian support until August 9, 2028, followed by Long Term Support (LTS) until June 30, 2030. LTS covers fewer architectures.
 
-### Automatic arm64 control-flow hardening (13-whats-new)
+Source: <https://www.debian.org/releases/trixie/>
 
-Trixie automatically enables Pointer Authentication (PAC) and Branch Target Identification (BTI) on arm64 hardware that supports them. [Debian PAC and BTI documentation](https://wiki.debian.org/ToolChain/PACBTI)
+### Cloud images for ppc64el
+Version boundary: unversioned, documented as of 2025-08-09
 
-### ppc64el KVM guest page sizes (13-known-issues)
+Debian publishes Trixie images for `ppc64el` in the OpenStack (generic), PlainVM and NoCloud variants.
 
-The default host kernel uses 4 KiB pages, while QEMU tries to expose 64 KiB pages on PowerPC guests. Set `cap-hpt-max-page-size=4096` for guests that support 4 KiB pages, or boot the host using `linux-image-powerpc64le-64k` for guests that require 64 KiB pages.
+Source: <https://www.debian.org/News/2025/20250809>
 
-```sh
-kvm -machine pseries,cap-hpt-max-page-size=4096 -m 4G -hda guest.img
-```
+## Installation, rescue, and live images
 
-### Cloud images for PowerPC (13.0-update-2)
+### HTTP Boot for installer and live images
+Version boundary: Added in Debian 13 (trixie)
 
-For `ppc64el` deployments, use the generic OpenStack, PlainVM, or NoCloud images. Debian publishes the GenericCloud variant for `amd64` and `arm64`.
+The Debian Installer and Debian Live images can boot over HTTP on supported UEFI or U-Boot firmware. In TianoCore, open **Device Manager → Network Device List**, select the interface, then open **HTTP Boot Configuration** and enter the full URL of the Debian ISO.
 
-## Support and distribution metadata
+Source: <https://www.debian.org/releases/trixie/release-notes/whats-new.en.html>
 
-### Debian 13 support deadlines (13.0)
+### Initial netboot installer packages
+Version boundary: Changed in Debian 13.0
 
-Full Debian support ends on August 9, 2028. Long Term Support covers fewer architectures and runs through June 30, 2030. [Debian LTS](https://wiki.debian.org/LTS)
+The initial Trixie release lacked updated `debian-installer-netboot-images` packages such as `debian-installer-13-netboot-amd64`. Debian said it would publish the updated packages through `trixie-updates` as soon as possible after 13.0.
 
-### Bookworm transitions to Long Term Support (12.15)
+Source: <https://www.debian.org/releases/stable/errata>
 
-Debian 12.15 is Bookworm's final point release and ends support from the Debian Release, Security, and Backports teams. Debian Long Term Support covers some architectures through June 30, 2028.
+### Btrfs subvolume rescue
+Version boundary: Added in Debian 13.0
 
-### Ubuntu 26.10 in distro-info-data (13.5)
+The Debian Installer has initial, restricted rescue support for Debian installations on a Btrfs subvolume.
 
-The updated `distro-info-data` includes Ubuntu 26.10 (Stonking Stingray), making the release available to tools that read Debian’s distribution metadata.
+Source: <https://www.debian.org/News/2025/20250809>
 
-## Installer, rescue, and netboot deployment
+### Installer partition size units
+Version boundary: Changed in Debian 13.0
 
-### Netboot installer packages (13.0)
+The Debian Installer changes the default partitioning unit from MB to GB.
 
-The initial 13.0 release lacks updated `debian-installer-netboot-images` packages such as `debian-installer-13-netboot-amd64`. If you deploy netboot files from these packages, check `trixie-updates` for the corrected versions. [Trixie errata](https://www.debian.org/releases/trixie/errata)
+Source: <https://www.debian.org/News/2025/20250809>
+
+### APT sources for installation media
+Version boundary: Changed in Debian 13.0
+
+The Debian Installer disables APT `cdrom:` sources when the installation medium is anything other than a real CD, including USB sticks, SD cards and ISO files. APT cannot use those sources after installation.
+
+Source: <https://www.debian.org/News/2025/20250809>
+
+### os-release diversions from live images
+Version boundary: Changed in Debian 13.1
+
+`live-build`, `live-boot` and `init-system-helpers` now ensure that diversions of `os-release` created by `live-build` are absent on non-live systems.
+
+Source: <https://www.debian.org/News/2025/20250906>
+
+### Debian Edu installer profile selection
+Version boundary: Changed in Debian 13.8
+
+`debian-edu-install` corrects its network-card count and no longer selects `LTSP-Server` unconditionally.
+
+Source: <https://www.debian.org/News/2026/20261121>
+
+## Installer kernel ABIs by release
+
+### Installer kernel ABI
+Version boundary: Changed in Debian 12.15
+
+The Debian installer was rebuilt with Linux kernel ABI `6.1.0-50`.
+
+Source: <https://www.debian.org/News/2026/2026071102.en.html>
+
+### Installer kernel ABI and netboot images
+Version boundary: Changed in Debian 13.1
+
+The Debian Installer uses Linux kernel ABI `6.12.43+deb13`. The `debian-installer-netboot-images` packages were also rebuilt for the point release.
+
+Source: <https://www.debian.org/News/2025/20250906>
 
 ### Installer and netboot kernel ABI
+Version boundary: Changed in Debian 13.2
 
-| Attribution | Kernel ABI | Installer / netboot change |
-| --- | --- | --- |
-| 13.1 | `6.12.43+deb13` | Installer moves to this ABI; netboot images rebuilt. |
-| 13.2 | `6.12.57+deb13` | Installer and netboot images move to this ABI. |
-| 13.3 | `6.12.63+deb13` | Installer uses this ABI; netboot images rebuilt. |
-| 13.4 | `6.12.73+deb13` | Installer moves to this ABI; netboot images rebuilt against updated packages. |
-| 13.5 | `6.12.86+deb13` | Installer uses this ABI; netboot images rebuilt. |
-| 12.15 | `6.1.0-50` | Bookworm installer rebuilt. |
-| 13.6 | `6.12.94+deb13` | Installer rebuilt. |
-| 2026-11-debian-release-notes | `6.12.117+deb13` | Debian 13.8 installer moves to this ABI; netboot images rebuilt. |
+The Debian Installer and the rebuilt `debian-installer-netboot-images` packages use Linux kernel ABI `6.12.57+deb13`.
 
-When refreshing a netboot deployment, update the installer kernel and initrd together from the same image (13.1). Refresh the kernel and initrd together from the updated netboot image (13.5).
+Source: <https://www.debian.org/News/2025/20251115>
 
-### HTTP Boot for installer and live images (13-whats-new)
+### Installer and netboot images
+Version boundary: Changed in Debian 13.3
 
-Supported UEFI and U-Boot firmware can boot the Debian Installer and Debian Live images over HTTP. On TianoCore, open **Device Manager → Network Device List**, select the interface, then open **HTTP Boot Configuration** and enter the full URL to the Debian ISO.
+The Debian Installer uses Linux kernel ABI `6.12.63+deb13`. The `debian-installer-netboot-images` packages were also rebuilt for the point release.
 
-### Btrfs subvolume rescue (13.0-update-2)
+Source: <https://www.debian.org/News/2026/20260110>
 
-Debian Installer rescue mode now has limited support for rescuing Debian installations on Btrfs subvolumes.
+### Installer kernel ABI and netboot images
+Version boundary: Changed in Debian 13.4
 
-### Partition size units (13.0-update-2)
+The Debian Installer uses Linux kernel ABI `6.12.73+deb13`. Debian also rebuilt the `debian-installer-netboot-images` packages for this point release.
 
-The Debian Installer now defaults to GB when entering partition sizes. The previous default was MB.
+Source: <https://www.debian.org/News/2026/20260314>
 
-### APT sources for installation media (13.0-update-2)
+### Installer kernel ABI and netboot images
+Version boundary: Changed in Debian 13.5
 
-The installer disables APT `cdrom:` sources when the installation medium is a USB stick, SD card, or ISO file, because APT cannot use those sources after installation.
+The Debian Installer uses Linux kernel ABI `6.12.86+deb13`. The `debian-installer-netboot-images` packages were rebuilt against `proposed-updates`.
 
-### Secure Boot with systemd-boot (13.0-update-2)
+Source: <https://www.debian.org/News/2026/20260516>
+
+### Installer kernel ABI
+Version boundary: Changed in Debian 13.6
+
+The Debian Installer was rebuilt with Linux kernel ABI `6.12.94+deb13`.
+
+Source: <https://www.debian.org/News/2026/20260711.en.html>
+
+### Installer kernel ABI and netboot images
+Version boundary: Changed in Debian 13.8
+
+The Debian installer uses Linux ABI `6.12.117+deb13`. The netboot images were rebuilt against `proposed-updates` for this point release.
+
+Source: <https://www.debian.org/News/2026/20261121>
+
+## Firmware and bootloaders
+
+### Secure Boot with systemd-boot
+Version boundary: Added in Debian 13.0
 
 The Debian Installer now supports Secure Boot with `systemd-boot`.
 
-### Debian Edu installer profile selection (2026-11-debian-release-notes)
+Source: <https://www.debian.org/News/2025/20250809>
 
-`debian-edu-install` no longer selects `LTSP-Server` unconditionally. Check profile selection when automating LTSP installations.
+### ckb-next firmware update verification
+Version boundary: Changed in Debian 13.4
 
-## Firmware and boot integration
+`ckb-next` cryptographically verifies firmware updates.
 
-### Asahi boot updates (13.2)
+Source: <https://www.debian.org/News/2026/20260314>
 
-`asahi-scripts` now explicitly includes `apple_nvmem_spmi` in the initramfs. Its `update-m1n1` command is idempotent and can be rerun after an interrupted update.
+### GRUB detection of ZFS roots
+Version boundary: Changed in Debian 13.4
 
-### USB storage boot on StarFive boards (13.5)
+Debian fixes ZFS root detection in `grub2` and the signed GRUB EFI packages for amd64, arm64, and IA32.
 
-`initramfs-tools` now includes the Cadence driver in the initramfs so boards with a StarFive SoC can boot from USB storage.
+Source: <https://www.debian.org/News/2026/20260314>
 
-### Lowercase cpio headers in unmkinitramfs (13.5)
+### X280 Thunderbolt firmware deployment
+Version boundary: Changed in Debian 13.5
 
-`unmkinitramfs` now accepts lowercase hexadecimal digits in cpio headers, allowing it to unpack initramfs images produced by tools that write those headers.
+`fwupd` can now deploy Thunderbolt controller updates on the X280.
 
-### GRUB detection of ZFS roots (13.4)
+Source: <https://www.debian.org/News/2026/20260516>
 
-GRUB restores identification of ZFS root filesystems. The fix is also in the signed EFI packages for amd64, arm64, and i386.
+### USB storage boot on StarFive boards
+Version boundary: Changed in Debian 13.5
 
-### Secure Boot database updates with fwupd (12.15)
+`initramfs-tools` includes the Cadence driver so boards using StarFive SoCs can boot from USB storage.
 
-Bookworm's `fwupd` 2.0.20 can update UEFI Secure Boot CA, KEK, and DBX databases. The 2013 UEFI Secure Boot CA used to sign bootloaders has expired.
+Source: <https://www.debian.org/News/2026/20260516>
 
-### Secure Boot shim and the 2023 UEFI CA (13.6-update-2)
+### Secure Boot database updates with `fwupd`
+Version boundary: Added in Debian 12.15
 
-`shim-signed` supports the 2023 Microsoft UEFI CA and checks for likely boot problems before installation, and `shim` sets the SBAT revocation level to `2025021800`. Apply the system manufacturer’s Secure Boot CA, KEK, and DBX updates to prepare for the certificate transition. [Secure Boot CA update guidance](https://wiki.debian.org/SecureBoot/CAChanges#What_should_I_do.3F)
+`fwupd` 2.0.20 can update the Secure Boot CA, KEK, and DBX databases. The 2013 UEFI Secure Boot CA used to sign bootloaders has expired.
 
-### GRUB Secure Boot generation (2026-11-debian-release-notes)
+Source: <https://www.debian.org/News/2026/2026071102.en.html>
 
-The GRUB update raises the SBAT generation, including in the signed EFI packages for amd64, arm64, and i386. The generation identifies which GRUB builds are affected by Secure Boot revocations.
+### Secure Boot shim compatibility and revocation level
+Version boundary: Changed in Debian 13.6
 
-### Runtime UEFI variable writes (2026-11-debian-release-notes)
+`shim-signed` supports the 2023 Microsoft UEFI CA and checks for likely boot problems before installation. `shim` sets its SBAT revocation level to `2025021800`.
 
-`efivar` adds support for the UEFI `SetVariable` runtime service, which writes firmware variables.
+Source: <https://www.debian.org/News/2026/20260711>
 
-### ThinkPad X280 Thunderbolt firmware (13.5)
+### EFI variable writes at runtime
+Version boundary: Added in Debian 13.8
 
-The updated `fwupd` fixes firmware deployment for the ThinkPad X280’s Thunderbolt controller.
+`efivar` supports the UEFI `SetVariable` runtime service.
 
-### ckb-next firmware verification (13.4)
+Source: <https://www.debian.org/News/2026/20261121>
 
-`ckb-next` now verifies firmware updates cryptographically.
+### GRUB SBAT revision
+Version boundary: Changed in Debian 13.8
+
+`grub2` and the signed EFI GRUB packages for amd64, arm64, and ia32 carry a higher SBAT revision.
+
+Source: <https://www.debian.org/News/2026/20261121>

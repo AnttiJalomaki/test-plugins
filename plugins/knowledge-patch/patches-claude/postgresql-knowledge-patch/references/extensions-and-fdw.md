@@ -1,35 +1,46 @@
 # Extensions, Modules, and Foreign Data Wrappers
 
-## C extension compatibility
+See [PostgreSQL 19 Beta 3 release availability](migration-and-compatibility.md#august-2026-release-availability) for prerelease information.
+
+## Extension interfaces
 
 ### Binary receive functions in C extensions
+Version boundary: Changed in 17.0
 
-*Source batch: `17.0`.*
+PostgreSQL no longer supplies a trailing NUL byte to a user-defined data type's binary receive function. Parse the data using the buffer length.
 
-User-defined data type receive functions now get a length-delimited input buffer that may lack a terminating NUL. Read using the buffer length or make a terminated copy before calling a C string API.
+Source: postgres-17.0.md
 
 ### Index access method handlers
+Version boundary: Changed in 19.0
 
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
+Index access method handlers now use a static `IndexAmRoutines` structure in place of a dynamically allocated one.
 
-Use static storage for the routine structure returned by an index access method handler. Update extensions whose handlers allocate the structure dynamically.
+Source: <https://www.postgresql.org/docs/19/release-19.html>
 
-### Planner hooks
+### Relation planner hooks
+Version boundary: Changed in 19.0
 
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
+PostgreSQL removes `get_relation_info_hook` and adds `build_simple_rel_hook`.
 
-Extensions using the removed `get_relation_info_hook` need to port their logic to `build_simple_rel_hook`, which runs at a different point in planning.
+Source: <https://www.postgresql.org/docs/19/release-19.html>
 
-## Foreign-server authentication and transaction modes
-
-### SCRAM passthrough for foreign servers
-
-*Source batch: `18.0`.*
-
-`postgres_fdw` can use the incoming client's SCRAM authentication for the remote connection with the foreign server option `use_scram_passthrough`, avoiding a stored password in the user mapping. Enable it on an existing foreign server with `ALTER SERVER accounting OPTIONS (ADD use_scram_passthrough 'true');`.
+## postgres_fdw
 
 ### Transaction modes in postgres_fdw
+Version boundary: Changed in 19.0
 
-*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
+Transactions pass their `READ ONLY` and `DEFERRABLE` status to remote `postgres_fdw` sessions. A `READ ONLY` transaction can therefore no longer modify rows through those sessions.
 
-`postgres_fdw` passes the transaction's `READ ONLY` and `DEFERRABLE` status to remote sessions. A local `READ ONLY` transaction therefore cannot modify remote rows through the foreign server.
+Source: <https://www.postgresql.org/docs/19/release-19.html>
+
+### SCRAM passthrough for postgres_fdw
+Version boundary: Added in 18.0
+
+Enable the `use_scram_passthrough` connection option to pass the client's SCRAM authentication through to a remote server and avoid storing connection passwords in the database.
+
+```sql
+ALTER SERVER reporting OPTIONS (ADD use_scram_passthrough 'true');
+```
+
+Source: <https://www.postgresql.org/docs/18/release-18.html>

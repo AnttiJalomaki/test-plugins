@@ -3,223 +3,246 @@ name: bun-knowledge-patch
 description: "Bun"
 ---
 
-
-
 # Bun knowledge patch
 
-Load this skill when updating, configuring, building, testing, or debugging Bun
-projects. Use the quick reference for migration-sensitive behavior and common
-commands; open the topic references for complete API details and examples.
-Reference entries attribute behavior to its release or compatibility context.
+Use this skill when developing with or upgrading Bun. Check each item against the Bun version in use.
 
-## Reference index
+## References
 
-| Reference | Topics |
-| --- | --- |
-| [Builds and frontend](references/build-and-frontend.md) | Checking, formatting, templates, HTML, CSS, transforms, plugins, bundles, executables, bytecode |
-| [Databases and storage](references/databases-and-storage.md) | SQL adapters, queries, authentication, results, SQLite, Redis, S3 |
-| [HTTP and networking](references/http-and-networking.md) | Routes, files, caching, fetch, proxies, HTTP/2, HTTP/3, WebSockets, cookies, TLS, sockets, DNS |
-| [Node.js compatibility](references/node-compatibility.md) | API limits, modules, VM contexts, native addons, files, workers, streams, cryptography, diagnostics |
-| [Packages and workspaces](references/packages-and-workspaces.md) | Lockfiles, linkers, catalogs, registries, trust, audits, updates, scripts, packing, publishing |
-| [Runtime and platforms](references/runtime-and-platform.md) | CLI, environment, streams, subprocesses, FFI, formats, images, browsers, cron, WebAssembly, profiling, types |
-| [Testing](references/testing.md) | Discovery, CI, isolation, workers, shards, concurrency, hooks, assertions, mocks, timers, reports, Node tests |
+- [Builds and frontend development](references/build-and-frontend.md)
+- [Databases and storage](references/databases-and-storage.md)
+- [HTTP and networking](references/http-and-networking.md)
+- [Node.js compatibility](references/node-compatibility.md)
+- [Packages and workspaces](references/packages-and-workspaces.md)
+- [Runtime APIs and platforms](references/runtime-and-platform.md)
+- [Testing](references/testing.md)
 
 ## Breaking changes and deprecations
 
-### Runtime, modules, and native code
+### Failed builds reject by default
+Version boundary: Changed in Bun 1.2
 
-- When Bun runs as `node` through `bun --bun`, `bunx --bun`, or a `node`
-  symlink, it skips automatic environment-file loading. Use an explicit
-  `node --env-file=.env ./app.js` when needed.
-- `Bun.TOML.parse()` and startup parsing of `bunfig.toml` reject unquoted
-  strings, missing newlines between key-value pairs, and integers outside
-  JavaScript's safe integer range with `SyntaxError`.
-- A stylesheet's runtime default export is `{}`. A `.module.css` class-name
-  map comes from bundling.
-- `new CString(ptr)` returns a string without pointer or byte-buffer accessors.
-  Retain the C pointer separately if the caller owns the allocation. A `cstring`
-  return or callback argument is a string or `null` for a C null pointer.
-- `napi_env` and `napi_value` arguments are restricted to `cc()`. Disabling the
-  JIT makes FFI entry points throw `TypeError`.
-- Main-thread `process.exit()` skips native addon finalizers and cleanup hooks.
-  Complete essential cleanup before explicitly exiting.
-- `fs.rmdir(path, { recursive: true })` throws `ERR_INVALID_ARG_VALUE`. Use
-  `await fs.rm(path, { recursive: true, force: true })` with `node:fs/promises`.
-  Omit unset removal options instead of explicitly passing `undefined`.
-- Replace `res.writeHeader()` with `res.writeHead()`. A paused binary readable's
-  size-less `read()` returns one buffered chunk; drain until it returns `null`.
-  Streams using `setEncoding()` still return their full buffered string.
+`Bun.build()` rejects on a build failure. Pass `throw: false` to get a resolved build result and read errors from `result.logs`.
 
-### Networking and TLS
+Source: <https://bun.sh/blog/bun-v1.2#bun-build-rejects-when-it-fails>
 
-- The `Bun.serve()` option `static` became `routes`. The removed `inspector`
-  option is ignored; use `bun --inspect server.ts` to attach a debugger.
-- `fetch()`, `WebSocket`, `Bun.connect()`, `Bun.RedisClient`, and `Bun.SQL`
-  verify servers during the TLS handshake. In `fetch()`, a falsy return from
-  `tls.checkServerIdentity` accepts the certificate; a truthy return rejects.
-- For mTLS with `Bun.serve()` or `Bun.listen()`, set `requestCert: true`
-  alongside `ca`. Setting `ca` alone no longer requests a client certificate.
-- Bun validates custom TLS roots more strictly and may reject legacy roots.
-  With `allowPartialTrustChain` and `crl`, the chain must end at a self-issued
-  certificate. An expired certificate from an unknown issuer reports
-  `CERT_HAS_EXPIRED`.
-- Clone requests and responses before reading or locking their bodies.
-  Otherwise `clone()` throws `TypeError` with `ERR_BODY_ALREADY_USED`.
-  A failed body read sets `bodyUsed`, so retry with a new fetch.
-- Add an `'error'` listener to built-in `ws` clients and accepted sockets:
-  an unhandled error is an uncaught exception. The default `maxPayload` is
-  100 MiB on clients and servers.
-- `Bun.Socket#setKeepAlive(true, delay)` takes milliseconds. For 60 seconds,
-  pass `60_000`; values below `1000` leave the kernel's idle delay unchanged.
+### Linked source maps by default
+Version boundary: Changed in Bun 1.2
 
-### Database and test behavior
+A bare `bun build --sourcemap` now emits a linked source map in a separate file. Use `--sourcemap=inline` to embed the map in the generated JavaScript.
 
-- `Bun.SQL` stops reading generic `PASSWORD`. Use `PGPASSWORD`,
-  `MYSQL_PASSWORD`, a connection URL, or the `password` option.
-- Babel and SWC loose-mode output for `sql` tagged templates throws `TypeError`.
-  Disable loose mode for template literals when compiling those queries.
-- `sql({...})` omits `undefined` fields and throws `SyntaxError` if all fields
-  are omitted. Use `null` to write SQL `NULL`.
-- MySQL `DATETIME` and `TIMESTAMP`, and PostgreSQL `timestamp` read with
-  `.simple()`, are interpreted as UTC. Remove manual time-zone corrections.
-  MariaDB 10.5 and newer JSON results are decoded; remove manual `JSON.parse()`.
-- With SQLite 3.54, `ALTER TABLE` rejects adding, renaming, or dropping columns
-  named `rowid`, `oid`, or `_rowid_`. `setAuthorizer()` also receives requests
-  for function calls in column `DEFAULT` expressions.
-- `jest.resetAllMocks()` and `vi.resetAllMocks()` reset implementations and call
-  history. A reset spy returns `undefined` until restored. Use `clearAllMocks()`
-  to retain implementations while clearing calls.
-- With `CI=true`, focused tests are errors and new snapshots require
-  `--update-snapshots`. `CI=false` disables those checks.
+Source: <https://bun.sh/blog/bun-v1.2#bun-build-sourcemap>
 
-### Package and type migrations
+### Built-in HTTP routing
+Version boundary: Changed in Bun 1.2.3
 
-- New `bun.lock` files use `lockfileVersion: 2`; nested or version-scoped
-  overrides produce version 3 and require a reader supporting that format.
-  Versions 0 and 1 still load and can be migrated by `bun install`.
-- Linker defaults depend on lockfile `configVersion`. Version `1` defaults to
-  isolated installs in workspaces and hoisted installs elsewhere; version `0`
-  defaults to hoisted installs even in workspaces. Select `--linker=isolated`
-  explicitly to keep that layout. The isolated linker enables its shared store.
-- `trustedDependencies` and `--trust` match exact package names. Non-registry
-  `file:`, `link:`, `git:`, and `github:` dependencies require explicit trust to
-  run lifecycle scripts. Legacy `bun.lockb` entries still use stored name hashes.
-- `bun update` updates transitive dependencies too. Use `bun update --depth 0`
-  to update direct dependencies while keeping transitive versions pinned.
-- Publishing a prerelease requires an explicit tag, such as
-  `bun publish --tag beta`, or `publishConfig.tag`.
-- Migrate `Bun.ServeOptions` to `Bun.Serve.Options`, `Bun.Build.Target` to
-  `Bun.Build.CompileTarget`, and deprecated `Bun.Spawn.OptionsObject` to
-  `Bun.Spawn.BaseOptions` or a specific spawn option type. `Bun.Server<Data>`
-  takes the WebSocket data type; use `Bun.Server<undefined>` without WebSockets.
+`Bun.serve()` renamed `static` to `routes`. The route map supports method-specific handlers, async responses, and typed parameters on `req.params`. The `fetch` handler is optional when `routes` is set.
 
-## Check, format, build, and serve
-
-`bun check` reads `tsconfig.json` and reports diagnostics with the bundled
-TypeScript checker. `bun test --check` includes type diagnostics in a test run.
-`bun fmt` uses existing Prettier or oxfmt flags and configuration; `bun fmt --init`
-creates `[fmt]` in `bunfig.toml`. Pass `--no-script` to either built-in command
-when a package script has the same name.
-
-Run `bun ./index.html` for a development server with hot reloading. HTML
-entrypoints can produce deployable assets or an executable serving the page:
-
-```sh
-bun build ./index.html --production --outdir=dist
-bun build --compile ./index.html --outfile myapp
+```ts
+Bun.serve({
+  routes: {
+    "/users/:id": {
+      GET: (req) => Response.json({ id: req.params.id }),
+    },
+  },
+})
 ```
 
-For standalone HTML that opens directly from disk, use
-`bun build --compile --target=browser ./index.html`. Every entrypoint must be
-HTML, and this mode does not support splitting.
+Source: <https://bun.sh/blog/bun-v1.2.3#built-in-routing-for-bun-serve>
 
-`Bun.build()` rejects on failure. Set `throw: false` to receive errors in
-`result.logs`. Use `metafile: true` for build input/output metadata, or
-`bun build --metafile-md` for a Markdown report. `--react-compiler` or
-`reactCompiler: true` runs the React Compiler on components and hooks.
+### Subprocess option types
+Version boundary: Changed in Bun 1.3.2
 
-`bun build --bytecode --outdir=dist app.ts` emits `app.js` and `app.jsc`;
-deploy both because some code still needs the JavaScript output. Combine
-`--bytecode --compile` for a standalone executable. Repeat `--asset` to embed
-files or directories under their original names.
+Replace the deprecated `Bun.Spawn.OptionsObject` alias with `Bun.Spawn.BaseOptions` or the specific `spawn` or `spawnSync` options type. The subprocess declarations cover `detached`, `onDisconnect` for IPC channel closure, and `lazy` to defer stdout and stderr reads until accessed.
 
-`Bun.serve()` supports method-specific routes, dynamic segments in `req.params`,
-HTML imports, fixed responses, files, and `{ dir }` directory routes.
-Providing `routes` makes top-level `fetch` optional. `await server.stop()`
-waits for in-flight connections; `server.stop(true)` force-closes them.
+Source: <https://bun.sh/blog/bun-v1.3.2>
 
-`http2: true` serves HTTP/2 and HTTP/1.x on the same port. HTTP/2 does not support
-WebSockets or response trailers. Experimental `http3: true` requires TLS and
-opens a UDP listener on the TCP port; WebSocket upgrades over HTTP/3 return `false`.
+### React types dependency
+Version boundary: Removed in Bun 1.3.3
 
-## Package and workspace operations
+`@types/bun` drops its dependency on `@types/react`.
 
-`bun install` migrates npm, pnpm, and Yarn lockfiles. Yarn Berry migration
-preserves pins when possible; if it cannot preserve all pins, Bun reports why
-and resolves from `package.json`.
+Source: <https://bun.sh/blog/bun-v1.3.3>
 
-`bun install --offline` makes no network requests and fails on cache misses.
-`--prefer-offline` reuses expired cached metadata and downloads missing data.
-Use `install.minimumReleaseAge` for release-age policy; durations accept units
-and a bare number means seconds. `name@version` exclusions exempt one release.
+### Compile target type rename
+Version boundary: Changed in Bun 1.3.7
 
-`bun run --parallel` runs selected scripts together; `--sequential` runs them
-in order. Both accept script globs and workspace selection. Failures stop the
-run by default; `--no-exit-on-error` lets other scripts finish and `--if-present`
-skips packages lacking a requested script.
+Update TypeScript references from `Bun.Build.Target` to `Bun.Build.CompileTarget` for executable compilation targets.
 
-`bun audit fix --dry-run` previews vulnerability fixes. `bun dedupe --check`
-fails when locked versions can be consolidated. `bun prune --check` lists
-removable packages and exits with status 1 when anything can be pruned.
+Source: <https://bun.sh/blog/bun-v1.3.7>
 
-## Test execution and isolation
+### WebSocket client agent option
+Version boundary: Removed in Bun 1.3.6
 
-`bun test --isolate` gives each file a fresh global environment and cleans up
-timers, sockets, and subprocesses. `--parallel[=N]` runs isolated files in worker
-processes, defaulting to CPU count when `N` is omitted. Use
-`bun test --parallel --no-isolate` to share globals and module state within each
-worker. Parallel runs merge coverage and JUnit reports.
+Bun's global `WebSocket` constructor no longer accepts `agent`. For an `http.Agent`, import `WebSocket` from `ws` and pass `{ agent }` to that constructor.
 
-`bun test --changed=main --watch` selects tests affected by changes against a
-Git ref, including transitive imports. `bun test --shard=2/3` selects the second
-of three shards. Timing files can balance shard durations or schedule the
-slowest files first in parallel workers.
+Source: <https://bun.sh/blog/bun-v1.4>
 
-`test.concurrent()` opts into concurrency within a file; `test.serial()` opts
-out. Keep `expect.assertions()`, `expect.hasAssertions()`, and `toMatchSnapshot()`
-in serial tests. Concurrent tests support `toMatchInlineSnapshot()`.
+### Removed HTTP server inspector option
+Version boundary: Removed in Bun 1.3.14
 
-## SQL, storage, and runtime APIs
+Bun silently ignores the former `Bun.serve({ inspector: true })` option. Use `bun --inspect server.ts` to attach a debugger.
 
-`Bun.SQL` supports PostgreSQL, MySQL, MariaDB, and SQLite. Use tagged templates
-for bound values and `sql.unsafe(query)` explicitly for raw SQL. PostgreSQL COPY
-uses `query.writable()` or `query.readable()`; plain execution rejects with
-`ERR_POSTGRES_COPY_NOT_SUPPORTED`. `sql.json(value)` binds explicit JSON values.
+Source: <https://bun.sh/blog/bun-v1.4>
 
-`Bun.FetchSession` supplies a separate connection pool and TLS/proxy defaults.
-`Bun.write()` streams a `Response`, `Request`, or `ReadableStream` to disk.
-S3 supports listing, presigning, multipart uploads, and object metadata. The
-experimental Redis client supports binary reads, Pub/Sub, database selection,
-and reconnection.
+### Workspace installs default to the isolated linker
+Version boundary: Changed in Bun 1.3
 
-Experimental `Bun.ModuleGraph` runs trusted app instances with separate module
-state, timers, and I/O. `--disallow-code-generation-from-strings` blocks `eval()`
-and `new Function()`; strict mode adds further compilation and import limits.
-`--no-ffi-cc` disables runtime C compilation, and workers inherit it.
+When `package.json` defines `workspaces`, Bun defaults to isolated installs. Each package can access only its declared dependencies. To opt out, run `bun install --linker=hoisted` or set the linker in `bunfig.toml`.
 
-`Bun.markdown.html()` passes raw HTML, event-handler attributes, and
-`javascript:` links through verbatim. Sanitize its output for untrusted Markdown.
-`Bun.Image` supports transformation pipelines; format support depends on platform.
-`Bun.cron` defaults to local time and accepts `{ tz }` for an explicit time zone.
+```toml
+[install]
+linker = "hoisted"
+```
 
-## Node.js compatibility limits
+Source: <https://bun.sh/blog/bun-v1.3>
 
-Use JSON serialization for IPC between Bun and Node.js; advanced serialization
-requires Bun at both ends. Bun's `node:v8` wire format is incompatible with
-Node.js. Web streams cannot be transferred with `postMessage()` or
-`structuredClone()`, and cloned errors lose their `cause`.
+### Default linker selection
+Version boundary: Changed in Bun 1.3.2
 
-Use `Bun.plugin()` for loader customization: `module.register()` has no effect
-and `registerHooks()` is missing. `AsyncLocalStorage` context does not propagate
-into `MessagePort`, `BroadcastChannel`, or `Worker` events. See the Node.js
-reference for API-specific limits, including TLS, diagnostics, and native addons.
+`bun install` records `configVersion` in `bun.lock` or `bun.lockb`, using `1` for new projects and pnpm migrations and `0` for existing Bun lockfiles with no version and for npm or Yarn migrations. Only workspaces with version `1` default to isolated installs, and all other combinations default to hoisted installs unless overridden in `bunfig.toml` or with `--linker=isolated`.
+
+```toml
+# bunfig.toml
+[install]
+linker = "isolated"
+```
+
+Source: <https://bun.sh/blog/bun-v1.3.2>
+
+### Lockfile versions 2 and 3
+Version boundary: Changed in Bun 1.4.0
+
+New `bun.lock` files use `lockfileVersion: 2`, which requires an integrity hash for npm tarballs outside the configured registry and rejects `/`, `\`, and `..` in git dependency entries. Bun still loads v0/v1 without those checks and `bun install` migrates them, while lockfiles using nested or version-scoped overrides use version 3 and require a Bun version that can read it.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Directory resolution of dot specifiers
+Version boundary: Changed in Bun 1.4.0
+
+In `import` or `require()`, `"."` and `".."` resolve through the directory's index or `package.json` `main`. Name the sibling file explicitly if that is what you want to load.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### CSS imports at runtime
+Version boundary: Changed in Bun 1.4.0
+
+Runtime `.css` imports export `{}` in place of the absolute file path, including in workers and with `require()`. Bundle `.module.css` imports to obtain a class-name map.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Removed `bun feedback` command
+Version boundary: Removed in Bun 1.4.0
+
+The Bun CLI no longer includes `bun feedback`.
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Recursive directory removal in `node:fs`
+Version boundary: Removed in Bun 1.4.0
+
+`fs.rmdir()` throws `ERR_INVALID_ARG_VALUE` for `{ recursive: true }`. Use `fs.rm()` for recursive removal.
+
+```js
+import { rm } from "node:fs/promises";
+await rm("build", { recursive: true, force: true });
+```
+
+Source: <https://bun.sh/blog/bun-v1.4>
+
+### Recursive `fs.rmdir()` restored
+Version boundary: Changed in Bun 1.4.1
+
+`fs.rmdir(path, { recursive: true })` removes the directory recursively again after throwing in Bun 1.4.0.
+
+Source: <https://bun.sh/blog/bun-v1.4.1#node-js-compatibility-improvements>
+
+### WebAssembly module descriptors
+Version boundary: Removed in Bun 1.4.1
+
+`WebAssembly.Module.imports()` and `WebAssembly.Module.exports()` now omit the nonstandard `type` field from their descriptors.
+
+Source: <https://bun.sh/blog/bun-v1.4.1#upgraded-javascriptcore>
+
+### Solid JSX runtime selection
+Version boundary: Changed in Bun 1.4.3
+
+With `jsxImportSource: "solid-js"` in `tsconfig.json`, the bundler emits calls for the automatic JSX runtime. `jsx = "solid"` and `--jsx-runtime=solid` now produce errors.
+
+Source: <https://bun.com/blog/bun-v1.4.3>
+
+### Deprecated package versions
+Version boundary: Changed in Bun 1.4.4
+
+`bun install` warns about deprecated packages and prefers non-deprecated versions when resolving a range. `bun add pkg` skips a deprecated `latest`. Versions in `bun.lock` stay pinned until `bun update`.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+## Common workflows
+
+### Frontend dev server from HTML entry points
+Version boundary: Added in Bun 1.2.3
+
+Run `bun ./index.html` to serve an HTML entry point with hot reloading and built-in React support. For multiple pages, pass a quoted glob such as `bun './**/*.html'` and Bun creates routes for the matched files.
+
+Source: <https://bun.sh/blog/bun-v1.2.3#develop-frontend-apps-with-bun-index-html>
+
+### Production builds for server-side HTML imports
+Version boundary: Added in Bun 1.2.17
+
+When a server uses an imported HTML file as a route, `bun build --target=bun` bundles its referenced scripts and stylesheets ahead of time and configures the server to serve them. Use `--compile` to package the server and frontend into a single executable.
+
+```sh
+bun build ./src/server.ts --target=bun --outdir ./dist
+bun build ./src/server.ts --compile --outfile=my-app
+```
+
+Source: <https://bun.sh/blog/bun-v1.2.17>
+
+### Package metadata command rename
+Version boundary: Changed in Bun 1.2.17
+
+Use `bun info` to query registry package metadata. `bun pm view` still works as an alias.
+
+Source: <https://bun.sh/blog/bun-v1.2.17>
+
+### Built-in TypeScript checking
+Version boundary: Added in Bun 1.4.3
+
+Run `bun check` to read the project's `tsconfig.json` and report TypeScript errors like `tsc`, without installing the `typescript` package. Run `bun test --check` to report TypeScript errors during a test run.
+
+Source: <https://bun.com/blog/bun-v1.4.3>
+
+### Built-in formatter and configuration
+Version boundary: Added in Bun 1.4.4
+
+`bun fmt` reads Prettier and oxfmt configs, `.editorconfig` and `.prettierignore`, and honors `// prettier-ignore`. Run `bun fmt --init` to generate `[fmt]` in `bunfig.toml`. In a monorepo, Bun looks up from the working directory for the nearest `bunfig.toml` with `[fmt]`. It skips `*.min.js`, `*.min.css` and lockfiles unless you pass them explicitly.
+
+```toml
+[fmt]
+printWidth = 100
+sortImports = true
+```
+
+`sortImports`, `sortTailwindcss`, `sortPackageJson` and `jsdoc` are off by default. Bun supports the Tailwind CSS, package.json and Svelte plugins internally, including their options. Svelte formatting is on by default without a Prettier config. With a Prettier config it requires the Svelte plugin in the config, and `svelte = false` or `--no-svelte` disables it. Languages such as Astro can fall back to the project's Prettier, while an unsupported plugin such as `prettier-plugin-jsdoc` causes Bun to skip the affected files and exit with code 2.
+
+Source: <https://bun.com/blog/bun-v1.4.4>
+
+### JUnit test reports
+Version boundary: Added in Bun 1.2
+
+Run `bun test --reporter=junit --reporter-outfile=junit.xml` to write a JUnit XML report. To enable it in `bunfig.toml`, set `junit = "junit.xml"` under `[test.reporter]`.
+
+Source: <https://bun.sh/blog/bun-v1.2#junit-support>
+
+### Test file isolation and worker processes
+Version boundary: Added in Bun 1.3.13
+
+`bun test --isolate` enables experimental per-file isolation in the same process, resetting globals and cleaning up sockets, timers, and subprocesses between files. `bun test --parallel[=N]` uses up to `N` worker processes, defaults to the CPU count, and enables isolation within each worker, with grouped console output and `JEST_WORKER_ID` and `BUN_TEST_WORKER_ID` set in the worker environment.
+
+```sh
+bun test --isolate ./tests
+bun test --parallel=8 ./tests
+```
+
+Source: <https://bun.sh/blog/bun-v1.3.13>

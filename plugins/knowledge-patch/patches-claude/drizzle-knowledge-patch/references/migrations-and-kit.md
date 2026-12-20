@@ -1,125 +1,92 @@
 # Migrations and Drizzle Kit
 
-## Runtime and project module loading
+## Migration commands and prompts
 
-### Node.js ESM and CommonJS modules
+### Kit JSON output and SDK
+Version boundary: Added in v1.0.0-rc.4
 
-On Node.js, Drizzle Kit 0.31.10 replaces `esbuild-register` with the `tsx`
-loader and can load both ESM and CommonJS project modules.
+Pass `--output json` to `generate`, `push`, `pull`, `up`, `export`, or `check` for a typed envelope with status, errors, and payloads. The `drizzle-kit/cli` SDK exposes `generate()`, `push()`, `pull()`, `up()`, `exportSql()`, and `check()` with typed options and results matching the CLI contract.
 
-### Native Bun and Deno execution
-
-Drizzle Kit 0.31.10 can run natively under Bun and Deno, using each runtime's
-import system for project modules.
-
-### Non-TTY errors
-
-Drizzle Kit 0.31.10 reports errors when terminal interaction is required in a
-non-TTY environment, such as a CI job without a terminal.
-
-## CLI output and programmatic automation
-
-### Text and JSON output
-
-In `1.0.0-rc.4`, `generate`, `push`, `pull`, `up`, `export`, and `check` accept
-`--output text` or `--output json`. For example:
-
-```bash
+```sh
 npx drizzle-kit generate --output json
 ```
 
-The command emits a typed envelope with status, errors, and payloads.
-
-### Typed CLI SDK
-
-In `1.0.0-rc.4`, `drizzle-kit/cli` exposes matching typed functions:
-
-| Command | SDK function |
-| --- | --- |
-| `generate` | `generate()` |
-| `push` | `push()` |
-| `pull` | `pull()` |
-| `up` | `up()` |
-| `export` | `exportSql()` |
-| `check` | `check()` |
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
 ### Non-interactive migration hints
+Version boundary: Changed in v1.0.0-rc.4
 
-In `1.0.0-rc.4`, JSON output and text output with non-TTY stdin both suppress
-interactive prompts. Supply a structured hints array through `--hints` or
-`--hints-file` to resolve rename and `confirm_data_loss` decisions.
-Otherwise, those decisions appear as `missing_hints` in JSON or as a
-missing-decisions report in text.
+JSON output and text output with non-TTY stdin run without prompts. Resolve pending renames and destructive changes (`confirm_data_loss`) by supplying a structured hints array through `--hints` or `--hints-file` when Kit reports `missing_hints` in JSON or missing decisions in text.
 
-### MCP server
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-In `1.0.0-rc.4`, the following starts a stdio server with tools for `generate`,
-`push`, `check`, `export`, `up`, and `pull`:
+### Kit commands for coding assistants
+Version boundary: Added in v1.0.0-rc.4
 
-```bash
-npx drizzle-kit mcp
-```
+`drizzle-kit mcp` serves the six migration commands as MCP tools over stdio. `drizzle-kit skills` installs the bundled skills into the project.
 
-### Bundled skills installer
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-Starting in `1.0.0-rc.4`, the following installs the bundled skills into the
-project, including guidance for hints, output modes, and migration responses
-and errors:
+## Migration branches
 
-```bash
-npx drizzle-kit skills
-```
+### SQLite migration branches
+Version boundary: Changed in v1.0.0-rc.2
 
-## Migration branches and conflict checks
+When generating a migration, Kit checks whether open SQLite branches change the same object incompatibly and records all open leaf snapshots as parents when it merges the branches. For an expected conflict, use `--ignore-conflicts` with `generate` or `check` to bypass that command’s check.
 
-### SQLite branches
-
-In `1.0.0-rc.2`, `drizzle-kit generate` checks open SQLite migration branches
-for conflicts and records all open leaf IDs in the next snapshot's `prevIds`.
-Use either of these commands to bypass the check for that invocation:
-
-```bash
+```sh
 npx drizzle-kit generate --ignore-conflicts
-npx drizzle-kit check --ignore-conflicts
 ```
 
-### PostgreSQL and MySQL branches
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-In `1.0.0-beta.22`, PostgreSQL and MySQL migration checks accept unrelated
-index changes on different tables, and `--ignore-conflicts` preserves all
-open leaf parents for the next migration.
+### PostgreSQL and MySQL migration branches
+Version boundary: Changed in v1.0.0-beta.22
 
-### PostgreSQL enum branches
+Kit accepts unrelated PostgreSQL and MySQL index changes on different branches. With `--ignore-conflicts`, it preserves all open leaves as parents of the next migration.
 
-Starting in `1.0.0-beta.21`, adding a PostgreSQL enum value is treated as
-non-commutative, and Kit merges enum values added on separate migration leaves.
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-## Introspection and schema discovery
+### PostgreSQL enum migration branches
+Version boundary: Changed in v1.0.0-beta.21
 
-### PostgreSQL introspection permissions
+Kit treats adding a PostgreSQL enum value as non-commutative and merges enum values added in different migration leaves.
 
-In `1.0.0-rc.4`, PostgreSQL `drizzle-kit pull` can run under non-admin roles.
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-### Schema file extensions
+## Schema loading and CLI runtime
 
-Starting in `1.0.0-beta.19`, Kit processes only these extensions when
-discovering schema files:
+### Schema file extensions and path aliases
+Version boundary: Changed in v1.0.0-beta.18 (aliases) and v1.0.0-beta.19 (extensions)
 
-- `.js`
-- `.mjs`
-- `.cjs`
-- `.jsx`
-- `.ts`
-- `.mts`
-- `.cts`
-- `.tsx`
+Kit resolves TypeScript path aliases in schema imports, including wildcard aliases. It processes only schema files with extensions `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, and `.tsx`.
 
-### Path aliases
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-In `1.0.0-beta.18`, schema loading gains support for wildcard and non-wildcard
-`tsconfig` path aliases.
+### ESM and CommonJS module loading
+Version boundary: Changed in drizzle-kit@0.31.10
+
+Drizzle Kit replaced `esbuild-register` with `tsx`, so it can load both ESM and CommonJS modules.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases/tag/drizzle-kit%400.31.10>
+
+### Native Bun and Deno launches
+Version boundary: Added in drizzle-kit@0.31.10
+
+Drizzle Kit can launch natively under Bun and Deno. In either runtime it skips the `tsx` loader and uses the runtime’s native imports.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases/tag/drizzle-kit%400.31.10>
+
+### Non-TTY CLI errors
+Version boundary: Changed in drizzle-kit@0.31.10
+
+Drizzle Kit can now raise CLI errors in non-TTY environments.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases/tag/drizzle-kit%400.31.10>
 
 ### Automatic node:sqlite support
+Version boundary: Added in v1.0.0-beta.18
 
-In `1.0.0-beta.18`, Kit and Studio detect `node:sqlite` when available at runtime,
-enabling it for migrations and data browsing.
+Kit automatically detects and uses `node:sqlite` for migrations and Studio when it is available at runtime.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>

@@ -1,193 +1,209 @@
 # Services and data migrations
 
-## Databases, queues, and backups
+## Mail and messaging
 
-### RabbitMQ migration from Bookworm (13-known-issues)
+### RabbitMQ migration from Bookworm
+Version boundary: Changed in Debian 13 (trixie)
 
-The documented upgrade path clears `/var/lib/rabbitmq/mnesia` before restarting the upgraded service, so plan for the loss of stored messages and definitions. Switch OpenStack deployments that rely on HA queues to quorum queues before upgrading.
+With no straightforward direct upgrade path from Bookworm, Debian recommends wiping the RabbitMQ database after upgrading to Trixie and then restarting the service. You can wipe it by deleting `/var/lib/rabbitmq/mnesia` and all its contents.
 
-### Puppet-managed RabbitMQ disk nodes (13.2)
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-`puppet-module-puppetlabs-rabbitmq` now sets up all RabbitMQ nodes as disk nodes.
+### Dovecot LMTP username format
+Version boundary: Changed in Debian 13.2
 
-### Bacula database upgrade space (13-known-issues)
+Dovecot's LMTP daemon defaults to the global `auth_username_format` value.
 
-Allow about twice the database’s current disk usage on the database server, plus space for a backup dump under `/var/cache/dbconfig-common/backups`. Running out of space during the schema upgrade can corrupt the database.
+Source: <https://www.debian.org/News/2025/20251115>
 
-### MariaDB version for upgrades (13-whats-new)
+### Puppet-managed RabbitMQ disk nodes
+Version boundary: Changed in Debian 13.2
 
-Trixie ships MariaDB 11.8, a major upgrade from Bookworm’s 10.11.
+`puppet-module-puppetlabs-rabbitmq` now sets up all RabbitMQ nodes it manages as disk nodes.
 
-### MariaDB runtime directory (13.4)
+Source: <https://www.debian.org/News/2025/20251115>
 
-The packaged MariaDB service now relies on `tmpfiles.d` to create its runtime directory.
+### Mailman Suite sample Django settings
+Version boundary: Changed in Debian 13.5
 
-### MariaDB upgrades with encryption (13.4)
+The `mailman-suite` sample configuration now includes `django.contrib.humanize` among its recommended apps.
 
-The MariaDB update fixes upgrades from version 10.4 when encryption is enabled.
+Source: <https://www.debian.org/News/2026/20260516>
 
-### PostgreSQL statistics schema permissions (13.3)
+### Postfix service during upgrades
+Version boundary: Changed in Debian 13.6
 
-PostgreSQL 17 now checks that the role running `CREATE STATISTICS` has `CREATE` privilege on the schema where the statistics object will be created.
+The Postfix package keeps the daemon running during package upgrades.
 
-### PostgreSQL extension package dependencies (2026-11-debian-release-notes)
+Source: <https://www.debian.org/News/2026/20260711>
 
-When building extension packages, `postgresql-common` now sets minimum PostgreSQL server versions in their dependencies. Deploying a rebuilt extension package can therefore require a server update.
+## Databases and stored data
 
-### MobilityDB server compatibility and operator metadata (2026-11-debian-release-notes)
+### Bacula schema-upgrade disk space
+Version boundary: Changed in Debian 13 (trixie)
 
-The updated MobilityDB extension loads on PostgreSQL 17.12 and 18.7. It declares `#<` as the commutator of `#>`.
+Allow for roughly twice the Bacula database’s current disk usage on the database server, plus enough space to hold a backup dump in `/var/cache/dbconfig-common/backups`. Running out of space during the schema upgrade can corrupt the database.
 
-## Mail, web services, and directory integration
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-### Dovecot 2.4 migration (13-known-issues)
+### Legacy timezone names in application data
+Version boundary: Changed in Debian 13 (trixie)
 
-Port and test the configuration in staging before upgrading a production server. Dovecot 2.4 removes the replicator, so deployments that use it need a replacement before the upgrade. [Dovecot upgrade guide](https://doc.dovecot.org/main/installation/upgrade/2.3-to-2.4.html)
+The upgrade replaces the system’s legacy timezone name, such as a `US/*` name, with an equivalent. Install `tzdata-legacy` if an application such as PostgreSQL still needs the old name in its configuration or stored data.
 
-### Dovecot LMTP username format (13.2)
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-Unless overridden for LMTP, `lmtpd` now uses the global `auth_username_format` value. A global username-normalization setting therefore applies to LMTP delivery as well.
+### PostgreSQL statistics schema permissions
+Version boundary: Changed in Debian 13.3
 
-### Postfix service during upgrades (13.6-update-2)
+`CREATE STATISTICS` in PostgreSQL 17 now requires `CREATE` privilege on the schema where the statistics object is created.
 
-The `postfix` package keeps the daemon running during package upgrades.
+Source: <https://www.debian.org/News/2026/20260110>
 
-### Apache SSI query strings (13.3)
+### MariaDB runtime directory
+Version boundary: Changed in Debian 13.4
 
-Apache stops passing request query strings to server-side include `#exec` directives. Review SSI pages that rely on the query string reaching an invoked command.
+The MariaDB package now uses `tmpfiles.d` to create its runtime directory.
 
-### LemonLDAP::NG Ajax responses (13.2)
+Source: <https://www.debian.org/News/2026/20260314>
 
-LemonLDAP::NG omits the session ID from Ajax responses.
+### MariaDB upgrades with encryption enabled
+Version boundary: Changed in Debian 13.4
 
-### LemonLDAP::NG OpenID Connect settings (13.5)
+Debian's MariaDB package fixes upgrades from MariaDB 10.4 when encryption is enabled.
 
-LemonLDAP::NG now honors a configured non-default OIDC signature algorithm and registers the front-channel logout URL.
+Source: <https://www.debian.org/News/2026/20260314>
 
-### Mailman Suite sample Django settings (13.5)
+### MobilityDB extension loading and comparison operator
+Version boundary: Changed in Debian 13.8
 
-The sample configuration now includes `django.contrib.humanize` in its recommended apps. To mirror the sample in a custom Django configuration, add it to `INSTALLED_APPS`.
+MobilityDB loads on PostgreSQL 17.12 and 18.7. The corrected commutator of `#>` is `#<`.
 
-### policyd-rate-limit Python compatibility (13.4)
+Source: <https://www.debian.org/News/2026/20261121>
 
-`policyd-rate-limit` now works with Python 3.12 and later.
+### Minimum PostgreSQL versions for extension packages
+Version boundary: Changed in Debian 13.8
 
-### Samba feature packages (13-known-issues)
+`postgresql-common` sets minimum PostgreSQL server versions in extension package dependencies at build time.
 
-Install `samba-ad-dc` for Active Directory domain controllers. Most VFS modules now ship in `samba`, with separate `samba-vfs-ceph` and `samba-vfs-glusterfs` packages for those backends.
+Source: <https://www.debian.org/News/2026/20261121>
 
-### ProFTPD purge behavior (13.2)
+## Virtualization, containers, and cloud services
 
-Purging `proftpd-dfsg` now preserves `/srv/ftp`.
+### libvirt driver and storage packages
+Version boundary: Changed in Debian 13 (trixie)
 
-## Virtual machines and containers
+Each `libvirt-daemon` driver and storage backend now ships in its own binary package, so check that the components you use are still installed after upgrading. If conffiles are marked obsolete, see `/usr/share/doc/libvirt-common/NEWS.Debian.gz` for verification and recovery steps.
 
-### libvirt driver and storage packages (13-known-issues)
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-Libvirt ships drivers and storage backends in separate packages, so check that the required components are still installed after upgrading. For conffiles marked obsolete, see `/usr/share/doc/libvirt-common/NEWS.Debian.gz`.
+### ppc64el KVM guest page sizes
+Version boundary: Changed in Debian 13 (trixie)
 
-### libvirt TLS certificate key usage (13.2)
+On ppc64el, QEMU’s default 64 KiB guest-page setting fails with KVM on Trixie’s default kernel. Set `cap-hpt-max-page-size=4096` for guests that can use 4 KiB pages, or install `linux-image-powerpc64le-64k` on the host if the guest requires 64 KiB.
 
-Libvirt now accepts TLS certificates whose key usage omits `keyEncipherment`.
+```sh
+kvm -machine pseries,cap-hpt-max-page-size=4096 -m 4G -hda guest.img
+```
 
-### libvirt snapshot permissions (13.3)
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-Libvirt now omits world-read permission when creating snapshots.
+### libvirt TLS certificate key usage
+Version boundary: Changed in Debian 13.2
 
-### libvirt zero detection across backing images (13.3)
+For libvirt TLS certificates, `keyEncipherment` is now optional in the Key Usage extension.
 
-Libvirt applies the disk's `detect_zeroes` setting at every layer of the backing chain.
+Source: <https://www.debian.org/News/2025/20251115>
 
-### `libnss-docker` depends on Docker API 1.21 (13-known-issues)
-
-Replace configurations that depend on `libnss-docker` before moving to Forky. It requires API 1.21, which is available in Trixie’s Docker Engine 26 and is being removed from the Docker Engine in Forky.
-
-### LXD migration tooling (13-known-issues)
-
-For the migration from LXD to Incus, install `incus-extra` for the tools that transfer existing containers and virtual machines.
-
-### LXC startup under SysVinit (13.3)
-
-The `lxc` SysVinit script now declares a dependency on `lxc-net`, so SysVinit can bring up container networking before starting LXC.
-
-### open-vm-tools SDMP script default (13.2)
+### open-vm-tools SDMP script default
+Version boundary: Changed in Debian 13.2
 
 `open-vm-tools` disables execution of the SDMP `get-versions.sh` script by default.
 
-### libguestfs DHCP dependency (13.4)
+Source: <https://www.debian.org/News/2025/20251115>
 
-The `libguestfs` update adds a dependency on `isc-dhcp-client`.
+### libvirt snapshot permissions
+Version boundary: Changed in Debian 13.3
 
-### passt AppArmor profile (13.4)
+Newly created libvirt snapshots are no longer world-readable.
 
-The `passt` AppArmor profile now uses ABI 4.0 to allow user namespace creation.
+Source: <https://www.debian.org/News/2026/20260110>
 
-### debvm console mode (13.4)
+### libvirt zero detection across backing images
+Version boundary: Changed in Debian 13.3
 
-`debvm` now uses the console only in non-graphical mode.
+Libvirt applies the `detect_zeroes` settings to every layer in the backing chain.
 
-### debvm resolver setup (13.4)
+Source: <https://www.debian.org/News/2026/20260110>
 
-`debvm`'s `customize-resolved.sh` now explicitly installs `systemd-resolved` in the guest.
+### LXC startup under SysVinit
+Version boundary: Changed in Debian 13.3
 
-## OpenStack deployment and authorization
+The LXC SysVinit script now depends on `lxc-net`.
 
-### Ironic kickstart and image validation (13.6-update-2)
+Source: <https://www.debian.org/News/2026/20260110>
 
-Ironic sandboxes kickstart template rendering and applies stricter checks to file-based image paths. Review custom templates and local image references if deployments fail after the update.
+### LXD storage pool volume permissions
+Version boundary: Changed in Debian 13.3
 
-### Keystone account status (13.6-update-2)
+LXD applies more restrictive permissions to storage pool volumes.
 
-Keystone corrects how it applies `user_enabled_invert`. If you use this setting, verify that Keystone interprets enabled and disabled directory accounts as intended.
+Source: <https://www.debian.org/News/2026/20260110>
 
-### OpenStack Aodh alarm query scope (2026-11-debian-release-notes)
+### debvm console mode
+Version boundary: Changed in Debian 13.4
 
-Aodh now enforces project scope for alarm queries with `all_projects=false`.
+`debvm` uses the console only in `nographics` mode.
 
-### OpenStack Glance image source restrictions (2026-11-debian-release-notes)
+Source: <https://www.debian.org/News/2026/20260314>
 
-Glance applies URI filtering to legacy image import tasks and blocks access to internal services through image imports and HTTP image locations.
+### debvm resolver setup
+Version boundary: Changed in Debian 13.4
 
-### OpenStack Manila helper and share policy (2026-11-debian-release-notes)
+The `debvm` customization script `customize-resolved.sh` now explicitly installs `systemd-resolved`.
 
-Manila permits running `privsep-helper` via `sudo`. It also enforces authorization for resource-lock searches and applies policy controls to public shares.
+Source: <https://www.debian.org/News/2026/20260314>
 
-### OpenStack Nova scheduler hints (2026-11-debian-release-notes)
+### libguestfs DHCP dependency
+Version boundary: Changed in Debian 13.4
 
-Nova strips internal scheduler hints from requests to create servers.
+`libguestfs` now depends on `isc-dhcp-client`.
 
-### OpenStack Watcher authorization (2026-11-debian-release-notes)
+Source: <https://www.debian.org/News/2026/20260314>
 
-Watcher enforces `oslo.policy` authorization for API access.
+### Ironic kickstart and image validation
+Version boundary: Changed in Debian 13.6
 
-## Service startup, logs, and device state
+Ironic renders kickstart templates in a sandbox and restricts unsafe file image paths. It also improves validation and checksum handling for image downloads.
 
-### haveged under SysVinit (13.2)
+Source: <https://www.debian.org/News/2026/20260711>
 
-Install `orphan-sysvinit-scripts` to get the `haveged` init script on SysVinit systems.
+### Glance image import and location restrictions
+Version boundary: Changed in Debian 13.8
 
-### D-Bus service startup under runit (13.4)
+Glance blocks access to internal services through image imports and HTTP image locations. URI filtering also applies to legacy import tasks.
 
-The `runit-services` helper `dbus-dep.fixer` now starts only D-Bus services even when the SysV override is set.
+Source: <https://www.debian.org/News/2026/20261121>
 
-### syslog-ng statistics default (13.2)
+### Manila privilege separation through sudo
+Version boundary: Changed in Debian 13.8
 
-`syslog-ng` disables writing log statistics by default.
+Manila can run `privsep-helper` through `sudo`.
 
-### Chrony reference clock access (13.4)
+Source: <https://www.debian.org/News/2026/20261121>
 
-Chrony opens the reference clock with write access for compatibility with newer kernels. Allow for that access mode when setting device permissions.
+## File sharing and FTP service data
 
-### NUT calibration status (2026-11-debian-release-notes)
+### Samba VFS packages
+Version boundary: Changed in Debian 13 (trixie)
 
-NUT now clears the `CAL` status flag when the UPS finishes calibration.
+Most modules from `samba-vfs-modules` now ship in `samba`. Ceph and GlusterFS modules ship separately in `samba-vfs-ceph` and `samba-vfs-glusterfs`.
 
-## GeoIP data
+Source: <https://www.debian.org/releases/trixie/release-notes/issues.en.html>
 
-### Older IP allocation data in geoip-database (12.15)
+### ProFTPD purge behavior
+Version boundary: Changed in Debian 13.2
 
-Bookworm's `geoip-database` reverts to allocation data from around December 2019. Applications that use it can report outdated IP geolocation even after updating the package.
+Purging the ProFTPD package now preserves `/srv/ftp`.
 
-### GeoIP data on Trixie (13.6-update-2)
-
-Trixie’s `geoip-database` reverts to an older, freely distributable database. For current allocation data, switch applications to directly licensed GeoLite data.
+Source: <https://www.debian.org/News/2025/20251115>

@@ -1,166 +1,256 @@
 # Networking, processes, and signals
 
-## Creating sockets, addresses, and readiness
+## Socket conversion and readiness
 
-### Nonblocking sockets for `from_std`
+### Blocking sockets passed to `from_std`
+Version boundary: Changed in 1.44.0
 
-(1.44.0) Passing a blocking socket to Tokio's socket `from_std` conversions can now panic. Set the standard-library socket to nonblocking mode before converting it inside the runtime.
+Tokio’s socket `from_std` methods panic when given a blocking socket. Set the standard-library socket to nonblocking mode before converting it.
 
 ```rust
-fn into_tokio(socket: std::net::TcpListener) -> std::io::Result<tokio::net::TcpListener> {
-    socket.set_nonblocking(true)?;
-    tokio::net::TcpListener::from_std(socket)
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let _listener = tokio::net::TcpListener::from_std(listener)?;
+    Ok(())
 }
 ```
 
-### Configuring a Unix socket before use
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
 
-Since 1.36, `tokio::net::UnixSocket::new_stream()` or `new_datagram()` creates a socket that can be configured before connecting or listening. Use `bind(path)` to give it a local pathname first.
+### Reflexive socket references
+Version boundary: Added in 1.48.0
 
-### Unix socket address conversions and cloning
+`TcpStream` and `UnixStream` implement `AsRef<Self>`, so each stream type satisfies a generic `AsRef<T>` bound where `T` is that stream type.
 
-(1.41.0) Tokio and standard-library Unix socket addresses convert in both directions via `From`. Use `let addr: tokio::net::unix::SocketAddr = std_addr.into();` when passing a standard-library address to Tokio code.
-
-(1.46.0) `tokio::net::unix::SocketAddr` now implements `Clone`, so callers can retain a copy when passing an address by value.
-
-### Unix abstract socket names
-
-(1.48.0) On Linux, use `tokio::net::unix::SocketAddr::as_abstract_name()` to get the name as `Option<&[u8]>`. Pathname and unnamed sockets return `None`.
-
-### Unix socket address methods
-
-(1.53.0) Unix sockets now have methods that accept `tokio::net::unix::SocketAddr` directly. This lets callers use addresses such as Linux abstract socket names that have no filesystem path.
-
-### Socket streams implement `AsRef<Self>`
-
-(1.48.0-update-2) `tokio::net::TcpStream` and `tokio::net::UnixStream` now implement `AsRef` for their own type, so each stream can be passed directly to generic code with the corresponding `AsRef<TcpStream>` or `AsRef<UnixStream>` bound.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
 ### Initial socket readiness
+Version boundary: Changed in 1.54.0
 
-(2026-10-tokio-rs-tokio-release-notes) In Tokio 1.54, accepted sockets start with both read and write readiness, and endpoints from `UnixStream::pair` and `UnixDatagram::pair` start with write readiness. An immediate read after accepting can still return `WouldBlock`.
+Sockets from `UnixStream::pair` and `UnixDatagram::pair` are initially marked writable. Accepted sockets are initially marked readable and writable.
 
-### Error readiness
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-Tokio 1.32 adds support for awaiting error readiness. On a stream with `ready`, use `stream.ready(tokio::io::Interest::ERROR).await?` to wait for an error event.
+## TCP and UDP
 
-### Write readiness after short writes on ESP32
+### TCP shutdown on macOS
+Version boundary: Changed in 1.46.0
 
-(1.50.0-update-2) Tokio corrects write readiness on ESP32 when a write accepts only part of the buffer, so readiness-based writers can continue sending the remaining bytes.
+Tokio fixes a spurious error from `TcpStream::shutdown` on macOS.
 
-## TCP and UDP options and behavior
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.46.0>
 
-### Deprecated TCP linger setters
+### TCP quick acknowledgments
+Version boundary: Added in 1.48.0
 
-(1.49.0) `tokio::net::TcpStream::set_linger` and `tokio::net::TcpSocket::set_linger` are deprecated.
+`tokio::net::TcpStream::quickack()` reads the TCP quick acknowledgment setting. `set_quickack(bool)` sets it on platforms that support the option.
 
-### Zero-linger TCP close
-
-(1.50.0) Call `stream.set_zero_linger()?` on a `tokio::net::TcpStream` before closing it to request an abortive close. Closing the socket can discard unsent data and reset the connection at the peer.
-
-### macOS TCP stream shutdown
-
-(1.46.0) On macOS, this release fixes spurious errors from `stream.shutdown().await` on `tokio::net::TcpStream` when using `tokio::io::AsyncWriteExt`.
-
-### TCP quick acknowledgements
-
-(1.48.0) On Linux, use `tokio::net::TcpStream::set_quickack(true)` to request quick acknowledgements and `quickack()` to query the current `TCP_QUICKACK` setting. The kernel can change the setting during normal TCP operation.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
 ### IPv6 traffic class
+Version boundary: Added in 1.49.0
 
-(1.49.0) Tokio networking now supports the `IPV6_TCLASS` socket option, which controls the traffic-class field of outgoing IPv6 packets.
+Tokio’s networking APIs support the IPv6 `TCLASS` socket option for configuring the traffic class of outgoing IPv6 packets.
 
-### Binding a socket to a network interface
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-Since 1.21, on Linux, `TcpSocket` and `UdpSocket` can bind to a device with `socket.bind_device(Some(b"eth0"))?`. Use `socket.device()?` to inspect the binding.
+### Deprecated TCP linger setters
+Version boundary: Deprecated in 1.49.0
 
-### Peeking at the sender of a UDP datagram
+Tokio deprecates `TcpStream::set_linger` and `TcpSocket::set_linger`.
 
-Since 1.27, `socket.peek_sender().await?` returns the next UDP datagram's source address without consuming the datagram or copying its payload into a caller-provided buffer.
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Linux UDP receive errors in 1.51.1
+### UDP receive errors on Linux
+Version boundary: Changed in 1.51.1
 
-(1.51.0) On Linux, `tokio::net::UdpSocket::recv` now surfaces pending socket errors from `SO_ERROR` in the receive result.
+On Linux, `tokio::net::UdpSocket::recv()` surfaces socket errors reported through `SO_ERROR`.
 
-## Unix pipes
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Anonymous and named Unix pipes
+## Unix sockets and peer credentials
 
-Since 1.36, `tokio::net::unix::pipe::pipe()` creates an anonymous `(Sender, Receiver)` pair. For a named FIFO, use `pipe::OpenOptions` to open its sender or receiver by path, available since 1.26.
+### Unix abstract socket addresses
+Version boundary: Changed in 1.39.3
 
-### Read-write named pipes on Android
+The Unix socket API again accepts addresses in the abstract socket namespace.
 
-(1.46.0) On Android, `tokio::net::unix::pipe::OpenOptions` now supports `read_write(true)` when opening a named pipe.
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Nonblocking Unix pipe operations
+### Unix socket address conversions
+Version boundary: Added in 1.41.0
 
-(1.52.0) `tokio::net::unix::pipe::Sender` and `Receiver` now have `try_io` for custom nonblocking writes and reads that use Tokio's readiness tracking.
+Conversions between `tokio::net::unix::SocketAddr` and `std::os::unix::net::SocketAddr` let code pass Unix socket addresses between Tokio and the standard library.
 
-```rust
-use std::io;
-use tokio::net::unix::pipe::Receiver;
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-fn try_pipe_read(
-    pipe: &Receiver,
-    read: impl FnOnce() -> io::Result<usize>,
-) -> io::Result<usize> {
-    pipe.try_io(read)
-}
-```
+### Cloning Unix socket addresses
+Version boundary: Added in 1.46.0
 
-## Unix peer credentials and shutdown
+`tokio::net::unix::SocketAddr` implements `Clone`, so code can copy an address for later use or derive `Clone` for types that contain it.
 
-### Unix peer credentials on Hurd
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.46.0>
 
-(1.51.0) On GNU Hurd, `tokio::net::UnixStream::peer_cred()` can now retrieve the credentials of a connected peer.
+### Abstract Unix socket names
+Version boundary: Added in 1.48.0
 
-### FreeBSD peer process IDs
+Use `tokio::net::unix::SocketAddr::as_abstract_name()` to retrieve the name of an address in the Unix abstract socket namespace.
 
-(1.53.0) On FreeBSD, `tokio::net::unix::UCred::pid()` can now return the connected peer’s process ID. Get the credentials with `stream.peer_cred()?.pid()` on a `UnixStream`.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
-### QNX peer credentials
+### Unix socket address methods
+Version boundary: Added in 1.53.0
 
-(1.53.0) On QNX, `UnixStream::peer_cred()` uses `getpeereid` to obtain the peer’s effective user and group IDs.
+Unix sockets have new methods that take `tokio::net::unix::SocketAddr` values directly.
 
-### Fuchsia Unix peer credentials
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
-(2026-10-tokio-rs-tokio-release-notes) Tokio 1.54 supports `tokio::net::unix::UCred` on Fuchsia, so Unix socket code can query peer credentials there.
+### Peer credentials on GNU Hurd
+Version boundary: Added in 1.51.0
+
+On GNU Hurd, Tokio can retrieve peer credentials for Unix-domain sockets.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Unix socket peer process IDs on FreeBSD
+Version boundary: Changed in 1.53.0
+
+On FreeBSD, `tokio::net::unix::UCred::pid()` can now report the Unix socket peer's process ID.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+
+### Unix peer credentials on QNX
+Version boundary: Changed in 1.53.0
+
+Tokio uses `getpeereid` on QNX to obtain the user and group IDs of a Unix socket peer.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Unix peer credentials on Fuchsia
+Version boundary: Added in 1.54.0
+
+Tokio supports the Unix socket peer credential type `UCred` on Fuchsia.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
 ### Unix stream shutdown
+Version boundary: Changed in 1.54.0
 
-(2026-10-tokio-rs-tokio-release-notes) In Tokio 1.54, shutting down a `UnixStream` treats `ENOTCONN` as success.
+`UnixStream::shutdown` treats `ENOTCONN` as a successful shutdown.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
+
+## Unix pipes and Windows named pipes
+
+### Pipe read-write mode on Android
+Version boundary: Added in 1.46.0
+
+Android supports `tokio::net::unix::pipe::OpenOptions::read_write` for opening a pipe in read-write mode.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Custom I/O on Unix pipes
+Version boundary: Added in 1.52.0
+
+Both `tokio::net::unix::pipe::Sender` and `Receiver` now expose `try_io` for custom operations that use Tokio's pipe readiness tracking.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Read mode for message-mode Windows named pipes
+Version boundary: Changed in 1.26.0
+
+Windows named pipes configured with `PipeMode::Message` use message read mode, so reads respect message boundaries.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+## Networking targets
+
+### Haiku networking
+Version boundary: Added in 1.43.0
+
+Tokio's networking APIs are available on Haiku OS.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Cygwin networking
+Version boundary: Added in 1.46.0
+
+Tokio adds networking support for Cygwin.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.46.0>
+
+### Networking on `wasm32-wasip2`
+Version boundary: Added in 1.51.0
+
+Tokio supports networking on the `wasm32-wasip2` target.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### NuttX networking
+Version boundary: Added in 1.53.0
+
+Tokio supports networking on the NuttX target OS.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
 ## Child processes
 
 ### Stable Unix process groups
+Version boundary: Changed in 1.40.0
 
-(1.40.0) `tokio::process::Command::process_group` is available on stable builds on Unix with the `process` feature. Set `command.process_group(0)` before spawning to place the child in a new process group.
+`tokio::process::Command::process_group` is stable on Unix and configures the process group of a child process.
 
-### Custom process spawning and consuming callbacks
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
 
-(1.45.0) `tokio::process::Command` now exposes `spawn_with` as an entry point for custom child spawning.
+### Spurious pidfd wakeups
+Version boundary: Changed in 1.43.2
 
-(1.48.0) `tokio::process::Command::spawn_with` now accepts an `FnOnce` callback, so the callback can consume values it captures when spawning the child.
+Spurious pidfd wakeups during child-process handling no longer cause Tokio to panic.
 
-### Killing an already-exited child
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-(1.44.0) `tokio::process::Child::start_kill()` now succeeds for an already-exited child. Use `wait().await` to obtain the exit status.
+### Killing an exited child
+Version boundary: Changed in 1.44.0
 
-### Linux child-process waiting and spurious pidfd wakeups
+`tokio::process::Child::start_kill()` succeeds when the child has already exited.
 
-(1.43.0) Tokio 1.43.2 fixes a panic that could occur while waiting for a Linux child process when its pidfd woke spuriously.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
 
-(1.47.1) On the Tokio 1.47 line, use 1.47.1 or later for the spurious pidfd wakeup fix.
+### Custom process spawning
+Version boundary: Added in 1.45.0
+
+`tokio::process::Command::spawn_with` lets callers supply the process-spawning operation and get a Tokio child handle back.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Consuming process spawn callbacks
+Version boundary: Changed in 1.48.0
+
+`tokio::process::Command::spawn_with` accepts an `FnOnce` callback, so the callback can consume values it captures.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
 ## Signals
 
-### illumos signals
+### SIGINFO on illumos
+Version boundary: Added in 1.43.0
 
-(1.43.0) On illumos, `tokio::signal::unix::signal(SignalKind::info())` registers for `SIGINFO`. The Unix signal API also accepts illumos realtime signals.
+On illumos, use `tokio::signal::unix::SignalKind::info()` to listen for `SIGINFO`.
 
-### Windows console shutdown signals
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-(1.44.0) Tokio fixes delivery of `CTRL_CLOSE`, `CTRL_LOGOFF`, and `CTRL_SHUTDOWN` on Windows. With the `signal` feature, register for those events with `tokio::signal::windows::ctrl_close()`, `ctrl_logoff()`, or `ctrl_shutdown()`.
+### Realtime signals on illumos
+Version boundary: Added in 1.43.0
 
-### Signal listeners stay open
+Tokio's Unix signal API supports realtime signals on illumos.
 
-(1.50.0) Signal listeners retain the `Option` return type on `recv().await` and only yield `Some(())`. A receive stays pending between signals, so a listener loop needs a separate exit condition.
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Signal listener return values
+Version boundary: unversioned, documented as of 2026-03-03
+
+Tokio signal listeners guarantee that `recv()` never returns `None`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>

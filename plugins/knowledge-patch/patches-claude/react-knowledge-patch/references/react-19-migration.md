@@ -1,236 +1,264 @@
 # React 19 Migration and Compatibility
 
-## Integration and upgrade requirements
+## Render containers and testing
 
-### Missing `FormData` entries in Server Actions
+### HTML comment containers
+Version boundary: Removed in 19.1.0
 
-Source: `react-19.0.0-versions-part-001`.
+React DOM dropped support for HTML comment nodes such as `<!-- -->` as render containers.
 
-React 19.0.6, 19.1.7, and 19.2.6 can drop entries from `FormData` received by a Server Action. The fixes are in 19.0.7, 19.1.8, and 19.2.7, respectively. [19.0 fix](https://github.com/facebook/react/pull/36568) · [19.1 fix](https://github.com/facebook/react/pull/36567) · [19.2 fix](https://github.com/facebook/react/pull/36566)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Unbundled Webpack entry points became private
+### Production `act` export
+Version boundary: Removed in 19.1.0
 
-Source: `react-19.0.0-versions-part-001`.
+Production builds of `react` omit the `act` export.
 
-React 19.1.3 and 19.2.2 remove the `react-server-dom-webpack/*.unbundled` imports and move their implementation to the private `react-server-dom-unbundled` package. Use the supported entry point for your bundler and runtime when updating an integration. [Entry point change](https://github.com/facebook/react/pull/35290)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### HTML comment containers removed
+### React-owned nodes with text as render containers
+Version boundary: Changed in 19.2.0
 
-Source: `react-19.0.0-versions-part-001`.
+React DOM now warns when you use a React-owned DOM node that contains text as a render container.
 
-React DOM 19.1 removes support for using an HTML comment as a container. If an integration mounts at a comment marker, give it an element container at that location. [Container change](https://github.com/facebook/react/pull/32250)
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
 
-### Render containers with React-owned text
-
-Source: `19.2`.
-
-React DOM warns if you use a React-owned node containing text as a render container. Use a dedicated empty element for the container.
-
-### `act` removed from production exports
-
-Source: `react-19.0.0-versions-part-001`.
-
-React 19.1 removes the `act` export from production builds. Use a development build of React for test code that imports `act`. [Export change](https://github.com/facebook/react/pull/32200)
-
-### Custom renderer container signatures
-
-Source: `react-19.0.0-versions-part-001`.
-
-React 19.2 reorders the positional parameters after the `on*` callbacks in `react-reconciler`'s `createContainer` and `createHydrationContainer`. Check the argument order at both call sites when upgrading a custom renderer. [Container signature](https://github.com/facebook/react/blob/v19.2.0/packages/react-reconciler/src/ReactFiberReconciler.js#L255-L261) · [Hydration container signature](https://github.com/facebook/react/blob/v19.2.0/packages/react-reconciler/src/ReactFiberReconciler.js#L305-L312)
-
-## Refs and hydration
+## Refs, hydration, and markup
 
 ### Cleanup for class and imperative refs
+Version boundary: Added in 19
 
-Source: `19`.
+Ref callbacks can return cleanup functions for class component instances and handles exposed by `useImperativeHandle`, as well as for DOM nodes. On unmount, React runs the returned cleanup and skips calling that ref callback with `null`.
 
-Callback refs to class component instances and handles exposed by `useImperativeHandle` can return a cleanup function that React runs on unmount.
+Source: <https://react.dev/blog/2024/12/05/react-19>
 
-### Fragment refs and availability
+### Fragment refs
+Version boundary: Added in 19.3.0
 
-Source: `react-conf-2025`.
+Pass a ref to an explicit Fragment with `<Fragment ref={groupRef}>` to work with a group of elements through a single ref.
 
-In React Canary, pass a ref to an explicit Fragment (`<Fragment ref={groupRef}>…</Fragment>`) to interact with the DOM nodes it wraps. [Fragment refs](https://react.dev/reference/react/Fragment#fragmentinstance)
-
-Source: `2026-09-react-release-notes`.
-
-React 19.3.0 makes `ref` on an explicit `<Fragment>` available in the stable release. [Fragment ref support](https://github.com/react/react/pull/32465)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
 ### Third-party tags during hydration
+Version boundary: Changed in 19
 
-Source: `19`.
+React skips unexpected tags in `<head>` and `<body>` during hydration. If an unrelated mismatch forces a full-document client render, React preserves stylesheets inserted by third-party scripts or browser extensions.
 
-React skips unexpected tags in `<head>` and `<body>` during hydration. If a separate mismatch forces a full-document re-render, React preserves stylesheets inserted by third-party scripts and browser extensions.
-
-### Suspense content visibility during hydration
-
-Source: `19.2.0`.
-
-When a dehydrated `<Suspense>` boundary suspends again, React hides its server-rendered content and shows it again once the boundary resolves.
-
-## DOM props, inputs, and events
+Source: <https://react.dev/blog/2024/12/05/react-19>
 
 ### Custom element props on the server and client
+Version boundary: Changed in 19
 
-Source: `19.0.0`.
+On the server, React emits primitive values such as strings, numbers, and `true` as attributes and omits objects, symbols, functions, and `false`. On the client, React assigns a prop to a property if that property exists on the custom element instance and uses an attribute otherwise.
 
-Server rendering emits strings, numbers, and `true` as attributes and omits `false` and values such as objects, symbols, and functions. Client rendering assigns a prop to the custom element's property if it exists and otherwise uses an attribute.
+Source: <https://react.dev/blog/2024/12/05/react-19>
 
 ### Default `useId` prefix
+Version boundary: Changed in 19.2
 
-Source: `19.2`.
+The default `useId` prefix is now `_r_`. It was `:r:` in 19.0.0 and `«r»` in 19.1.0. The updated IDs are valid for `view-transition-name` and XML 1.0 names.
 
-The default prefix changes from `:r:` in 19.0 and `«r»` in 19.1 to `_r_` in 19.2. The new IDs are valid `view-transition-name` values and XML 1.0 names.
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
 
-### Additional children in `<select>`
+### ARIA 1.3 attribute warnings
+Version boundary: Changed in 19.2.0
 
-Source: `react-19.0.0-versions-part-001`.
+React DOM no longer warns about the use of ARIA 1.3 attributes.
 
-React DOM 19.0 allows `<hr>` inside `<select>` for visual separators. React DOM 19.1 also allows `<script>` and `<template>` children. [Separator support](https://github.com/facebook/react/pull/27632) · [Script and template support](https://github.com/facebook/react/pull/31837)
+Source: <https://react.dev/blog/2025/10/01/react-19-2>
 
-### Number input defaults
+### Trusted Types integration
+Version boundary: Changed in 19.3.0
 
-Source: `2026-09-react-release-notes`.
+React DOM now enables integration with the browser’s Trusted Types API.
 
-React now updates `defaultValue` on `<input type="number">` the same way it does for other input types. [Number input defaults](https://github.com/react/react/pull/36980)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-### Source of a toggle event
+### Script and template children in selects
+Version boundary: Added in 19.1.0
 
-Source: `2026-09-react-release-notes`.
+React DOM allows `<script>` and `<template>` elements inside a `<select>`.
 
-Read `event.source` in `onToggle` to get the element that triggered the toggle when the browser supplies one. [Toggle event source](https://github.com/react/react/pull/37389)
-
-### Form submitters
-
-Source: `2026-09-react-release-notes`.
-
-Read `event.submitter` in an `onSubmit` handler to identify the control that submitted the form. When React constructs `FormData` for an Action, it uses the submitter so a named submit button contributes its value. [Submit event](https://github.com/react/react/pull/35590) · [FormData construction](https://github.com/react/react/pull/29028)
-
-### Automatic form reset events
-
-Source: `2026-09-react-release-notes`.
-
-A form's `onReset` handler now runs when React automatically resets the form after a successful Action. [Automatic reset event](https://github.com/react/react/pull/35176)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
 ### Boolean `credentialless` iframe prop
+Version boundary: Added in 19.3.0
 
-Source: `2026-09-react-release-notes`.
+React DOM recognizes `credentialless` as a boolean iframe attribute. Set it with `<iframe src="/embed" credentialless />`.
 
-Use `<iframe src={url} credentialless />` to emit the boolean `credentialless` attribute. The JSX prop is lowercase. [Iframe attribute support](https://github.com/react/react/pull/36148)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
 ### SVG mask type
+Version boundary: Added in 19.3.0
 
-Source: `2026-09-react-release-notes`.
+React DOM supports the `maskType` prop on SVG elements, as in `<mask maskType="alpha">`.
 
-React DOM accepts `maskType` as an SVG prop, for example `<mask id="cutout" maskType="alpha">…</mask>`. [Mask type support](https://github.com/react/react/pull/35921)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+## DOM events and forms
+
+### Source of a toggle event
+Version boundary: Added in 19.3.0
+
+React copies the native toggle event’s `source` to the synthetic event. An `onToggle` handler can read it as `event.source`.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Dialog toggle events
+Version boundary: Added in 19.1.0
+
+React DOM supports the `beforetoggle` and `toggle` events on `<dialog>` via the `onBeforeToggle` and `onToggle` props.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### Number input defaults
+Version boundary: Changed in 19.3.0
+
+React now updates `defaultValue` on `<input type="number">` using the same rules as for other input types.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
 ### Fullscreen event props
+Version boundary: Added in 19.3.0
 
-Source: `2026-09-react-release-notes`.
+React DOM supports `onFullscreenChange` and `onFullscreenError` on elements.
 
-Listen for fullscreen changes and failures on React DOM elements with `onFullscreenChange` and `onFullscreenError`. [Fullscreen events](https://github.com/react/react/pull/34621)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Form submitters
+Version boundary: Changed in 19.3.0
+
+Read `event.submitter` in an `onSubmit` handler to identify the submitting control. React also passes the submitter when constructing `FormData` so the control’s name and value can be included.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
+
+### Automatic form reset events
+Version boundary: Changed in 19.3.0
+
+React fires the form’s `onReset` handler when it automatically resets the form.
+
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
 ### Resize event batching
+Version boundary: Changed in 19.3.0
 
-Source: `2026-09-react-release-notes`.
+React batches updates triggered by `resize` events until the next frame.
 
-React batches updates from `resize` events until the next frame. Read the updated DOM after React commits the update. [Resize event batching](https://github.com/react/react/pull/35117)
+Source: <https://raw.githubusercontent.com/facebook/react/main/CHANGELOG.md>
 
-## Legacy package and element migrations
+## Older React DOM and component compatibility
 
-### React DOM package migration
+### Compatibility with compiled `React.__spread` calls
+Version boundary: Deprecated in 15.0.1
 
-Source: `react-19.0.0-versions-part-002`.
+React restores `React.__spread` for code generated by tools that emitted calls to the previously undocumented helper. The restored API is officially deprecated.
 
-The 0.14 split moves `render`, `unmountComponentAtNode`, and `findDOMNode` to `react-dom` and the string renderers to `react-dom/server`; React 15 removes the top-level `React` aliases. The 0.14.2 `react-dom` package declares `react` as a peer dependency. [Alias removal](https://github.com/facebook/react/pull/5832)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### CommonJS add-on imports
+### CommonJS add-on entry point
+Version boundary: Removed in 15.0.0
 
-Source: `react-19.0.0-versions-part-002`.
+Replace CommonJS imports from `react/addons` with individual `react-addons-*` packages, such as `require('react-addons-css-transition-group')`. The removal applies only to CommonJS builds.
 
-React 15 removes the CommonJS `react/addons` entry point. Use individual `react-addons-*` packages such as `react-addons-test-utils`, and replace `React.addons.batchedUpdates` with `ReactDOM.unstable_batchedUpdates` when migrating legacy batching code. [Entry point removal](https://github.com/facebook/react/pull/6285)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Migrating from `cloneWithProps`
+### Plain objects as children
+Version boundary: Removed in 0.14.0
 
-Source: `react-19.0.0-versions-part-002`.
+Use arrays in place of plain objects as children. The `createFragment` add-on can help migrate object-keyed groups and now returns an array.
 
-React 0.14 deprecates `cloneWithProps` and React 15 removes it. Pass merged `className` and `style` explicitly to `React.cloneElement` when you need to preserve the original values, and account for React 15 resolving overrides such as `{ size: undefined }` from the component's `defaultProps`. [Add-on removal](https://github.com/facebook/react/pull/6016) · [Default prop resolution](https://github.com/facebook/react/pull/5997)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Keyed groups of children
+### Prop validation runs at element creation
+Version boundary: Changed in 15.2.0
 
-Source: `react-19.0.0-versions-part-002`.
+React validates props only when it creates an element. Mounting an existing element no longer triggers another validation pass.
 
-React 0.14 stops accepting plain objects directly as children. Use an array for a list or use `react-addons-create-fragment` to turn a legacy object of named child groups into a keyed array. [Fragment add-on](https://reactjs.org/docs/create-fragment.html)
-
-```jsx
-const createFragment = require("react-addons-create-fragment")
-const children = createFragment({ left: <Left />, right: <Right /> })
-```
-
-### Legacy component factories
-
-Source: `react-19.0.0-versions-part-002`.
-
-React 0.12 moves default prop resolution to element creation, and direct calls to component classes stop working in 0.13. Use JSX or create elements explicitly with `React.createElement(Widget, props)`; for a reusable factory in those versions, call `React.createFactory(Widget)(props)`.
-
-### Returning null from function components
-
-Source: `react-19.0.0-versions-part-002`.
-
-React 0.14 introduced stateless function components with an element return value. React 15 also allows those functions to return `null`. [Null return support](https://github.com/facebook/react/pull/5884)
-
-### Prototype properties in the update add-on
-
-Source: `react-19.0.0-versions-part-002`.
-
-In React 0.12 the legacy `React.addons.update` changes its copy behavior. Store values that need to survive an update as own properties, since inherited properties no longer update correctly.
-
-## Legacy DOM, refs, state, and events
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
 ### Shadow roots as render containers
+Version boundary: Changed in 15.0.2
 
-Source: `react-19.0.0-versions-part-002`.
+React DOM restores support for rendering into a shadow root, so a `ShadowRoot` can again be passed as the container to `ReactDOM.render`.
 
-React DOM 15.0.2 restores support for passing a shadow root as the container to `ReactDOM.render(element, shadowRoot)`. [Shadow root support](https://github.com/facebook/react/pull/6462)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### DOM output in React 15
+### Text and empty output in the DOM
+Version boundary: Changed in 15.0.0
 
-Source: `react-19.0.0-versions-part-002`.
+React DOM renders text directly as text nodes with comment delimiters, so CSS that targeted React’s generated `<span>` wrappers may need explicit spans. Rendering `null` now produces a comment in place of a `<noscript>` element, which may change which elements match `:nth-child()`.
 
-React DOM 15 replaces implicit text wrapper spans with text nodes and comment delimiters, and represents `null` with a comment in place of a `<noscript>` element. Update CSS selectors that depended on those elements, and note that client-rendered roots carry `data-reactroot` while server-rendered markup still contains `data-reactid`. [Root attributes](https://github.com/facebook/react/pull/5205) · [Text nodes](https://github.com/facebook/react/pull/5753) · [Null rendering](https://github.com/facebook/react/pull/5451)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Null DOM attributes
+### Empty output from function components
+Version boundary: Added in 15.0.0
 
-Source: `react-19.0.0-versions-part-002`.
+Function components can return `null` to render nothing. React 0.14 introduced function components but disallowed returning `null` from them.
 
-React DOM 15 defaults to setting DOM attributes and removes an attribute when its value is set to `null`, as in `<a href={null}>Read more</a>`. [Attribute removal](https://github.com/facebook/react/pull/1510)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Null input values
+### Fallback props when cloning elements
+Version boundary: Changed in 15.0.0
 
-Source: `react-19.0.0-versions-part-002`.
+Passing an explicit `undefined` override to `React.cloneElement` now uses the component’s corresponding `defaultProps` value, matching `React.createElement`.
 
-React DOM 15 warns on `<input value={null}>`, which 0.14 ignored. Pass `value=""` to clear a controlled input or omit `value` to render an uncontrolled input. [Input warning](https://github.com/facebook/react/pull/5048)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### DOM refs and legacy test helpers
+### DOM attribute removal on null
+Version boundary: Changed in 15.0.0
 
-Source: `react-19.0.0-versions-part-002`.
+React DOM defaults to writing attributes. Setting a prop such as `href={null}` explicitly removes the attribute instead of attempting to reset the DOM property to its browser default.
 
-Starting in 0.14, a ref on a built-in tag already holds the DOM node, and `TestUtils.findAllInRenderedTree` and related helpers require a user-defined component at the root of their search. React 15 removes the legacy DOM ref properties such as `this.refs.div.props` and the component instance method `getDOMNode()`. [DOM ref property removal](https://github.com/facebook/react/pull/5495) · [Instance method removal](https://github.com/facebook/react/pull/5570)
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Legacy class lifecycle state and refs
+### Shallow render output and mounted instance
+Version boundary: Changed in 15.0.0
 
-Source: `react-19.0.0-versions-part-002`.
+The shallow renderer’s `render()` now returns the rendered output directly. Use `getMountedInstance()` to retrieve the mounted instance.
 
-React 0.13 batches lifecycle `setState` calls, including the first update on first mount, so use the updater form for state-dependent updates, such as `this.setState(state => ({ count: state.count + 1 }))`. A component's ref becomes available after its `componentDidMount` runs, so a parent callback invoked during that method can run before the ref is set.
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### CSS transition group timeouts
+### TestUtils traversal roots
+Version boundary: Changed in 0.14.0
 
-Source: `react-19.0.0-versions-part-002`.
+Pass a custom component instance to `TestUtils.findAllInRenderedTree` and its related helpers. They no longer accept built-in DOM components, whose refs now resolve directly to DOM nodes.
 
-The CSS add-on was renamed from `TransitionGroup` to `CSSTransitionGroup` in 0.9, with `TransitionGroup` becoming the general animation add-on. In 0.14, configure durations in milliseconds explicitly, for example `<CSSTransitionGroup transitionName="fade" transitionEnterTimeout={500} transitionLeave={false}>`, because the CSS add-on no longer listens for transition events.
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
 
-### Wheel delta sign
+### CSS transition durations
+Version boundary: Changed in 0.14.0
 
-Source: `react-19.0.0-versions-part-002`.
+`CSSTransitionGroup` stops listening for transition events. Specify durations with timeout props, such as `transitionEnterTimeout={500}`.
 
-In React 0.9, mouse wheel events stop negating `deltaY`. Review direction checks when upgrading code that depends on the sign from earlier releases.
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### Lifecycle state updates are batched
+Version boundary: Changed in 0.13.0
+
+React batches every `setState` call made in a lifecycle method, including the first call during the initial mount. That call previously updated state synchronously.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### Calling composite components without JSX
+Version boundary: Changed in 0.12.0
+
+Code that previously called a composite component as a function must wrap it in `React.createFactory` first. JSX handles this automatically.
+
+```js
+var Heading = React.createClass({
+  render: function () {
+    return React.DOM.h1(null, this.props.title);
+  }
+});
+var makeHeading = React.createFactory(Heading);
+var element = makeHeading({ title: 'Hello' });
+```
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>
+
+### State callbacks and bound event handlers
+Version boundary: Added in 0.4.0
+
+`setState` takes an optional callback as its second argument. If an event handler binds only the state argument, the event would be passed as the callback, so explicitly bind the callback slot too, as in `this.setState.bind(this, nextState, function () {})`.
+
+Source: <https://raw.githubusercontent.com/react/react/main/CHANGELOG.md>

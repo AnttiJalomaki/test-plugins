@@ -1,108 +1,139 @@
 # Prettier parsers and plugin APIs
 
-## Separately installed parsers
+## Parser installation
 
-### OXC parsers for JavaScript and TypeScript (Prettier 3.6.0)
+### OXC parsers for JavaScript and TypeScript
 
-Install `@prettier/plugin-oxc` separately and load it as a plugin. It provides `oxc` for JavaScript and `oxc-ts` for TypeScript.
+Version boundary: Added in 3.6.0
 
-```sh
-prettier --plugin @prettier/plugin-oxc --parser oxc-ts src/index.ts
+Install `@prettier/plugin-oxc` separately and add it to `plugins` in `.prettierrc`. It provides `oxc` for JavaScript and `oxc-ts` for TypeScript.
+
+```yaml
+plugins: ["@prettier/plugin-oxc"]
 ```
 
-### Hermes parser for Flow (Prettier 3.6.0)
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-Install `@prettier/plugin-hermes` separately to use the `hermes` parser for Flow.
+### Hermes parser for Flow
 
-```sh
-prettier --plugin @prettier/plugin-hermes --parser hermes src/index.js
+Version boundary: Added in 3.6.0
+
+Install `@prettier/plugin-hermes` separately and configure `plugins: ["@prettier/plugin-hermes"]` in `.prettierrc` to load the `hermes` parser for Flow. The release announced plans to make `hermes` the Flow default and remove `babel-flow` in v4.
+
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
+
+### Yuku plugin for JavaScript and TypeScript
+
+Version boundary: Added in 3.9.6
+
+Install the official `@prettier/plugin-yuku` package separately and add it to `plugins` in `.prettierrc`. It provides the `yuku` parser for JavaScript and `yuku-ts` for TypeScript.
+
+```json
+{ "plugins": ["@prettier/plugin-yuku"] }
 ```
 
-### Official Yuku plugin in 3.9.6
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-Install `@prettier/plugin-yuku` separately and load it to use the `yuku` parser for JavaScript or `yuku-ts` for TypeScript.
+## Parser inference and preprocessing
 
-```sh
-npm install --save-dev @prettier/plugin-yuku
-prettier --plugin @prettier/plugin-yuku --parser yuku-ts src/index.ts
-```
+- [File URLs for plugins and explicit config files](configuration.md#file-urls-for-plugins-and-explicit-config-files)
+- [Configured plugins in file information](cli-and-api.md#configured-plugins-in-file-information)
 
-## Language and parser inference
+### Full-path language detection in plugins
 
-### JavaScript fragment inference (Prettier 3.6.0)
+Version boundary: Added in 3.6.0
 
-Prettier infers JavaScript for `start.frag`, `end.frag`, `*.start.frag`, and `*.end.frag`. Set an override with `parser: "babel"` for any other `.frag` files that contain JavaScript.
-
-### Full-path language detection in plugins (Prettier 3.6.0)
-
-A plugin language can supply `isSupported({ filepath })` to decide whether its parser applies based on the full path. The path can be virtual or point to a file that does not exist.
+A plugin language can define `isSupported({ filepath })` and return a boolean to match against the full path during parser inference. The file may not exist, and API callers may supply a path that is invalid.
 
 ```js
 export const languages = [
   {
-    name: "Template",
-    parsers: ["template"],
-    isSupported: ({ filepath }) => filepath.includes("/templates/"),
+    name: "foo",
+    parsers: ["foo"],
+    isSupported: ({ filepath }) => filepath.includes(".foo"),
   },
 ];
 ```
 
-### Plugin precedence in parser inference (Prettier 3.6.0)
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-When Prettier infers a parser, a configured plugin can take precedence over a built-in language match. A plugin that declares `.js` support can now supply the inferred parser for a JavaScript file.
+### Plugin precedence during parser inference
 
-### Configured plugins in file info (Prettier 3.6.0)
+Version boundary: Changed in 3.6.0
 
-`prettier.getFileInfo()` loads plugins from the resolved configuration to infer parsers for custom languages. This also applies to the CLI's `--file-info` output.
+Parser inference checks plugin languages before built-in languages. A configured plugin that registers `.js` can therefore supply the inferred parser for a JavaScript file.
 
-### VS Code plugin loading in 3.7.3
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-Prettier 3.7.3 restores plugin loading for the VS Code extension after a regression in `prettier.getFileInfo()`.
+### Asynchronous parser preprocessing
 
-### Visual Studio Code language IDs in 3.5.1
+Version boundary: Changed in 3.7.0
 
-Prettier 3.5.1 recognizes the `dockercompose` and `github-actions-workflow` language IDs in Visual Studio Code.
+A plugin parser’s `preprocess()` can return a `Promise`, matching the printer’s preprocessing hook. The release still recommends putting asynchronous work in the parser’s `parse()` because support for the parser’s `preprocess()` may be removed in the future.
 
-## Parser preprocessing
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-### Asynchronous parser preprocessing (Prettier 3.7.0)
+## Printers, AST paths, and comments
 
-A plugin parser's `preprocess` hook can return a promise for the preprocessed text. The `parse` hook also supports asynchronous work.
+### Nullish paths in `AstPath.call()`
 
-## AST traversal and comment handling
+Version boundary: Changed in 3.7.0
 
-### Nullish traversal in `AstPath.call()` (Prettier 3.7.0)
+`AstPath.call()` can traverse paths with nullish intermediate properties without throwing. For example, `path.call(() => path.node?.type === "Foo", "foo", "bar")` can check the node even when `foo` is absent.
 
-`AstPath.call()` can traverse a chain with a nullish intermediate node. For example, `path.call((child) => child.node?.type === "Foo", "foo", "bar")` can check the final node even when `foo` is absent.
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-### Ancestors in comment attachment (Prettier 3.7.0)
+### Comment attachment with ancestors
 
-A printer's `canAttachComment(node, ancestors)` hook receives the ancestor array with the immediate parent first. Use it to reject comments on AST children the printer skips, such as the key of a shorthand property when the printer emits only its value.
+Version boundary: Changed in 3.7.0
 
-### Plugin comment placement in 3.9.5
+The printer hook `canAttachComment(node, ancestors)` receives the ancestor array as its second argument, with the direct parent first. A printer can return `false` for a child it does not print, such as the key of a shorthand property when it prints only the value.
 
-Prettier 3.9.5 restores `comment.placement` after comment attachment. Plugins that inspected this property lost access to it in 3.9.0.
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-### Printing ignored nodes (Prettier 3.7.0)
+### Printer hook for ignored nodes
 
-A plugin printer can implement `printPrettierIgnored(path, options, print)` to control how it emits nodes marked with `prettier-ignore`. The hook uses the same arguments as `print` and can supply required parentheses or a leading semicolon.
+Version boundary: Added in 3.7.0
 
-## ESTree printers and printer types
+A plugin printer can implement `printPrettierIgnored()` with the same signature as `print()` to control how it emits nodes marked with `prettier-ignore`. The hook can supply necessary parentheses or a leading semicolon to avoid automatic semicolon insertion issues in `--no-semi` mode.
 
-### Printer-only ESTree plugins (Prettier 3.7.0)
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-A plugin can provide `printers.estree` on its own and use a built-in parser that produces ESTree.
+### Printer-only ESTree plugins
 
-### Built-in plugin printer types in 3.8.1
+Version boundary: Added in 3.7.0
 
-Built-in plugin type declarations expose their available `printers`. The ESTree plugin exposes both `estree` and `estree-json` as `Printer` values.
+A plugin can provide `printers.estree` on its own and use the built-in parsers.
+
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
+
+### Built-in plugin printer types
+
+Version boundary: Added in 3.8.1
+
+Built-in plugin declarations expose their available `printers`. The ESTree plugin’s `estree` and `estree-json` entries are both typed as `Printer`.
 
 ```ts
 import { printers } from "prettier/plugins/estree";
 
-const printer = printers["estree-json"];
+printers.estree;
+printers["estree-json"];
 ```
 
-### Plugin recursive print callback (Prettier 3.9.0)
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-The recursive `print` callback in `Printer<T>` now types its first argument as an optional selector of type `string | number | (string | number)[] | AstPath<T>` and its second argument as optional `unknown`. It returns `Doc`.
+### Plugin recursive print callback
+
+Version boundary: Changed in 3.9.0
+
+The recursive `print` callback in the `Printer<T>` type accepts an optional selector of type `string | number | Array<string | number> | AstPath<T>` and an optional `args` argument of type `unknown`. A printer can call it with a property selector such as `print("body")`.
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
+### Plugin comment placement
+
+Version boundary: Changed in 3.9.5
+
+Plugins can again read the undocumented `comment.placement` property after comment attachment. Prettier 3.9.0 removed it.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>

@@ -1,70 +1,65 @@
 # Prettier CLI and formatting APIs
 
-## CLI execution and file selection
+See [Per-file opt-out pragmas](../SKILL.md#per-file-opt-out-pragmas) for CLI and API opt-outs.
 
-### Experimental CLI (Prettier 3.6.0)
+## Cache behavior
 
-Enable the experimental CLI with `--experimental-cli` or `PRETTIER_EXPERIMENTAL_CLI=1`.
+### CLI cache compatibility
 
-```sh
-prettier . --check --experimental-cli
-PRETTIER_EXPERIMENTAL_CLI=1 prettier . --check
-```
+Version boundary: Changed in 3.5.1
 
-### Parser inference errors in CLI checks (Prettier 3.6.0)
+Prettier 3.5.0 changed the CLI cache format and crashes if it reads a cache file written by an older version. Prettier 3.5.1 fixes the crash.
 
-`prettier --check` exits with status `2` when it cannot infer a parser for an explicitly passed file. Prettier 3.5 could report the error and still exit with status `0`.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-### Skipping explicitly passed symbolic links
+### CLI cache directory creation
 
-Prettier 3 does not follow symbolic links. Since 3.1.1, `prettier --no-error-on-unmatched-pattern --check path/to/link.js` skips an explicitly passed symlink without failing.
+Version boundary: Changed in 3.7.0
 
-### Sapling metadata ignored by default
+Running `prettier .` without `--cache` no longer creates an empty `node_modules/.cache/` directory.
 
-Starting in 2.8.4, Prettier skips Sapling's `.sl/` directory by default.
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-## Skipping formatting with pragmas
+### Content-based CLI caching
 
-### Per-file opt-out pragmas (Prettier 3.6.0)
+Version boundary: Changed in 3.9.0
 
-Enable `--check-ignore-pragma` on the CLI or set `checkIgnorePragma: true` in config or API options. With a parser that supports it, a top-of-file `@noformat` or `@noprettier` comment skips formatting for the whole file.
+With `--cache --cache-strategy content`, Prettier compares file contents again, so a change can invalidate the cache even when the file size stays the same.
 
-```js
-/** @noformat */
-export const identity = [1,0,0, 0,1,0, 0,0,1];
-```
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
-## Caching
+## File arguments and parser inference
 
-### Content-based CLI caching (Prettier 3.9.0)
+### Explicit symlinks on the CLI
 
-`--cache --cache-strategy content` detects content edits that leave a file's size unchanged. The earlier bug could reuse a cached result after such an edit.
+Version boundary: Changed in 3.1.1
 
-### CLI cache directory creation (Prettier 3.7.0)
+Use `--no-error-on-unmatched-pattern` to skip explicitly passed symlinks without an error, as in `prettier --no-error-on-unmatched-pattern link.js`. Prettier 3 stopped following symlinks.
 
-Running `prettier .` without `--cache` leaves `node_modules/.cache/` uncreated.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-## Configuration URLs and cursor tracking
+### CLI exit status for parser inference errors
 
-### File URLs in the API (Prettier 3.6.0)
+Version boundary: Changed in 3.6.0
 
-The public `plugins` option and the `config` option of `prettier.resolveConfig()` accept `file:` URL objects and strings.
+`prettier --check` exits with status `2` when it cannot infer a parser for an explicitly passed file, a case that previously returned `0`.
 
-```js
-const options = await prettier.resolveConfig("src/example.js", {
-  config: new URL("./prettier.config.mjs", import.meta.url),
-});
-await prettier.format("const x=1", {
-  ...options,
-  filepath: "src/example.js",
-  plugins: [new URL("./plugin.mjs", import.meta.url)],
-});
-```
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-### Cursor tracking during range formatting
+### Configured plugins in file information
 
-Pass `cursorOffset`, `rangeStart`, and `rangeEnd` together to `prettier.formatWithCursor()`. Prettier 3.1.1 corrected the CLI help and documentation to reflect that these options already worked together.
+Version boundary: Changed in 3.6.0
 
-### Cursor tracking with nested embedded content (Prettier 3.6.0)
+`prettier.getFileInfo()` and `prettier --file-info` load plugins from the resolved configuration to infer parsers from their `languages` entries. For example, `prettier --file-info file.foo` can report `"inferredParser": "foo"` when a configured plugin registers `.foo`.
 
-Formatting with `cursorOffset` can handle nested embedded content, such as a Markdown TypeScript fence containing an inline Angular template. That combination could previously fail with a duplicate-cursor error.
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
+
+## Formatting with cursor and range options
+
+### Cursor offsets with range formatting
+
+Version boundary: Changed in 3.1.1
+
+The documentation and CLI help now reflect that `cursorOffset` can be used together with `rangeStart` and `rangeEnd`. This combination already worked before 3.1.1.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>

@@ -1,57 +1,92 @@
 # CLI, benchmarks, and build requirements
 
-Batch attributions: `8.1.0`, `7.2.9`, `8.0.3`, `9.1.0`, `2026-11-valkey-io-valkey-release-notes`.
+## CLI connections and cluster repair
 
-## CLI endpoints and cluster operations
+### Removing unreachable cluster nodes
+Version boundary: Changed in 8.1.8
 
-### CLI connection defaults in 9.2
+`valkey-cli --cluster del-node` can remove an unreachable node.
 
-`valkey-cli` reads `VALKEYCLI_HOST` and `VALKEYCLI_PORT` for the default endpoint and `VALKEYCLI_USER` as an alternative to `--user`.
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
 
-### Cluster CLI addresses and failures
+### Uncovered slot assignment during cluster repair
+Version boundary: Changed in 7.2.14
 
-Version 9.2 accepts bracketed IPv6 endpoints, as in `valkey-cli --cluster check '[::1]:7000'`. Starting with 9.1.4 and 9.2.0, `--cluster reshard` and `--cluster rebalance` return a failure exit status when slot migration fails.
+`valkey-cli --cluster fix` uses random primary selection when assigning uncovered slots.
 
-### Removing unreachable cluster nodes in 8.1.8
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
 
-`valkey-cli --cluster del-node` can remove an unreachable node starting with 8.1.8.
+### CLI connection defaults
+Version boundary: Added in 9.2.0
 
-### Assignment of uncovered slots in 7.2.14
-
-`valkey-cli --cluster fix` assigns uncovered slots randomly across primaries.
-
-### Atomic slot migration in the CLI (9.1.0)
-
-Add `--cluster-use-atomic-slot-migration` to `valkey-cli --cluster reshard` or `--cluster rebalance` to use atomic slot migration.
+`valkey-cli` reads default connection settings from `VALKEYCLI_HOST` and `VALKEYCLI_PORT`, and accepts `VALKEYCLI_USER` as an alternative to `--user`.
 
 ```sh
-valkey-cli --cluster reshard 127.0.0.1:6379 --cluster-use-atomic-slot-migration
+VALKEYCLI_HOST=127.0.0.1 VALKEYCLI_PORT=6379 valkey-cli PING
 ```
 
-## Benchmark runs and datasets
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-### Benchmark run controls (9.1.0)
+### Cluster CLI IPv6 addresses
+Version boundary: Added in 9.2.0
 
-`valkey-benchmark` accepts `--warmup` and `--duration` to control a run and reports the distribution of requests per second.
+`valkey-cli --cluster` accepts bracketed IPv6 endpoints.
 
 ```sh
-valkey-benchmark --warmup 5 --duration 30
+valkey-cli --cluster check '[::1]:7000'
 ```
 
-### Benchmark datasets in 9.2
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-`valkey-benchmark` can load CSV and TSV datasets and substitute named columns into commands. With a dataset containing a `key` column, use `GET __field:key__` as the command template.
+## Benchmarks
 
-## Build requirements and process titles
+### Benchmark run controls
+Version boundary: Added in 9.1.0
 
-### CMake minimum in 9.2
+`valkey-benchmark` accepts `--warmup` and `--duration` to control the run and reports the requests-per-second distribution.
 
-Building with CMake requires version 3.24 or later.
+Source: <https://valkey.io/blog/valkey-9-1-delivers-improvements-in-security-performance-and-more/>
 
-### Active defragmentation build requirement in 8.1.1
+### Benchmark command data from files
+Version boundary: Added in 9.2.0
 
-Active defragmentation requires a build with vendored jemalloc starting with 8.1.1.
+`valkey-benchmark` can load CSV and TSV datasets and substitute fields into commands using `__field:name__` placeholders, where `name` is the field name.
 
-### Process title length in 8.0.10
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-The process title limit increases from 255 to 1024 characters, reducing truncation when the title includes long paths.
+## Build and platform requirements
+
+### Active defragmentation build requirement
+Version boundary: Changed in 8.1.1
+
+Active defragmentation is available only in builds that use Valkey’s vendored jemalloc.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/8.1.9/00-RELEASENOTES>
+
+### 32-bit ARM builds
+Version boundary: Changed in 9.0.1
+
+Valkey limits NEON use to AArch64, restoring builds on affected 32-bit ARM systems.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Startup on 32-bit systems with 64-bit time_t
+Version boundary: Changed in 9.0.5
+
+This release fixes startup on affected 32-bit systems with a 64-bit `time_t`, including Alpine 3.23.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
+
+### Lua modules on Alpine and musl
+Version boundary: Changed in 9.1.3
+
+Alpine/musl builds with Lua as a module include a fix for a crash caused by a clock symbol conflict.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+### CMake minimum version
+Version boundary: Changed in 9.2.0
+
+Building with CMake requires CMake 3.24 or newer.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>

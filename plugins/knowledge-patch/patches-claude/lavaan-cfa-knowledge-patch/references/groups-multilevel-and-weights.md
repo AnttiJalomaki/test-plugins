@@ -1,70 +1,60 @@
 # Groups, Multilevel Models, and Weights
 
-## Multiple-group CFA
-
-### Group-specific starting values
-
-Put the vector inside `start()` to set one starting value per group in
-group order. (cfa-groups-diagnostics)
-
-```r
-model <- "textual =~ x4 + start(c(1.2, 0.6))*x5 + x6"
-fit <- lavaan::cfa(model, data = lavaan::HolzingerSwineford1939, group = "school")
-```
-
-### Equality constraints on covariances
-
-In `group.equal`, `"residuals"` constrains observed residual variances.
-Use `"residual.covariances"` for observed residual covariances and
-`"lv.covariances"` for latent (residual) covariances.
-(cfa-groups-diagnostics)
-
-```r
-model <- "
-  visual =~ x1 + x2 + x3
-  textual =~ x4 + x5 + x6
-"
-fit_cov <- lavaan::cfa(model, data = lavaan::HolzingerSwineford1939,
-                       group = "school", group.equal = "lv.covariances")
-```
-
-## Two-level models
-
-### Two-level least squares
-
-Two-level models now support WLS and DWLS, including WLSMV for categorical
-data. Exogenous covariates are supported through `fixed_x` and
-`conditional_x`. (0.7-2)
-
-### Random slopes
-
-The new `rv()` model modifier specifies random slopes for continuous
-two-level models. These models support ML estimation through `nlminb` or
-EM, robust MLR standard errors, and empirical-Bayes predictions with
-complete data or `missing = "ml"`. (0.7-2)
-
-### Optimizer default with missing data
-
-Two-level models now default to `optim_method = "em"` when fitted with
-`missing = "ml"`. (0.7-2)
-
-### Fit measures by level
-
-Multilevel summaries now show level-specific fit measures based on
-partially saturated models. Retrieve them with a call such as
-`lavaan::fitMeasures(fit, level = 1)`. The `fit_by_level` option controls
-this behavior. (0.7-2)
-
 ## Sampling weights
 
-### Weight types, normalization, and least squares
+### Sampling weights: weighting type and per-group normalization
+Version boundary: Changed in 0.7-2
 
-Use `sampling_weights_type` to distinguish design weights from frequency
-weights. Weights now normalize within each group by default, and
-least-squares estimators use a weighted Gamma (NACOV) matrix. (0.7-2)
+- The new `sampling.weights.type=` argument selects design or frequency weighting.
+- Weights are now normalized per group by default.
+- The least-squares estimators now use a properly weighted Gamma (NACOV).
 
-### Weights with two-stage missing-data estimation
+Source: <https://lavaan.ugent.be/history/dot7.html>
 
-Sampling weights are now supported with `missing = "two.stage"` and
-`missing = "robust.two.stage"`.
-(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)
+## Two-level estimation
+
+### EM is the default optimizer for two-level FIML
+Version boundary: Changed in 0.7-2
+
+`optim.method = "em"` is now the default for two-level models with `missing = "ml"`. EM is accelerated with SQUAREM and quasi-Newton. Analytic (Louis) observed information gives standard errors.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Two-level (D)WLS, including WLSMV for categorical data
+Version boundary: Added in 0.7-2
+
+Two-level models can now be estimated with (D)WLS, including WLSMV for categorical data. Exogenous covariates (`fixed_x`/`conditional_x`) are also supported.
+
+```r
+model <- '
+  level: 1
+    fw =~ y1 + y2 + y3
+  level: 2
+    fb =~ y1 + y2 + y3
+'
+fit <- cfa(model, data = d, cluster = "school",
+           ordered = c("y1", "y2", "y3"), estimator = "WLSMV")
+```
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+### Two-level random slopes: rv() modifier
+Version boundary: Added in 0.7-2
+
+The new `rv()` modifier specifies random slopes in two-level models. Supported features:
+- ML estimation (nlminb and EM) with robust (MLR) standard errors
+- empirical-Bayes predictions
+- complete data and `missing = "ml"`
+
+Random slopes support continuous data only. The Multilevel section of the tutorial has an example.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>
+
+## Multilevel fit measures
+
+### Multilevel level-specific fit measures
+Version boundary: Added in 0.7-2
+
+Level-specific fit measures, based on partially saturated models, are shown in the summary. They can also be requested with `fitMeasures(fit, level = …)`. The new `fit_by_level` option controls this.
+
+Source: <https://lavaan.ugent.be/history/dot7.html>

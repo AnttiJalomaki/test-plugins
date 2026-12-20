@@ -1,614 +1,547 @@
 # Testing and Assertions
 
-Use the version-specific guidance below. Source batch labels identify attribution; titles and prose retain any more specific release scope.
+## Running tests, discovery, and isolation
 
-## Contents
+### Programmatic test runner options
+Version boundary: Added in 23.0.0
 
-- [Assertion migrations and deep comparison](#assertion-migrations-and-deep-comparison)
-- [Test execution, discovery, isolation, and retries](#test-execution-discovery-isolation-and-retries)
-- [Programmatic runs and coverage](#programmatic-runs-and-coverage)
-- [Test context, plans, assertions, and tags](#test-context-plans-assertions-and-tags)
-- [Mocks, timers, and snapshots](#mocks-timers-and-snapshots)
-- [Reporter output, events, and tracing](#reporter-output-events-and-tracing)
+With `run` imported from `node:test`, `run({ cwd: process.cwd(), argv: ['--fixture=small'], coverage: true })` sets the working directory, passes an argument to the test files, and enables coverage. The returned stream emits `test:summary` for end-of-run reporting.
 
-## Assertion migrations and deep comparison
+Source: <https://nodejs.org/en/blog/release/v23.0.0#2024-10-16-version-2300-current-rafaelgss>
 
-### Assertion APIs at end of life
+### Stable test isolation
+Version boundary: Changed in 23.6.0
 
-**Source batch: 25.0.0.**
+Test isolation in the built-in test runner is now stable.
 
-Use `assert.fail(message)` for explicit failures. The multiple-argument overload and `assert.CallTracker` reached end of life. [assert.fail change](https://github.com/nodejs/node/pull/58532) · [CallTracker change](https://github.com/nodejs/node/pull/58006)
+Source: <https://nodejs.org/en/blog/release/v23.6.0#commits>
 
-### Deep comparison of weak collections
+### TypeScript test discovery
+Version boundary: Changed in 23.10.0
 
-**Source batch: 23.0.0.**
+The built-in test runner changed the default glob it uses to discover TypeScript tests when no test files are specified.
 
-Deep comparisons in `node:assert` and `util.isDeepStrictEqual()` compare `WeakMap` and `WeakSet` instances by identity. Two distinct weak collections fail the comparison even if they contain the same entries.
+Source: <https://nodejs.org/en/blog/release/v23.10.0#other-notable-changes>
 
-### Error causes in deep assertions
+### Automatic subtest completion
+Version boundary: Changed in 24.0.0
 
-**Source batch: 23.3.0.**
+The test runner waits for a parent's subtests to finish automatically. In this release, `test()` and `t.test()` no longer return completion promises.
 
-`assert.deepStrictEqual()` distinguishes a missing `cause` property from an explicitly undefined cause. For example, `new Error('failed')` and `new Error('failed', { cause: undefined })` now fail the comparison.
-
-### Deep comparison of promises and invalid dates
-
-**Source batch: 25.0.0.**
-
-Deep comparisons match promises by identity. Two invalid `Date` instances now compare equal. [Promise comparison](https://github.com/nodejs/node/pull/59448) · [Date comparison](https://github.com/nodejs/node/pull/57627)
-
-### Deep equality without prototype checks
-
-**Source batch: 24.9.0.**
-
-Pass `true` as the third argument to `util.isDeepStrictEqual()` to skip prototype and constructor comparisons.
-
-```js
-import { isDeepStrictEqual } from 'node:util';
-
-class Point { x = 1; }
-console.log(isDeepStrictEqual(new Point(), { x: 1 }, true)); // true
-```
-
-### Deprecated native error check
-
-**Source batch: 24.2.0.**
-
-`util.types.isNativeError()` is documentation-deprecated in favor of `Error.isError(value)`.
-
-### Partial deep strict assertions
-
-**Source batch: 23.4.0.**
-
-Use the experimental `assert.partialDeepStrictEqual(actual, expected)` to match a subset of nested properties, array elements, or set members. Extra entries in `actual` are allowed.
-
-```js
-import assert from 'node:assert/strict';
-
-assert.partialDeepStrictEqual(
-  { response: { status: 200, tags: ['cached', 'public'] } },
-  { response: { tags: ['public'] } },
-);
-```
-
-**Source batch: 23.5.0.** Partial assertions for maps and array buffers.
-
-`assert.partialDeepStrictEqual()` accepts maps and array buffers. For maps, the expected entries can be a subset of the actual entries.
-
-**Source batch: 23.6.0.** Signed zero in partial assertions.
-
-`assert.partialDeepStrictEqual([0], [-0])` now throws because the array elements have different signs.
-
-**Source batch: 23.7.0.** Partial assertions for URLs and files.
-
-`assert.partialDeepStrictEqual()` now handles `URL` and `File` values and shows a diff when a partial comparison fails.
-
-**Source batch: 23.11.0.** Partial comparisons of errors.
-
-`assert.partialDeepStrictEqual()` can match an expected `Error` while allowing extra properties on the actual error.
-
-```js
-import assert from 'node:assert/strict';
-
-const actual = Object.assign(new Error('Write failed'), { code: 'EIO' });
-assert.partialDeepStrictEqual(actual, new Error('Write failed'));
-```
-
-### Configurable assertion instances
-
-**Source batch: 24.6.0.**
-
-Construct `Assert` from `node:assert` to configure assertion behavior for one instance. Call methods on the instance to keep its options in effect.
-
-```js
-import { Assert } from 'node:assert';
-
-const checks = new Assert({ diff: 'full' });
-checks.deepStrictEqual({ ready: true }, { ready: true });
-```
-
-### Programmatic assertion diffs
-
-**Source batch: 23.11.0.**
-
-`diff()` from `node:util` exposes the comparison used by assertion errors. Call `diff('port=80', 'port=443')` to get edit tuples for the two strings.
-
-### Source-mapped assertion messages
-
-**Source batch: 24.9.0.**
-
-With source maps enabled, automatically generated assertion messages can show the failed expression from the original source.
-
-### Formatted assertion messages
-
-**Source batch: 26.0.0.**
-
-Pass printf-style substitutions as arguments after the assertion message. [Assertion change](https://github.com/nodejs/node/pull/58849)
-
-```js
-import assert from 'node:assert/strict';
-
-assert(false, 'Expected at least %d items', 3);
-```
-
-## Test execution, discovery, isolation, and retries
-
-### Test and subtest completion
-
-**Source batch: 24.0.0.**
-
-Parents automatically wait for their subtests to finish. In 24.0.0, `test()` and `t.test()` no longer return completion promises, so an `await t.test(...)` no longer orders subsequent work after that subtest.
-
-**Source batch: 24.3.0.** Test completion promises.
-
-`node:test` restores the completion promises returned by `test()` and `t.test()`. Parent tests automatically wait for their subtests, and `await t.test(...)` lets you run code in the parent after a specific subtest finishes.
+Source: <https://nodejs.org/en/blog/release/v24.0.0#test-runner-enhancements>, <https://nodejs.org/en/blog/release/v24.0.0#semver-major-commits>
 
 ### Global test setup and teardown
+Version boundary: Added in 24.0.0
 
-**Source batch: 24.0.0.**
-
-Run `node --test --test-global-setup=./setup.mjs` to run hooks once across the test run. The module can export `globalSetup` and `globalTeardown`, and either hook can be asynchronous.
-
-```js
-// setup.mjs
-export function globalSetup() { console.log('Starting test run'); }
-export function globalTeardown() { console.log('Finished test run'); }
-```
-
-### Per-test CLI timeout
-
-**Source batch: 24.0.0.**
-
-`node --test --test-timeout=5000` applies the 5,000 ms timeout to each test case.
-
-### Stable test isolation controls
-
-**Source batch: 23.6.0.**
-
-Test isolation is stable. To run test files in the same process, use `node --test --test-isolation=none`.
-
-### Test preloads without process isolation
-
-**Source batch: 24.1.0.**
-
-With `--test-isolation=none`, both `--require` and `--import` preload modules before the test files run in the shared process.
-
-```sh
-node --test --test-isolation=none --require ./setup.cjs --import ./setup.mjs
-```
-
-### Timeouts in isolated test runs
-
-**Source batch: 24.4.0.**
-
-The `timeout` passed to `run()` from `node:test`, as in `run({ timeout: 5000 })`, now reaches isolated test processes.
-
-### V8 options in isolated tests
-
-**Source batch: 25.4.0.**
-
-The test runner forwards V8 options to the child processes it uses for test isolation. [V8 option forwarding](https://github.com/nodejs/node/pull/60999)
-
-### TypeScript test discovery and syntax errors
-
-**Source batch: 23.0.0.** TypeScript test discovery and errors.
-
-Default test discovery includes TypeScript test files with `--experimental-strip-types` enabled. Type stripping reports invalid syntax as `ERR_INVALID_TYPESCRIPT_SYNTAX`, and a build without TypeScript support reports `ERR_NO_TYPESCRIPT` when stripping is requested.
-
-**Source batch: 23.10.0.** TypeScript test discovery.
-
-The default discovery glob for TypeScript tests changed in this release. Pass the file path explicitly to run a TypeScript test independently of discovery, as in `node --test test/example.test.ts`.
-
-**Source batch: 24.1.0.** Restored TypeScript test discovery.
-
-`node --test` restores the default TypeScript discovery patterns used before 23.10.0. With type stripping enabled, it discovers files such as `math.test.ts`, `math.test.cts`, and `math.test.mts` using the regular test naming patterns.
-
-### Test discovery from a directory
-
-**Source batch: 26.8.0.**
-
-`node --test` again searches directories passed as arguments. For example, `node --test test` discovers tests inside the `test` directory. [Directory discovery](https://github.com/nodejs/node/pull/64637)
-
-### Rerunning failed tests
-
-**Source batch: 24.7.0.**
-
-Run `node --test --test-rerun-failures=.test-results.json` twice with the same state file to skip tests recorded as passing on the previous run.
-
-**Source batch: 24.18.0.** Failure reporting on test retries.
-
-`--test-rerun-failures` now reports failures that occur on a retry. The spec reporter also identifies results replayed from an earlier attempt. [Retry failures](https://github.com/nodejs/node/pull/63431) · [Spec reporter](https://github.com/nodejs/node/pull/63429)
-
-### Expected test failures
-
-**Source batch: 25.5.0.**
-
-The `node:test` runner can mark an individual test case as expected to fail while continuing to run it. [Expected failures](https://github.com/nodejs/node/pull/60669)
-
-### Exit status for test suite errors
-
-**Source batch: 25.9.0.**
-
-The test runner sets a nonzero process exit status when a test suite encounters an error. [Test runner exit status](https://github.com/nodejs/node/pull/62282)
-
-### Randomized test execution in 24.16.0
-
-**Source batch: nodejs-24.20.0-changelog-part-002.**
-
-The built-in test runner can randomize test order to expose tests that depend on state left behind by other tests. [Test order randomization](https://github.com/nodejs/node/pull/61747)
-
-### Concurrent test worker IDs in 24.15.0
-
-**Source batch: nodejs-24.20.0-changelog-part-002.**
-
-The test runner exposes a worker ID during concurrent execution. Use it to allocate separate fixture directories or other resources to each worker. [Test worker ID](https://github.com/nodejs/node/pull/61394)
-
-### Watch mode working directory without test isolation
-
-**Source batch: 24.19.0.**
-
-When test isolation is disabled, watch mode now respects the test runner's configured working directory. [Watch working directory](https://github.com/nodejs/node/pull/63690)
-
-## Programmatic runs and coverage
-
-### Programmatic test runs and coverage filtering
-
-**Source batch: 23.0.0.**
-
-`node:test`'s `run()` accepts `cwd`, `execArgv` for Node.js flags, `argv` for test-script arguments, and `coverage: true`. Coverage include and exclude patterns support globs in both the API and the `--test-coverage-include` and `--test-coverage-exclude` flags.
+The test runner supports an experimental setup module with hooks that run before and after the entire test run. Run `node --test --test-global-setup=./setup.mjs` with the following exports in `setup.mjs`.
 
 ```js
-import { run } from 'node:test';
-import { lcov } from 'node:test/reporters';
-
-run({ coverage: true, coverageIncludeGlobs: ['src/**/*.js'] })
-  .compose(new lcov())
-  .pipe(process.stdout);
-```
-
-### Environment variables for programmatic test runs
-
-**Source batch: 24.14.0.**
-
-Pass `env` to `node:test`'s `run()` to set the environment for isolated test processes. It defaults to `process.env`. [Test runner option](https://github.com/nodejs/node/pull/61367) · [Default](https://github.com/nodejs/node/pull/61659)
-
-```js
-import { run } from 'node:test';
-
-run({ env: { ...process.env, TZ: 'UTC' } });
-```
-
-### Source maps for test coverage
-
-**Source batch: 23.1.0.**
-
-The test runner remaps coverage to original source locations only when `--enable-source-maps` is enabled. Pass it alongside `--experimental-test-coverage` for transpiled code with source maps.
-
-```sh
-node --enable-source-maps --experimental-test-coverage --test
-```
-
-### Test files excluded from coverage
-
-**Source batch: 23.5.0.**
-
-The test runner now excludes test files from coverage reports by default.
-
-### Coverage of type-stripped TypeScript
-
-**Source batch: 24.19.0.**
-
-The built-in test runner excludes lines erased by TypeScript type stripping from coverage calculations. [Type-stripped coverage](https://github.com/nodejs/node/pull/63510)
-
-### Coverage for files the tests never load
-
-**Source batch: 26.7.0.**
-
-Pass `--test-coverage-include-all` to include unexecuted source files in the test runner's coverage report. Pair it with an include glob to scope the report to the source tree. [Include-all coverage](https://github.com/nodejs/node/pull/64830)
-
-```sh
-node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-include='src/**/*.js'
-```
-
-### Dotfiles in coverage exclusions in 26.8.0
-
-**Source batch: nodejs-26.6.0-changelog-part-001.**
-
-The test runner’s default coverage exclusion patterns now match dotfiles. This can change totals for projects with hidden files that match those patterns. [Coverage exclusion matching](https://github.com/nodejs/node/pull/63401)
-
-## Test context, plans, assertions, and tags
-
-### Stable test plans
-
-**Source batch: 23.4.0.**
-
-The `node:test` API `t.plan()` is stable for declaring the expected number of assertions and subtests.
-
-### Waiting for a test condition
-
-**Source batch: 23.7.0.**
-
-`await t.waitFor(fn)` retries while `fn` throws or rejects and fails if the timeout expires. Use a throwing assertion to express the condition.
-
-```js
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
-test('becomes ready', async (t) => {
-  let ready = false;
-  setTimeout(() => { ready = true; }, 10);
-  await t.waitFor(() => assert.ok(ready), { timeout: 1000 });
-});
-```
-
-### Custom test assertions
-
-**Source batch: 23.7.0.**
-
-Register a named assertion with `assert.register()` from `node:test` and call it through `t.assert`.
-
-```js
-import { strictEqual } from 'node:assert/strict';
-import { assert, test } from 'node:test';
-assert.register('isEven', (value) => strictEqual(value % 2, 0));
-test('even number', (t) => t.assert.isEven(4));
-```
-
-### Accessing the active test context
-
-**Source batch: 24.19.0.**
-
-Import `getTestContext()` from `node:test` to access the current test's context from a helper without passing the context through each call. [Test context accessor](https://github.com/nodejs/node/pull/62501)
-
-```js
-import { getTestContext, test } from 'node:test';
-
-function reportFixture() {
-  getTestContext().diagnostic('fixture ready');
+export function globalSetup() {
+  console.log('Preparing test fixtures')
 }
 
-test('fixture setup', () => reportFixture());
+export function globalTeardown() {
+  console.log('Cleaning up test fixtures')
+}
 ```
 
-### Test suite context
+Source: <https://nodejs.org/en/blog/release/v24.0.0#semver-minor-commits>
 
-**Source batch: nodejs-26.6.0-changelog-part-002.**
+### Per-test timeouts
+Version boundary: Changed in 24.0.0
 
-In 26.1.0, `SuiteContext` exposes `passed`, a zero-based `attempt`, and `diagnostic(message)`. Suite hooks can use these to report the outcome and associate diagnostics with the retry attempt. [Suite context](https://github.com/nodejs/node/pull/62504)
+The test runner applies `--test-timeout` per test.
 
-### Test name and function in options
+Source: <https://nodejs.org/en/blog/release/v24.0.0#semver-patch-commits>
 
-**Source batch: 26.7.0-update-2.**
+### Default TypeScript test discovery
+Version boundary: Changed in 24.1.0
 
-The `node:test` `TestOptions` API supports `name` and `fn`. Pass both in an options object to define a test without positional name or callback arguments. [TestOptions API](https://github.com/nodejs/node/pull/64946)
+When no test paths are given, the test runner uses the default TypeScript discovery glob from before the change in 23.10.0.
+
+Source: <https://nodejs.org/en/blog/release/v24.1.0#notable-changes>
+
+### Test preloads without process isolation
+Version boundary: Changed in 24.1.0
+
+With `--test-isolation=none`, the test runner follows the same preloading behavior for `--require` and `--import`.
+
+Source: <https://nodejs.org/en/blog/release/v24.1.0#commits>
+
+### Test completion promises restored
+Version boundary: Changed in 24.3.0
+
+In `node:test`, both `test()` and `t.test()` return completion promises again, so callers can await either call.
+
+Source: <https://nodejs.org/en/blog/release/v24.3.0#notable-changes>
+
+### Timeouts in programmatic test runs
+Version boundary: Changed in 24.4.0
+
+The programmatic `run({ timeout })` call from `node:test` now passes its timeout through to child test processes when process isolation is enabled.
+
+Source: <https://nodejs.org/en/blog/release/v24.4.0#commits>
+
+### Rerunning failed tests
+Version boundary: Added in 24.7.0
+
+The built-in test runner can rerun only the tests that failed in the previous run.
+
+Source: <https://nodejs.org/en/blog/release/v24.7.0#commits>
+
+### Expected failures in the test runner
+Version boundary: Added in 25.5.0
+
+`node:test` supports marking an individual test case as expected to fail.
+
+Source: <https://nodejs.org/en/blog/release/v25.5.0#other-notable-changes>
+
+### Environment variables in programmatic test runs
+Version boundary: Added in 24.14.0
+
+Pass an `env` object to `run()` from `node:test` to set environment variables for the child processes that run test files.
 
 ```js
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { run } from 'node:test';
 
-test({
-  name: 'adds two numbers',
-  fn() {
-    assert.equal(2 + 2, 4);
-  },
-});
+run({ env: { TEST_MODE: 'integration' } });
 ```
+
+Source: nodejs-24.14.0-changelog-v24.md
+
+### Reporting rerun test failures
+Version boundary: Changed in 24.18.0
+
+Failures on retry are now reported when using `--test-rerun-failures`. The spec reporter also shows which attempt a result was replayed from.
+
+Source: <https://nodejs.org/en/blog/release/v24.18.0>
+
+### Test watch working directory without isolation
+Version boundary: Changed in 26.4.0
+
+The test runner's watch mode now honors the configured working directory when isolation is `none`.
+
+Source: <https://nodejs.org/en/blog/release/v26.4.0>
 
 ### Test tags and filtering
+Version boundary: Added in 24.19.0
 
-**Source batch: 24.19.0.** Test tags.
+The test runner accepts a `tags` option and can filter which tests run by tag name.
 
-Set `tags` in a `node:test` test's options to label the test. The runner can select tests by tag name. [Test tags and filtering](https://github.com/nodejs/node/pull/63221)
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
+
+### Test name and function in the options object
+Version boundary: unversioned, documented as of 2026-08-05
+
+`TestOptions` in `node:test` documents `name` and `fn` as part of the API.
 
 ```js
-import assert from 'node:assert/strict';
+import { test } from 'node:test'
+
+test({ name: 'options form', fn() {} })
+```
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
+
+### Boolean expressions in test tag filters
+Version boundary: Changed in 26.8.0
+
+Test tag filters support Boolean expressions. The test runner applies tag filtering to tests and exempts test file wrappers.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### Accessing the active test context
+Version boundary: Added in 24.19.0
+
+`getTestContext()` in `node:test` gives helpers access to the active test context without requiring callers to pass the test callback’s context argument.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Test order randomization
+Version boundary: Added in 24.16.0
+
+The built-in test runner can randomize test order to expose dependencies on state left by earlier tests.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Concurrent test worker IDs
+Version boundary: Added in 24.15.0
+
+The test runner exposes a worker ID during concurrent execution. Tests can use it to assign separate resources to each worker.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Cleanup hooks after a runtime test skip
+Version boundary: Changed in 24.15.0
+
+The test runner runs `afterEach` when a test skips itself during execution.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Inherited test TODO status
+Version boundary: Changed in 24.8.0
+
+The built-in test runner now propagates a parent test's `todo` status to its subtests.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Directory discovery with `--test`
+Version boundary: Changed in 26.8.0
+
+`node --test` again searches directories for matching test files.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
+
+### Test suite status and diagnostics
+Version boundary: Added in 26.1.0
+
+`SuiteContext` exposes `passed`, `attempt`, and `diagnostic()`. The retry attempt number is zero-based.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
+
+## Reporters, events, and coverage
+
+### Default test reporter in redirected output
+Version boundary: Changed in 23.0.0
+
+The test runner defaults to `spec` even when stdout is redirected. Use `node --test --test-reporter=tap` for consumers that expect TAP.
+
+Source: <https://nodejs.org/en/blog/release/v23.0.0#semver-major-commits>
+
+### Coverage include and exclude globs
+Version boundary: Changed in 23.0.0
+
+The test runner accepts glob patterns for coverage includes and excludes.
+
+```sh
+node --test --experimental-test-coverage --test-coverage-include='src/**/*.js' --test-coverage-exclude='src/**/fixtures/**'
+```
+
+Source: <https://nodejs.org/en/blog/release/v23.0.0#other-notable-changes>
+
+### Source maps for test coverage
+Version boundary: Changed in 23.1.0
+
+The test runner requires `--enable-source-maps` to apply source maps to coverage results.
+
+Source: nodejs-23.1.0-changelog-v23.md
+
+### Coverage excludes test files by default
+Version boundary: Changed in 23.5.0
+
+The built-in test runner excludes test files from coverage by default.
+
+Source: nodejs-23.5.0-changelog-v23.md
+
+### JUnit test file attributes
+Version boundary: Added in 25.0.0
+
+The test runner's `junit` reporter supports a `file` attribute in its XML output.
+
+Source: <https://nodejs.org/en/blog/release/v25.0.0#semver-patch-commits>
+
+### JUnit test suite timestamps
+Version boundary: Added in 26.5.0
+
+The test runner’s JUnit reporter includes test suite timestamps in its XML output.
+
+Source: <https://nodejs.org/en/blog/release/v26.5.0>
+
+### Parent IDs in test events
+Version boundary: Added in 24.19.0
+
+Test runner events that have a `testId` now carry a `parentId` field for relating tests to their parents.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
+
+### TypeScript coverage after type stripping
+Version boundary: Changed in 24.19.0
+
+The test runner excludes lines erased by TypeScript type stripping from coverage.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v24.19.0/doc/changelogs/CHANGELOG_V24.md>
+
+### Test context logging
+Version boundary: Added in 26.6.0
+
+Use `context.log()` within a test to emit a `test:log` event for test reporters.
+
+```js
 import { test } from 'node:test';
 
-test('URL scheme', { tags: ['smoke'] }, () => {
-  assert.equal(new URL('https://example.test').protocol, 'https:');
+test('setup', (context) => {
+  context.log('Setup complete');
 });
 ```
 
-**Source batch: 26.8.0.** Boolean test tag filters.
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
 
-Test tag filters now accept boolean expressions over tags. The filter applies to tests inside a file while leaving the test file wrapper eligible to run. [Filter expressions](https://github.com/nodejs/node/pull/63054) · [Test file wrappers](https://github.com/nodejs/node/pull/65170)
+### Entry files in test events
+Version boundary: Added in 26.6.0
 
-## Mocks, timers, and snapshots
+`TestStream` events can include `entryFile` to identify the test entry file associated with the event.
 
-### Module mocks and export migration
+Source: <https://nodejs.org/en/blog/release/v26.6.0>
 
-**Source batch: 25.9.0.** Module mock exports.
+### Test coverage for files the tests never load
+Version boundary: Added in 26.7.0
 
-Pass `exports` to `t.mock.module()` in place of `defaultExport` and `namedExports`. The `default` property supplies the default export, and the other own enumerable properties supply named exports. [Module mock change](https://github.com/nodejs/node/pull/61727)
+Use `--test-coverage-include-all` to include source files the tests never load in the coverage report.
+
+```console
+node --test --experimental-test-coverage --test-coverage-include-all
+```
+
+Source: <https://raw.githubusercontent.com/nodejs/node/v26.7.0/doc/changelogs/CHANGELOG_V26.md>
+
+### Coverage in the dot test reporter
+Version boundary: Changed in 26.8.0
+
+The `dot` test reporter now prints coverage and diagnostic information.
+
+Source: <https://nodejs.org/en/blog/release/v26.8.0>
+
+### Unordered test events in process isolation
+Version boundary: Changed in 24.18.0
+
+In process isolation mode, the test runner no longer buffers unordered events, so reporters can receive them as they arrive.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
+
+### Test hierarchy in JUnit reports
+Version boundary: Changed in 26.8.0
+
+The JUnit test reporter reflects the test hierarchy in the XML `classname` attribute.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
+
+### Dotfiles in coverage exclusions
+Version boundary: Changed in 26.8.0
+
+The test runner’s default coverage exclusion patterns now match dotfiles.
+
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V26.md>
+
+## Mocking and snapshots
+
+### Stable test runner mock timers
+Version boundary: Changed in 23.1.0
+
+The test runner’s `MockTimers` API is stable. It can mock `Date` and timers including `setTimeout`, `setInterval`, and `setImmediate` across the globals, `node:timers`, and `node:timers/promises`.
+
+```js
+import { mock } from 'node:test';
+mock.timers.enable({ apis: ['Date'], now: new Date('1970-01-01') });
+```
+
+Source: nodejs-23.1.0-changelog-v23.md
+
+### Mock timers support `scheduler.wait()`
+Version boundary: Added in 23.1.0
+
+The test runner’s mock timers can now control `scheduler.wait()` from `node:timers/promises`.
+
+Source: nodejs-23.1.0-changelog-v23.md
+
+### Repeated Date mocking
+Version boundary: Changed in 23.3.0
+
+The test runner throws if you try to mock `Date` while it is already mocked.
+
+Source: <https://nodejs.org/en/blog/release/v23.3.0#commits>
+
+### Stable test runner snapshots
+Version boundary: Changed in 23.4.0
+
+Snapshot testing in `node:test` is stable.
+
+Source: nodejs-23.4.0-changelog-v23.md
+
+### File snapshots in the test runner
+Version boundary: Added in 23.7.0
+
+Inside a `node:test` test, `t.assert.fileSnapshot('ready\n', './ready.txt')` compares the value with the snapshot in the specified file.
+
+Source: <https://nodejs.org/en/blog/release/v23.7.0#notable-changes>
+
+### Special characters in snapshot keys
+Version boundary: Changed in 23.9.0
+
+The `node:test` runner now allows special characters in snapshot keys.
+
+Source: <https://nodejs.org/en/blog/release/v23.9.0#commits>
+
+### Object property mocking
+Version boundary: Added in 24.3.0
+
+The test runner can replace the value of an object property for a test.
 
 ```js
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-// Run with --experimental-test-module-mocks and an existing settings.mjs.
-test('mocks settings', async (t) => {
-  t.mock.module('./settings.mjs', {
-    exports: { default: { enabled: true }, mode: 'test' }
-  })
-  const { default: settings, mode } = await import('./settings.mjs')
-  assert.equal(settings.enabled, true)
-  assert.equal(mode, 'test')
+test('overrides a setting', (t) => {
+  const settings = { retries: 3 }
+  t.mock.property(settings, 'retries', 0)
+  assert.equal(settings.retries, 0)
 })
 ```
 
-To migrate existing tests automatically, run `npx codemod @nodejs/mock-module-exports`. [Migration recipe](https://github.com/nodejs/userland-migrations/tree/main/recipes/mock-module-exports)
+Source: <https://nodejs.org/en/blog/release/v24.3.0#notable-changes>
 
-**Source batch: 24.0.0.** JSON module mocks.
+### Module mock exports
+Version boundary: Changed in 25.9.0
 
-With `--experimental-test-module-mocks`, pass `defaultExport` to `t.mock.module()` and load the mocked JSON with its usual import attribute. This example uses an existing `settings.json` next to the test.
+Pass one `exports` object to `mock.module()` in place of `defaultExport` and `namedExports`. Its `default` property supplies the default export, and its other own enumerable properties supply named exports.
 
 ```js
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
-
-test('loads mocked settings', async (t) => {
-  t.mock.module('./settings.json', { defaultExport: { enabled: true } });
-  const { default: settings } = await import('./settings.json', { with: { type: 'json' } });
-  assert.equal(settings.enabled, true);
+// Inside a test with module mocking enabled
+t.mock.module('node:fs', {
+  exports: { readFileSync: () => 'fixture' },
 });
 ```
 
-**Source batch: nodejs-26.6.0-changelog-part-001.** Module mocks for conditional exports in 26.8.0.
+Run `npx codemod @nodejs/mock-module-exports` to migrate existing tests.
 
-`t.mock.module()` supports dual packages with conditional exports that resolve to different entry points for `import` and `require`. [Dual-package mocks](https://github.com/nodejs/node/pull/62943)
+Source: <https://nodejs.org/en/blog/release/v25.9.0#test-runner-module-mocking-improvements>
 
-### Mocking object properties
+### Mock timers for abort deadlines
+Version boundary: Added in 24.16.0
 
-**Source batch: 24.3.0.**
+The test runner's mock timers support `AbortSignal.timeout()`, so advancing mocked time can trigger an abort deadline.
 
-Use `t.mock.property(object, key, value)` to temporarily replace a property. The test context restores the original when the test ends.
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>
 
-```js
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+## Assertions
 
-const settings = { retries: 3 };
+### Deep equality for URLs
+Version boundary: Changed in 23.1.0
 
-test('override retries', (t) => {
-  t.mock.property(settings, 'retries', 0);
-  assert.equal(settings.retries, 0);
-});
-```
+`assert.deepEqual()` can now fail for two `URL` objects with different URL values.
 
-### Mocking scheduler waits
+Source: nodejs-23.1.0-changelog-v23.md
 
-**Source batch: 23.1.0.**
+### Error cause in deep assertions
+Version boundary: Changed in 23.3.0
 
-Mocking `setTimeout` with `node:test` now also controls `scheduler.wait()` from `node:timers/promises`.
+When comparing errors, deep assertions distinguish a missing `cause` property from one explicitly set to `undefined`.
 
-```js
-import { test } from 'node:test';
-import { scheduler } from 'node:timers/promises';
+Source: <https://nodejs.org/en/blog/release/v23.3.0#commits>
 
-test('scheduler wait', async ({ mock }) => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  const waiting = scheduler.wait(100);
-  mock.timers.tick(100);
-  await waiting;
-});
-```
+### Experimental partial deep assertions
+Version boundary: Added in 23.4.0
 
-### Repeated Date mocking
-
-**Source batch: 23.3.0.**
-
-In `node:test`, enabling a `Date` mock while `Date` is already mocked throws. Reset the active timer mock before enabling a fresh one.
-
-### Mocking abort deadlines in 24.16.0
-
-**Source batch: nodejs-24.20.0-changelog-part-002.**
-
-Mock timers advance deadlines created by `AbortSignal.timeout()`, allowing tests to assert cancellation without waiting for wall-clock time. [AbortSignal mock timers](https://github.com/nodejs/node/pull/60751)
+The experimental `assert.partialDeepStrictEqual(actual, expected)` checks for the expected structure while allowing extra properties in `actual`, including in nested objects. An expected array can match part of the actual array.
 
 ```js
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import assert from 'node:assert';
 
-test('deadline aborts', (t) => {
-  t.mock.timers.enable();
-  const signal = AbortSignal.timeout(10);
-  t.mock.timers.tick(10);
-  assert.equal(signal.aborted, true);
-});
+assert.partialDeepStrictEqual({ ids: [1, 2, 3, 4], extra: true }, { ids: [2, 3] });
 ```
 
-### Test snapshot assertions
+Source: nodejs-23.4.0-changelog-v23.md
 
-**Source batch: 23.4.0.** Stable snapshot testing.
+### Stable test runner assertion plans
+Version boundary: Changed in 23.4.0
 
-Snapshot assertions with `t.assert.snapshot()` in `node:test` are stable.
+`TestContext.plan()` in `node:test` is stable.
 
-**Source batch: 23.7.0.** File-backed snapshot assertions.
+Source: nodejs-23.4.0-changelog-v23.md
 
-`t.assert.fileSnapshot(value, path)` compares a serialized value with an individual snapshot file. Run `node --test --test-update-snapshots` to write the expected file.
+### Partial assertions for maps and array buffers
+Version boundary: Changed in 23.5.0
+
+The experimental `assert.partialDeepStrictEqual()` supports partial `Map` comparisons and can compare `ArrayBuffer` instances.
+
+Source: nodejs-23.5.0-changelog-v23.md
+
+### Signed zero in partial strict assertions
+Version boundary: Changed in 23.6.0
+
+`assert.partialDeepStrictEqual([0], [-0])` now throws because the two zero values have different signs.
+
+Source: <https://nodejs.org/en/blog/release/v23.6.0#commits>
+
+### Poll assertions in the test runner
+Version boundary: Added in 23.7.0
+
+Use `await t.waitFor(() => t.assert.ok(isReady()))` inside a `node:test` test to retry an assertion until it succeeds or times out.
+
+Source: <https://nodejs.org/en/blog/release/v23.7.0#notable-changes>
+
+### Custom test runner assertions
+Version boundary: Added in 23.7.0
+
+Register a named assertion with `assert.register()` from `node:test` to call it through `t.assert` in a test.
 
 ```js
-import { test } from 'node:test';
-test('report', (t) => t.assert.fileSnapshot('Ready', 'report.snapshot.txt'));
+import { strictEqual } from 'node:assert/strict';
+import { assert, test } from 'node:test';
+
+assert.register('isEven', (n) => strictEqual(n % 2, 0));
+test('even number', (t) => t.assert.isEven(4));
 ```
 
-**Source batch: 23.9.0.** Special characters in snapshot keys.
+Source: <https://nodejs.org/en/blog/release/v23.7.0#notable-changes>
 
-The `node:test` snapshot runner now supports special characters in snapshot keys derived from test names.
+### Partial assertions for URLs and files
+Version boundary: Changed in 23.7.0
 
-## Reporter output, events, and tracing
+The experimental `assert.partialDeepStrictEqual()` supports comparisons involving `URL` and `File` values.
 
-### Default and constructible test reporters
+Source: <https://nodejs.org/en/blog/release/v23.7.0#commits>
 
-**Source batch: 23.0.0.**
+### Partial assertions for errors
+Version boundary: Changed in 23.11.0
 
-The CLI defaults to `spec` even with redirected output. Use `--test-reporter=tap` for TAP output, or instantiate `lcov` with `new lcov()` when wiring up the reporter programmatically.
+The experimental `assert.partialDeepStrictEqual()` now supports partial comparisons of `Error` objects.
 
-### Test summary events
+Source: <https://nodejs.org/en/blog/release/v23.11.0#notable-changes>
 
-**Source batch: 23.0.0.**
+### Assertion diffs through `node:util`
+Version boundary: Added in 23.11.0
 
-The stream returned by `run()` emits `test:summary` with counts and a success flag. Use the event with an undefined `file` for the overall totals.
-
-### Test queue event types
-
-**Source batch: 23.7.0.**
-
-Custom test reporters can read `data.type` on `test:enqueue` and `test:dequeue` events to distinguish `suite` from `test`.
-
-### Parent IDs in test reporter events
-
-**Source batch: 24.19.0.**
-
-Events with `data.testId` now carry `data.parentId`. Custom reporters can use these IDs to associate nested tests with their parents. [Parent test IDs](https://github.com/nodejs/node/pull/63435)
-
-### Entry files in test reporter events
-
-**Source batch: 26.6.0.**
-
-Use `data.entryFile` on test stream events to group output by the file the runner started from, including when a test is defined in an imported file. [Test entry files](https://github.com/nodejs/node/pull/64309)
-
-### Logging from a test
-
-**Source batch: 26.6.0.**
-
-Call `context.log()` from a test to emit a `test:log` event that a custom reporter can handle. [Test log events](https://github.com/nodejs/node/pull/64389)
+`util.diff()` exposes the comparison used to generate assertion error diffs.
 
 ```js
-import { test } from 'node:test';
+import { diff } from 'node:util';
 
-test('load fixture', (context) => {
-  context.log('fixture loaded');
-});
+console.log(diff(['ready', 'done'], ['ready', 'failed']));
 ```
 
-### Test diagnostic levels in 24.2.0
+Source: <https://nodejs.org/en/blog/release/v23.11.0#notable-changes>
 
-**Source batch: nodejs-24.20.0-changelog-part-004.**
+### Deep strict comparison options
+Version boundary: Changed in 24.9.0
 
-Custom reporters can read `event.data.level` on `test:diagnostic` records to distinguish diagnostic severity. [Diagnostic level](https://github.com/nodejs/node/pull/57923)
+`util.isDeepStrictEqual()` accepts a third argument to configure the comparison.
 
-### Test watch restart events in 24.2.0
+Source: <https://nodejs.org/en/blog/release/v24.9.0#commits>
 
-**Source batch: nodejs-24.20.0-changelog-part-004.**
+### Deep comparisons of promises and invalid dates
+Version boundary: Changed in 25.0.0
 
-The stream returned by `run({ watch: true })` emits `test:watch:restarted` when a file change triggers a rerun. [Watch restart event](https://github.com/nodejs/node/pull/57903)
+Deep equality checks in `node:assert` and `util.isDeepStrictEqual()` compare promises by identity and treat two invalid `Date` objects as equal.
 
-### JUnit output
+Source: <https://nodejs.org/en/blog/release/v25.0.0#semver-major-commits>
 
-**Source batch: 25.0.0.** Source paths in JUnit reports.
+### `assert.CallTracker`
+Version boundary: Removed in 25.0.0
 
-The built-in `junit` test reporter now includes a `file` attribute in its XML output. [JUnit reporter change](https://github.com/nodejs/node/pull/59432)
+The assertion module's `CallTracker` class reached end of life.
 
-**Source batch: 26.5.0.** JUnit report timestamps.
+Source: <https://nodejs.org/en/blog/release/v25.0.0#deprecations-and-removals>
 
-The built-in JUnit test reporter adds a `timestamp` attribute to the `<testsuites>` element. [JUnit timestamp](https://github.com/nodejs/node/pull/64029)
+### Formatted assertion messages
+Version boundary: Added in 26.0.0
 
-**Source batch: 26.8.0.** JUnit test hierarchy.
+Assertion failures support printf-style messages, as in `assert.ok(false, 'Unexpected status %d', 503)`.
 
-The built-in JUnit reporter now includes the test hierarchy in `classname` values. Account for the hierarchy when grouping results by class. [JUnit class names](https://github.com/nodejs/node/pull/60220)
+Source: <https://nodejs.org/en/blog/release/v26.0.0#semver-major-commits>
 
-### Test runner tracing
+### Source maps in assertion messages
+Version boundary: Added in 24.9.0
 
-**Source batch: nodejs-26.6.0-changelog-part-002.**
+When source maps are enabled, `assert()` can show the original expression in a generated assertion message.
 
-In 26.1.0, the test runner publishes through `TracingChannel`, giving OpenTelemetry integrations a way to trace test execution. [Test runner instrumentation](https://github.com/nodejs/node/pull/62502)
+Source: <https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V24.md>

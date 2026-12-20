@@ -1,196 +1,477 @@
 # Browser Automation
 
-## Removed APIs and browser compatibility
+## Browser installation and platform support
 
-### Chromium Manifest V2 support removed (1.55.0)
+### List installed browsers
+Version boundary: Added in 1.53.0
 
-Playwright no longer supports Chromium extensions that use Manifest V2. Use Manifest V3 for extensions you load in Chromium.
+The Python CLI lists all installed browsers with their versions and installation locations.
 
-### Background-page event and lookup (1.56.0)
-
-`BrowserContext` no longer emits the deprecated `"backgroundpage"` event, and `context.background_pages()` always returns an empty list.
-
-### Page accessibility API removed (1.57.0)
-
-`page.accessibility` was removed. Use an accessibility testing library such as Axe for page audits.
-
-### React and Vue selectors removed (1.58.0)
-
-Replace `_react` and `_vue` selectors with supported locators.
-
-### `:light` selector suffix removed (1.58.0)
-
-Replace the `:light` selector engine suffix with standard CSS selectors.
-
-### DevTools launch option removed (1.58.0)
-
-Pass `--auto-open-devtools-for-tabs` as a Chromium launch argument to open DevTools automatically.
-
-```python
-browser = playwright.chromium.launch(args=["--auto-open-devtools-for-tabs"])
-```
-
-### Binding handle option removed (1.60.0)
-
-Remove the `handle` keyword from calls to `browser_context.expose_binding()` and `page.expose_binding()` when upgrading.
-
-### WebKit support on macOS 13 removed (1.58.0)
-
-Upgrade macOS to run WebKit with this release, or keep using an older Playwright version on macOS 13.
-
-### WebKit support on macOS 14 removed (1.59.1)
-
-Upgrade macOS to run WebKit with this release, or keep using an older Playwright version on macOS 14.
-
-### Debian 11 support removed (1.62.0-update-2)
-
-Playwright 1.62 drops Debian 11 support. Upgrade Debian 11 hosts and CI images before moving to this release.
-
-### Ubuntu 20.04 support removed (2026-09-playwright-test-release-notes)
-
-Playwright 1.63 drops support for Ubuntu 20.04 hosts and CI images.
-
-### Debian 13 support (1.55.0)
-
-Playwright supports Debian 13 (Trixie).
-
-### Ubuntu 26.04 support (1.61.0)
-
-Playwright now supports Ubuntu 26.04.
-
-### Bundled Chromium builds
-
-At 1.57.0, Playwright uses Chrome for Testing builds for its bundled Chromium browser in both headed and headless modes. On Arm64 Linux, that release still uses Chromium builds.
-
-Since 2026-09-playwright-test-release-notes, Playwright downloads Chrome for Testing for its bundled Chromium browser on Linux Arm64.
-
-### Windows browser launch regression (1.59.1)
-
-On Windows, update from 1.59.0 to 1.59.1 if `codegen`, `test --ui`, or `playwright-cli show` fails. The patch reverts the browser-launch change that broke those commands.
-
-## Browser installation and Codegen
-
-### List installed browsers (1.53.0)
-
-The Playwright CLI can list installed browsers with their versions and installation paths.
-
-```bash
+```sh
 python -m playwright install --list
 ```
 
-### Keep browser installs for other Playwright versions (2026-09-playwright-test-release-notes)
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.53.0>
 
-Run `npx playwright install --no-remove` to keep browser binaries from other Playwright installations.
+### Chromium Manifest V2 extension support
+Version boundary: Removed in 1.55.0
 
-### Opening a browser no longer starts the recorder (1.54.0)
+Playwright dropped support for Chromium extensions that use Manifest V2.
 
-`playwright open` opens the browser without starting the test recorder. Run `playwright codegen` to record interactions.
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.55.0>
 
-### Reuse a browser profile from the CLI (1.54.0)
+### Debian 13 support
+Version boundary: Added in 1.55.0
 
-Pass the same `--user-data-dir` path across CLI sessions to reuse browsing state such as sign-in.
+Playwright supports Debian 13 (Trixie).
 
-```bash
-playwright codegen --user-data-dir=./user-data
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.55.0>
+
+### Chrome for Testing browser builds
+Version boundary: Changed in 1.57.0
+
+Playwright switches its bundled Chromium builds to Chrome for Testing for both headed and headless runs. On Arm64 Linux, Playwright uses Chromium.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.57.0>
+
+### WebKit support on macOS 13
+Version boundary: Removed in 1.58.0
+
+Playwright removed WebKit support on macOS 13. The release notes recommend upgrading macOS or staying on an older Playwright version.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+
+### WebKit support on macOS 14
+Version boundary: Removed in 1.59
+
+WebKit dropped support for macOS 14. The release notes recommend upgrading macOS or keeping an older Playwright version.
+
+Source: <https://playwright.dev/python/docs/release-notes>
+
+### Ubuntu 26.04 support
+Version boundary: Added in 1.61.0
+
+Playwright supports Ubuntu 26.04.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.61.0>
+
+### Debian 11 support
+Version boundary: Removed in 1.62.0
+
+Playwright no longer supports Debian 11.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.62.0>
+
+### Keep other Playwright browser installations
+Version boundary: Added in 1.63.0
+
+Run `npx playwright install --no-remove` to keep browsers used by other Playwright installations.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
+
+### Ubuntu 20.04 support
+Version boundary: Removed in 1.63.0
+
+Playwright no longer supports Ubuntu 20.04.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
+
+### Chrome for Testing on Linux Arm64
+Version boundary: Changed in 1.63.0
+
+On Linux Arm64, Playwright now downloads the Chrome for Testing build of Chromium, matching the build used on all other platforms.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
+
+## Launch, attach, and emulate browsers
+
+### Local CDP connections
+Version boundary: Added in 1.58.0
+
+Pass `is_local=True` to `browser_type.connect_over_cdp()` when Playwright runs on the same host as the CDP server. This enables file system optimizations.
+
+```python
+browser = playwright.chromium.connect_over_cdp("http://localhost:9222", is_local=True)
 ```
 
-### Automatic visibility assertions in Codegen (1.55.0)
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
 
-Enable automatic `to_be_visible()` assertions in the Codegen settings UI to generate visibility checks for common UI interactions.
+### DevTools launch option
+Version boundary: Removed in 1.58.0
 
-### Codegen with HTTP authentication (2026-09-playwright-test-release-notes)
+Playwright removed the `devtools` option from `browser_type.launch()`. Pass `--auto-open-devtools-for-tabs` in `args` to open Chromium DevTools automatically.
 
-Use the `--http-credentials` flag with `npx playwright codegen` to record tests against pages behind HTTP authentication.
+```python
+browser = playwright.chromium.launch(
+    headless=False, args=["--auto-open-devtools-for-tabs"]
+)
+```
 
-## Browser connections, CDP, and artifacts
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
 
-### Attach clients to a running browser (1.59.1)
+### Share a running browser and inspect it in the dashboard
+Version boundary: Added in 1.59
 
-`browser.bind()` exposes a launched browser to multiple clients and returns an `endpoint` for `chromium.connect(endpoint)`. The default transport is a named pipe. Pass `host` and `port` for a WebSocket endpoint, or call `browser.unbind()` to stop accepting new connections.
+`browser.bind()` exposes a launched browser to multiple clients at once. The endpoint uses a named pipe by default. Pass `host` and `port` to use WebSocket, and call `browser.unbind()` to stop accepting new connections.
+
+```python
+server_info = await browser.bind("my-session", workspace_dir="/my/project")
+attached = await chromium.connect(server_info["endpoint"])
+```
+
+A CLI client can attach with `playwright-cli attach my-session`. Run `playwright-cli show` to inspect bound sessions. The CLI binds its own browsers automatically, and `PLAYWRIGHT_DASHBOARD=1` makes Playwright Test browsers appear in the dashboard.
+
+Source: <https://playwright.dev/python/docs/release-notes>
+
+### Browser artifact directory
+Version boundary: Added in 1.59
+
+Use `playwright.chromium.launch(artifacts_dir="artifacts")` in Python to configure the browser's artifact directory at launch.
+
+Source: <https://playwright.dev/python/docs/release-notes>
+
+### Preserve default-context settings on CDP attach
+Version boundary: Added in 1.60.0
+
+Pass `no_defaults=True` to `browser_type.connect_over_cdp()` to attach without applying Playwright's download behavior, focus emulation, or media emulation overrides to the default context.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+
+### Artifact directory on CDP attach
+Version boundary: Added in 1.61.0
+
+Pass `artifacts_dir="artifacts"` to `browser_type.connect_over_cdp()` to choose where artifacts such as traces and downloads are stored when attaching to an existing browser.
+
+Source: <https://github.com/microsoft/playwright-python/releases>
+
+### Device descriptors apply screen dimensions
+Version boundary: Changed in 1.64.0
+
+Playwright now applies the `screen` size from device descriptors, so `window.screen` and media queries see the emulated dimensions. To opt out, override it after spreading the device descriptor with `use: { ...devices['Desktop Chrome'], screen: undefined }`.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
+
+### CDP command timeouts and cancellation
+Version boundary: Added in 1.65.0
+
+`CDPSession.send()` accepts `timeout` and `signal` options to limit or cancel an individual command.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+
+## Locators, actions, and screenshots
+
+### Pointer movement steps for locator actions
+Version boundary: Added in 1.57.0
+
+Pass `steps` to `locator.click()` or `locator.drag_to()` to set the number of `mousemove` events emitted as the pointer moves to the target.
+
+```python
+page.get_by_role("button", name="Preview").click(steps=5)
+page.get_by_text("Card", exact=True).drag_to(page.get_by_text("Done", exact=True), steps=10)
+```
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.57.0>
+
+### React and Vue selectors
+Version boundary: Removed in 1.58.0
+
+Playwright removed the `_react` and `_vue` selectors. [See the locators guide for alternatives.](https://playwright.dev/python/docs/locators)
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+
+### `:light` selector suffix
+Version boundary: Removed in 1.58.0
+
+Playwright removed the `:light` selector-engine suffix. Use standard CSS selectors instead.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.58.0>
+
+### Pick and normalize locators
+Version boundary: Added in 1.59
+
+`page.pick_locator()` highlights elements as you hover and returns the chosen `Locator` after a click. Use `page.cancel_pick_locator()` to cancel. `locator.normalize()` can rewrite an existing locator to use preferred forms such as test IDs and ARIA roles.
+
+Source: <https://playwright.dev/python/docs/release-notes>
+
+### Simulate an external drop
+Version boundary: Added in 1.60.0
+
+`locator.drop()` simulates an external file or data drop across browsers. It dispatches `dragenter`, `dragover`, and `drop` with a synthetic `DataTransfer`.
+
+```python
+dropzone = page.locator("#dropzone")
+dropzone.drop(files={"name": "note.txt", "mime_type": "text/plain", "buffer": b"hello"})
+dropzone.drop(data={"text/plain": "hello", "text/uri-list": "https://example.com"})
+```
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+
+### Match accessible descriptions
+Version boundary: Added in 1.60.0
+
+Use `get_by_role("button", description="Saves changes to this draft")` to match an accessible description. The `description` option works on pages, locators, frames, and frame locators.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+
+### Assert pseudo-element styles
+Version boundary: Added in 1.60.0
+
+`expect(badge).to_have_css("color", "rgb(255, 0, 0)", pseudo="::before")` checks the computed color of `::before`. The `pseudo` option also accepts `::after`.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+
+### WebP screenshots
+Version boundary: Added in 1.62.0
+
+`page.screenshot()` and `locator.screenshot()` support WebP. Use a `.webp` path or set `type="webp"` explicitly. The default `quality=100` is lossless, and lower values use lossy compression.
+
+```python
+page.screenshot(path="homepage.webp", quality=50)
+```
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.62.0>
+
+### Control automatic scrolling on actions
+Version boundary: Added in 1.62.0
+
+Actions with a `scroll` option accept `"auto"` or `"none"`. Set `scroll="none"` to skip automatic scrolling into view.
+
+```python
+page.get_by_role("button", name="Save").click(scroll="none")
+```
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.62.0>
+
+### Wait for a condition on a locator
+Version boundary: Added in 1.62.0
+
+`locator.wait_for_function()` passes the matching element to a function and waits for a truthy result.
+
+```python
+page.get_by_role("status").wait_for_function("element => element.textContent.includes('Ready')")
+```
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.62.0>
+
+### Cancel operations with AbortSignal
+Version boundary: Added in 1.62.0
+
+Most operations and web-first assertions accept an `AbortSignal` via the `signal` option, including actions, navigations, and waits. The default timeout still applies when a signal is supplied unless you pass `timeout: 0`.
 
 ```js
-const { endpoint } = await browser.bind('my-session', { workspaceDir: '/my/project' })
-const client = await chromium.connect(endpoint)
+const controller = new AbortController();
+setTimeout(() => controller.abort(), 1000);
+await page.getByRole('button', { name: 'Submit' }).click({ signal: controller.signal });
 ```
 
-Attach the CLI with `playwright-cli attach my-session` and address it with `playwright-cli -s my-session snapshot`. Start an MCP server with `--endpoint=my-session` to use the same browser.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.0>
 
-### Dashboard for bound browsers (1.59.1)
+### Search across frames with a selectorless frame locator
+Version boundary: Added in 1.63.0
 
-`playwright-cli show` lists bound browsers and lets you interact with sessions or open DevTools. CLI-launched browsers appear automatically. Set `PLAYWRIGHT_DASHBOARD=1` when running Playwright Test to include its browsers.
+Call `page.frameLocator()` or `frame.frameLocator()` with no selector to search the frame subtree. The rest of the locator resolves inside a single frame and throws if it matches elements in several frames.
 
-### Local CDP connections (1.58.0)
-
-Pass `is_local=True` to `connect_over_cdp()` when Playwright and the CDP server run on the same host. This enables optimizations that rely on a shared filesystem.
-
-```python
-browser = playwright.chromium.connect_over_cdp(
-    "http://localhost:9222", is_local=True
-)
+```js
+await page.frameLocator().getByRole('button', { name: 'Save' }).click();
 ```
 
-### Preserve default-context settings on CDP attach (1.60.0)
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
 
-Pass `no_defaults=True` to `chromium.connect_over_cdp()` to leave the attached browser's default context download behavior, focus emulation, and media emulation settings in place.
+### Scope an existing locator with `within()`
+Version boundary: Added in 1.64.0
 
-### Configure the browser artifacts directory (1.59.1)
+Call `child.within(parent)` to scope an existing locator to another locator. Locators created with `nth()` or `first()` resolve separately within each matching parent.
 
-Set `artifactsDir` on browser launch (`artifacts_dir` in Python), for example `await chromium.launch({ artifactsDir: './artifacts' })`.
-
-### Artifact directory on CDP attach (1.61.0)
-
-Pass `artifacts_dir` to `connect_over_cdp()` to choose where Playwright stores traces and downloads when it attaches to an existing Chromium browser.
-
-```python
-browser = playwright.chromium.connect_over_cdp(
-    "http://localhost:9222", artifacts_dir="./artifacts"
-)
+```js
+const thirdCell = page.getByRole('cell').nth(2);
+const thirdColumn = thirdCell.within(page.getByRole('row'));
+await expect(thirdColumn).toHaveText(['Apple', 'Banana', 'Cherry']);
 ```
 
-### CDP session events (1.59.1)
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
 
-A CDP session now emits the generic `'event'` event for protocol events and `'close'` when the session closes.
+### Visibility inside hidden iframes
+Version boundary: Changed in 1.64.0
 
-### CDP command timeouts and cancellation (2026-11-playwright-test-release-notes)
+Actions, `locator.isVisible()`, and `expect(locator).toBeVisible()` now treat elements inside a hidden iframe as hidden, including when the iframe has `visibility: hidden`.
 
-Pass `timeout` in milliseconds and an optional `AbortSignal` through the third argument to `cdpSession.send()`.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
+
+### Actionability of inert elements
+Version boundary: Changed in 1.65.0
+
+Locator actions such as `click()`, `check()`, `tap()`, `fill()`, `clear()`, and `selectOption()` wait while the target has an `inert` attribute or is inside an element with that attribute. The action times out if the target stays inert.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+
+## Accessibility and ARIA snapshots
+
+### Input placeholders in ARIA snapshots
+Version boundary: Changed in 1.56.0
+
+ARIA snapshots now include `<input>` placeholders when rendering and comparing snapshots.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.56.0>
+
+### Page accessibility API
+Version boundary: Removed in 1.57.0
+
+Playwright removed `page.accessibility`. Use a library such as Axe to test page accessibility.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.57.0>
+
+### ARIA snapshot options
+Version boundary: Added in 1.59
+
+Pass `depth` or `mode` to `locator.aria_snapshot()` to control the snapshot. For the entire page, `page.aria_snapshot()` is equivalent to `page.locator("body").aria_snapshot()`.
+
+Source: <https://playwright.dev/python/docs/release-notes>
+
+### Bounding boxes in ARIA snapshots
+Version boundary: Added in 1.60.0
+
+Pass `boxes=True` to `locator.aria_snapshot()` or `page.aria_snapshot()` to append each element's bounding box as `[box=x,y,width,height]`.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+
+### ARIA snapshots as JSON values
+Version boundary: Added in 1.63.0
+
+`locator.ariaSnapshotJSON()` and `page.ariaSnapshotJSON()` return a JSON value and accept `mode`, `depth`, and `boxes`.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
+
+### Resolve ARIA snapshot references
+Version boundary: Added in 1.64.0
+
+Use `page.getByRef('e2')` to locate an element by a reference from `page.ariaSnapshot({ mode: 'ai' })`.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
+
+### Unrendered text in accessible names and ARIA snapshots
+Version boundary: Changed in 1.65.0
+
+Accessible names and ARIA snapshots omit unrendered text, such as text unassigned to a slot or text directly inside a closed `<details>`. This can change name matching in `getByRole()` and results from `ariaSnapshot()` and `toMatchAriaSnapshot()`.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
+
+### Page-wide ARIA snapshot assertions
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `expect(page).toMatchAriaSnapshot()` to compare the page’s accessible structure with a snapshot template.
 
 ```ts
-const session = await context.newCDPSession(page);
-const controller = new AbortController();
-await session.send('Runtime.enable', {}, { timeout: 1_000, signal: controller.signal });
+await expect(page).toMatchAriaSnapshot(`- heading "Checkout"`);
 ```
 
-## Context state, authentication, and credentials
+Source: <https://playwright.dev/docs/aria-snapshots>
 
-### Save and restore partitioned cookies (1.54.0)
+### Default child matching for ARIA snapshot assertions
+Version boundary: unversioned, documented as of 2026-12-20
 
-`BrowserContext.cookies()` returns `partition_key` for partitioned cookies, and `BrowserContext.add_cookies()` accepts it when restoring those cookies. Cookie partitioning support and defaults vary by browser.
+Set `expect.toMatchAriaSnapshot.children` in the test config to change the default for all ARIA snapshot assertions. `contain` is the default and matches an ordered subset, `equal` matches the exact ordered child list, and `deep-equal` applies exact child matching through nested levels. A template can override the configured default with `/children`.
 
-```python
-saved_cookies = source_context.cookies()
-target_context.add_cookies(saved_cookies)
+```ts
+import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  expect: { toMatchAriaSnapshot: { children: 'equal' } },
+});
 ```
 
-### Replace storage in an existing context (1.59.1)
+Source: <https://playwright.dev/docs/aria-snapshots>
 
-`browserContext.setStorageState()` (`context.set_storage_state()` in Python) clears cookies, local storage, and IndexedDB across all origins before applying the supplied state.
+### Generate a snapshot from an empty template
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Direct Web Storage access (1.61.0)
+Pass an empty string to generate a snapshot. Playwright waits for the full configured `expect` timeout before capturing it, including when updating a mismatched snapshot. If generation hits the test timeout, you may need to increase `--timeout`.
 
-`page.local_storage` and `page.session_storage` expose the current origin's storage directly.
-
-```python
-page.local_storage.set_item("token", "abc")
-token = page.local_storage.get_item("token")
-session_items = page.session_storage.items()
+```ts
+await expect(locator).toMatchAriaSnapshot('');
 ```
 
-### Virtual WebAuthn passkeys (1.61.0)
+Source: <https://playwright.dev/docs/aria-snapshots>
 
-`context.credentials` provides a virtual authenticator across Playwright's browsers. After `install()`, it handles the page's `navigator.credentials.create()` and `navigator.credentials.get()` calls. Use `credentials.get()` to retrieve a passkey registered during setup for reuse in later tests, or seed a backend-provisioned passkey before opening the login page.
+### Apply inline snapshot updates
+Version boundary: unversioned, documented as of 2026-12-20
+
+With `--update-snapshots`, the default `--update-source-method=patch` writes a unified diff that you can apply with `git apply`. The `3way` mode inserts merge conflict markers in the source, and `overwrite` replaces the snapshot values directly.
+
+```sh
+npx playwright test --update-snapshots --update-source-method=3way
+```
+
+Source: <https://playwright.dev/docs/aria-snapshots>
+
+### File-backed ARIA snapshots
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use a `.aria.yml` name to save a separate baseline. By default, `example.spec.ts` stores its baselines in `example.spec.ts-snapshots`, with one snapshot shared across browsers. Set `expect.toMatchAriaSnapshot.pathTemplate` to customize the path, for example to `__snapshots__/{testFilePath}/{arg}{ext}`.
+
+```ts
+await expect(page.getByRole('main')).toMatchAriaSnapshot({ name: 'main.aria.yml' });
+```
+
+Source: <https://playwright.dev/docs/aria-snapshots>
+
+### Inspect a locator’s ARIA snapshot in Codegen
+Version boundary: unversioned, documented as of 2026-12-20
+
+Select a locator in Codegen and open the **Aria snapshot** tab to inspect its roles, attributes, and accessible names.
+
+Source: <https://playwright.dev/docs/aria-snapshots>
+
+### Match link destinations with a regular expression
+Version boundary: unversioned, documented as of 2026-12-20
+
+A link’s `/url` property accepts a regular expression as well as a literal destination.
+
+```yaml
+- link:
+  - /url: /https://www.youtube.com/channel/.*/
+```
+
+Source: <https://playwright.dev/docs/aria-snapshots>
+
+### Match invalid input states
+Version boundary: unversioned, documented as of 2026-12-20
+
+`aria-invalid="true"` renders as `[invalid]`. The `grammar` and `spelling` values render as `[invalid=grammar]` and `[invalid=spelling]`, and `false` is omitted.
+
+```yaml
+- textbox "Bio" [invalid=spelling]
+```
+
+Source: <https://playwright.dev/docs/aria-snapshots>
+
+## Browser storage, cookies, and passkeys
+
+### Save and restore partitioned cookies
+Version boundary: Added in 1.54.0
+
+`BrowserContext.cookies()` returns `partition_key` for partitioned cookies, and `BrowserContext.add_cookies()` accepts it when restoring them. Cookie partitioning support and defaults vary by browser.
 
 ```python
+partitioned_cookies = [cookie for cookie in source_context.cookies() if cookie.get("partition_key")]
+target_context.add_cookies(partitioned_cookies)
+```
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.54.0>
+
+### Replace storage state in a running context
+Version boundary: Added in 1.59
+
+`browser_context.set_storage_state()` clears existing cookies, local storage, and IndexedDB for all origins before applying the new state. The browser context can stay open.
+
+Source: <https://playwright.dev/python/docs/release-notes>
+
+### Virtual WebAuthn passkeys
+Version boundary: Added in 1.61.0
+
+The virtual authenticator at `context.credentials` can answer a page’s `navigator.credentials.create()` and `navigator.credentials.get()` calls in all browsers without a hardware key. Install it to use a passkey provisioned for a test user, or let the app register one in a setup test and retrieve it with `credentials.get()` for reuse.
+
+```python
+context = browser.new_context()
 context.credentials.create(
     "example.com",
     id=credential_id,
@@ -203,399 +484,300 @@ page = context.new_page()
 page.goto("https://example.com/login")
 ```
 
-### Save virtual passkeys in storage state (1.62.0)
+Source: <https://github.com/microsoft/playwright-python/releases>
 
-Pass `credentials: true` when saving a context's storage state to include virtual WebAuthn passkeys. Supply the saved state when creating another context to seed those passkeys.
+### Direct Web Storage access
+Version boundary: Added in 1.61.0
 
-```js
-const storageState = await context.storageState({ credentials: true });
-const restoredContext = await browser.newContext({ storageState });
+Use `page.local_storage` and `page.session_storage` to work with Web Storage for the page’s current origin.
+
+```python
+page.local_storage.set_item("theme", "dark")
+theme = page.local_storage.get_item("theme")
+items = page.session_storage.items()
 ```
 
-### Virtual credential signature counters (2026-10-playwright-test-release-notes)
+Source: <https://github.com/microsoft/playwright-python/releases>
 
-Set the initial signature counter with the `signCount` option to `context.credentials.create()`. Both `create()` and `get()` return the current `signCount`, and saving and restoring virtual credentials through storage state preserves it.
+### Persist virtual passkeys in storage state
+Version boundary: Added in 1.62.0
 
-### Origin private file system in storage state (2026-09-playwright-test-release-notes)
+Use `await context.storageState({ path: 'state.json', credentials: true })` to save virtual WebAuthn passkeys in the storage state so they can be seeded into later contexts.
 
-Pass `opfs: true` to `context.storageState()` to include the origin private file system. Supply the returned state as `storageState` when creating a context to restore those files.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.0>
 
-### HTTP credentials by origin (2026-09-playwright-test-release-notes)
+### Origin private file system in storage state
+Version boundary: Added in 1.63.0
 
-`browser.newContext()` accepts an array in `httpCredentials`. The first entry that matches the request origin wins, and an entry without `origin` matches any request.
+Call `await context.storageState({ path: 'state.json', opfs: true })` to include the origin private file system in saved state that can be restored into a later context.
 
-### Proxy and website credentials (2026-11-playwright-test-release-notes)
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
 
-Credentials in `proxy` now answer proxy authentication challenges only. Use `httpCredentials` for authentication on the destination website.
+### Virtual credential signature counters
+Version boundary: Added in 1.64.0
 
-### Cookie domain and path matching (2026-11-playwright-test-release-notes)
+Pass `signCount` to `credentials.create()` to set the initial signature counter. Both `credentials.create()` and `credentials.get()` return the current `signCount`, which is saved and restored with the credential in storage state.
 
-When given a URL, `browserContext.cookies()` and `apiRequestContext.cookies()` now match host-only cookies on the exact host and use slash-delimited path matching (`Path=/api` matches `/api` and `/api/v2`, and `Path=/foo/` requires the trailing slash). `APIRequestContext` stores `Set-Cookie: token` as a nameless cookie and sends it as `Cookie: token`.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
 
-### Manage cookies in an API request context (2026-10-playwright-test-release-notes)
+## Network routing and API requests
 
-`APIRequestContext` exposes cookie methods for seeding, inspecting, and clearing its cookie jar directly.
+### Recent network requests
+Version boundary: Added in 1.56.0
+
+In Python, use `page.requests()` to retrieve the page's most recent network requests.
+
+```python
+requests = page.requests()
+```
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.56.0>
+
+### Service worker network reporting and routing
+Version boundary: Added in 1.57.0
+
+In Chromium only, Playwright reports network requests issued by service workers and can route them through `BrowserContext`. Set `PLAYWRIGHT_DISABLE_SERVICE_WORKER_NETWORK` to opt out.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.57.0>
+
+### Scope routes and init scripts with `await using`
+Version boundary: Added in 1.59.0
+
+In JavaScript and TypeScript, `page.route()` and `page.addInitScript()` return async disposables. Using them with `await using` removes the route and script when their scope ends. The page returned by `context.newPage()` also supports async disposal.
 
 ```ts
-await request.addCookies([{ name: 'session-id', value: '42', url: 'https://example.com' }]);
-console.log(await request.cookies('https://example.com'));
-await request.clearCookies({ name: 'session-id' });
-```
-
-### Headless clipboard isolation (1.62.0-update-2)
-
-In headless mode, `navigator.clipboard` reads and writes now use a clipboard isolated from the host operating system.
-
-## Locators, actions, and cancellation
-
-### Interactive locator selection and normalization (1.59.1)
-
-`await page.pickLocator()` highlights elements on hover and resolves to the clicked element's locator. Call `page.cancelPickLocator()` to cancel, or use `await locator.normalize()` to rewrite an existing locator using preferred strategies such as roles or test IDs.
-
-### Match accessible descriptions (1.60.0)
-
-`get_by_role()` accepts `description` on pages, locators, frames, and frame locators. For example, `page.get_by_role("button", name="Delete", description="Permanently removes this item")` matches the accessible description as well as the name.
-
-### Search across frames (2026-09-playwright-test-release-notes)
-
-Call `page.frameLocator()` or `frame.frameLocator()` without a selector to search the frame subtree. The rest of the locator resolves within a single frame and throws if elements match in multiple frames.
-
-```ts
-await page.frameLocator().getByRole('button', { name: 'Pay' }).click()
-```
-
-### Scope an existing locator with `within()` (2026-10-playwright-test-release-notes)
-
-Call `child.within(parent)` to resolve the child locator inside the parent. Relative operations such as `nth()` and `first()` are evaluated separately for each matched parent.
-
-```ts
-const thirdColumn = page.getByRole('cell').nth(2).within(page.getByRole('row'));
-await expect(thirdColumn).toHaveText(['Apple', 'Banana', 'Cherry']);
-```
-
-### Pointer movement steps for locator actions (1.57.0)
-
-Pass `steps` to `locator.click()` or `locator.drag_to()` to set the number of `mousemove` events emitted as the pointer moves to the target.
-
-```python
-page.get_by_role("button", name="Save").click(steps=5)
-page.locator("#item").drag_to(page.locator("#drop-zone"), steps=5)
-```
-
-### Simulate an external drop (1.60.0)
-
-`locator.drop()` simulates dropping files or transfers keyed by MIME type onto an element. Pass in-memory files as `files` payloads or strings as a `data` mapping.
-
-```python
-zone = page.locator("#dropzone")
-zone.drop(files={"name": "note.txt", "mime_type": "text/plain", "buffer": b"hello"})
-zone.drop(data={"text/plain": "hello"})
-```
-
-### Automatic scrolling during actions (1.62.0-update-2)
-
-Pass `scroll="none"` to skip automatic scrolling into view for an action. The default, `scroll="auto"`, scrolls the target into view when needed.
-
-```python
-page.get_by_role("button", name="Save").click(scroll="none")
-```
-
-### Wait for a locator predicate (1.62.0-update-2)
-
-`locator.wait_for_function()` passes the matched element to a JavaScript predicate and waits for a truthy result.
-
-```python
-page.locator("#status").wait_for_function("element => element.dataset.state === 'ready'")
-```
-
-### Cancel Playwright operations with `AbortSignal` (1.62.0)
-
-Pass `signal` to cancel most actions, navigations, waits, and web-first assertions. The normal timeout still applies alongside cancellation, and `timeout: 0` disables that timeout.
-
-```js
-const controller = new AbortController();
-setTimeout(() => controller.abort(), 1000);
-await page.getByRole('button', { name: 'Submit' }).click({ signal: controller.signal });
-```
-
-### Timedelta timeouts (1.60.0)
-
-All Playwright `timeout` parameters accept `datetime.timedelta`, including navigation, actions, and assertions. For example, use `page.goto(url, timeout=datetime.timedelta(seconds=5))`.
-
-### Hidden iframe descendants count as hidden (2026-10-playwright-test-release-notes)
-
-Locator actions, `locator.isVisible()`, and `expect(locator).toBeVisible()` now treat elements inside a hidden iframe as hidden, including when the iframe has `visibility: hidden`.
-
-### Inert elements block locator actions (2026-11-playwright-test-release-notes)
-
-An `inert` attribute on the target or an ancestor now blocks actions such as `locator.click()`, `check()`, `tap()`, `fill()`, `clear()`, and `selectOption()` until the target stops being inert or the action times out.
-
-### Highlight overlay styling (1.60.0)
-
-Use `locator.highlight(style="outline: 2px solid red")` to apply inline CSS to the overlay. Call `page.hide_highlight()` to clear all highlights on the page.
-
-## Page scripts, lifecycle, and clock control
-
-### Scope page, route, and init-script lifetimes (1.59.1)
-
-JavaScript pages, route registrations, and init-script registrations support `await using`. The route and script are removed at the end of their block, and the page closes at the end of its enclosing scope.
-
-```js
-await using page = await context.newPage()
 {
-  await using route = await page.route('**/*', route => route.continue())
-  await using script = await page.addInitScript('console.log("init")')
-  await page.goto('https://example.com')
+  await using route = await page.route('**/*', route => route.continue());
+  await using script = await page.addInitScript('console.log("ready")');
+  await page.goto('https://example.com');
 }
 ```
 
-### Function arguments for browser scripts (1.62.0)
+Source: <https://github.com/microsoft/playwright/releases>
 
-`page.evaluate()` and related methods now accept a function as an argument to the evaluated callback. `page.addInitScript()` and `browserContext.addInitScript()` also accept function arguments.
+### Non-waiting response lookup
+Version boundary: Added in 1.59
 
-```js
-const title = await page.evaluate(getTitle => getTitle(), () => document.title);
-await page.addInitScript(random => {
-  Math.random = random;
-}, () => 0.5);
+Python's `request.existing_response` returns the response without waiting for one to arrive.
+
+Source: <https://playwright.dev/python/docs/release-notes>
+
+### Multipart requests with FormData
+Version boundary: Added in 1.60.0
+
+Build multipart request bodies with Python's `FormData` class and pass the instance as `form=` to `APIRequestContext.post()`.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+
+### Async network predicates
+Version boundary: Added in 1.60.0
+
+`page.expect_request()` and `page.expect_response()` accept async predicates, so a response matcher can await the body.
+
+```python
+async def matches(response):
+    return response.url.endswith("/status") and (await response.json())["ready"]
+
+async with page.expect_response(matches) as response_info:
+    await page.get_by_role("button", name="Refresh").click()
+response = await response_info.value
 ```
 
-### Serialize open shadow roots (2026-10-playwright-test-release-notes)
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
 
-Call `await page.content({ includeShadow: true })` to include open shadow roots as declarative shadow DOM in the serialized HTML. `frame.content()` accepts the same option.
+### Read requested WebSocket subprotocols
+Version boundary: Added in 1.60.0
 
-### Browser and context lifecycle events (1.60.0)
+`WebSocketRoute.protocols` exposes the WebSocket subprotocols requested by the page.
 
-Use `browser.on("context", handler)` to observe new browser contexts. A context now emits `"download"`, `"frameattached"`, `"framedetached"`, `"framenavigated"`, `"pageclose"`, and `"pageload"` events from its pages.
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
 
-### Dialog closure events (2026-09-playwright-test-release-notes)
+### API response connection metadata
+Version boundary: Added in 1.61.0
 
-Listen for `'dialogclosed'` on a page or browser context to detect when a JavaScript dialog is accepted, dismissed, or closed by the user.
+`APIResponse.security_details()` and `APIResponse.server_addr()` expose the same connection details on API request responses as the corresponding methods on browser `Response` objects.
 
-### Page event payload types (1.60.0)
+Source: <https://github.com/microsoft/playwright-python/releases>
 
-`page.expect_event()` and `page.wait_for_event()` now have typed overloads that infer the payload type from the event name.
+### API response resource timing
+Version boundary: Added in 1.62.0
 
-### Clock installation order (playwright-clock-docs-current)
+`APIResponse.timing()` returns resource timing information for the API response.
 
-Call `page.clock.install()` before any clock-related calls, including timers started during page load, so a call like `clearInterval()` uses the same clock that registered the interval. The installed clock also controls `requestIdleCallback()`, `cancelIdleCallback()`, and `Event.timeStamp`.
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.62.0>
+
+### HTTP credentials by origin
+Version boundary: Added in 1.63.0
+
+The `httpCredentials` option in `browser.newContext()` also accepts an array, such as `[{ origin: 'https://app.example', username: 'test', password: 'secret' }]`. Playwright uses the first entry that matches the request origin. An entry without an `origin` matches any request.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
+
+### Typed API response JSON
+Version boundary: Added in 1.63.0
+
+`APIRequestContext` request methods accept a type argument for the response’s `json()` result.
 
 ```ts
-await page.clock.install();
-await page.goto('http://localhost:3333');
+const response = await request.get<User>('/api/users/42');
+const user = await response.json();
 ```
 
-## Requests, routing, and response metadata
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
 
-### Service Worker network routing (1.57.0)
+### Manage cookies in an API request context
+Version boundary: Added in 1.64.0
 
-In Chromium, requests issued by Service Workers are now reported on the browser context and can be intercepted with `context.route()`. Set the `PLAYWRIGHT_DISABLE_SERVICE_WORKER_NETWORK` environment variable to opt out.
+`APIRequestContext` can add cookies, read cookies for a URL, and clear matching cookies with the same methods as `BrowserContext`.
 
-### Async network predicates (1.60.0)
-
-In the async API, `page.expect_request()` and `page.expect_response()` await async predicates, so a response matcher can inspect the body.
-
-```python
-async def is_ready(response):
-    if response.ok and response.url.endswith("/api/status"):
-        return (await response.json()).get("ready") is True
-    return False
-
-async with page.expect_response(is_ready) as pending:
-    await page.get_by_role("button", name="Refresh status").click()
-response = await pending.value
+```js
+await request.addCookies([{ name: 'session-id', value: '42', url: 'https://example.com' }]);
+const cookies = await request.cookies('https://example.com');
+await request.clearCookies({ name: 'session-id' });
 ```
 
-### Requested WebSocket subprotocols (1.60.0)
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
 
-Use `web_socket_route.protocols()` to read the subprotocols requested by the page during the WebSocket handshake.
+### Cookie matching and nameless cookies
+Version boundary: Changed in 1.65.0
 
-### Multipart requests with FormData (1.60.0)
+When called with a URL, `browserContext.cookies()` and `apiRequestContext.cookies()` follow RFC 6265 matching, so host-only cookies are excluded for subdomains, `Path=/api` does not match `/apiv2`, and `Path=/foo/` does not match `/foo`. `APIRequestContext` sends a nameless cookie as `Cookie: x` and stores `Set-Cookie: token` as a nameless cookie.
 
-Pass a `FormData` instance as `form` to send a `multipart/form-data` request, for example `api_request_context.post("/upload", form=form_data)`.
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
 
-### Look up a response without waiting (1.59.1)
+### Proxy and website credentials
+Version boundary: Changed in 1.65.0
 
-Use `request.existingResponse()` to look up a response that has already arrived without waiting for one.
+Credentials set in `proxy` answer proxy authentication challenges only. Use `httpCredentials` for website authentication.
 
-### Response HTTP version (1.59.0)
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
 
-Use `response.http_version()` to check which HTTP version the browser used for a page response.
+### Preserve existing API request query parameters
+Version boundary: Changed in 1.65.0
 
-```python
-response = page.goto("https://example.com")
-if response is not None:
-    print(response.http_version())
-```
+`APIRequestContext` appends string and `URLSearchParams` values passed as `params` to the URL’s existing query.
 
-### API response connection metadata (1.61.0)
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.65.0>
 
-`APIResponse.security_details()` and `APIResponse.server_addr()` expose TLS details and the remote address for responses from an API request context.
+## Page events, scripts, diagnostics, and clock
 
-```python
-response = page.request.get("https://example.com")
-print(response.security_details(), response.server_addr())
-```
+### Recent console messages and page errors
+Version boundary: Added in 1.56.0
 
-### API response timing (1.62.0-update-2)
-
-Use `APIResponse.timing()` to retrieve resource timing for a response from an API request context.
-
-```python
-response = page.request.get("https://example.com")
-print(response.timing())
-```
-
-### Typed JSON responses (2026-09-playwright-test-release-notes)
-
-Pass a type argument to `APIRequestContext` request methods to type the result of `response.json()`, as in `const user = await (await request.get<User>('/api/users/42')).json()`.
-
-### Preserve URL queries when adding request parameters (2026-11-playwright-test-release-notes)
-
-When `params` is a string or `URLSearchParams`, `APIRequestContext` now appends it to the existing query. For example, `request.get('/search?tag=a', { params: 'tag=b' })` sends both `tag` values.
-
-## Console and page diagnostics
-
-### Recent console messages and page errors (1.56.0)
-
-Use `page.console_messages()` and `page.page_errors()` to retrieve recent console messages and page errors after they occur.
+In Python, use `page.console_messages()` and `page.page_errors()` to retrieve the page's most recent console messages and errors, respectively.
 
 ```python
 messages = page.console_messages()
 errors = page.page_errors()
 ```
 
-### Recent network requests (1.56.0)
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.56.0>
 
-Use `page.requests()` to retrieve recent network requests made by the page.
+### Background pages
+Version boundary: Deprecated in 1.56.0
 
-```python
-requests = page.requests()
-```
+The browser context's `"backgroundpage"` event is deprecated and will no longer be emitted. In Python, `context.background_pages` returns an empty list.
 
-### Filter and reset retained page diagnostics (1.59.1)
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.56.0>
 
-`page.consoleMessages()` and `page.pageErrors()` now accept a `filter` option. Use `page.clearConsoleMessages()` and `page.clearPageErrors()` to reset their respective buffers before the next test phase.
+### Worker console events
+Version boundary: Added in 1.57.0
 
-### Console message timestamps (1.59.0)
-
-Use `message.timestamp()` to correlate a captured console message with other events in the test.
-
-```python
-for message in page.console_messages():
-    print(message.timestamp(), message.text)
-```
-
-### Worker console events (1.57.0)
-
-Use `worker.on("console")` to receive the worker's console messages or `worker.expect_event("console")` to wait for one. This includes Service Worker console messages, which you can disable with `PLAYWRIGHT_DISABLE_SERVICE_WORKER_CONSOLE`.
+Use `worker.on("console")` or `worker.expect_event("console")` to receive console messages from a worker, including a service worker. Set `PLAYWRIGHT_DISABLE_SERVICE_WORKER_CONSOLE` to opt out of service worker console events.
 
 ```python
 worker.on("console", lambda message: print(message.text))
 ```
 
-### Console and web error locations (1.60.0)
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.57.0>
 
-`ConsoleMessage` locations expose `line` and `column`, with `line_number` and `column_number` deprecated. `WebError` now exposes a location in the same format.
+### Filter and clear retained page diagnostics
+Version boundary: Added in 1.59
 
-## ARIA snapshot capture and rendering
+In Python, `page.console_messages()` and `page.page_errors()` now accept a `filter` option. Use `page.clear_console_messages()` or `page.clear_page_errors()` to reset the corresponding retained entries.
 
-### ARIA snapshot options (1.59.1)
+Source: <https://playwright.dev/python/docs/release-notes>
 
-`locator.ariaSnapshot()` accepts `depth` to limit the tree and `mode` to select the output mode. For example, `await page.getByRole('main').ariaSnapshot({ depth: 2 })` takes a shallow snapshot scoped to the main region.
+### Timedelta timeouts
+Version boundary: Added in 1.60.0
 
-### ARIA snapshot bounding boxes (1.60.0)
+Every Python `timeout` parameter accepts a `datetime.timedelta`, including navigation, locator actions, and assertions. For example, with `from datetime import timedelta`, use `locator.click(timeout=timedelta(seconds=5))`.
 
-Pass `boxes=True` to `page.aria_snapshot()` or `locator.aria_snapshot()` to append each element's bounding box as `[box=x,y,width,height]`.
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
 
-### ARIA snapshots as JSON (2026-09-playwright-test-release-notes)
+### Event payload type inference
+Version boundary: Added in 1.60.0
 
-`page.ariaSnapshotJSON()` and `locator.ariaSnapshotJSON()` return JSON values and accept `mode`, `depth`, and `boxes`.
+Typed overloads for `page.expect_event()` and `page.wait_for_event()` infer the payload type from the event name.
 
-### Resolve ARIA snapshot references (2026-10-playwright-test-release-notes)
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
 
-Use `page.getByRef('e2')` to create a locator from a reference emitted by `await page.ariaSnapshot({ mode: 'ai' })`.
+### Browser and context lifecycle events
+Version boundary: Added in 1.60.0
 
-### Input placeholders in ARIA snapshots (1.56.0)
+`browser.on("context", handler)` fires when a context is created. A browser context forwards the `download`, `frameattached`, `framedetached`, `framenavigated`, `pageclose`, and `pageload` events from its pages.
 
-ARIA snapshots now render and compare input placeholders. Update expected snapshots for inputs with placeholders when the rendered snapshot changes.
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
 
-### Unrendered text in accessible names and ARIA snapshots (2026-11-playwright-test-release-notes)
+### Console message location fields
+Version boundary: Changed in 1.60.0
 
-Accessible names and ARIA snapshots now omit unrendered text, including text unassigned to a slot and text directly inside a closed `<details>`. This can change `getByRole()` name matches and `toMatchAriaSnapshot()` baselines.
+`ConsoleMessage.location` exposes `line` and `column`. The `line_number` and `column_number` fields are deprecated.
 
-## Screencasts, screenshots, HAR, and live traces
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
 
-### On-demand screencasts and JPEG frames (1.59.1)
+### Exposed binding handle option
+Version boundary: Removed in 1.60.0
 
-Start capture on an existing page with `page.screencast.start()`. Combine `path` to save a WebM on `stop()` with `onFrame` to receive JPEG buffers during capture. The `size` option sets aspect-ratio-preserving bounds, defaulting to the viewport scaled to fit within 800×800. An already active capture, such as tracing, can override those bounds.
+`browser_context.expose_binding()` and `page.expose_binding()` no longer accept the deprecated `handle` option.
 
-```js
-await page.screencast.start({
-  path: 'demo.webm',
-  onFrame: ({ data }) => console.log(data.length),
-  size: { width: 800, height: 600 },
-})
-await page.getByRole('button', { name: 'Save' }).click()
-await page.screencast.stop()
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.60.0>
+
+### Headless clipboard isolation
+Version boundary: Changed in 1.62.0
+
+In headless mode, `navigator.clipboard` reads and writes use a clipboard isolated from the host operating system.
+
+Source: <https://github.com/microsoft/playwright-python/releases/tag/v1.62.0>
+
+### Function arguments for evaluation and init scripts
+Version boundary: Added in 1.62.0
+
+`page.evaluate()` and related methods accept functions as arguments to the evaluated code, as in `await page.evaluate(double => double(21), n => n * 2)`. `page.addInitScript()` and `browserContext.addInitScript()` also accept functions as arguments to the init script.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.0>
+
+### Branded primitive evaluation arguments
+Version boundary: Changed in 1.62.1
+
+A branded primitive such as `string & { brand: 'UserId' }` type-checks again as a `page.evaluate()` argument after the 1.62.0 regression.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.62.1>
+
+### Dialog closure events
+Version boundary: Added in 1.63.0
+
+Listen for `'dialogclosed'` on a page or browser context to detect when a JavaScript dialog is accepted, dismissed, or closed by the user.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.63.0>
+
+### Serialize open shadow roots
+Version boundary: Added in 1.64.0
+
+Call `page.content({ includeShadow: true })` or `frame.content({ includeShadow: true })` to serialize open shadow roots as declarative shadow DOM.
+
+Source: <https://github.com/microsoft/playwright/releases/tag/v1.64.0>
+
+### Clock installation order
+Version boundary: unversioned, documented as of 2026-12-20
+
+If you use `page.clock.install()`, it must precede all other clock-related calls. For example, scheduling an interval before installation and clearing it afterward results in undefined behavior. The installed clock also controls `Event.timeStamp`, `requestIdleCallback`, and `cancelIdleCallback`.
+
+```ts
+// Start the clock before navigation so time advances while the page loads.
+await page.clock.install({ time: new Date('2024-02-02T08:00:00Z') });
+await page.goto('http://localhost:3333');
+await page.clock.pauseAt(new Date('2024-02-02T10:00:00Z'));
 ```
 
-### Screencast annotations, overlays, and styling
-
-`showActions()` labels and highlights interactions and accepts `position` and `duration` in milliseconds. It also accepts `fontSize` in pixels (1.59.1), deprecated as described below. `showChapter()` displays a timed title card with an optional description (2 seconds by default), while `showOverlay()` takes HTML and stays visible until disposed unless given a duration (1.59.1).
-
-```js
-await using actions = await page.screencast.showActions({ position: 'top-right' })
-await page.screencast.showChapter('Checkout', { description: 'Apply the discount' })
-await using overlay = await page.screencast.showOverlay('<strong>Staging</strong>')
-```
-
-(2026-10-playwright-test-release-notes)
-
-Pass CSS declaration strings in `style.point`, `style.highlight`, and `style.title` through `page.screencast.showActions()` or `use.video.show.actions`. Set `font-size` in `style.title` to replace the deprecated `fontSize` option, and expect the action cursor to stay visible at its last position across navigations.
-
-```js
-await page.screencast.showActions({ style: { title: 'font-size: 16px' } });
-```
-
-### Async screencast context managers (1.60.0)
-
-Use `async with` on the objects returned by `page.screencast.show_actions()` and `page.screencast.show_overlays()` to scope the annotations to a block.
-
-### Screencast cursor decoration (1.61.0)
-
-The `cursor` option on `page.screencast.show_actions()` controls the cursor decoration drawn for pointer actions.
-
-### Screencast frame timestamps (1.61.0)
-
-The `on_frame` callback passed to `page.screencast.start()` now receives a `timestamp` indicating when the browser presented the frame.
-
-### Video frame rate and codec (2026-10-playwright-test-release-notes)
-
-Set `fps` in `use.video`, in the `recordVideo` options for `browser.newContext()`, or in `page.screencast.start()`, for example `await page.screencast.start({ path: 'demo.webm', fps: 60 })`. Firefox and WebKit capture up to 25 frames per second, and recordings now use VP9.
-
-### WebP screenshots (1.62.0-update-2)
-
-`page.screenshot()` and `locator.screenshot()` infer WebP from a `.webp` path or accept `type="webp"` explicitly. The default quality of `100` produces lossless WebP. Lower values use lossy compression.
-
-```python
-page.screenshot(path="homepage.webp", quality=50)
-```
-
-### Start and stop HAR recording (1.60.0)
-
-Record a HAR over part of an existing context's lifetime with `context.tracing.start_har()` and `context.tracing.stop_har()`. The start method takes `content`, `mode`, and `url_filter` options with the same meanings as in context-level HAR recording.
-
-```python
-context.tracing.start_har("checkout.har", url_filter="**/api/**")
-page.get_by_role("button", name="Place order").click()
-context.tracing.stop_har()
-```
-
-### WebSocket requests in recordings (1.61.0)
-
-HAR and trace recordings now include WebSocket requests.
-
-### Live trace updates (1.59.1)
-
-Use `await context.tracing.start({ live: true })` to update the trace as execution proceeds.
+Source: <https://playwright.dev/docs/clock>

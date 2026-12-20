@@ -1,163 +1,235 @@
 # Async I/O and filesystem
 
-## Descriptor registration and immediate I/O
+## Copying and in-memory streams
 
-### AsyncFd registration
+### Reading during async copies
+Version boundary: Changed in 1.39.0
 
-(2026-10-tokio-rs-tokio-release-notes) Tokio 1.51.6, 1.53.3, and 1.54 add `AsyncFd::register(fd)` and `AsyncFd::register_with_interest(fd, interest)`. Migrate calls to the deprecated `new`, `with_interest`, `try_new`, and `try_with_interest` methods to the new registration APIs.
+`tokio::io::copy` and `copy_bidirectional` can read more input while a write is in progress.
 
-### Recovering a descriptor with the older registration APIs
-
-Since 1.37, use `AsyncFd::try_new(fd)` or `AsyncFd::try_with_interest(fd, interest)` when you need the original I/O object if registration fails. The error retains the object along with the I/O error.
-
-### Immediate `AsyncFd` I/O
-
-(1.42.0) Use `AsyncFd::try_io` or `try_io_mut` to attempt a nonblocking operation for one readiness interest. They return `WouldBlock` if there is no cached readiness or if the operation would block, and clear the cached readiness when the operation returns `WouldBlock`.
-
-```rust
-use std::io::{self, Read};
-use std::os::unix::net::UnixStream;
-use tokio::io::{unix::AsyncFd, Interest};
-
-fn try_read(fd: &mut AsyncFd<UnixStream>, buf: &mut [u8]) -> io::Result<usize> {
-    fd.try_io_mut(Interest::READABLE, |stream| stream.read(buf))
-}
-```
-
-### Borrowed AIO source registration
-
-(1.52.0) `AioSource::register_borrowed` lets AIO sources register using a borrowed file descriptor. The descriptor stays owned by the caller.
-
-## I/O adapter types and trait bounds
-
-### Public chained-reader type
-
-(1.48.0-update-2) With the `io-util` feature, use `tokio::io::Chain<T, U>` to name the return type of `AsyncReadExt::chain` in signatures.
-
-```rust
-use tokio::io::{AsyncRead, AsyncReadExt, Chain};
-
-fn concatenate<T: AsyncRead, U: AsyncRead>(first: T, second: U) -> Chain<T, U> {
-    first.chain(second)
-}
-```
-
-### Buffered read and write halves in one adapter
-
-`tokio::io::join(reader, writer)` combines separate read and write handles into an I/O object. Since 1.38, the resulting `Join` also implements `AsyncBufRead` when its reader does, so a `BufReader` can supply `fill_buf` through the combined object.
-
-### Seekable empty reader
-
-(1.39.0) `tokio::io::empty()` now returns an `Empty` that implements `AsyncSeek`, so it can stand in for an empty input in APIs that require both `AsyncRead` and `AsyncSeek`.
-
-### Relaxed I/O trait bounds
-
-(1.45.0) Some Tokio I/O trait implementations now accept `!Unpin` types, so generic I/O code can use those implementations without requiring `Unpin`.
-
-## Buffer capacities and empty operations
-
-### Positive I/O buffer sizes
-
-(2026-10-tokio-rs-tokio-release-notes) Tokio 1.54 requires positive sizes for `File::set_max_buf_size`, `BufReader` and `BufStream` capacities, in-memory pipe capacity, and both buffers passed to `copy_bidirectional_with_sizes`.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
 
 ### One-way in-memory I/O
+Version boundary: Added in 1.40.0
 
-(1.40.0) With the `io-util` feature, `tokio::io::simplex(capacity)` creates the read and write halves of a bounded in-memory `SimplexStream`. Use the pair when bytes only need to flow from one endpoint to the other.
+`tokio::io::SimplexStream` provides a one-way in-memory stream between a writer and a reader.
 
-### Empty memory-stream I/O
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.40.0>
 
-(2026-10-tokio-rs-tokio-release-notes) Starting in Tokio 1.54, zero-length reads and writes on in-memory streams complete immediately, even when a nonempty operation would have to wait.
+### Positive I/O buffer sizes
+Version boundary: Changed in 1.54.0
 
-### Empty reads on chained readers
+`File::set_max_buf_size` and `copy_bidirectional_with_sizes` reject zero buffer sizes. Creating a `BufReader`, `BufStream`, or in-memory pipe with zero capacity panics.
 
-(1.53.0) A zero-length read on `tokio::io::Chain` leaves the chain on its current reader. Subsequent reads can still consume any remaining data from the first reader before advancing to the second.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-### Empty file reads
+### Cooperative buffered copying and flushing
+Version boundary: Changed in 1.54.0
 
-Starting in 1.44, a zero-length read on `tokio::fs::File` leaves background I/O unstarted.
+`tokio::io::copy_buf` participates in cooperative scheduling and flushes the writer when the reader stalls.
 
-## File handles, buffers, and timestamps
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-### Files from owned descriptors and handles
+## Readers, writers, and buffers
 
-(1.53.0) `tokio::fs::File::from(fd)` takes ownership of an `OwnedFd` on Unix. On Windows, `tokio::fs::File::from(handle)` takes ownership of an `OwnedHandle`.
+### Seekable empty reader
+Version boundary: Added in 1.39.0
 
-### File read buffer limit
+`tokio::io::empty()` returns an `Empty` that implements `AsyncSeek`, so it can also stand in for an empty input in code that requires `AsyncRead + AsyncSeek`.
 
-Tokio 1.25 raised the maximum file read buffer size to 2 MiB. Since 1.37, `File::set_max_buf_size` allows a handle-specific limit.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.39.0>
 
-### File buffer limits survive cloning
+### Relaxed I/O trait bounds
+Version boundary: Changed in 1.45.0
 
-(1.48.0) `tokio::fs::File::try_clone().await` now preserves the limit configured with `set_max_buf_size`. Read the limit on either handle with `max_buf_size()`.
+Some Tokio I/O trait implementations now accept pinned `!Unpin` types.
 
-### Setting file timestamps
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-(2026-10-tokio-rs-tokio-release-notes) Tokio 1.54 adds `tokio::fs::File::set_modified` for setting the modification time and `File::set_times` with `tokio::fs::FileTimes` for setting file timestamps together.
+### Public chained-reader type
+Version boundary: Added in 1.48.0
 
-```rust
-async fn touch(file: &tokio::fs::File) -> std::io::Result<()> {
-    file.set_modified(std::time::SystemTime::now()).await
-}
-```
+Use `tokio::io::Chain<A, B>` to name the return type of `AsyncReadExt::chain` in a field or function signature.
 
-## Copying, writing, and retaining partial lines
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
-### Vectored writes with `write_buf`
+### Zero-length reads in `Chain`
+Version boundary: Changed in 1.53.0
 
-(1.50.0-update-2) `tokio::io::AsyncWriteExt::write_buf` can submit multiple chunks of a `Buf` in one write when the writer supports vectored I/O. The returned byte count can span chunk boundaries, and the method advances the buffer by that count.
+Reading into an empty buffer leaves `tokio::io::Chain` on its current reader. Subsequent reads can still consume data from that reader.
 
-### Vectored writes to Sink
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
-(2026-10-tokio-rs-tokio-release-notes) The writer returned by `tokio::io::sink()` supports vectored writes in Tokio 1.54. It can stand in for a vectored writer when testing code that uses `AsyncWrite::poll_write_vectored`.
+### Buffered reads through joined I/O
+Version boundary: Added in 1.38.0
 
-### Cooperative copying and flushing
+`tokio::io::Join` implements `AsyncBufRead` when its reader does, so a joined reader and writer can use `AsyncBufReadExt` methods.
 
-(2026-10-tokio-rs-tokio-release-notes) In Tokio 1.54, `tokio::io::copy_buf` participates in cooperative scheduling and flushes the writer when the reader stalls. This lets a peer receive buffered output while the copy is waiting for more input.
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### ReadBuf as a writable bytes buffer
+Version boundary: Added in 1.28.0
+
+`tokio::io::ReadBuf` implements `bytes::BufMut`, allowing it to be passed to APIs that fill a generic `BufMut`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Vectored `write_buf` calls
+Version boundary: Changed in 1.50.0
+
+A single `AsyncWriteExt::write_buf` call can now write multiple chunks from a buffer using vectored I/O.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
 ### Partial lines after an I/O error
+Version boundary: Changed in 1.54.0
 
-(2026-10-tokio-rs-tokio-release-notes) Starting in Tokio 1.54, Tokio's line reader retains a partially read line across an I/O error.
+Tokio's line reading preserves a partial line when an I/O error interrupts the read.
 
-### Output ordering across stdout handles
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
 
-(1.53.0) Writes through multiple `tokio::io::stdout()` handles can be reordered. Serialize writes through one handle when their order matters.
+### Ordering across stdout handles
+Version boundary: unversioned, documented as of 2026-07-17
 
-## Unstable io_uring filesystem backend
+Writes through multiple `tokio::io::stdout()` handles can appear out of order.
 
-For the Cargo feature and configuration requirements, see [Cargo features for unstable subsystems](compatibility.md#cargo-features-for-unstable-subsystems).
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
-### Unstable io_uring filesystem operations
+## File APIs and buffering
 
-(1.48.0) With io_uring enabled, Tokio can now use it for `tokio::fs::write`, `tokio::fs::File::open`, and `tokio::fs::OpenOptions::open`.
+### Filesystem support on WASI
+Version boundary: Changed in 1.41.0
+
+The `tokio::fs` APIs are available on the WASI target when the `fs` feature is enabled.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### File read buffer limit
+Version boundary: Changed in 1.25.0
+
+Tokio increases the maximum file read buffer size to 2 MiB.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Zero-length file reads
+Version boundary: Changed in 1.44.0
+
+A zero-length read on `tokio::fs::File` no longer starts a background read.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.44.0>
+
+### File buffer limits when cloning
+Version boundary: Changed in 1.48.0
+
+`tokio::fs::File::try_clone()` preserves the configured maximum buffer size. The new `File::max_buf_size()` getter reports that limit.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
+
+### Constructing files from owned OS handles
+Version boundary: Added in 1.53.0
+
+`tokio::fs::File` implements `From<OwnedFd>` on Unix and `From<OwnedHandle>` on Windows, so code can transfer ownership of an existing descriptor or handle directly into a Tokio file.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
+
+### Setting file timestamps
+Version boundary: Added in 1.54.0
+
+`tokio::fs::File::set_times` accepts a `tokio::fs::FileTimes` value to update timestamps. `File::set_modified` sets the modification time directly.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>
+
+## Descriptor registration and readiness
+
+### Immediate `AsyncFd` I/O attempts
+Version boundary: Added in 1.42.0
+
+`AsyncFd::try_io` and `AsyncFd::try_io_mut` attempt I/O directly through the registered descriptor, with shared or mutable access to the wrapped object, respectively.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Borrowed AIO registration
+Version boundary: Added in 1.52.0
+
+`AioSource::register_borrowed` supports I/O-safe registration with a borrowed file descriptor.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### AsyncFd registration
+Version boundary: Deprecated in 1.51.6 and 1.53.3
+
+Tokio adds `AsyncFd::register` and `AsyncFd::register_with_interest` and deprecates `AsyncFd::new`, `AsyncFd::with_interest`, `AsyncFd::try_new`, and `AsyncFd::try_with_interest`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.51.6>, <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.3>
+
+### Write readiness after short writes on ESP32
+Version boundary: Changed in 1.50.0
+
+Tokio corrects write readiness reporting on ESP32 when a write accepts fewer bytes than requested.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.50.0>
+
+## Files with unstable io_uring
+
+### Unstable io_uring filesystem support
+Version boundary: Added in 1.48.0
+
+The unstable io_uring backend supports `tokio::fs::write`, `tokio::fs::File::open`, and opening files through `tokio::fs::OpenOptions`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.48.0>
 
 ### Unstable io_uring file reads
+Version boundary: Added in 1.49.0
 
-(1.49.0) `tokio::fs::read(path).await` can now use io_uring when the unstable backend is enabled.
+The unstable io_uring filesystem backend supports `tokio::fs::read` for whole-file reads.
 
-### Unstable io_uring for opened files
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-(1.52.0) With the unstable io_uring backend enabled, `tokio::fs::File` reads through `AsyncRead` can use io_uring. This covers calls such as `file.read(&mut buf).await` through `AsyncReadExt`.
+### Interrupted writes with unstable io_uring
+Version boundary: Changed in 1.49.0
 
-### Unstable io_uring file existence checks and renames
+With the unstable io_uring backend, `tokio::fs::write` handles interruptions reported as `EINTR`.
 
-(1.53.0) With the unstable io_uring filesystem backend enabled, `tokio::fs::try_exists` and `tokio::fs::rename` can use io_uring.
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-### Interrupted writes with io_uring
+### Permission errors with unstable io_uring
+Version boundary: Changed in 1.49.0
 
-(1.49.0-update-2) With the unstable io_uring backend enabled, `tokio::fs::write` now handles `EINTR` internally.
+The runtime disables the unstable io_uring backend on `EPERM`.
 
-### Unstable io_uring permission fallback
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
 
-(1.49.0) When io_uring initialization fails with `EPERM`, Tokio disables the backend and falls back to regular filesystem I/O.
+### Opcode checks for unstable io_uring filesystem operations
+Version boundary: Changed in 1.50.0
 
-### Unstable io_uring opcode checks
+The unstable io_uring filesystem backend checks whether the kernel supports the opcodes it needs.
 
-(1.50.0) Tokio checks whether the running kernel supports the io_uring opcodes used by its unstable filesystem backend. Filesystem io_uring availability depends on that opcode support.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.50.0>
+
+### Cancelling an open with unstable io_uring
+Version boundary: Changed in 1.51.1
+
+Cancelling an open operation on the unstable io_uring backend no longer leaks the file descriptor.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Unstable io_uring support for `File` reads
+Version boundary: Added in 1.52.0
+
+The unstable io_uring filesystem backend now supports reads through the `AsyncRead` implementation of `tokio::fs::File`.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md>
+
+### Unstable io_uring support for existence checks and renames
+Version boundary: Added in 1.53.0
+
+The unstable io_uring filesystem backend now covers `tokio::fs::try_exists` and `tokio::fs::rename`.
+
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.53.0>
 
 ### Unstable io_uring fallback without an I/O driver
+Version boundary: Changed in 1.54.0
 
-(2026-10-tokio-rs-tokio-release-notes) In Tokio 1.54, the unstable io_uring filesystem backend falls back to regular filesystem I/O when the runtime has no I/O driver.
+With unstable `io_uring` filesystem support enabled, Tokio falls back when the runtime has no I/O driver.
 
-### Cancelled io_uring opens in 1.51.1
-
-(1.51.0) The unstable io_uring backend now releases any file descriptor returned after an in-flight open is cancelled.
+Source: <https://github.com/tokio-rs/tokio/releases/tag/tokio-1.54.0>

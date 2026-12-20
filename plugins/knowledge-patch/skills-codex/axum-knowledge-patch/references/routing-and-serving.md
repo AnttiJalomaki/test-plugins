@@ -1,56 +1,88 @@
 # Routing and serving
 
-## Router bounds and listener configuration
+## Router and service bounds
 
-### Sync requirements for routed handlers and services (axum 0.8.0)
+### Routed handlers and services require `Sync`
+Version boundary: Changed in 0.8.0
 
-`Router` and `MethodRouter` now require `Sync` for the handlers and Tower services they store. When migrating a closure handler, check that its captured values are `Sync`.
+Handlers and services added to `Router` or `MethodRouter` must implement `Sync`. A handler closure’s captures must allow the closure to satisfy that bound.
 
-### TCP options on the listener (axum 0.8.0)
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>
 
-`axum::serve` is generic over the listener and its I/O type. With `Serve::tcp_nodelay` and `WithGracefulShutdown::tcp_nodelay` removed, use `axum::serve::ListenerExt` to configure accepted TCP streams before serving them.
+### Router service wrappers relax `Send` and `Sync` bounds
+Version boundary: Changed in 0.8.7
 
-## CONNECT method registration
+`RouterAsService` and `RouterIntoService` have less restrictive implicit `Send` and `Sync` bounds.
 
-### Axum CONNECT routing (0.8.0)
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.7>
 
-Use `routing::connect(handler)`, `routing::connect_service(service)`, or the corresponding `MethodRouter` methods to route CONNECT requests. `MethodFilter::CONNECT` is available for method filters, and 0.8.9 corrects CONNECT endpoint registration in `MethodRouter`.
+## HTTP methods and trailing slashes
 
-### Typed CONNECT routes in axum-extra
+### `MethodRouter` registers CONNECT endpoints correctly
+Version boundary: Changed in 0.8.9
 
-Use `RouterExt::typed_connect` to register a CONNECT handler whose route is derived from its `TypedPath` extractor. The method is available in 0.9.5 and in the 0.10 line.
+`MethodRouter` now stores a registered CONNECT endpoint in the slot used to dispatch CONNECT requests.
 
-## Typed paths and route declarations
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.9>
 
-### Brace-style captures in axum-extra vpath!
+### Trailing-slash redirects follow the route’s methods (unreleased)
+Version boundary: unversioned, documented as of 2026-12-20
 
-Starting in 0.12.6, `vpath!` rejects legacy `:var` and `*var` captures at compile time. Use brace-style captures such as `vpath!("/users/{id}")`.
-
-### Custom typed-path rejection wrappers in axum-extra
-
-Starting in 0.9.2, `WithRejection<P, R>` implements `TypedPath` when `P` is a typed path. This lets a typed route use an extractor such as `WithRejection<UserPath, ApiError>`.
-
-### TypedPath derives with OptionalFromRequestParts in scope
-
-With `axum-macros` 0.5.1, a module can use `#[derive(TypedPath)]` while `OptionalFromRequestParts` is in scope. Upgrade the macros crate if that trait import causes the derive to fail compilation.
-
-### Typed query routing in axum-extra (unreleased)
-
-Unreleased. The typed routing API adds `axum_extra::routing::RouterExt::typed_query`.
-
-## Trailing-slash redirects
-
-### Method-aware redirects in axum-extra (unreleased)
-
-Unreleased. `RouterExt::route_with_tsr` redirects only requests whose method the supplied `MethodRouter` handles. Separate registrations for GET and POST on the same path can now coexist because their redirects are registered by method.
+`RouterExt::route_with_tsr` redirects only the HTTP methods handled by its `MethodRouter`. You can register GET and POST separately at the same path without conflicting redirect registrations.
 
 ```rust
-use axum::{routing::{get, post}, Router};
+use axum::routing::{get, post};
+use axum::Router;
 use axum_extra::routing::RouterExt;
 
 fn app() -> Router {
     Router::new()
-        .route_with_tsr("/items", get(|| async { "read" }))
-        .route_with_tsr("/items", post(|| async { "write" }))
+        .route_with_tsr("/items", get(|| async { "list items" }))
+        .route_with_tsr("/items", post(|| async { "create item" }))
 }
 ```
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
+
+## Typed routing
+
+### `vpath!` requires brace-style captures
+Version boundary: Changed in 0.12.6
+
+`vpath!` rejects the deprecated `:var` and `*var` forms at compile time. Write a named capture with braces.
+
+```rust
+vpath!("/users/{id}")
+```
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-extra-v0.12.6>
+
+### `TypedPath` derives with `OptionalFromRequestParts` in scope
+Version boundary: Changed in 0.5.1
+
+You can now derive `TypedPath` while `OptionalFromRequestParts` is in scope. Previously, having the trait in scope could cause a compilation error.
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-macros-v0.5.1>
+
+### Typed paths support `WithRejection`
+Version boundary: Added in 0.9.2
+
+`WithRejection<P, R>` can wrap a typed path extractor and still implement `TypedPath`, so a typed route can use a custom rejection response.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
+
+### Typed query routing (unreleased)
+Version boundary: unversioned, documented as of 2026-12-20
+
+The `RouterExt` trait adds the `typed_query` method.
+
+Source: <https://raw.githubusercontent.com/tokio-rs/axum/main/axum-extra/CHANGELOG.md>
+
+## TCP listener configuration
+
+### TCP stream configuration moves to the listener
+Version boundary: Changed in 0.8.0
+
+`axum::serve` is generic over listener and I/O types. With `Serve::tcp_nodelay` and `WithGracefulShutdown::tcp_nodelay` removed, use `axum::serve::ListenerExt` to set properties on accepted TCP streams.
+
+Source: <https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.0>

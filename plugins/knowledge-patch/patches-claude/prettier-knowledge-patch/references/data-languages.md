@@ -2,52 +2,80 @@
 
 ## JSON and JSONC
 
-### Parenthesized JSON values (Prettier 3.6.0)
+- [Parser inference for `tsconfig.json`](configuration.md#parser-inference-for-tsconfigjson)
+- [JSONC package configuration under Bun](configuration.md#jsonc-package-configuration-under-bun)
 
-Parenthesized values such as `[1, (2)]` now raise a syntax error. Remove the parentheses before formatting such files.
+### Comment-only JSONC files
 
-### Comment-only JSONC files (Prettier 3.6.0)
+Version boundary: Changed in 3.6.0
 
-The `jsonc` parser can format a file containing only comments, without a JSON value.
+The `jsonc` parser accepts files containing only comments, such as a file whose sole line is `// Comment`.
 
-### JSON number and string literals (Prettier 3.9.0)
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-The `json-stringify` parser preserves the original spelling of numbers and strings, including Unicode escapes, exponent notation, and numbers that would round or overflow in JavaScript. For example, `["\u00FF", 1e9999, -9223372036854775809]` retains those literal representations.
+### Parenthesized JSON values
+
+Version boundary: Changed in 3.6.0
+
+Formatting JSON with a parenthesized value such as `[1, (2)]` raises a syntax error. Prettier 3.5 silently removed the parentheses.
+
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
+
+### JSON number and string literals
+
+Version boundary: Changed in 3.9.0
+
+The `json-stringify` parser preserves the original number and string representations, including exponent notation, very large integers, and Unicode escapes. For example, `["\u00FF", 1e9999, -9223372036854775809, 1e3]` retains those spellings when formatted.
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
 ## GraphQL
 
-### GraphQL executable descriptions (Prettier 3.7.0)
+### GraphQL executable descriptions
 
-Prettier accepts GraphQL 16.12 executable descriptions, such as a string immediately before a query.
+Version boundary: Added in 3.7.0
+
+Prettier formats executable descriptions introduced in GraphQL 16.12, such as a description immediately before a query.
 
 ```graphql
-"Returns the root type name"
-query TypeName {
-  __typename
+"Description"
+query {
+  node {
+    id
+  }
 }
 ```
 
-### GraphQL.js v17 syntax (Prettier 3.9.0)
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-Prettier formats arguments on fragment spreads, directives on directive definitions, and `extend directive` declarations.
+### GraphQL.js v17 syntax
+
+Version boundary: Added in 3.9.0
+
+Prettier formats fragment spread arguments, directives on directive definitions such as `directive @a @b on QUERY`, and directive extensions such as `extend directive @a @b`.
 
 ```graphql
-fragment Profile on User {
-  ...ProfilePic(size: $size)
+fragment variableProfilePic on User {
+  ...dynamicProfilePic(size: $size)
 }
-
-directive @a @b on QUERY
-extend directive @a @b
 ```
 
-### GraphQL selection set formatting
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
 
-Prettier 3.10.1 fixes formatting of selection sets that contain comments but no selections.
+### GraphQL selection sets containing only comments
 
-Source batch: `2026-11-prettier-release-notes`.
+Version boundary: Changed in 3.10.1
+
+Prettier corrects the formatting of GraphQL selection sets that contain only comments.
+
+Source: <https://github.com/prettier/prettier/releases/tag/3.10.1>
 
 ## YAML
 
-### YAML document end markers (Prettier 3.7.0)
+### YAML document end markers
 
-Prettier preserves an explicit `...` after a YAML document, including in multi-document streams.
+Version boundary: Changed in 3.7.0
+
+Prettier preserves explicit YAML document end markers (`...`).
+
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>

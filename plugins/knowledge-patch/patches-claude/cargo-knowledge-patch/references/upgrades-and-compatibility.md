@@ -1,107 +1,102 @@
 # Upgrades and compatibility
 
-## Platform prerequisites and security
+## Project creation and manifest syntax
 
-### Unix crate extraction permissions
+### Versionless local packages
+Version boundary: Changed in 1.75.0
 
-**Cargo 1.94.0.** On Unix-like systems, use a toolchain patched for both crate-extraction vulnerabilities that can change permissions outside the extraction directory. [CVE-2026-33055](https://github.com/advisories/GHSA-gchp-q4r4-x4ff), [CVE-2026-33056](https://github.com/advisories/GHSA-j4xf-2g29-59ph)
+A manifest may omit `package.version`, in which case Cargo uses `0.0.0`. Publishing still requires an explicit `package.version`.
 
-### Runtime libraries and FreeBSD certificates
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.87.0.** Cargo now depends on OpenSSL 3. Cargo binaries from the official Rust distribution require `libatomic` on 32-bit platforms.
+### Experimental manifest schema
+Version boundary: Added in 1.84.0
 
-**Cargo 1.94.0.** The Cargo 1.94 release line restores certificate handling on FreeBSD by rolling back the libcurl 8.17.0 update in 1.94.0 to 8.15.0.
+Cargo’s source tree includes the experimental `crates/cargo-util-schemas/manifest.schema.json` for tools that validate or autocomplete `Cargo.toml`.
 
-## Manifest and project compatibility
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Package editions and TOML syntax
+### Keyword identifiers in Cargo cfg expressions
+Version boundary: Changed in 1.85.0
 
-**Cargo 1.87.0.** Cargo now warns about `edition` keys in target tables such as `[[bin]]`. Set the edition under `[package]`.
+Cargo emits a future-incompatibility warning for bare keywords such as `cfg(true)` and `cfg(false)` in manifests and Cargo configuration. Use a raw identifier such as `cfg(r#true)` to preserve the previous identifier meaning.
 
-**Cargo 1.94.0.** Cargo parses TOML 1.1 in manifests and configuration files. Using its new syntax in `Cargo.toml` requires Cargo 1.94 or later for development, and Cargo publishes a manifest that older TOML parsers can still read.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Home directory initialization
+### Boolean cfg predicates
+Version boundary: Added in 1.88.0
 
-**Cargo 1.95.0.** `cargo init` now rejects the home directory because a manifest there can interfere with project discovery in subdirectories. Run `cargo init my-project` to initialize a project inside it.
-
-### Keyword-named cfgs and boolean predicates
-
-**Cargo 1.85.0.** Bare keywords such as `cfg(true)` and `cfg(false)` now trigger a future-incompatibility warning in Cargo manifests and configuration. Use a raw identifier such as `cfg(r#true)` to keep matching a cfg literally named `true`.
-
-```toml
-[target.'cfg(r#true)'.dependencies]
-```
-
-**Cargo 1.88.0.** Cargo accepts `true` and `false` as `cfg` predicates in manifests and configuration. This dependency applies to every target.
+Cargo accepts `true` and `false` as boolean `cfg` predicates in `Cargo.toml` and Cargo configuration. This manifest table applies regardless of the target.
 
 ```toml
 [target.'cfg(not(false))'.dependencies]
-serde = "1"
 ```
 
-### Versionless local packages
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Cargo 1.75 lets packages omit `package.version` and assigns them version `0.0.0` locally. Publishing still requires an explicit version. [#12786](https://github.com/rust-lang/cargo/pull/12786)
+### TOML 1.1 support
+Version boundary: Changed in 1.94.0
 
-## Automatic fixes and edition migration
+Cargo parses TOML 1.1 in manifests and configuration files. Using its new syntax in `Cargo.toml` raises the minimum Rust version needed for development, while the published manifest remains readable by older TOML parsers.
 
-### Target selection for automatic fixes
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.89.0.** `cargo fix` and `cargo clippy --fix` now select the same default targets as `cargo check`. Pass `--all-targets` to fix all targets. `--edition` and `--edition-idioms` still imply `--all-targets`.
+### `cargo init` in the home directory
+Version boundary: Changed in 1.95.0
 
-```console
-cargo fix --all-targets
-cargo clippy --fix --all-targets
-```
+Cargo rejects `cargo init` in the user's home directory to avoid interfering with manifest discovery.
 
-### Dirty worktrees and virtual workspace migration
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.86.0.** `cargo fix --allow-dirty` now implies `--allow-staged`, so one flag permits fixes in a worktree with both staged and unstaged changes.
+## Toolchain and platform compatibility
 
-**Cargo 1.85.0.** `cargo fix --edition` now migrates workspace dependencies for Rust 2024 when the workspace root has a virtual manifest.
+### UTF-8 and long paths for Windows MSVC Cargo
+Version boundary: Changed in 1.76.0
 
-### Suggestion limits and failed fixes
+The Windows MSVC build of `cargo.exe` has an application manifest that declares UTF-8 as its active code page and opts into long-path awareness.
 
-`cargo fix` skips compiler suggestions that require edits to more than one file. [#6402](https://github.com/rust-lang/cargo/pull/6402)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-With `cargo fix --broken-code`, Cargo leaves applied edits on disk even if the edited code fails to compile. [#6316](https://github.com/rust-lang/cargo/pull/6316)
+### OpenSSL 3 and 32-bit installations
+Version boundary: Changed in 1.87.0
 
-### Compiler wrapper bypass
+Cargo now depends on OpenSSL 3. Cargo in the official Rust distribution consequently has a hard dependency on `libatomic` on 32-bit platforms.
 
-Cargo added a bypass for `RUSTC_WRAPPER` during the `cargo fix` compiler pass. [#5983](https://github.com/rust-lang/cargo/pull/5983)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Removed and deprecated interfaces
+## Installing and uninstalling
 
-### Build plans
+### Uninstalling the current package
+Version boundary: Changed in 1.30.0
 
-**Cargo 1.93.0.** Nightly Cargo has removed `cargo build --build-plan`.
+Run `cargo uninstall` from within a package to uninstall it without passing its name.
 
-### Final artifact directory
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-**Cargo 1.95.0.** Replace the removed unstable `--out-dir` option with `--artifact-dir` to copy final build artifacts to a chosen directory.
+### Configuration for local installations
+Version boundary: Changed in 1.35
 
-```console
-cargo +nightly build -Zunstable-options --artifact-dir dist
-```
+`cargo install --path ./tool` loads `./tool/.cargo/config` from the directory being installed.
 
-### Compiler working directory
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Cargo 1.84 adds nightly `-Zroot-dir` to configure the directory from which Cargo invokes rustc. The unstable `CARGO_RUSTC_CURRENT_DIR` environment variable was removed in the same release. [#14752](https://github.com/rust-lang/cargo/pull/14752) [#14799](https://github.com/rust-lang/cargo/pull/14799)
+### Locked installation without a lockfile
+Version boundary: Changed in 1.51.0
 
-### Relative installation roots
+`cargo install --locked` warns when it cannot find `Cargo.lock`.
 
-**Cargo 1.93.0.** Cargo warns when `install.root` is a relative path without a trailing slash. This form currently resolves against the working directory and is slated to become config-relative.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-## Lockfile format compatibility
+### Obsolete binaries during installation upgrades
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Lockfile v4 and older toolchains
+When `cargo install` replaces an older package version, it deletes previously installed binaries that the new version no longer provides.
 
-Cargo 1.78 can read lockfile format v4, and Cargo 1.83 makes it the default for creating and updating lockfiles. When the lockfile must work with a pre-1.78 toolchain, set `package.rust-version` to the project's actual MSRV so Cargo can select a compatible format for new lockfiles. [#12852](https://github.com/rust-lang/cargo/pull/12852) [#14595](https://github.com/rust-lang/cargo/pull/14595) [#12861](https://github.com/rust-lang/cargo/pull/12861)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Preserving existing lockfile formats
+### Installation with a non-default toolchain
+Version boundary: Changed in 1.96.0
 
-Cargo 1.41 uses the merge-friendly lockfile format for newly generated `Cargo.lock` files and preserves the format of existing lockfiles. [#7070](https://github.com/rust-lang/cargo/pull/7070) [#7579](https://github.com/rust-lang/cargo/pull/7579)
+`cargo install` now warns when it runs with a non-default toolchain.
 
-### Exact versions with build metadata
-
-Starting with Cargo 1.75, a locked dependency version selects the exact release, including any `+` build metadata. This matters when a registry carries versions that differ only in that suffix. [#12772](https://github.com/rust-lang/cargo/pull/12772)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

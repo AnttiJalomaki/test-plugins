@@ -1,91 +1,131 @@
 # JavaScript and TypeScript formatting
 
-## Removed syntax
+- [Legacy JavaScript import assertions](../SKILL.md#legacy-javascript-import-assertions)
+- [Experimental JavaScript Records and Tuples](../SKILL.md#experimental-javascript-records-and-tuples)
+- [Parser installation](plugins.md#parser-installation)
 
-### Legacy import assertions (Prettier 3.9.0)
+## Imports
 
-Prettier drops support for legacy import assertions using `assert`. Use import attributes with `with`.
+### TypeScript import type attributes
 
-```js
-import data from "./data.json" with { type: "json" };
-```
+Version boundary: Added in 3.6.0
 
-### JavaScript Records and Tuples removed (Prettier 3.6.0)
+Prettier retains the attributes argument in a TypeScript import type, as in `type A = import("foo", { with: { type: "json" } });`. Prettier 3.5 dropped the argument when formatting.
 
-Prettier drops support for syntax from the withdrawn JavaScript Records and Tuples proposal.
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
 
-## JSDoc operands
+### TypeScript import type option commas
 
-### JSDoc type casts with Acorn and Meriyah (Prettier 3.6.0)
+Version boundary: Changed in 3.7.0
 
-The `acorn` and `meriyah` parsers preserve the parentheses that delimit a JSDoc cast operand, as in `/** @type {MyType} */ (x).foo`.
+Prettier can print a trailing comma after the last property of a multiline `import()` type options object. TypeScript accepts this comma starting in 5.9.
 
-### JSDoc `@satisfies` expressions
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-Since 2.8.4, Prettier recognizes Closure-style `@satisfies` comments and preserves the parentheses around their operands, as in `const config = /** @satisfies {Record<string, string>} */ ({ mode: "dev" });`.
+### TypeScript deferred imports
 
-## JavaScript syntax and JSX
+Version boundary: Added in 3.9.6
 
-### Optional chaining in computed method names (Prettier 3.6.0)
+Prettier preserves `defer` when formatting a deferred namespace import such as `import defer * as foo from "foo";`.
 
-Prettier keeps computed method definitions such as `{ [obj?.key]() {} }` valid. Earlier versions could insert a stray `?` after the computed name in both objects and classes.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-### Babel discard bindings (Prettier 3.7.0)
+## Declarations and member signatures
 
-The `babel` parser formats destructuring with `void` in a binding position, as proposed by JavaScript's Discard Bindings proposal.
+### TypeScript declarations without initializers
 
-```js
-const [void, second] = [1, 2];
-const { x: void, y } = { x: 1, y: 2 };
-```
+Version boundary: Changed in 3.6.1
 
-### JSX attribute spacing (Prettier 3.9.0)
+The `babel-ts` and `oxc-ts` parsers accept declarations such as `export const version: string;` in a TypeScript declaration file. Both parsers rejected this form in 3.6.0.
 
-Prettier preserves one blank line between JSX attributes. Consecutive blank lines collapse to one.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
-## TypeScript imports
+### TypeScript and Flow declaration headers
 
-### TypeScript import type attributes (Prettier 3.6.0)
+Version boundary: Changed in 3.7.0
 
-Prettier preserves the `with` clause in import types such as `type Data = import("./data.json", { with: { type: "json" } });`. Prettier 3.5 could drop the second argument.
+Multiline class type parameters lose their extra indentation, and interface heritage lists wrap like class heritage lists. A single interface `extends` or class `implements` entry now wraps like a class superclass.
 
-### TypeScript import type trailing commas (Prettier 3.7.0)
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-Prettier can add a trailing comma after the `with` property in multiline import type options. TypeScript versions before 5.9 can reject that comma.
+### TypeScript semicolons before generic call signatures
 
-### TypeScript deferred imports in 3.9.6
+Version boundary: Changed in 3.7.0
 
-Prettier preserves `defer` on namespace imports such as `import defer * as foo from "foo";`. Prettier 3.9.5 could silently turn it into an ordinary import.
-
-## TypeScript declarations and signatures
-
-### TypeScript declaration files in 3.6.1
-
-Prettier 3.6.1 lets `babel-ts` and `oxc-ts` format declarations such as `export const version: string;` in a `.d.ts` file. Both parsers rejected the uninitialized declaration in 3.6.0.
-
-### TypeScript generic call signatures with `semi: false` (Prettier 3.7.0)
-
-Prettier keeps the semicolon before a generic call signature when removing it would turn the preceding member into a generic method.
+With `--no-semi`, Prettier keeps the semicolon after a property immediately before a generic call signature in an interface or type literal. This keeps the property and call signature separate on subsequent formatting runs.
 
 ```ts
-interface Example {
-  property;
+interface A {
+  foo;
   <T>(): T
 }
 ```
 
-### TypeScript arrow function instantiation (Prettier 3.7.0)
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
 
-Prettier preserves the parentheses needed to apply type arguments to an arrow function, as in `const identity = (<T,>(value: T) => value)<string>;`.
+### TypeScript property quoting
 
-### TypeScript decorated declare fields in 3.9.3
+Version boundary: Changed in 3.9.0
 
-The Babel TypeScript parser accepts a decorator on a `declare` class field, such as `@service declare server: ServerService;`.
+`quoteProps` applies to enum member names and method signatures. For example, `"as-needed"` can remove the quotes from `"method2"()`, and `"consistent"` quotes the other member names when a name such as `"method-3"` requires quotes.
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>
+
+### TypeScript decorated declare fields
+
+Version boundary: Changed in 3.9.3
+
+Prettier can format decorated `declare` class fields such as `@service declare server: ServerService;`, a pattern used in Ember, without surfacing Babel's parser error for the combination.
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
 
 ### TypeScript methods named `new`
 
-Prettier 3.9.6 preserves the quotes in `interface Factory { "new"(id: string): number; }`. The quotes distinguish a method named `new` from a construct signature.
+Version boundary: Changed in 3.9.6
 
-### TypeScript `quoteProps` coverage (Prettier 3.9.0)
+Prettier keeps quotes around a method named `"new"` in an interface so it remains a method signature. For example, `interface Container { "new"(id: string): number; }` retains the quotes.
 
-`quoteProps` now applies to enum members and method signatures. `as-needed` removes optional quotes, while `consistent` quotes all keys in the group when a key such as `"needs-quotes"` requires them.
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+## JSDoc casts and JavaScript syntax
+
+### Parentheses after JSDoc `@satisfies`
+
+Version boundary: Added in 2.8.4
+
+Prettier recognizes `@satisfies` in Closure-style type casts and keeps the parentheses around the annotated expression.
+
+```js
+const labels = /** @satisfies {Record<string, string>} */ ({ hello: "world" });
+```
+
+Source: <https://raw.githubusercontent.com/prettier/prettier/main/CHANGELOG.md>
+
+### JSDoc type casts with Acorn and Meriyah
+
+Version boundary: Added in 3.6.0
+
+The `acorn` and `meriyah` parsers preserve the parentheses in `/** @type {MyType} */ (x).foo`, keeping the cast on `x`. Previously, only the Babel parser supported these comments.
+
+Source: <https://prettier.io/blog/2025/06/23/3.6.0>
+
+### JavaScript Discard Bindings
+
+Version boundary: Added in 3.7.0
+
+Prettier supports the Stage 2 Discard Bindings proposal via Babel. Prettier’s policy on non-standardized syntax applies.
+
+```js
+const [void] = [1];
+const { x: void } = { x: 1 };
+```
+
+Source: <https://prettier.io/blog/2025/11/27/3.7.0>
+
+### Blank lines between JSX attributes
+
+Version boundary: Changed in 3.9.0
+
+Prettier preserves one existing blank line between JSX attributes and collapses multiple consecutive blank lines to one.
+
+Source: <https://prettier.io/blog/2026/06/27/3.9.0>

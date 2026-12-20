@@ -1,169 +1,191 @@
 # Queries and Runtime
 
-## Identifier and alias escaping
+## Query API removals and import changes
 
-Drizzle ORM 0.45.2 corrects escaping for names passed to `sql.identifier()` and
-SQL expression aliases set with `.as()`. Upgrade to 0.45.2 to get the fix for
-a potential SQL injection vulnerability in these APIs.
+### Relational Queries v1 removal
+Version boundary: Removed in v1.0.0-rc.1 (PostgreSQL), v1.0.0-rc.3 (MySQL), and v1.0.0-rc.4 (SQLite)
 
-## Entity casing and relational API migration
+Move calls from the old `db._query` API to Relational Queries v2. SQLite entity types also drop the old `TSchema` and `TFullSchema` generic arguments.
 
-### Entity-level casing constructors
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-In `1.0.0-rc.1`, replace instance-level `casing` with `snakeCase` or `camelCase`
-constructors for tables, views, materialized views, and schemas. A schema created
-this way also supplies casing-aware constructors for its entities.
+### Prepared and raw query APIs
+Version boundary: Removed in v1.0.0-rc.2 (`typings`) and v1.0.0-rc.4 (result mapping methods)
+
+Prepared query builders no longer expose `typings`. The `PreparedQuery` interface drops `mapResult`, and PostgreSQL and SQLite raw queries drop both `mapResult` and `mapBatchResult`.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+
+### SQLite dialect and migrator exports
+Version boundary: Changed in v1.0.0-rc.4
+
+`SQLiteSyncDialect` and `SQLiteAsyncDialect` were removed. The generic SQLite migrators are now `migrateSync` and `migrateAsync` in `drizzle-orm/sqlite-core/async/session`.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+
+### PostgreSQL array utility imports
+Version boundary: Changed in v1.0.0-rc.1
+
+Import `makePgArray` and `parsePgArray` from `drizzle-orm/pg-core/array`.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+
+## Schema definitions
+
+### Entity-level casing
+Version boundary: Changed in v1.0.0-rc.1
+
+Set casing on tables and views, including PostgreSQL materialized views, through `snakeCase` or `camelCase` from the dialect’s core module. To set casing for all entities in a schema, use `snakeCase.schema()` or `camelCase.schema()`.
 
 ```ts
 import { snakeCase, text } from 'drizzle-orm/pg-core';
 
-export const users = snakeCase.table('users', { fullName: text() });
-// The database column is full_name.
+const users = snakeCase.table('users', { fullName: text() }); // full_name
 ```
 
-### Relational Queries v2
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-Drizzle drops `db._query` for PostgreSQL in `1.0.0-rc.1`, MySQL in
-`1.0.0-rc.3`, and SQLite in `1.0.0-rc.4`. Move callers to Relational Queries v2
-via `db.query`, and remove SQLite's v1 `TSchema` and `TFullSchema` generic
-arguments.
+### Codecs for custom PostgreSQL columns
+Version boundary: Changed in v1.0.0-rc.2
 
-### PostgreSQL array utility imports
+Custom columns use a codec only if explicitly selected, for example with a callback that reads the column configuration like `codec: (config) => config?.withTimeZone ? 'timestamptz' : 'timestamp'`. The PostGIS selectors `geometry` and `geometry:tuple` became `geometry(point)` and `geometry(point):tuple`.
 
-In `1.0.0-rc.1`, import `makePgArray` and `parsePgArray` from
-`drizzle-orm/pg-core/array`. The previous entry points were
-`drizzle-orm/pg-core/utils` and `drizzle-orm/pg-core/utils/array`.
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-## Mapping query results
+## SQL expressions and result handling
 
-### Opt-in JIT mappers
+### SQL identifier and alias escaping
+Version boundary: Changed in 0.45.2
 
-Starting in `1.0.0-rc.1`, pass `jit: true` in the `drizzle()` config to generate
-row mappers. A prepared query reuses its mapper on subsequent executions.
+Drizzle ORM now correctly escapes identifiers passed to `sql.identifier()` and aliases passed to `sql.as()`, fixing a potential SQL injection vulnerability.
 
-### PostgreSQL custom column codecs
-
-In `1.0.0-rc.2`, select a codec explicitly for PostgreSQL custom columns with
-`codec`. It accepts callbacks such as
-`codec: (config) => config?.withTimeZone ? 'timestamptz' : 'timestamp'`.
-Update point codec names from `geometry` and `geometry:tuple` to
-`geometry(point)` and `geometry(point):tuple`.
-
-### PostgreSQL and MySQL set-operation codecs
-
-In `1.0.0-rc.4`, a PostgreSQL or MySQL set operation uses the codec for the
-database's resulting type when both input columns have codecs. Otherwise, the
-result inherits the left column's codec behavior, including the absence of a
-codec. Database coercion can still lose information.
+Source: <https://github.com/drizzle-team/drizzle-orm/releases/tag/0.45.2>
 
 ### Nullability in typed SQL expressions
+Version boundary: Changed in v1.0.0-rc.4
 
-In `1.0.0-rc.4`, `mapWith()` on a `sql<T>` expression infers the mapper input
-from `T` and carries through `null` in the expression's result type. Use
-`.nullable()` to add `null` to an expression's result type explicitly.
+`sql<T | null>` infers `T` for the `.mapWith()` callback and retains `null` in the result type. Use `.nullable()` to explicitly add `null` to an expression’s output type.
 
 ```ts
-import { sql } from 'drizzle-orm';
-
-const value = sql<number | null>`nullif(1, 1)`.mapWith((n) => String(n));
-// n has type number and the mapped expression has type string | null.
+const mapped = sql<number | null>`nullif(1, 1)`.mapWith((value) => String(value));
+const nullable = sql`nullif(1, 1)`.mapWith(Number).nullable();
 ```
 
-## Query construction and execution
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
 ### Insert from select
+Version boundary: Changed in v1.0.0-rc.4
 
-In `1.0.0-rc.4`, selections passed to `db.insert(table).select(...)` can use a
-different column order from the target table and omit nullable columns or
-columns with defaults.
+The fields selected by `db.insert(table).select(...)` can appear in a different order from the target columns. The selection can omit nullable columns and columns with defaults.
 
-### MySQL iterators without streaming
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-In `1.0.0-rc.3`, iterator queries fall back to regular queries when a MySQL
-driver lacks streaming support.
+### Codecs in PostgreSQL and MySQL set operations
+Version boundary: Changed in v1.0.0-rc.4
 
-### Synchronous SQLite counts
+Drizzle decodes a result field only when the left side has a codec, choosing the combined type’s codec when both sides have codecs and keeping the left codec otherwise. The database’s own conversion to the combined type may be lossy.
 
-In `1.0.0-rc.4`, synchronous SQLite drivers can execute counts with
-`db.$count(users).sync()`.
-
-### SQLite dialect and migrator exports
-
-In `1.0.0-rc.4`, `SQLiteSyncDialect` and `SQLiteAsyncDialect` are removed.
-Import the generic migrators `migrateSync` and `migrateAsync` from
-`drizzle-orm/sqlite-core/async/session`.
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
 ### SQLite query errors
+Version boundary: Changed in v1.0.0-rc.4
 
-In `1.0.0-rc.4`, SQLite query failures are wrapped in `DrizzleQueryError`, with
-`db.batch()` as an exception.
+SQLite query failures now use `DrizzleQueryError` wrapping, except for `db.batch()`.
 
-### Prepared and raw query API removals
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-In `1.0.0-rc.2`, prepared query builders drop `typings`. In `1.0.0-rc.4`,
-`PreparedQuery` drops `mapResult`, and PostgreSQL and SQLite raw queries drop
-`mapResult` and `mapBatchResult`.
+## Query execution
 
-### Query tags
+### Opt-in JIT mappers
+Version boundary: Added in v1.0.0-rc.1
 
-Starting in `1.0.0-beta.19`, PostgreSQL and MySQL query builders can append SQL
-comments with `.comment({ priority: 'high' })` or `.comment("priority='high'")`
-before execution. Apply comments on the builder, since prepared statements lack
-`.comment()` and the builder's string overload was restored in `1.0.0-rc.4`.
+Enable JIT row mapping with `jit: true` in the `drizzle()` options. Preparing a query generates a mapper that subsequent executions reuse.
 
-## Effect integrations
+```ts
+const db = drizzle({ ...config, jit: true });
+const query = db.select().from(users).prepare();
+```
 
-### Dependency upgrade and response shape
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-`effect-schema` and `effect-postgres` switch from Effect v3 to the v4 beta in
-`1.0.0-rc.1`, and `1.0.0-rc.4` requires `effect@4.0.0-beta.83`.
-In rc.4, import `EffectDrizzlePgConfig` from
-`drizzle-orm/pg-core/effect/utils`, and expect the raw driver response from
-`db.execute()` with `@effect/sql-pg`.
+### Synchronous SQLite counts
+Version boundary: Added in v1.0.0-rc.4
 
-### Additional SQL drivers
+On synchronous SQLite drivers, use `db.$count(users).sync()` to execute the count synchronously.
 
-`1.0.0-rc.4` adds support for:
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-- `@effect/sql-pglite`
-- `@effect/sql-sqlite-node`
-- `@effect/sql-sqlite-bun`
-- `@effect/sql-sqlite-do`
-- `@effect/sql-sqlite-wasm`
-- `@effect/sql-libsql`
-- `@effect/sql-d1`
-- `@effect/sql-mysql2`
+### MySQL iterators on non-streaming drivers
+Version boundary: Changed in v1.0.0-rc.3
 
-## Database adapters and driver configuration
+MySQL iterators fall back to regular queries when the driver cannot stream results.
 
-### Managed PostgreSQL adapter
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
-For the `1.0.0-rc.1` adapter at `drizzle-orm/netlify-db`, install
-`@netlify/database`. Its `drizzle()` factory accepts no arguments, a database
-URL, or `{ client: netlifyDbClient }` to reuse an existing client.
+### SQLcommenter query tags
+Version boundary: Added in v1.0.0-beta.19
 
-### Netlify DB installation and environment variables
+PostgreSQL and MySQL query builders accept a tag object or raw string through `.comment()` and append it to the SQL. Comments can only be used with unprepared queries.
 
-Drizzle ORM 0.45.3 adds the Netlify DB adapter with the `@netlify/db` package
-(batch `2026-09-drizzle-orm-release-notes`). Calling `drizzle()` without
-arguments reads `NETLIFY_DB_URL` and `NETLIFY_DB_DRIVER`.
+```ts
+await db.select().from(users).comment({ category: 'analytics' });
+```
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+
+## Drivers and integrations
+
+### Netlify DB driver
+Version boundary: Added in 0.45.3
+
+Install `@netlify/db` and import `drizzle` from `drizzle-orm/netlify-db`. Calling `drizzle()` without arguments reads `NETLIFY_DB_URL` and `NETLIFY_DB_DRIVER`.
 
 ```bash
 npm i @netlify/db
 ```
 
-### Serverless, sync, and WASM database drivers
+```typescript
+import { drizzle } from 'drizzle-orm/netlify-db';
 
-`1.0.0-rc.4` adds support for `@tursodatabase/serverless` and
-`@tursodatabase/sync`, and updates `@tursodatabase/database` and
-`@tursodatabase/database-wasm` to v0.6.0 with nested transactions.
-The WASM integration also has a filesystem-free migrator.
+const db = drizzle();
+const result = await db.execute('select 1');
+```
+
+You can also pass a connection URL with `drizzle(process.env.DATABASE_URL)` or control the driver by supplying your own client with `drizzle({ client: netlifyDbClient })`.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases/tag/0.45.3>
+
+### Effect version and PostgreSQL API
+Version boundary: Changed in v1.0.0-rc.1 (Effect v4 beta) and v1.0.0-rc.4 (minimum beta and PostgreSQL API)
+
+`effect-schema` and `effect-postgres` require Effect v4 beta, bumped to `4.0.0-beta.83` in rc.4. In rc.4, import `EffectDrizzlePgConfig` from `drizzle-orm/pg-core/effect/utils` and expect the raw driver response from `db.execute()` with `@effect/sql-pg`.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+
+### Additional Effect SQL drivers
+Version boundary: Added in v1.0.0-rc.4
+
+Drizzle supports `@effect/sql-pglite`, `@effect/sql-sqlite-node`, `@effect/sql-sqlite-bun`, `@effect/sql-sqlite-do`, `@effect/sql-sqlite-wasm`, `@effect/sql-libsql`, `@effect/sql-d1`, and `@effect/sql-mysql2`.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
+
+### Turso driver and migrator support
+Version boundary: Added in v1.0.0-rc.4
+
+Drizzle adds support for `@tursodatabase/serverless` and `@tursodatabase/sync`. It updates `@tursodatabase/database` and `@tursodatabase/database-wasm` to v0.6.0 with nested transaction support and adds a filesystem-free migrator for the WASM driver.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
 ### PostgreSQL proxy dialect config
+Version boundary: Changed in v1.0.0-rc.4
 
-In `1.0.0-rc.4`, `pg-proxy` passes the dialect config to the optional dialect
-creator callback.
+The optional dialect creator callback in `pg-proxy` receives the dialect configuration.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>
 
 ### SQL Server peer dependencies
+Version boundary: Changed in v1.0.0-beta.22
 
-In `1.0.0-beta.22`, `mssql` and `@types/mssql` become optional peer dependencies.
+`mssql` and `@types/mssql` are optional peer dependencies.
+
+Source: <https://github.com/drizzle-team/drizzle-orm/releases>

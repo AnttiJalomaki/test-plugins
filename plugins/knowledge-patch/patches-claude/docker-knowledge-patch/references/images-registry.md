@@ -1,98 +1,123 @@
 # Images, Manifests, Archives, and Registries
 
-## Registry configuration, authentication, and legacy formats
+## Image store and layer extraction
 
-### Insecure loopback registries (2026-11-docker-release-notes)
+Related rules in the skill
 
-Engine 29.10.0 defaults `127.0.0.0/8` and `::1/128` to insecure only when `insecure-registries` is omitted. When setting `insecure-registries` in `daemon.json` or passing `--insecure-registry`, explicitly list each local registry that needs HTTP or uses an untrusted TLS certificate, for example `{"insecure-registries":["localhost:5000"]}`. An empty list, `{"insecure-registries":[]}`, disables all default insecure registries.
+- [Containerd image store on fresh installs](../SKILL.md#containerd-image-store-on-fresh-installs)
 
-### Legacy registry formats and pull fallbacks (Engine/CLI 25.0.0 notes)
+### Layer extraction on filesystems without extended attributes
+Version boundary: Changed in 25.0.0
 
-The containerd image store can pull legacy schema 1 images in Engine 25.0.0.
+Unpacking an image layer fails if the destination filesystem cannot store the layer’s extended attributes.
 
-Engine v28.2 removes Docker Image v1 and manifest v2 schema 1 support and stops retrying a failed pull by resolved digest using the tag. Publish OCI or manifest v2 schema 2 images on registries that support digest pulls.
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
-### Registry authentication with the containerd image store (Engine/CLI 25.0.0 notes)
+### Prefixed short image IDs with the containerd image store
+Version boundary: Added in 25.0.0
 
-The store supports registry tokens and defaults to the domain in the image reference when selecting registry authentication.
+When referencing an image in the containerd image store, you can now use a truncated ID with the `sha256:` prefix, such as `sha256:0123456789ab` for a matching image.
 
-### Registry TLS chains rejected in 29.9.2 (2026-10-docker-release-notes)
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
-Engine 29.9.2 ships Go 1.26.10, which rejects certificate chains containing eight revoked intermediates. Each of `EM DV TLS CA`, `EM OV TLS CA`, `EM EV TLS CA`, and `EM OV CS CA` is affected with both the `- G3B` and `- G3C` suffixes. Registries using an affected TLS intermediate must serve a replacement chain for pulls and pushes to succeed.
+### Prometheus metrics for the containerd image store
+Version boundary: Added in 26.0.0
 
-## Containerd image store setup and transfers
+The containerd image store reports Prometheus metrics.
 
-### Containerd image store and user namespace remapping
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
-Engine 29.0 defaults to the containerd image store on fresh installs. Daemons using `userns-remap` are exempt because that release temporarily disables the containerd image store with remapping.
+### Containerd image isolation with user namespace remapping
+Version boundary: Changed in 26.0.0
 
-### Image namespaces with user namespace remapping (Engine/CLI 26.0.0 notes)
+With the containerd image store and `--userns-remap` enabled, Docker isolates images in separate containerd namespaces.
 
-The containerd image store uses separate containerd namespaces to isolate images when `--userns-remap` is enabled.
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
 
-### All-tag transfers with the containerd image store (Engine/CLI 25.0.0 notes)
+### Implicit parent directories in image layers
+Version boundary: Changed in 29.7.1
 
-With the containerd image store, `docker pull --all-tags` and `docker push --all-tags` transfer all tags for a repository.
+Image pulls accept layer directories whose parents lack explicit directory entries.
 
-### Abbreviated image IDs with the containerd image store (Engine/CLI 25.0.0 notes)
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-The containerd image store accepts truncated image IDs with a `sha256:` prefix, such as `sha256:0123456789ab`. It rejects tags that resemble a digest.
+### Absolute hardlink targets in image layers
+Version boundary: Changed in 29.7.2
 
-### Concurrent transfers with the containerd image store (Engine/CLI 29.7.0 notes)
+Image pulls again accept layers with absolute hardlink targets, which some image builders produce.
 
-The containerd image store now honors daemon-wide concurrency limits on pulls and pushes. Set both limits to `0` in `daemon.json` to keep transfers unlimited.
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-```json
-{"max-concurrent-downloads":0,"max-concurrent-uploads":0}
+### Image size with the containerd image store
+Version boundary: Changed in 29.8.0
+
+With the containerd image store, `Size` in `GET /images/{name}/json` includes unpacked snapshot usage. This aligns the size reported by `docker image inspect` with `docker image ls`.
+
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+## Pulls, pushes, and search
+
+### Transfer all tags with the containerd image store
+Version boundary: Added in 25.0.0
+
+The containerd image store supports pulling and pushing all tags in a repository with `docker pull -a` and `docker push -a`.
+
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
+
+### Schema 1 pulls with the containerd image store
+Version boundary: Added in 25.0.0
+
+The containerd image store can pull legacy schema 1 images.
+
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
+
+### Automated-build filter in image search
+Version boundary: Changed in 26.0.0
+
+Image search results always report `is_automated` as `false`. The `is-automated=true` filter returns no matches, and `is-automated=false` has no effect.
+
+Source: <https://github.com/moby/moby/releases/tag/v26.0.0>
+
+### Push a single platform from the containerd image store
+Version boundary: Added in 27.0.1
+
+Use `docker image push --platform` to select one manifest from a multi-platform image in the containerd image store. The corresponding `platform` parameter on `POST /images/{name}/push` takes a JSON-encoded OCI platform and is experimental. It may change in future API versions.
+
+```sh
+docker image push --platform linux/arm64 registry.example.com/app:latest
 ```
 
-### Lazy pulls with the containerd image store (2026-10-docker-release-notes)
+Source: <https://docs.docker.com/engine/release-notes/27/#2701>
 
-Engine 29.9.0 adds the `lazy-pull` daemon feature so `docker pull` can skip blobs already provided by the snapshotter. Lazy pulls default to enabled for `nydus`, `overlaybd`, `soci`, and `stargz`. Disable them in `daemon.json` to fetch the layer blobs needed for `docker save` or `docker push` even when unpacked layers already exist.
+### Transfer limits with the containerd image store
+Version boundary: Changed in 29.7.0
+
+With the containerd image store, pulls and pushes honor the daemon-wide concurrent download and upload limits. To keep the previous unlimited startup behavior, set both limits to zero.
 
 ```json
 {
-  "features": {
-    "lazy-pull": false
-  }
+  "max-concurrent-downloads": 0,
+  "max-concurrent-uploads": 0
 }
 ```
 
-### Prometheus metrics for the containerd image store (Engine/CLI 26.0.0 notes)
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-The containerd image store now provides Prometheus metrics.
+### Lazy pulls with the containerd image store
+Version boundary: Added in 29.9.0
 
-### Image events with the containerd image store (Engine/CLI 25.0.0 notes)
+The `lazy-pull` daemon feature lets `docker pull` skip downloading layer content that the snapshotter already provides. It is enabled by default for `nydus`, `overlaybd`, `soci`, and `stargz`. The presence of an unpacked layer alone no longer causes a pull to omit blobs required for image export or push.
 
-The store emits `push`, `pull`, and `save` image events, so consumers of `docker events` can observe those operations.
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-## Archives, platform selection, and image listings
+## Image archives, platform selection, and image filters
 
-### OCI image archives (Engine/CLI 25.0.0 notes)
+Related rules in the skill
 
-`docker image save` now produces an OCI-compliant tar archive that OCI-aware tools can read.
+- [Platform selection for image load, save, and history](../SKILL.md#platform-selection-for-image-load-save-and-history)
 
-### Platform selection for archives and history (Engine/CLI 28.0.0 notes)
-
-`docker image history --platform linux/arm64 IMAGE` selects the history of one variant. `docker image load` and `docker image save` also accept `--platform`. The Engine API v1.48 history, load, and save operations take a JSON-encoded OCI platform object in the `platform` query parameter. With the containerd image store, a load returns an error if it cannot load the requested platform.
-
-With API v1.52, repeat the `platform` query argument on `GET /images/{name}/get` and `POST /images/load`. Each argument is a JSON-encoded OCI platform object.
-
-```sh
-curl --unix-socket /var/run/docker.sock --get   --data-urlencode 'platform={"os":"linux","architecture":"amd64"}'   --data-urlencode 'platform={"os":"linux","architecture":"arm64"}'   --output image.tar http://localhost/v1.52/images/myimage:latest/get
-```
-
-CLI 29.0 accepts a comma-separated `--platform` list for image load and save, for example `docker image load --platform linux/amd64,linux/arm64 -i image.tar`.
-
-### Platform-specific image pushes (Engine/CLI 27.0.1 notes)
-
-With the containerd image store, `docker image push --platform` selects a single platform manifest from a multi-platform image. The experimental `platform` parameter on `POST /images/{name}/push` accepts a JSON-encoded OCI platform object.
-
-```sh
-docker image push --platform linux/amd64 registry.example.com/team/app:latest
-```
-
-### Timestamp filtering in image lists (Engine/CLI 25.0.0 notes)
+### Filter image listings by creation time
+Version boundary: Added in 25.0.0
 
 Use `until` to list images created before a timestamp.
 
@@ -100,50 +125,60 @@ Use `until` to list images created before a timestamp.
 docker image ls --filter 'until=2024-01-19T00:00:00Z'
 ```
 
-### Automated-build search metadata (Engine/CLI 25.0.0 notes)
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
-Engine 25.0.0 deprecates the `IsAutomated` response field and `docker search --filter is-automated=…`.
+### OCI-compliant image save archives
+Version boundary: Changed in 25.0.0
 
-In Engine 26.0.0, image search always returns `is_automated=false`. The `is-automated=true` filter returns no matches, and `is-automated=false` has no effect on filtering.
+The tarball produced by `docker image save` is OCI-compliant and can be consumed by tools that read OCI image archives.
 
-### Image list output changes
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
-CLI 29.0 uses a collapsed tree-style default view and sorts `--tree` output by name. Use `--all` to include untagged images and update JSON consumers or format templates that refer to the removed `VirtualSize` field.
+### ARM64 image variant selection
+Version boundary: Changed in 29.10.0
 
-### Image inspection size with containerd (2026-09-docker-release-notes)
+On ARM64 Linux hosts, Docker prefers the highest image variant supported by the host CPU.
 
-In Engine 29.8.0, with the containerd image store, `Size` in `GET /images/{name}/json` includes unpacked snapshot usage. This aligns the reported size in `docker image inspect` with `docker image ls`.
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-### Image listings when only another platform is present (2026-11-docker-release-notes)
+### Platform validation in manifest annotation
+Version boundary: Changed in 29.10.0
 
-With the containerd image store in Engine 29.10.0, `docker image inspect` and `docker image ls` report multi-platform images even when only a variant for another platform has been pulled.
+`docker manifest annotate` accepts valid OS and architecture pairs outside its predefined list, such as `--os linux --arch loong64`.
 
-### Platform values in manifest annotations (2026-11-docker-release-notes)
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-CLI 29.10.0 accepts valid platform combinations outside the previous built-in list, for example `docker manifest annotate LIST MANIFEST --os linux --arch loong64`. Shell completion is available for `--os` and `--arch`.
+## Registry authentication and configuration
 
-### ARM64 image variant selection (2026-11-docker-release-notes)
+### Registry authentication with the containerd image store
+Version boundary: Changed in 25.0.0
 
-On ARM64 Linux, Engine 29.10.0 prefers the highest image variant supported by the host CPU.
+The containerd image store accepts registry tokens and uses the domain in the image reference as the default registry authentication domain.
 
-## Layer extraction, permissions, and Windows commits
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
-### Extended attributes during image extraction (Engine/CLI 25.0.0 notes)
+### Configuration for non-distributable artifacts
+Version boundary: Deprecated in 28.0.0
 
-Layer extraction fails if the destination filesystem cannot preserve the layer’s extended attributes. Use storage that supports the attributes on images you need to unpack.
+`--allow-nondistributable-artifacts` and its `daemon.json` equivalent now have no effect and log a deprecation warning. The `RegistryConfig.AllowNondistributableArtifactsCIDRs` and `RegistryConfig.AllowNondistributableArtifactsHostnames` fields in `GET /info` return `null` through API v1.48 and will be omitted starting in API v1.49.
 
-### Image layers with implicit parent directories in 29.7.1 (Engine/CLI 29.7.0 notes)
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-29.7.1 restores pulls of images whose layers omit explicit entries for parent directories.
+### Revoked eMudhra intermediates and registry TLS
+Version boundary: Changed in 29.9.2
 
-### Image layers with absolute hardlinks in 29.7.2 (Engine/CLI 29.7.0 notes)
+The Go 1.26.10 runtime rejects chains containing the eight revoked eMudhra intermediates below. Image pulls and pushes fail TLS verification if the registry's chain relies on an affected TLS intermediate, so the registry needs a replacement chain that excludes it.
 
-29.7.2 restores pulls of images whose layers contain absolute hardlink targets.
+- `EM DV TLS CA - G3B` and `EM DV TLS CA - G3C` for domain-validated TLS
+- `EM OV TLS CA - G3B` and `EM OV TLS CA - G3C` for organization-validated TLS
+- `EM EV TLS CA - G3B` and `EM EV TLS CA - G3C` for extended-validation TLS
+- `EM OV CS CA - G3B` and `EM OV CS CA - G3C` for code signing
 
-### Archive permissions on older Linux kernels in 29.7.2 (Engine/CLI 29.7.0 notes)
+Source: <https://docs.docker.com/engine/release-notes/29/>
 
-29.7.2 fixes failures when image pulls and `docker cp` apply file permissions on older Linux kernels, including failures on device nodes.
+### Loopback registry defaults
+Version boundary: Changed in 29.10.0
 
-### Hard links in Windows container commits (2026-09-docker-release-notes)
+Docker adds the loopback defaults (`127.0.0.0/8` and `::1/128`) only when neither `insecure-registries` nor `--insecure-registry` is set, so `"insecure-registries": []` in `daemon.json` disables all default insecure registries. With either option set, pulls and pushes to local registries using HTTP or untrusted TLS may fail unless you configure trusted TLS or explicitly list the required addresses, for example `"insecure-registries": ["localhost:5000"]` in `daemon.json`.
 
-Engine 29.8.1 preserves hard links when committing Windows containers, so a file with multiple names is stored once in the resulting image layer.
+Source: <https://docs.docker.com/engine/release-notes/29/>

@@ -1,80 +1,105 @@
 # Sets, lists, geospatial queries, and streams
 
-## Set and sorted-set results
+## Sets and sorted sets
 
-### Distinguishing missing keys in 9.2
+### Distinguishing missing keys in set and sorted-set reads
+Version boundary: Added in 9.2.0
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+`SISMEMBER` with `XX` returns `-1` for a missing key. The `ZRANGE` family with `XX` returns nil for a missing key and an empty result for a range with no matches on an existing key.
 
-`SISMEMBER members alice XX` returns `-1` for a missing set and `0` for a missing member of an existing set. The `ZRANGE` family also accepts `XX`, as in `ZRANGE leaderboard 0 -1 XX`, to return null for a missing key and an empty result for a range with no matches.
+```text
+SISMEMBER active-users alice XX
+ZRANGE leaderboard 0 -1 XX
+```
 
-### Sorted-set score bounds in 9.2
-
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-`ZRANGEBYSCORE`, `ZREVRANGEBYSCORE`, `ZCOUNT`, and `ZRANGESTORE` reject an empty score bound or a bare `(`. Send `0` for an inclusive zero bound or `(0` for an exclusive zero bound.
-
-### Sorted-set encoding in 9.2
-
-Source: `2026-11-valkey-io-valkey-release-notes`.
-
-For large sorted sets, `OBJECT ENCODING` reports `btree` in place of `skiplist`. Update monitoring or tests that inspect the encoding name.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### Weighted sorted-set intersections
+Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-Source: `2026-10-valkey-io-valkey-release-notes`.
+`ZINTER` and `ZINTERSTORE` count a weighted score of `NaN` as zero, matching `ZUNION`. A term such as zero times infinity therefore contributes zero regardless of input order.
 
-In 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3, `ZINTER` and `ZINTERSTORE` treat a NaN weighted score, such as a zero weight multiplied by an infinite score, as zero. This matches `ZUNION` and makes scores independent of input order in this case.
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
 ### Negative sorted-set range offsets
+Version boundary: Changed in 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-Source: `2026-10-valkey-io-valkey-release-notes`.
+Sorted-set range commands return an empty result for a negative `LIMIT` offset, including on btree-encoded keys.
 
-In 8.0.12, 8.1.11, 9.0.7, and 9.1.3, a negative `LIMIT` offset returns an empty result from a sorted-set range command, including for B-tree-encoded keys.
+Source: <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
 ### Hexadecimal sorted-set scores
+Version boundary: Changed in 9.1.3
 
-Source: `2026-10-valkey-io-valkey-release-notes`.
+Valkey again accepts hexadecimal floating-point scores such as `0x10` in sorted-set commands, preserving replication and AOF replay compatibility with Valkey 9.0.
 
-Version 9.1.3 again accepts hexadecimal scores such as `ZADD leaderboard 0x10 alice`. This restores replication and AOF replay compatibility with 9.0 for those scores.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
 
-## Lists and geospatial queries
+### Empty sorted-set score bounds
+Version boundary: Changed in 9.2.0
 
-### No-op LTRIM in 7.2.12
+`ZRANGEBYSCORE`, `ZREVRANGEBYSCORE`, `ZCOUNT`, and `ZRANGESTORE` reject a bare `(` or an empty string as a score bound. Earlier releases could interpret those bounds as zero.
 
-Source: `7.2.9`.
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
-`LTRIM` now preserves watches on the list key when it removes no elements.
+### Sorted-set encoding in OBJECT ENCODING
+Version boundary: Changed in 9.2.0
+
+`OBJECT ENCODING` reports `btree` for large sorted sets that previously used the `skiplist` encoding.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
+
+## Lists
+
+### No-op LTRIM
+Version boundary: Changed in 7.2.12
+
+`LTRIM` skips the key-modification signal when it removes zero elements.
+
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/7.2.14/00-RELEASENOTES>
 
 ### Out-of-range LSET indexes
+Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-Source: `2026-10-valkey-io-valkey-release-notes`.
+On 64-bit builds, `LSET` rejects out-of-range indexes with an index-out-of-range error.
 
-On 64-bit builds, 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3 return an index-out-of-range error for oversized `LSET` indexes.
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+## Geospatial queries
 
 ### Polygon geospatial queries
+Version boundary: Added in 9.0.0
 
-Source: `9.0.0`.
+`GEOSEARCH` supports `BYPOLYGON` to find indexed locations within a specified polygon.
 
-`GEOSEARCH` supports `BYPOLYGON` to find members inside a polygon.
+Source: <https://valkey.io/blog/introducing-valkey-9>
 
-## Stream groups, deletion, and lag
+## Streams and consumer groups
 
-### Stream deletion with consumer-group references in 9.2
+### XREAD with an empty stream
+Version boundary: Changed in 9.0.2
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+`XREAD` accepts the `+` ID even when the stream is empty.
 
-Valkey 9.2 adds `XACKDEL` to acknowledge and delete stream entries and `XDELEX` to delete them, with `KEEPREF`, `DELREF`, and `ACKED` modes. Use `ACKED` to require acknowledgment by all groups before deletion. With `KEEPREF`, `XACKDEL` returns `1` for acknowledging an entry even when its stream message has already been deleted.
+Source: <https://raw.githubusercontent.com/valkey-io/valkey/9.0.5/00-RELEASENOTES>
 
-### Stream consumer-group invalidation
+### Watch and tracking invalidation for stream groups
+Version boundary: Changed in 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3
 
-Source: `2026-10-valkey-io-valkey-release-notes`.
+Changes to stream consumer groups or pending entries now invalidate `WATCH` and client-side tracking for the stream key. This applies to mutations through `XGROUP`, `XSETID`, `XREADGROUP`, `XACK`, `XCLAIM`, and `XAUTOCLAIM`.
 
-In 7.2.15, 8.0.12, 8.1.11, 9.0.7, and 9.1.3, changes to consumer-group or pending-entry state trigger `WATCH` and client-side tracking invalidation for the stream key. This applies to mutations by `XGROUP`, `XSETID`, `XREADGROUP`, `XACK`, `XCLAIM`, and `XAUTOCLAIM`.
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.15>, <https://github.com/valkey-io/valkey/releases/tag/8.0.12>, <https://github.com/valkey-io/valkey/releases/tag/8.1.11>, <https://github.com/valkey-io/valkey/releases/tag/9.0.7>, <https://github.com/valkey-io/valkey/releases/tag/9.1.3>
+
+### Stream deletion with consumer-group references
+Version boundary: Added in 9.2.0
+
+`XACKDEL` and `XDELEX` support `KEEPREF`, `DELREF`, and `ACKED` for controlling deletion and consumer-group references. `XACKDEL` with `KEEPREF` returns `1` when it acknowledges an entry whose stream message has already been deleted.
+
+Source: <https://github.com/valkey-io/valkey/releases/tag/9.2.0>
 
 ### Consumer-group lag after trimming
+Version boundary: Changed in 7.2.16, 8.0.13, 8.1.12, 9.0.8, 9.1.4, and 9.2.0
 
-Source: `2026-11-valkey-io-valkey-release-notes`.
+`XINFO GROUPS` and `XINFO STREAM ... FULL` account for unread entries removed by `XTRIM` or a trimming `XADD` when reporting consumer-group lag.
 
-In the November maintenance releases and 9.2.0, `XINFO GROUPS` and `XINFO STREAM ... FULL` correct their lag reports when `XTRIM` or a trimming `XADD` removes unread entries.
-
+Source: <https://github.com/valkey-io/valkey/releases/tag/7.2.16>, <https://github.com/valkey-io/valkey/releases/tag/8.0.13>, <https://github.com/valkey-io/valkey/releases/tag/8.1.12>, <https://github.com/valkey-io/valkey/releases/tag/9.0.8>, <https://github.com/valkey-io/valkey/releases/tag/9.1.4>, <https://github.com/valkey-io/valkey/releases/tag/9.2.0>

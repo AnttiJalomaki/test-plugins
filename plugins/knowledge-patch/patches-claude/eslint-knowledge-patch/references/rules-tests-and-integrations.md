@@ -1,398 +1,443 @@
 # Rules, Tests, and Integrations
 
-## Replace removed APIs and diagnostic fields
-
-### Legacy Node.js APIs are removed
-
-*Attribution: `10.0.0`.*
-
-`loadESLint()` always returns `ESLint`, and `new Linter({ configType: "eslintrc" })` throws. `Linter` drops `defineParser()`, `defineRule()`, `defineRules()`, and `getRules()`. The `eslint/use-at-your-own-risk` entry point drops `LegacyESLint` and `FileEnumerator`, and its `shouldUseFlatConfig()` always returns `true`.
-
-### Removed rule context members
-
-*Attribution: `10.0.0`.*
-
-Replace `context.getCwd()`, `context.getFilename()`, `context.getPhysicalFilename()`, and `context.getSourceCode()` with `context.cwd`, `context.filename`, `context.physicalFilename`, and `context.sourceCode`. Use `context.languageOptions` or `context.languageOptions.parserOptions` in place of `context.parserOptions`. ESLint removes `context.parserPath` without a replacement.
-
-### Removed SourceCode methods
-
-*Attribution: `10.0.0`.*
-
-Replace `getTokenOrCommentBefore()` and `getTokenOrCommentAfter()` with `getTokenBefore()` and `getTokenAfter()` using `{ includeComments: true }`, and replace `isSpaceBetweenTokens()` with `isSpaceBetween()`. ESLint removes `getJSDocComment()` without a replacement.
-
-### Diagnostic node-type fields are removed
-
-*Attribution: `10.0.0`.*
-
-Update lint-result consumers that read `LintMessage.nodeType` and remove `type` from expected `RuleTester` errors. ESLint 10 removes both fields.
-
-## Declare rule compatibility and integrate parsers
+## Declare rule metadata and options
 
 ### Rule language compatibility
+Version boundary: Added in 10.2.0
 
-*Attribution: `10.2.0`.*
+Rule authors can declare which languages a rule supports with `meta.languages`. The flat config key for selecting a language is `language`.
 
-Custom rules can declare which languages they support through `meta.languages`. Use the same language identifiers that flat config selects with `language`, such as `json/json`.
+Source: <https://github.com/eslint/eslint/releases?page=2>
 
-```js
-export default {
-  meta: { languages: ["json/json"] },
-  create() {
-    return {};
-  },
-};
-```
+### Dialects in rule documentation metadata
+Version boundary: unversioned, documented as of 2026-08-19
 
-### Dialect documentation in rule metadata
+Rule documentation can declare supported dialects through `meta.docs.dialects`.
 
-*Attribution: `10.8.1`.*
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
-Use `meta.docs.dialects` to document the dialects a rule supports. ESLint documents this field as of 10.2.1.
+### Serializable rule options
+Version boundary: unversioned, documented as of 2026-11-27
 
-### Scope manager global registration
+ESLint's documentation discourages non-serializable values in rule options.
 
-*Attribution: `10.0.0`.*
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-ESLint uses `ScopeManager#addGlobals()` to register globals. If a custom parser supplies its own scope manager, check that it implements this method.
+## Work with source, scope, and code paths
 
 ### Bundled Espree and ESLint Scope types
+Version boundary: Added in Espree 11.1.0 and ESLint Scope 9.1.0
 
-*Attribution: `10.0.0`.*
+`espree` and `eslint-scope` ship their own type definitions. Check for differences when migrating code that relied on `@types/espree` or `@types/eslint-scope`.
 
-Espree 11.1.0 and ESLint Scope 9.1.0 ship their own type definitions. Migrate from `@types/espree` and `@types/eslint-scope` and check for type differences in integrations.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-## Use source text and code-path analysis
+### Scope manager global registration
+Version boundary: Changed in 10.0.0
+
+ESLint uses `ScopeManager#addGlobals()` to register globals, which affects parsers that provide their own scope manager.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### JSX identifiers are scope references
+Version boundary: Changed in 10.0.0
+
+A JSX tag such as `<Card />` counts as a reference to the `Card` binding. The reference counts as a use for `no-unused-vars` and can be reported by `no-undef` if `Card` is undefined.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### `Program.range` covers the entire source
+Version boundary: Changed in 10.0.0
+
+The `Program` node's range now includes leading and trailing comments and whitespace.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
 ### Tokens and comments in `SourceCode#getText()`
+Version boundary: Added in 10.12.0
 
-*Attribution: `2026-10-eslint-release-notes`.*
+Custom rules can pass a token or comment directly to `context.sourceCode.getText()`, for example `context.sourceCode.getText(comment)`.
 
-ESLint 10.12.0 accepts tokens and comments as the first argument to `SourceCode#getText()`. For example, `context.sourceCode.getText(comment)` returns the comment text with its delimiters.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.12.0>
 
-### Code path types for custom rules
+### Rule fixer text must be a string
+Version boundary: Changed in 10.0.0
 
-*Attribution: `10.8.1`.*
+All `RuleFixer` methods that take a `text` argument now assert that it is a string.
 
-ESLint 10.4.1 adds the missing `CodePath` and `CodePathSegment` definitions for TypeScript consumers of the code-path API.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Types for code-path analysis
+Version boundary: Added in 10.4.1
+
+ESLint's TypeScript declarations include `CodePath` and `CodePathSegment` for rule authors working with code-path analysis.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
 ### Generator resumption in code-path analysis
+Version boundary: Changed in 10.2.1
 
-*Attribution: `10.8.1`.*
+Code-path analysis models paths that resume execution after a generator yields.
 
-ESLint 10.2.1 models paths where a generator resumes after `yield`. Custom rules using code-path events can observe this flow.
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
-## Test rules and consume lint results
+## Test rules and integrate lint results
 
-### Stricter RuleTester assertions
+### Assertion options for `RuleTester`
+Version boundary: Added in 10.0.0
 
-*Attribution: `10.0.0`.*
-
-Pass `assertionOptions` alongside `valid` and `invalid` in the third argument to `RuleTester#run()`. `requireMessage: true` requires each expected error to specify `message` or `messageId`, while `"message"` and `"messageId"` require the specified property. `requireLocation: true` requires `line` and `column` plus the end coordinates when the report provides them, and `requireData: true` requires `data` for a `messageId` whose template has placeholders.
+In `RuleTester#run()`'s `assertionOptions`, `requireMessage: true` requires an `errors` array of objects checking `message` or `messageId`, while `"message"` and `"messageId"` require the specified field. `requireLocation: true` requires `line` and `column` plus `endLine` and `endColumn` when the report includes them, and `requireData: true` requires `data` when the expected `messageId` references a message with placeholders.
 
 ```js
-ruleTester.run("no-identifiers", rule, {
-  valid: ["42"],
+import { RuleTester } from "eslint";
+
+const rule = {
+  meta: { messages: { forbidden: "Unexpected debugger statement." } },
+  create(context) {
+    return {
+      DebuggerStatement(node) {
+        context.report({ node, messageId: "forbidden" });
+      },
+    };
+  },
+};
+
+new RuleTester().run("no-debugger", rule, {
+  valid: ["work();"],
   invalid: [{
-    code: "foo",
+    code: "debugger;",
     errors: [{
-      messageId: "forbidden", data: { name: "foo" },
-      line: 1, column: 1, endLine: 1, endColumn: 4
-    }]
+      messageId: "forbidden", line: 1, column: 1, endLine: 1, endColumn: 10,
+    }],
   }],
-  assertionOptions: { requireMessage: "messageId", requireLocation: true, requireData: true }
+  assertionOptions: { requireMessage: "messageId", requireLocation: true },
 });
 ```
 
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
 ### Explicit color preference in custom formatters
+Version boundary: Added in 10.0.0
 
-*Attribution: `10.0.0`.*
+The second argument to a formatter's `format()` method includes a `color` property when the CLI specifies a color preference. `--color` sets it to `true` and `--no-color` sets it to `false`.
 
-Read `context.color` from the second argument to the formatter’s `format(results, context)` method. ESLint sets it to `true` for `--color` and `false` for `--no-color`.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
 ### Optional parse timing
+Version boundary: Changed in 10.11.0
 
-*Attribution: `2026-09-eslint-release-notes`.*
+The `TimePass` type and documentation allow `parse` to be absent.
 
-ESLint's `TimePass` type now makes `parse` optional. Consumers of timing statistics should handle passes with no parse timing.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.11.0>
 
-### `ESLint.CalculatedConfig` type
+### Diagnostic locations for core rules
+Version boundary: Changed in 10.5.0
 
-*Attribution: `2026-11-eslint-release-notes`.*
+`no-with` reports at the `with` keyword, and `max-depth` reports at the relevant keyword. `max-lines-per-function`, `max-nested-callbacks`, and `max-statements` report at the function head.
 
-ESLint 10.16.0 exposes `ESLint.CalculatedConfig` for the configuration returned by `ESLint#calculateConfigForFile()`.
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
-```ts
-import { ESLint } from "eslint";
+### Diagnostic location in `default-case`
+Version boundary: Changed in 10.15.0
 
-const config: ESLint.CalculatedConfig | undefined =
-  await new ESLint().calculateConfigForFile("src/index.js");
-```
+`default-case` reports at the head of the `switch` statement.
 
-### Diagnostic locations: function headers, keywords, and `default-case`
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-*Attribution: `10.8.1`.*
+## Check identifiers, scope, and TypeScript
 
-In ESLint 10.5.0, `no-with` points to the `with` keyword and `max-depth` reports on keywords. `max-lines-per-function`, `max-nested-callbacks`, and `max-statements` report at the function header, which affects assertions and consumers that use diagnostic locations.
+### Default `globalThis` shadowing check
+Version boundary: Changed in 10.0.0
 
-*Attribution: `2026-11-eslint-release-notes`.*
+When enabled with default options, `no-shadow-restricted-names` now reports bindings that shadow `globalThis`.
 
-ESLint 10.15.0 points the diagnostic for a missing `default` case at the `switch` header.
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
-## Write fixes and preserve edit semantics
+### Meta-properties in identifier rules
+Version boundary: Changed in 10.8.1
 
-### Rule fixes require string text
+`id-denylist` and `id-match` skip names in meta-properties such as `import.meta` and `new.target`.
 
-*Attribution: `10.0.0`.*
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
-All `RuleFixer` methods that take a text argument now validate that it is a string. Convert computed values to strings before passing them to a fixer.
+### Inline type imports in `no-shadow`
+Version boundary: Changed in 10.15.0
 
-### Program range includes surrounding text
+`no-shadow` considers the `type` modifier on individual import specifiers, such as `type Widget` in `import { createWidget, type Widget } from "./widgets.js"`.
 
-*Attribution: `10.0.0`.*
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-The `Program` AST node’s range spans the entire source, including leading and trailing comments and whitespace. A fix that replaces the full `Program` range now replaces those characters too.
+### Type-only import-equals declarations in `no-shadow`
+Version boundary: Changed in 10.16.0
 
-### Removal edits preserve statement boundaries
+`no-shadow` accounts for type-only TypeScript import-equals declarations such as `import type Widget = require("./widget.js")`.
 
-*Attribution: `10.8.1`.*
-
-ESLint 10.8.1 accounts for automatic semicolon insertion in the `no-unused-labels` autofix and the `removeVar` suggestion from `no-unused-vars`. Applying these edits preserves statement boundaries that could otherwise change when code is removed.
-
-### no-var autofixes
-
-*Attribution: `10.2.0`.*
-
-ESLint 10.1.0 can autofix `var` declarations inside TypeScript module and namespace blocks (`TSModuleBlock` nodes). The rule withholds the fix when code uses the variable before its declaration.
-
-### Type-only imports in `no-useless-rename` autofixes
-
-*Attribution: `2026-11-eslint-release-notes`.*
-
-ESLint 10.15.0 preserves the inline `type` modifier when removing a redundant import alias. For example, it fixes `import { type Widget as Widget } from "./widget.js";` to `import { type Widget } from "./widget.js";`.
-
-### Generic callbacks in `prefer-arrow-callback` autofixes
-
-*Attribution: `2026-11-eslint-release-notes`.*
-
-ESLint 10.15.0 preserves TypeScript type parameters when converting a generic function expression to an arrow function.
-
-### Suggestions for `super` in `no-prototype-builtins`
-
-*Attribution: `2026-11-eslint-release-notes`.*
-
-ESLint 10.15.0 withholds the replacement suggestion for calls such as `super.hasOwnProperty(key)`.
-
-## Check names, bindings, and TypeScript references
-
-### JSX identifiers are scope references
-
-*Attribution: `10.0.0`.*
-
-Using `<Card />` counts as a reference to `Card`, so `no-unused-vars` recognizes an import used only in JSX and `no-undef` can report a missing binding.
-
-### globalThis shadowing is reported by default
-
-*Attribution: `10.0.0`.*
-
-`no-shadow-restricted-names` now reports bindings that shadow `globalThis` with its default settings.
-
-### Naming rules skip meta-properties
-
-*Attribution: `10.8.1`.*
-
-In ESLint 10.8.1, `id-denylist` and `id-match` skip grammar-defined names in meta-properties such as `import.meta` and `new.target`.
-
-### Global exemptions and astral letters in `new-cap`
-
-*Attribution: `2026-09-eslint-release-notes`.*
-
-The built-in exemptions apply only when the name resolves to the global binding. With the default `capIsNew` setting, `Number("42")` can now be reported if a local parameter named `Number` shadows the global.
-
-*Attribution: `2026-10-eslint-release-notes`.*
-
-ESLint 10.12.0 applies capitalization checks to letters outside the Basic Multilingual Plane. With the default rule options, `𐐀widget()` and `new 𐐨widget()` can now be reported.
-
-### IIFEs, heritage clauses, and qualified types in `no-use-before-define`
-
-*Attribution: `2026-10-eslint-release-notes`.*
-
-ESLint 10.13.0 checks references inside immediately invoked function expressions. For example, the rule reports `value` in `(() => value)(); const value = 1;`.
-
-*Attribution: `2026-11-eslint-release-notes`.*
-
-ESLint 10.16.0 accounts for TypeScript heritage clauses and qualified type names, as in `interface Child extends Namespace.Parent {}`.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
 
 ### Type assertions in `no-invalid-this`
+Version boundary: Changed in 10.15.0
 
-*Attribution: `2026-11-eslint-release-notes`.*
+`no-invalid-this` accounts for TypeScript type assertions when checking uses of `this`.
 
-ESLint 10.15.0 accounts for TypeScript type assertions when checking whether `this` has a valid binding. ESLint 10.16.0 extends this handling to assertions on callees.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-### Type-only imports in `no-shadow`
+### Type assertions on callees in `no-invalid-this`
+Version boundary: Changed in 10.16.0
 
-*Attribution: `2026-11-eslint-release-notes`.*
+`no-invalid-this` also handles TypeScript type assertions on the callee of a call expression.
 
-ESLint 10.15.0 distinguishes type and value bindings in mixed imports such as `import { type Widget, createWidget } from "./widgets.js";`. ESLint 10.16.0 also recognizes type-only import-equals declarations such as `import type Widget = require("./widget");`.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
 
-### Inferred names in `func-names`
+### References inside IIFEs in `no-use-before-define`
+Version boundary: Changed in 10.13.0
 
-*Attribution: `2026-11-eslint-release-notes`.*
+`no-use-before-define` can report references inside immediately invoked function expressions, such as the reference to `value` in `(() => value)(); const value = 1;`.
 
-ESLint 10.15.0 takes `__proto__` properties and assignment targets into account when deciding whether a function needs an explicit name under `"as-needed"`.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.13.0>
 
-## Check calls, expressions, and control flow
+### Heritage clauses and qualified types in `no-use-before-define`
+Version boundary: Changed in 10.16.0
 
-### Array.fromAsync callback return checks
+`no-use-before-define` handles TypeScript heritage clauses and qualified type names when checking references before their declarations.
 
-*Attribution: `10.0.0`.*
+Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
 
-`array-callback-return` now checks the mapping callback passed to `Array.fromAsync()`.
+## Check control flow and callbacks
 
-### Browser self calls covered by no-implied-eval
+### `Array.fromAsync` callback returns
+Version boundary: Changed in 10.0.0
 
-*Attribution: `10.0.0`.*
+`array-callback-return` now checks the mapping callback passed to `Array.fromAsync()` for missing returns.
 
-`no-implied-eval` now checks calls through `self`, such as `self.setTimeout("run()", 0)`.
-
-### Built-in objects in `no-obj-calls`
-
-*Attribution: `10.2.0`.*
-
-ES2026 globals now include `Temporal`. With `no-obj-calls` enabled, a call such as `Temporal()` produces a diagnostic.
-
-```js
-export default [{
-  languageOptions: { ecmaVersion: 2026 },
-  rules: { "no-obj-calls": "error" },
-}];
-```
-
-*Attribution: `2026-10-eslint-release-notes`.*
-
-ESLint 10.13.0 adds `globalThis` to the built-in objects checked by `no-obj-calls`, so `globalThis()` now produces a diagnostic when the rule is enabled.
-
-### Custom error class names in `preserve-caught-error`
-
-*Attribution: `10.8.1`.*
-
-ESLint 10.7.0 adds `errorClassNames` to configure the constructor names checked when a catch block throws an error without preserving the caught value as its `cause`.
-
-```js
-export default [{
-  rules: { "preserve-caught-error": ["error", { errorClassNames: ["DomainError"] }] },
-}];
-```
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
 ### Constructor callbacks in `max-nested-callbacks`
+Version boundary: Added in 10.7.0
 
-*Attribution: `10.8.1`.*
+The rule has an option that controls whether callbacks passed to constructors count toward the nesting limit.
 
-ESLint 10.7.0 adds an option that controls whether callbacks passed to constructors count toward the nesting limit.
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
+### Sequence expressions in `for-direction`
+Version boundary: Changed in 10.4.0
+
+`for-direction` checks sequence expressions in loop updates. For example, it can report `i--` in an update of `i--, j++` when the loop condition is `i < 10`.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
+### Labeled continues in `no-unsafe-finally`
+Version boundary: Changed in 10.11.0
+
+`no-unsafe-finally` reports a labeled `continue` that jumps from a `finally` block to a loop outside that block.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.11.0>
+
+### `yield*` in `no-unsafe-optional-chaining`
+Version boundary: Changed in 10.13.0
+
+`no-unsafe-optional-chaining` checks `yield*` operands. It can report `yield* obj?.items` because optional chaining can supply `undefined` where `yield*` needs an iterable.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.13.0>
+
+## Check calls and expressions
+
+### `Temporal` in ES2026
+Version boundary: Added in 10.2.0
+
+`Temporal` is included in the ES2026 globals. `no-obj-calls` now reports calls such as `Temporal()`.
+
+Source: <https://github.com/eslint/eslint/releases?page=2>
+
+### `globalThis` in `no-obj-calls`
+Version boundary: Changed in 10.13.0
+
+`no-obj-calls` reports calls to the global `globalThis`, such as `globalThis()`.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.13.0>
+
+### Browser `self` in `no-implied-eval`
+Version boundary: Changed in 10.0.0
+
+`no-implied-eval` now covers calls through `self`, such as `self.setTimeout("tick()", 0)`.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
+
+### Computed `Number.parseInt` and signed radixes
+Version boundary: Changed in 10.7.0
+
+`radix` checks computed calls such as `Number["parseInt"]("10")` and reports invalid signed numeric radixes such as `-2` in `parseInt("10", -2)`.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
+### Duplicate flags in `no-invalid-regexp` options
+Version boundary: Changed in 10.0.0
+
+The rule's array of extra allowed flags must contain unique entries.
+
+Source: <https://eslint.org/blog/2026/02/eslint-v10.0.0-released/>
 
 ### Relational checks and built-in calls in `no-constant-binary-expression`
+Version boundary: Changed in 10.6.0
 
-*Attribution: `10.8.1`.*
+Use `"no-constant-binary-expression": ["error", { checkRelationalComparisons: true }]` to enable checks of relational comparisons. The rule also recognizes built-in `Symbol()` and `BigInt()` calls in its constant-expression analysis.
 
-ESLint 10.6.0 adds `checkRelationalComparisons` to enable checks for constant results from relational comparisons. The rule also recognizes `Symbol()` and `BigInt()` calls in its analysis.
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
+### Custom error classes in `preserve-caught-error`
+Version boundary: Added in 10.7.0
+
+Use `"preserve-caught-error": ["error", { errorClassNames: ["AppError"] }]` to have the rule check your custom error class when it verifies that a newly thrown error preserves the caught error.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
+
+### Global built-in exemptions in `new-cap`
+Version boundary: Changed in 10.11.0
+
+`new-cap` exempts built-ins only when the reference resolves to the global built-in. A local binding that shadows a built-in name is subject to the rule's capitalization checks.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.11.0>
+
+### Astral letters in `new-cap`
+Version boundary: Changed in 10.12.0
+
+`new-cap` applies its capitalization checks to Unicode letters outside the Basic Multilingual Plane, such as the lowercase Deseret letter in `new 𐐨()`.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.12.0>
+
+## Check properties and function names
+
+### Quoted constructor names in `object-shorthand`
+Version boundary: Changed in 10.11.0
+
+With `ignoreConstructors: true`, `object-shorthand` also exempts quoted constructor names, such as `"Widget"` in `{ "Widget": function () {} }`.
 
 ```js
 export default [{
-  rules: { "no-constant-binary-expression": ["error", { checkRelationalComparisons: true }] },
+  rules: {
+    "object-shorthand": ["error", "always", { ignoreConstructors: true }],
+  },
 }];
 ```
 
-### Computed `Number.parseInt` and signed radixes
+Source: <https://github.com/eslint/eslint/releases/tag/v10.11.0>
 
-*Attribution: `10.8.1`.*
+### Prototype properties in `object-shorthand`
+Version boundary: Changed in 10.11.0
 
-In ESLint 10.7.0, `radix` checks `Number["parseInt"](...)` and reports invalid signed numeric radixes. For example, `Number["parseInt"]("10", +1)` is now reported.
+`object-shorthand` skips `__proto__` properties. The `__proto__: value` form in an object literal can set its prototype.
 
-### Sequence expressions in `for-direction`
+Source: <https://github.com/eslint/eslint/releases/tag/v10.11.0>
 
-*Attribution: `10.8.1`.*
+### Methods using `super` in `object-shorthand`
+Version boundary: Changed in 10.14.0
 
-ESLint 10.4.0 checks comma-separated loop updates. It can flag `for (let i = 0; i < 10; tick(), i--) {}` because the update moves `i` away from the stopping condition.
+`object-shorthand` withholds an autofix when rewriting a method that uses `super` would produce invalid code.
 
-### Labeled continues in `no-unsafe-finally`
-
-*Attribution: `2026-09-eslint-release-notes`.*
-
-The rule now reports a labeled `continue` that exits a `finally` block, since the jump can override a pending return or throw. For example, `continue outer` is reported when `outer` labels a loop enclosing the `try...finally`.
-
-### `yield*` in `no-unsafe-optional-chaining`
-
-*Attribution: `2026-10-eslint-release-notes`.*
-
-ESLint 10.13.0 reports cases such as `yield* source?.items` inside a generator. If the optional chain returns `undefined`, delegation fails because there is no iterable.
-
-## Check object properties and declarations
-
-### Constructor names, prototype properties, and `super` in `object-shorthand`
-
-*Attribution: `2026-09-eslint-release-notes`.*
-
-With `ignoreConstructors: true`, ESLint 10.11.0 applies the constructor exemption to quoted property names such as `"Widget": function () {}`.
-
-*Attribution: `2026-09-eslint-release-notes`.*
-
-The rule now skips reports on `__proto__` properties. For example, replacing `{ __proto__: __proto__ }` with `{ __proto__ }` would turn a prototype setter into an own property.
-
-*Attribution: `2026-10-eslint-release-notes`.*
-
-ESLint 10.14.0 avoids autofixes that would expand a method using `super` into a function expression, where that use of `super` would be invalid.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.14.0>
 
 ### Prototype properties in `prefer-object-spread`
+Version boundary: Changed in 10.11.0
 
-*Attribution: `2026-09-eslint-release-notes`.*
+`prefer-object-spread` ignores `__proto__` properties when checking `Object.assign()` calls for conversion to object spread.
 
-The rule now skips `__proto__` properties when suggesting object spread. Moving an entry such as `__proto__: proto` into a different object literal can change which object gets that prototype.
-
-### `require()` calls in `one-var`
-
-*Attribution: `2026-10-eslint-release-notes`.*
-
-The ESLint 10.12.0 documentation clarifies that `separateRequires: true` applies to any `require()` call, including `require(name)`.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.11.0>
 
 ### Property descriptors in `func-name-matching`
+Version boundary: Changed in 10.14.0
 
-*Attribution: `2026-10-eslint-release-notes`.*
+`func-name-matching` accounts for property descriptors when checking whether function names match their properties.
 
-ESLint 10.14.0 updates function name matching for property descriptors, including `value` functions in definitions such as `Object.defineProperty(obj, "run", { value: function run() {} })`.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.14.0>
+
+### Inferred names in `func-names`
+Version boundary: Changed in 10.15.0
+
+With `"as-needed"`, `func-names` accounts for `__proto__` properties and assignment targets when deciding whether a function needs an explicit name.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
 ### Descriptor keys in `accessor-pairs`
+Version boundary: Changed in 10.15.0
 
-*Attribution: `2026-11-eslint-release-notes`.*
+`accessor-pairs` recognizes string-literal and computed keys in property descriptors, such as `"get"` and `["set"]`.
 
-ESLint 10.15.0 recognizes quoted and computed keys such as `"set"` and `["get"]` in property descriptors when checking for matching accessors.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
-## Use editor suggestions
+## Review fixes and suggestions
+
+### `no-var` autofix behavior
+Version boundary: Changed in 10.1.0
+
+`no-var` can autofix declarations in TypeScript module blocks. It withholds the fix when a variable is used before its declaration.
+
+Source: <https://github.com/eslint/eslint/releases?page=2>
+
+### `require()` calls in `one-var`
+Version boundary: unversioned, documented as of 2026-10-30
+
+With `separateRequires: true`, `one-var` matches any `require()` call in the declarations it checks, including calls with a variable argument such as `require(moduleName)`.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.12.0>
+
+### Combined `no-var` and `one-var` autofixes
+Version boundary: Changed in 10.13.0
+
+When `no-var` and `one-var` autofix together, ESLint avoids producing a redeclared `let` binding.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.13.0>
+
+### Suggestions in `no-compare-neg-zero`
+Version boundary: Added in 10.7.0
+
+`no-compare-neg-zero` can offer suggestions for reported comparisons against negative zero.
+
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
 ### Suggestions for unused private class members
+Version boundary: Added in 10.3.0
 
-*Attribution: `10.8.1`.*
+`no-unused-private-class-members` can offer suggestions for reported private members.
 
-In ESLint 10.3.0, `no-unused-private-class-members` offers editor suggestions on its diagnostics.
+Source: <https://github.com/eslint/eslint/releases?page=1>
 
-### Suggestions for comparisons against negative zero
+### Suggestions for `super` in `no-prototype-builtins`
+Version boundary: Changed in 10.15.0
 
-*Attribution: `10.8.1`.*
+`no-prototype-builtins` withholds its suggestion for reported calls on `super`, such as `super.hasOwnProperty(key)`.
 
-In ESLint 10.7.0, `no-compare-neg-zero` offers editor suggestions on its diagnostics.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
+
+### Inline type imports in `no-useless-rename` autofixes
+Version boundary: Changed in 10.15.0
+
+When removing a redundant import alias such as `type Widget as Widget`, the autofix preserves the inline `type` modifier.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
+
+### Generic callbacks in `prefer-arrow-callback` autofixes
+Version boundary: Changed in 10.15.0
+
+The autofix preserves TypeScript type parameters when converting a generic function callback to an arrow function.
+
+Source: <https://github.com/eslint/eslint/releases/tag/v10.15.0>
 
 ### Suggestions in `no-new-native-nonconstructor`
+Version boundary: Added in 10.16.0
 
-*Attribution: `2026-11-eslint-release-notes`.*
+`no-new-native-nonconstructor` can offer suggestions when it reports `new` on a native function that cannot be constructed, such as `new Symbol()`.
 
-ESLint 10.16.0 offers editor suggestions for reports such as `new Symbol()`.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
 
 ### Nullish comparison suggestions in `eqeqeq`
+Version boundary: Added in 10.16.0
 
-*Attribution: `2026-11-eslint-release-notes`.*
+For a loose null comparison such as `value == null`, `eqeqeq` can suggest strict comparisons against both `null` and `undefined`.
 
-ESLint 10.16.0 can suggest explicit strict comparisons against both `null` and `undefined` for a loose null check. For example, `value == null` can become `value === null || value === undefined`.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>
 
 ### Suggestions in `no-eq-null`
+Version boundary: Added in 10.16.0
 
-*Attribution: `2026-11-eslint-release-notes`.*
+`no-eq-null` can offer suggestions for reported loose comparisons with `null`.
 
-ESLint 10.16.0 offers editor suggestions for loose comparisons with `null` reported by this rule.
+Source: <https://github.com/eslint/eslint/releases/tag/v10.16.0>

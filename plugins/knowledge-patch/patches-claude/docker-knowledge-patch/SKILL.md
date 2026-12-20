@@ -1,204 +1,170 @@
 ---
 name: docker-knowledge-patch
-description: Docker
-version: "29.10.1"
-license: MIT
-metadata:
-  author: Nevaberry
+description: Use when upgrading or checking version-specific behavior in Docker Engine, Compose, Buildx, BuildKit, the Dockerfile frontend, the Engine API, or the Go SDK.
 ---
 
-
-
-
-# Docker compatibility guidance
-
-Load this skill for Docker Engine and API migrations, daemon configuration,
-networking, image operations, Go integrations, BuildKit, Buildx, Bake, or Compose.
-Use the topic references for complete details and product-specific conditions.
+# Docker knowledge patch
 
 ## Reference index
 
-| Reference | Topics |
-| --- | --- |
-| [Engine API](references/engine-api.md) | API compatibility, response fields, resources, streams, Swarm, pruning |
-| [Runtime](references/runtime.md) | Daemon migrations, TLS, lifecycle, mounts, security profiles, rootless operation, platforms |
-| [Networking](references/networking.md) | Attachments, IPAM, DNS, IPv6, gateway modes, ports, firewalls, overlays |
-| [Images and registries](references/images-registry.md) | Containerd image store, registry configuration, transfers, archives, platforms, extraction |
-| [Go SDK and CLI](references/go-sdk-cli.md) | Module and type migrations, client calls, plugin integration, output and flags |
-| [BuildKit and Dockerfile](references/buildkit-dockerfile.md) | Frontends, lint, provenance, source verification, deployment, security fixes |
-| [Buildx and Bake](references/buildx.md) | Policies, exports, variables, contexts, credentials, Imagetools, builders, debugging |
-| [Compose](references/compose.md) | Builds, reconciliation, hooks, configuration, publishing, Watch, output, SDK |
+- [BuildKit and Dockerfile Frontend](references/buildkit-dockerfile.md)
+- [Buildx, Bake, Imagetools, and Builders](references/buildx.md)
+- [Docker Compose 5](references/compose.md)
+- [Engine API Compatibility and Deprecations](references/engine-api.md)
+- [Go SDK and Docker CLI Integration](references/go-sdk-cli.md)
+- [Images, Manifests, Archives, and Registries](references/images-registry.md)
+- [Networking, DNS, IPAM, and Firewalls](references/networking.md)
+- [Engine Runtime, Daemon, and Platform](references/runtime.md)
 
 ## Breaking changes and deprecations
 
-### Daemon upgrades and remote access
+### Minimum daemon API version
+Version boundary: Changed in 29.3.0
 
-Remove `--oom-score-adjust` from daemon arguments. Containers using `logentries`
-need a different logging driver; Debian Upstart deployments need a supported service manager.
-Before upgrading to Engine 28.0.0, remove `--api-cors-header`, `api-cors-header`, and
-`fluentd-async-connect`; that daemon no longer loads external graph-driver plugins.
-The runtime reference preserves the temporary CORS behavior in Engine v27.
+The daemon lowers its minimum API version to v1.40 (Docker 19.03), after raising it to v1.44 in 29.0.0.
 
-Engine v27.0 and later reject explicit `--tls=false` or `--tlsverify=false`
-alongside a remote TCP listener, including equivalent daemon configuration.
-Configure TLS verification for remote TCP; `tcp://localhost` is excepted from
-mandatory verification. Password-encrypted legacy PEM keys are unsupported.
+Source: <https://docs.docker.com/engine/release-notes/#2930>
 
-Engine 29.0 raised the daemon minimum to API v1.44; Engine 29.3.0 lowers it to
-v1.40, restoring server-side compatibility with Docker 19.03 API clients.
-Engine v29.0 deprecates cgroup v1; at least one maintained branch will support it
-through May 2029. Check `Cgroup Version` in `docker info` before planning upgrades.
+### Containerd image store on fresh installs
+Version boundary: Changed in 29.0.0
 
-### Registry and image compatibility
+The containerd image store is the default for fresh installations. It is temporarily unavailable when `userns-remap` is enabled.
 
-Engine v28.2 removes Docker Image v1 and manifest v2 schema 1 support and stops
-retrying failed digest pulls by tag. Publish OCI or manifest v2 schema 2 images
-on registries that support digest pulls.
+Source: <https://docs.docker.com/engine/release-notes/#2900>
 
-In Engine 29.10.0, loopback ranges default to insecure only when
-`insecure-registries` is omitted. When configuring it, explicitly list local
-registries requiring HTTP or untrusted TLS; an empty list disables all defaults.
+### Container open-file limits
+Version boundary: Changed in 29.0.0
+
+With the bundled containerd v2.1.5, containers use systemd's default `LimitNOFILE`, lowering `ulimit -n` from 1048576 to 1024. Use `docker run --ulimit` for individual containers or set `default-ulimits` in `/etc/docker/daemon.json`.
 
 ```json
-{"insecure-registries":["localhost:5000"]}
+{
+  "default-ulimits": {
+    "nofile": { "Name": "nofile", "Soft": 1048576, "Hard": 1048576 }
+  }
+}
 ```
 
-### API response and request migrations
+Source: <https://docs.docker.com/engine/release-notes/#2900>
 
-At API v1.44, read `Size` instead of `VirtualSize` in image and disk-usage records.
-Image inspection drops
-`Container` and `ContainerConfig` in API v1.45; previously deprecated container-only
-`Config` fields disappear in v1.50. API v1.52 omits unset image `Config.Cmd`,
-`Entrypoint`, `Env`, `Labels`, `OnBuild`, `User`, `Volumes`, and `WorkingDir`;
-treat absent fields as empty and allow older responses that include them.
+### cgroup v1 support window
+Version boundary: Deprecated in Docker Engine v29.0
 
-From API v1.52, read addresses from `NetworkSettings.Networks` and configure MAC
-addresses per network. Event consumers should read `Action` and `Actor` because
-`status`, `id`, and `from` are removed. Read `errorDetail` and `progressDetail`
-from JSON progress streams; legacy fields may be empty or omitted in a future API.
+At least one maintained Engine branch will support cgroup v1 until May 2029, though the latest release at that point may have dropped it. Check the `Cgroup Version` reported by `docker info`.
 
-For `GET /system/df`, migrate to `ImagesUsage`, `ContainersUsage`, `VolumesUsage`,
-and `BuildCacheUsage`. Legacy fields occur only in non-verbose v1.52 responses
-and disappear in v1.53. Use `reserved-space` for `POST /build/prune` from v1.48.
-The API history lists the legacy `keep-storage` key for removal in v1.52.
+Source: <https://docs.docker.com/engine/deprecated/>
 
-### CLI and Go integrations
+### Nonrecursive bind mount option
+Version boundary: Removed in Docker Engine v29.0
 
-Use `--timeout` for stop/restart; `--time` remains a hidden alias. CLI v29.0
-rejects `bind-nonrecursive`; use `bind-recursive=disabled` to exclude submounts.
-Use `docker commit --no-pause app app:snapshot` instead of `--pause=false`;
-`--pause` is deprecated and scheduled for removal in v30.0.
-
-Use the public `github.com/moby/moby/client` and `github.com/moby/moby/api`
-modules. The old `github.com/docker/docker` module is deprecated. The v29 client
-uses option and result structs for the operations detailed in the Go reference;
-rename `ContainerExec…` calls to `Exec…`. The 29.8.0 SDK's minimum Go version is 1.26.
-
-### Compose and builder migrations
-
-Compose 5.0.0 removes its internal BuildKit builder and delegates all image
-builds to Bake. Existing workflows must work with Bake. Compose 5.2.0 changes
-workload reconciliation, so existing workloads can behave differently.
-With Compose 5.5.0, existing containers may be recreated on the first
-`docker compose up` after upgrading while image digests are re-evaluated.
-
-`docker buildx install` and `docker buildx uninstall` are deprecated; invoke
-Buildx directly in scripts relying on builder aliases. For policy evaluation,
-replace deprecated `--filename` with `--file`. BuildKit provenance defaults to
-SLSA v1.0; select v0.2 with the attestation's `version` attribute when required.
-Read `InvocationId` in new attestations and accept `InvocationID` in older ones.
-
-## Network attachment and firewall quick reference
-
-Repeat `--network` for multiple attachments. The long form accepts per-network
-`mac-address` and `link-local-ip`. Use `gw-priority` to select the default gateway;
-the highest priority wins, with ties broken by lexicographic network name.
-
-Set per-interface sysctls through `com.docker.network.endpoint.sysctls` and use
-`IFNAME` for the assigned interface name. Engine 28.0.0 rejects per-interface
-`--sysctl` settings such as `net.ipv4.conf.eth0.log_martians=1` on custom networks.
+`--mount` now rejects `bind-nonrecursive`. Use `bind-recursive=disabled` to exclude submounts.
 
 ```sh
-docker run --network name=mynet,driver-opt=com.docker.network.endpoint.sysctls=net.ipv4.conf.IFNAME.log_martians=1 alpine true
+docker run --mount type=bind,src=/srv/app,dst=/app,bind-recursive=disabled alpine
 ```
 
-`docker network create --ipv6` can allocate a host-derived ULA subnet when
-neither the command nor `default-address-pools` supplies an IPv6 prefix.
-Use `docker network create --ipv6 --ipv4=false v6net` for an IPv6-only custom bridge.
-The default bridge, Windows networks, and Swarm networks require IPv4.
+Source: <https://docs.docker.com/engine/deprecated/>
 
-With IPv6 firewalling enabled, `routed` opens published container ports over a
-route to the subnet without NAT or masquerading. For mappings applying only to
-`routed`, select the family with `0.0.0.0` or `::` and omit the host port.
-Use `nat-unprotected` if the network deliberately needs direct routed
-access to unpublished ports. The networking reference includes downgrade rules.
+### Internal builder removal
+Version boundary: Removed in 5.0.0
 
-The nftables backend is experimental. Enable host IP forwarding for bridges
-that need it and enforce forwarding policy in the host firewall.
-`--ip-forward=false` skips the daemon's check and can leave bridge port forwarding
-unavailable. Swarm support with nftables starts in Engine 29.10.0 and is experimental.
+Compose removes its internal BuildKit builder and delegates builds to Docker Bake.
 
-## Images, mounts, and daemon operations
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
 
-With the containerd image store, `docker image push --platform` selects one
-platform manifest. Image archive commands accept `--platform`; CLI 29.0 accepts
-comma-separated lists, and API v1.52 accepts repeated JSON-encoded `platform` values.
+### Builder alias commands are deprecated
+Version boundary: Deprecated in 0.30.0
 
-Engine 29.9.0 lazy pulls default to enabled for `nydus`, `overlaybd`, `soci`, and
-`stargz`. Disable `lazy-pull` to fetch layer blobs needed for `docker save` or
-`docker push` even when unpacked layers already exist.
+The `docker buildx install` and `docker buildx uninstall` commands are deprecated. Invoke `docker buildx` directly.
 
-```json
-{"features":{"lazy-pull":false}}
+Source: <https://github.com/docker/buildx/releases/tag/v0.30.0>
+
+### Go module migration
+Version boundary: Deprecated in 29.0.0
+
+Replace `github.com/docker/docker` with the supported public modules `github.com/moby/moby/client` and `github.com/moby/moby/api`. Engine release tags now use the `docker-` prefix, as in `docker-v29.0.0`.
+
+Source: <https://docs.docker.com/engine/release-notes/#2900>
+
+## Common workflows
+
+### Multiple networks and per-network addresses on container creation
+Version boundary: Added in 25.0.0
+
+Repeat `--network` on `docker run` or `docker container create` to attach multiple networks at creation. The long form takes `mac-address` and `link-local-ip` for an individual attachment. With `frontend` and `backend` already created, run the following command.
+
+```sh
+docker run --network frontend --network name=backend,mac-address=02:42:ac:11:00:02,link-local-ip=169.254.10.20 alpine
 ```
 
-Use `type=image` mounts and `image-subpath` to mount an image directory.
-These mounts work with experimental features disabled from Engine 29.7.0.
-Use `VolumeOptions.Subpath` for named volume subdirectories through the API.
-CLI 29.3.0 adds `bind-create-src` to create a missing bind source on the daemon host.
+Source: <https://github.com/moby/moby/releases/tag/v25.0.0>
 
-Use `dockerd --validate --config-file=/etc/docker/daemon.json` as a preflight;
-from Engine 29.2.0 it checks system requirements as well as configuration.
-Set `default-stop-timeout` for containers without an explicit timeout.
-Engine 29.10.0 supports experimental one-shot and cron-scheduled workloads through
-the opt-in extension enabled with `dockerd --enable-extension org.mobyproject.jobs.v0`.
+### Default gateway priority for network attachments
+Version boundary: Added in 28.0.0
 
-## Build policy, exports, and Bake
+The network with the highest `gw-priority` supplies the default gateway. Ties go to the network whose name sorts first lexicographically. With `docker run` or `docker container create`, use the long form of `--network`. With `docker network connect`, use `--gw-priority`. The Engine API exposes this setting per endpoint as `GwPriority`.
 
-Experimental Rego source policies can enforce build source rules. Local builds
-automatically load matching files such as `Dockerfile.rego`; remote Git and HTTP
-contexts are also supported. Use `buildx policy eval` and `buildx policy test`.
-The Buildx reference covers Sigstore, PGP, provenance inputs, and policy diagnostics.
+```sh
+docker run --rm --network name=egress,gw-priority=1 --network appnet alpine ip route
+```
 
-Set `BUILDX_DEFAULT_POLICY` to opt in to signature verification of Dockerfile
-frontends and the SBOM scanner. When enabled, the default policy also verifies
-BuildKit release images used by `docker buildx create --driver docker-container`.
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-`mode=delete` on local exports replaces destination contents and deletes files
-absent from the export. Destinations outside a subdirectory of the working directory
-require `--allow=buildx.local.delete` or terminal UI confirmation. Multi-platform
-exports in this mode require BuildKit 0.31.0 or later.
+### Mount an image or an image subdirectory
+Version boundary: Added in 28.0.0
 
-Use `--resource` for build CPU and memory limits, or `resource` in a Bake target;
-this requires BuildKit 0.31.0 or later and Dockerfile frontend 1.25.0 or later.
-Use `--var` for declared Bake variables and `BUILDX_BAKE_FILE_RELATIVE_PATHS=true`
-to resolve relative paths from the Bake file's directory.
+Use `--mount type=image` to mount the filesystem of another image in a container. The optional `image-subpath` selects a path within that image. The Engine API also accepts a mount of type `image` in `POST /containers/create`.
 
-## Compose operations and automation
+```sh
+docker pull alpine
+docker run --rm --mount type=image,source=alpine,target=/image-etc,image-subpath=etc alpine cat /image-etc/alpine-release
+```
 
-Use `build.no_cache_filter` for named Dockerfile stages whose cache should be
-bypassed. `docker compose build --print` suppresses progress output for its Bake definition.
-`docker compose start --wait` waits for existing services to be running or healthy.
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
 
-Service `pre_start` hooks run initialization containers before startup and may
-use their own images. One-off runs execute `post_start`; restarts run configured
-lifecycle hooks. Image pinning covers image mounts and `pre_start` hook images.
+### Image mounts no longer experimental
+Version boundary: Changed in 29.7.0
 
-`docker compose pull` honors `pull_policy` refresh windows such as `daily`,
-`weekly`, and `every_N`. Watch rebuilds the watched service and skips rebuilding
-its `depends_on` services for that change; its limited cleanup can leave dangling images.
+The `image` mount type is no longer experimental.
 
-Parse `docker compose ps --format json` as JSON Lines, one object per container.
-`docker compose config --variables` lists interpolation variables and defaults
-without model validation. Automatic progress checks stderr for a terminal, so
-redirecting stdout alone can still leave interactive progress enabled.
+Source: <https://docs.docker.com/engine/release-notes/29/>
+
+### Create missing bind-mount source directories
+Version boundary: Added in 29.3.0
+
+Add `bind-create-src` to a bind mount specified with `--mount` to create the source directory if it is missing.
+
+```sh
+docker run --rm --mount type=bind,src=/srv/app-data,dst=/data,bind-create-src alpine ls /data
+```
+
+Source: <https://docs.docker.com/engine/release-notes/#2930>
+
+### Platform selection for image load, save, and history
+Version boundary: Added in 28.0.0
+
+`docker image load`, `docker image save`, and `docker image history` accept `--platform`. The API takes a JSON-encoded OCI platform as the `platform` parameter and loads or saves the full multi-platform image when the parameter is omitted. With the containerd image store, a load returns an error if it does not load the requested platform. The Go SDK methods `ImageHistory`, `ImageLoad`, and `ImageSave` now take variadic functional options.
+
+```sh
+docker image load --platform linux/arm64 -i app.tar
+```
+
+Source: <https://docs.docker.com/engine/release-notes/28/#2800>
+
+### Wait for services during start
+Version boundary: Added in 5.0.0
+
+Use `docker compose start --wait` to wait for services to start before the command returns.
+
+Source: <https://docs.docker.com/docker/compose/releases/tag/v5.0.0>
+
+### Bake variables on the command line
+Version boundary: Added in 0.31.0
+
+Use `docker buildx bake --var` to set a Bake variable directly. This example sets `TAG` when the Bake file declares that variable.
+
+```sh
+docker buildx bake --var TAG=1.2.3
+```
+
+Source: <https://github.com/docker/buildx/releases/tag/v0.31.0>

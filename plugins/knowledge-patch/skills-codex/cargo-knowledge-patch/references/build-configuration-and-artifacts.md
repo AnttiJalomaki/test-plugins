@@ -1,236 +1,323 @@
 # Build Configuration and Artifacts
 
-## Configuration precedence and includes
+- [Configuration files and precedence](#configuration-files-and-precedence)
+- [Build directories and artifacts](#build-directories-and-artifacts)
+- [Cleaning build artifacts](#cleaning-build-artifacts)
+- [Target selection and the standard library](#target-selection-and-the-standard-library)
+- [Compiler flags and build dependencies](#compiler-flags-and-build-dependencies)
+- [Build jobs and profiles](#build-jobs-and-profiles)
 
-### Replacing program commands and configuration lists
+## Configuration files and precedence
 
-(1.86.0) When Cargo merges configuration layers, the higher-priority value replaces the entire program path and argument list for `registry.credential-provider`, `registries.*.credential-provider`, `target.*.runner`, `host.runner`, `credential-alias.*`, and `doc.browser`.
+### Relative paths in command-line configuration
+Version boundary: unversioned, documented as of 2026-12-20
 
-(1.93.0) For config lists that are replaced as a unit, `--config` now takes precedence over environment variables. Nested lists of this kind also replace the lower-priority value as a unit.
+Cargo resolves relative paths supplied by environment variables or `--config KEY=VALUE` from the working directory. With `--config <path>`, the base for paths defined in the file is two levels up from the file itself, so `build.target-dir = "out"` in `./cfg/ci.toml` points to `./out`.
 
-### Including configuration files
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-(1.94.0) The top-level `include` key in Cargo configuration now works on stable Cargo. Drop `-Zconfig-include` from commands that use it.
+### `--config` precedence for non-mergeable lists
+Version boundary: Changed in 1.93.0
 
-(1.93.0) With nightly `-Zconfig-include`, set `optional = true` on an include to skip it silently when the file is absent.
+Non-mergeable list values passed via `--config` take precedence over environment variables. A nested non-mergeable list passed this way also replaces lower-priority values as a whole.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Configuration merging for programs and arguments
+Version boundary: Changed in 1.86.0
+
+When merging configuration, Cargo takes the higher-precedence program path and its arguments as a single value. Affected keys include `registry.credential-provider`, `registries.*.credential-provider`, `target.*.runner`, `host.runner`, `credential-alias.*`, and `doc.browser`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Optional configuration includes and path restrictions
+Version boundary: Changed in 1.93.0
+
+With unstable `-Zconfig-include`, set `optional = true` on an include entry to silently skip a missing file. Cargo rejects the single-string shorthand for `include` and glob or template syntax in `include.path`.
 
 ```toml
 include = [{ path = "local.toml", optional = true }]
 ```
 
-(1.93.0) With `-Zconfig-include`, use an array such as `include = ["common.toml"]` in place of the removed single-string shorthand. Include paths must be literal, without globs or templates.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Include paths must end in `.toml` and resolve relative to the file containing the `include` key. Cargo processes nested includes recursively, gives later entries in the array precedence over earlier ones, and merges the including file's own settings last.
+### Stable configuration includes
+Version boundary: Changed in 1.94.0
 
-Cargo 1.97 resolves a relative `[env]` path against the configuration file that defines the value when configurations are merged through `include`. It also normalizes `..` in included configuration paths. [#16957](https://github.com/rust-lang/cargo/pull/16957) [#16964](https://github.com/rust-lang/cargo/pull/16964)
+The top-level `include` key can now load additional configuration files on stable Cargo. Drop `-Zconfig-include` when using it.
 
-### Relative paths in `--config` files
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Cargo resolves config-relative paths in a file supplied with `--config <path>` from the directory two levels above the file. For example, `directory = "vendor"` for a directory source in `/project/.config/ci.toml` points to `/project/vendor`.
+### Include path resolution and precedence
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Patches in Cargo configuration
-
-A `[patch]` entry in Cargo configuration takes precedence over a patch for the same dependency in `Cargo.toml`. This lets a local configuration select its own checkout.
-
-### Build parallelism
-
-Cargo 1.72 accepts `jobs = "default"` in `[build]` to reset a job count inherited from other configuration. Since Cargo 1.64, a negative CLI value such as `cargo build --jobs=-2` subtracts from the available CPU count. [#12222](https://github.com/rust-lang/cargo/pull/12222) [#10844](https://github.com/rust-lang/cargo/pull/10844)
+Include paths must end in `.toml` and are relative to the file containing `include`. Cargo loads includes recursively from left to right, with later files taking precedence over earlier ones, then merges the including file’s own settings at highest precedence.
 
 ```toml
-[build]
-jobs = "default"
+include = ["defaults.toml", "team.toml"]
 ```
 
-Set `build.jobs` to a negative integer to subtract from the logical CPU count when setting the compiler process limit. On a machine with eight logical CPUs, this config allows six compiler processes.
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-```toml
-[build]
-jobs = -2
-```
+### Relative environment paths in included configuration
+Version boundary: Changed in 1.97.0
 
-## Compiler flags, targets, and linking
+When merging configuration through `include`, Cargo resolves relative `[env]` paths using the configuration file that supplied the value.
 
-### Trailing `cargo rustc` flags take precedence
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.85.0) Compiler flags after `cargo rustc --` now override conflicting flags from `RUSTFLAGS`. This command compiles the library at optimization level 2.
+### TOML 1.1 support
+Version boundary: Changed in 1.94.0
 
-```console
-RUSTFLAGS='-Copt-level=1' cargo rustc --lib -- -Copt-level=2
-```
+Cargo parses TOML 1.1 in manifests and configuration files. Using its new syntax in `Cargo.toml` raises the minimum Rust version needed for development, while the published manifest remains readable by older TOML parsers.
 
-### Host target selection
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.91.0) Cargo replaces the literal `host-tuple` in `--target` or `build.target` with the host machine's target triple. Use it when the same command or configuration needs to select the local host on different machines.
+## Build directories and artifacts
 
-```console
-cargo build --target host-tuple
-```
+### Intermediate build directory
+Version boundary: Added in 1.87.0
 
-### Cfg-specific linkers
+The unstable `build-dir` feature lets you set `build.build-dir` to choose where Cargo and rustc store intermediate build artifacts. For example, run `cargo +nightly -Z build-dir --config 'build.build-dir="build-intermediates"' build`.
 
-(1.92.0) Cargo configuration accepts a `linker` under `target.<cfg>`, so one linker setting can match multiple target triples.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```toml
-[target.'cfg(target_os = "linux")']
-linker = "clang"
-```
+### Symlinks in workspace path hashes
+Version boundary: Changed in 1.88.0
 
-### Cfg-specific rustdoc flags
+For `workspace-path-hash` in `build-dir` templates, Cargo now resolves symlinks before hashing the workspace path.
 
-(1.96.0) Set `rustdocflags` in a `target.'cfg(...)'` table in Cargo configuration to pass flags to rustdoc for targets that match the predicate.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```toml
-[target.'cfg(target_os = "linux")']
-rustdocflags = ["--cfg", "platform_docs"]
-```
+### Stable intermediate build directory
+Version boundary: Changed in 1.91.0
 
-### Host build configuration
+`build.build-dir` is now stable and sets where Cargo and rustc store intermediate build artifacts. The layout inside that directory is an implementation detail and may change without notice.
 
-(1.95.0) Nightly `-Zhost-config` supports `host.runner` to wrap executions of host build targets. This configuration sets an environment variable for those executions.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```toml
-[host]
-runner = ["env", "RUST_BACKTRACE=1"]
-```
+### Intermediate build directory templates
+Version boundary: unversioned, documented as of 2026-12-20
 
-(1.95.0) With nightly `-Zhost-config`, `host.linker` now applies only to host build units.
-
-### Library search path order
-
-(1.88.0) Cargo places library search paths inside `OUT_DIR` before external paths. This can change which library is selected when both locations contain the same name.
-
-## Build directories, templates, and output layout
-
-### Configuring the intermediate build directory
-
-(1.91.0) `build.build-dir` now works on stable Cargo. The layout inside the configured directory may change between releases.
-
-(1.87.0) On nightly, enable `-Zbuild-dir` to place intermediate build artifacts in the directory set by `build.build-dir`.
-
-```toml
-[build]
-build-dir = "target/intermediate"
-```
-
-### Build-directory templates and workspace hashes
-
-In `build.build-dir`, `{workspace-root}` expands to the workspace root and `{cargo-cache-home}` expands to `CARGO_HOME`. Use the latter with `{workspace-path-hash}` to place each workspace's intermediate artifacts in its own directory under a shared cache.
+In `build.build-dir`, `{workspace-root}` expands to the workspace root, `{cargo-cache-home}` to `CARGO_HOME`, and `{workspace-path-hash}` to a hash of the manifest path.
 
 ```toml
 [build]
 build-dir = "{cargo-cache-home}/build/{workspace-path-hash}"
 ```
 
-(1.88.0) The nightly build-directory template variable `workspace-path-hash` resolves symlinks before hashing the workspace path. Opening the workspace through a symlink produces the same hash as using its resolved path.
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-### Path remapping with a separate build directory
+### Experimental build directory layout
+Version boundary: Added in 1.91.0
 
-(1.89.0) The unstable `trim-paths` feature remaps paths using the intermediate directory configured by `build.build-dir`.
+The unstable `-Zbuild-dir-new-layout` flag opts into the new filesystem layout for the intermediate build directory.
 
-### Intermediate build layout
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(2026-11-cargo-release-notes) Cargo 1.100 uses the new intermediate build layout by default, grouping files by build step and putting the build-configuration hash in the parent directory name. Scripts and tests that read files directly from the build directory may need path updates. [Release notes](https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/#reducing-cargo-cache-collisions) [Migration discussion](https://github.com/rust-lang/cargo/issues/17287)
+### Stable intermediate build directory layout
+Version boundary: Changed in 1.100.0
 
-(1.91.0) On nightly, opt into the new filesystem layout for intermediate build artifacts with `-Zbuild-dir-new-layout`.
+Cargo now groups intermediate artifacts by build step and puts the build configuration hash in the parent directory name. The layout change may break build processes and tests that worked around limitations of the previous layout.
 
-```console
-cargo +nightly build -Zbuild-dir-new-layout
-```
+Source: <https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/>
 
-(1.95.0) With nightly `-Zbuild-dir-new-layout`, Cargo stores artifact dependencies in the build unit directory. The build-script run entry previously named `output` is now named `stdout`.
+### Relative paths in dependency information files
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Relative paths in dep-info files
-
-Use `build.dep-info-basedir` to strip a path prefix from dep-info entries for tools that require relative paths. In a workspace's `.cargo/config.toml`, this strips the workspace root prefix.
+`build.dep-info-basedir` strips a path prefix from dep-info file entries. Setting it to `"."` in `.cargo/config.toml` strips the parent of `.cargo` from paths that start there.
 
 ```toml
 [build]
 dep-info-basedir = "."
 ```
 
-### Backup and synchronization exclusions
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
 
-(1.93.0) Cargo marks `target/package` with `CACHEDIR.TAG`, so backup tools that honor that marker can skip packaged archives.
+### Removal of `--out-dir`
+Version boundary: Removed in 1.95.0
 
-(1.96.0) On macOS, Cargo now marks the target directory for exclusion from iCloud Drive sync.
+Cargo removed the deprecated unstable `--out-dir` option. Use `--artifact-dir <directory>` to copy build artifacts to a specified directory.
 
-## Global cache management
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Dependency cache paths change on upgrade
+### iCloud Drive exclusion for the target directory
+Version boundary: Changed in 1.96.0
 
-(1.85.0) Cargo changed the hashes in its dependency cache paths. On upgrade it downloads registry indexes and `.crate` archives again and reclones Git dependencies.
+On macOS, Cargo excludes the target directory from iCloud Drive sync.
 
-### Automatic cleanup and its cadence
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.88.0) Cargo now removes network downloads from its global cache after three months without access and locally obtained files after one month without access. Cleanup is skipped with `--offline` or `--frozen`.
+## Cleaning build artifacts
 
-Only Cargo 1.78 and newer record the accesses used for cleanup. If you also use older Cargo versions, set this in your Cargo configuration to keep entries accessed only by those versions from expiring.
+### Cleaning workspace members
+Version boundary: Added in 1.93.0
 
-```toml
-[cache]
-auto-clean-frequency = "never"
-```
+Run `cargo clean --workspace` to remove build artifacts for the workspace members.
 
-Set `cache.auto-clean-frequency` to a duration such as `"1 week"` to control how often Cargo checks for entries to delete. The default is `"1 day"` and `"always"` checks on every eligible command.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Global-cache configuration migration
+### Target directory validation during cleanup
+Version boundary: Changed in 1.97.0
 
-(1.88.0) With nightly `-Zgc`, migrate the old `[gc]` table to `[cache]` and put low-level cleanup settings under `[cache.global-clean]`.
+`cargo clean --target-dir` now errors if the supplied directory does not look like a Cargo target directory, preventing accidental deletion of other directories.
 
-## Profiles and warning policy
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Debug information for build dependencies
+### Cleanup of a missing target directory
+Version boundary: Changed in 1.97.0
 
-Cargo 1.69 disables debuginfo by default for build dependencies. Enable it explicitly in the profile's build override when debugging a build dependency. [#11252](https://github.com/rust-lang/cargo/pull/11252)
+`cargo clean --target-dir` now succeeds when the explicitly specified directory is absent.
 
-```toml
-[profile.dev.build-override]
-debug = true
-```
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Default debuginfo stripping
+## Target selection and the standard library
 
-Since Cargo 1.77, disabling debuginfo while leaving `strip` unset implies `strip = "debuginfo"`, which also strips debug information from prebuilt code such as the standard library. The rule covers explicit `--target` builds starting in 1.79, with Windows MSVC exempt from automatic stripping. [#13257](https://github.com/rust-lang/cargo/pull/13257) [#13618](https://github.com/rust-lang/cargo/pull/13618)
+### Optional target selection with `-Zbuild-std`
+Version boundary: Changed in 1.84.0
 
-### Profile for debug benchmark builds
+`--target` is now optional when using unstable `-Zbuild-std`.
 
-Cargo switched benchmark targets built by `cargo build --benches` without `--release` to the `test` profile. [#6309](https://github.com/rust-lang/cargo/pull/6309)
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Mostly-unused code hints
+### Standard library support in custom target specs
+Version boundary: Changed in 1.85.0
 
-(1.89.0) The nightly `hint-mostly-unused` profile option tells rustc that most of the crate's code is expected to go unused.
+The nightly `-Zbuild-std` flag checks `metadata.std` in the target specification JSON to determine whether the build target supports `std`.
 
-(1.90.0) With nightly `-Zprofile-hint-mostly-unused`, a package can declare that most of its code is expected to go unused by setting `mostly-unused` in its manifest's `[hints]` table.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```toml
-[hints]
-mostly-unused = true
-```
+### Host target triple in target selection
+Version boundary: Added in 1.91.0
 
-### Custom codegen backends
-
-(1.89.0) Nightly Cargo accepts custom compiler backends through the `codegen-backend` profile option.
-
-### Immediate-abort panic strategy
-
-(1.92.0) Nightly Cargo accepts `panic = "immediate-abort"` in profiles for builds that abort at the panic site without running panic hooks. Rebuild the standard library with `-Zbuild-std` to use the same panic strategy throughout the build.
-
-```toml
-[profile.release]
-panic = "immediate-abort"
-```
-
-### Build warning configuration and scope
-
-(1.97.0) `build.warnings` works on stable Cargo 1.97 and defaults to `warn`. Use `CARGO_BUILD_WARNINGS` to set the policy for a single invocation.
-
-```console
-CARGO_BUILD_WARNINGS=deny cargo check
-```
-
-(1.96.0) With nightly `-Zwarnings`, `build.warnings` applies only to local packages. The `allow` setting leaves denied diagnostics and hard warnings visible. The `deny` setting also turns warning summaries into errors and stops the build on denied warnings unless you pass `--keep-going`.
+Cargo expands the literal `host-tuple` to the host machine’s target triple in both `--target` and `build.target`. Use `cargo build --target host-tuple` or set the following in Cargo configuration.
 
 ```toml
 [build]
-warnings = "deny"
+target = "host-tuple"
 ```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Host runner and linker configuration
+Version boundary: Changed in 1.95.0
+
+With unstable `-Zhost-config`, the new `host.runner` setting wraps execution of host build targets. Cargo now applies `host.linker` only to host units.
+
+```toml
+[host]
+runner = "env"
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Custom JSON target specifications
+Version boundary: Added in 1.95.0
+
+The unstable `-Zjson-target-spec` flag supports builds that use a custom `.json` target specification.
+
+```sh
+cargo +nightly build -Zjson-target-spec --target ./custom-target.json
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Implicit standard-library dependencies and unused-crate warnings
+Version boundary: Changed in 1.96.0
+
+When building the standard library with unstable `-Zbuild-std`, the `unused-crate-dependencies` lint ignores implicit standard-library dependencies.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Compiler flags and build dependencies
+
+### Trailing `cargo rustc` flag precedence
+Version boundary: Changed in 1.85.0
+
+Flags passed after `--` to `cargo rustc` now take precedence when compiler flags conflict. This behavior was nightly-only from 1.83 until it stabilized in 1.85.0.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Metadata in separate `.rmeta` files
+Version boundary: Added in 1.89.0
+
+Run `cargo +nightly -Zno-embed-metadata build` to pass `-Zembed-metadata=no` to the compiler. The compiler then stores metadata only in `.rmeta` files and omits it from `rlib` and `dylib` artifacts.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Compile-time dependencies in `cargo build`
+Version boundary: Added in 1.89.0
+
+`cargo build` accepts the permanently unstable `--compile-time-deps` option.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Path remapping with `trim-paths`
+Version boundary: Changed in 1.89.0
+
+With unstable `trim-paths` enabled, Cargo remaps all paths to `build.build-dir`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Configuring code generation backends
+Version boundary: Changed in 1.89.0
+
+Cargo's unstable codegen backend configuration now allows arbitrary backends.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Artifact dependencies on build-time units
+Version boundary: Changed in 1.93.0
+
+With unstable `-Zbindeps`, Cargo stops propagating artifact dependencies to procedural macros or build dependencies.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Build jobs and profiles
+
+### Resetting configured build parallelism
+Version boundary: Added in 1.72.0
+
+Set `build.jobs` to `"default"` to restore Cargo’s default parallelism after an earlier configuration sets a job count.
+
+```toml
+[build]
+jobs = "default"
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Negative build job counts
+Version boundary: unversioned, documented as of 2026-12-20
+
+A negative `build.jobs` value is added to the number of logical CPUs to set the compiler process limit. For example, `build.jobs = -2` sets a limit of six on a machine with eight logical CPUs. The configured value should not be zero.
+
+Source: <https://doc.rust-lang.org/cargo/reference/config.html>
+
+### Profile for debug benchmark builds
+Version boundary: unversioned, documented as of 2026-12-20
+
+`cargo build` without `--release` builds benchmark targets with the `test` profile, which makes the benchmarks easier to debug. Earlier releases used the `bench` profile for these builds.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Mostly-unused hint in build profiles
+Version boundary: Added in 1.89.0
+
+Cargo exposes the compiler's `-Zhint-mostly-unused` flag as an unstable build profile option.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Mostly-unused hint in package manifests
+Version boundary: Added in 1.90.0
+
+The unstable `-Zprofile-hint-mostly-unused` feature lets a package declare the `mostly-unused` hint in the `[hints]` table of its `Cargo.toml`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Immediate-abort panic strategy
+Version boundary: Added in 1.92.0
+
+With the unstable `immediate-abort` feature, Cargo accepts `panic = "immediate-abort"` in build profiles such as `[profile.release]`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

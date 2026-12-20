@@ -1,152 +1,193 @@
 # Configuration and Authentication
 
-Each item is attributed to its source batch; release-note batch IDs are
-shown alongside the OpenSSH version they describe.
+## Packaging, platforms, and sandboxing
 
-## Password authentication and attempt limits
+### `sshd-auth` packaging and logs
+Version boundary: Added in 10.0
 
-### Password authentication on musl Linux without PAM (10.6p2; 2026-11-openssh-release-notes)
+Downstream packages must include the new `sshd-auth` binary alongside `sshd-session`. Some log messages previously emitted by `sshd-session` may now come from `sshd-auth`.
 
-Upgrade Portable OpenSSH servers built and run without PAM support on musl-based Linux to 10.6p2 for the password authentication bypass fix.
+Source: <https://www.openssh.org/txt/release-10.0>
 
-### Public-key probes and authentication limits (10.6; 2026-10-openssh-release-notes)
+### Fatal Linux seccomp setup failures
+Version boundary: Changed in 10.4
 
-By default, the first six queries about whether a public key is acceptable are exempt from `MaxAuthTries`. Set `PubkeyAuthOptions max-pk-ok:10` in `sshd_config` to allow ten exempt probes before further probes count as authentication failures.
+On Linux with the seccomp sandbox enabled, `sshd` treats failure to enable seccomp or `NO_NEW_PRIVS` as fatal. Systems that lack these features should disable the sandbox at build configuration time.
 
-### Source penalties for unknown accounts (10.0-10.3)
+Source: <https://www.openssh.com/txt/release-10.4>
 
-10.3 adds `invaliduser` to `PerSourcePenalties`, defaulting to five seconds for attempts against nonexistent accounts. Penalties can now be fractional, for example `PerSourcePenalties invaliduser:10s authfail:0.5s`.
+### Legacy platforms without file descriptor passing
+Version boundary: Changed in 10.6
 
-## Client identity and conditional configuration
+`sshd` forcibly disables `GatewayPorts` and `StreamLocalForwarding` on platforms that lack file descriptor passing and also require root for PTY allocation, including QNX 6 and SCO OpenServer 5. The release removes the `--disable-fd-passing` configure option and announces future removal of support for these platforms if no alternative to retaining root after authentication is found.
 
-### Expansion in client configuration (10.0-10.3)
+Source: <https://www.openssh.com/releasenotes.html>
 
-10.0 expands environment variables and percent tokens in `User` and `SetEnv`. In `User`, choose tokens other than the self-referential `%r` and `%C`.
+### macOS SDK sandbox support
+Version boundary: Removed in 10.6
+
+`sshd` builds using macOS SDK 27 or later lack sandbox support because the SDK removed the sandbox API on which `sshd` depended.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+## Configuration matching and dumps
+
+### Token and environment expansion in `User` and `SetEnv`
+Version boundary: Added in 10.0
+
+In `ssh_config`, `SetEnv` and `User` accept percent tokens and environment variables, as in `SetEnv APP_ENV=${APP_ENV}` and `User ${REMOTE_USER}`. `User` excludes the self-referential `%r` and `%C` tokens.
+
+Source: <https://www.openssh.org/txt/release-10.0>
+
+### Match local version, session type, or remote command
+Version boundary: Added in 10.0
+
+`Match version OpenSSH_10.*` tests the local program version in `ssh_config` and `sshd_config`. In client configuration, `Match sessiontype` tests the initial session request (`shell`, `exec`, `subsystem`, or `none`), and `Match command` tests the remote command supplied on the command line. `Match command ""` and `Match tagged ""` match an empty command and tag, respectively.
+
+Source: <https://www.openssh.org/txt/release-10.0>
+
+### Refuse connections from client configuration
+Version boundary: Added in 10.1
+
+`RefuseConnection` in an active `ssh_config` block exits with an error containing the supplied message.
 
 ```sshconfig
-Host work
-    User ${WORK_SSH_USER}
-    SetEnv SSH_TARGET=%h
+Match host old.example.com
+    RefuseConnection "Use new.example.com"
 ```
 
-### Match the local version, session type, or remote command (10.0-10.3)
+Source: <https://www.openssh.org/txt/release-10.1>
 
-10.0 adds `Match version` to both configuration files. The client also supports `Match sessiontype` with `shell`, `exec`, `subsystem`, or `none`, plus `Match command` for the remote command supplied on the command line. Use `Match tagged ""` or `Match command ""` to match an empty tag or command.
+### Server configuration size
+Version boundary: Changed in 10.1
 
-```sshconfig
-Match version OpenSSH_10.* sessiontype shell
-    ServerAliveInterval 30
-```
+`sshd` raises its configuration size limit from 256 KB to 4 MB and reports an error early if the configuration exceeds the new limit.
 
-### Client identification string (10.0-10.3)
+Source: <https://www.openssh.org/txt/release-10.1>
 
-10.0 honors `VersionAddendum` in `ssh_config`. For example, `VersionAddendum site-build` appends a site label to the client's SSH identification string.
+### Mixed-case server configuration dumps
+Version boundary: Changed in 10.4
 
-### Refuse a connection from client configuration (10.0-10.3)
+`sshd -G` switches from lowercase directive names to mixed-case spellings such as `PubkeyAuthentication`.
 
-In 10.1, an active `RefuseConnection` directive terminates `ssh` and displays the supplied message.
+Source: <https://www.openssh.com/txt/release-10.4>
 
-```sshconfig
-Match host retired-host
-    RefuseConnection "Use replacement-host instead"
-```
+### Client configuration dump casing
+Version boundary: Changed in 10.6
 
-### Client username and jump-host validation (10.0-10.3)
+`ssh -G` corrects the case of option names in the client configuration dump, which can affect case-sensitive parsers.
 
-10.1 rejects control characters in command-line and percent-expanded usernames and rejects NULs in `ssh://` URIs. 10.3 validates command-line usernames before expanding configuration tokens and validates usernames and hostnames supplied via `-J` or `-oProxyJump=...` on the command line.
+Source: <https://www.openssh.com/releasenotes.html>
 
-### Command-line destination usernames (10.6; 2026-10-openssh-release-notes)
+## Client destination handling
 
-`ssh` now rejects destination usernames containing a dollar sign or backslash when supplied on the command line. Set such usernames with the `User` directive in the client configuration file.
+### Client username and URI validation
+Version boundary: Changed in 10.1
 
-### DNS case in canonical hostnames (10.4)
+`ssh` rejects control characters in usernames supplied on the command line or produced by percent-token expansion, and rejects NUL characters in `ssh://` URIs. Literal usernames in `ssh_config` are exempt from these username checks. Avoid constructing SSH command lines from untrusted input.
 
-When `CanonicalizePermittedCNAMEs` is used, canonicalized hostnames no longer inherit the randomized letter case used in DNS queries.
+Source: <https://www.openssh.org/txt/release-10.1>
 
-## Authorization files and forwarding restrictions
+### Jump-host and early command-line validation
+Version boundary: Changed in 10.3
 
-### Globs in authorization file paths (10.0-10.3)
+`ssh` validates command-line usernames before percent-token expansion. It also checks usernames and hostnames supplied via `-J` or `-o ProxyJump=...`. These new jump-host checks apply to the command line only.
 
-10.0 accepts glob patterns in `AuthorizedKeysFile` and `AuthorizedPrincipalsFile`, for example `AuthorizedKeysFile .ssh/authorized_keys .ssh/keys/*.pub`.
+Source: <https://www.openssh.org/txt/release-10.3>
 
-### Disabled authorization files in Match blocks (10.6; 2026-10-openssh-release-notes)
+### Case in canonicalized hostnames
+Version boundary: Changed in 10.4
+
+`ssh` keeps DNS case randomization (DNS0x20) out of hostnames canonicalized through `CanonicalizePermittedCNAMEs`.
+
+Source: <https://www.openssh.com/txt/release-10.4>
+
+### Command-line destination usernames
+Version boundary: Changed in 10.6
+
+`ssh` rejects dollar signs (`$`) and backslashes (`\`) in destination usernames supplied on the command line. Usernames specified with the `User` directive in `ssh_config` are exempt from these restrictions.
+
+Source: <https://www.openssh.com/releasenotes.html>
+
+## Authorization and revocation files
+
+### Globs in authorization file paths
+Version boundary: Added in 10.0
+
+`AuthorizedKeysFile` and `AuthorizedPrincipalsFile` in `sshd_config` accept `glob(3)` patterns. For example, `AuthorizedKeysFile .ssh/authorized_keys.d/*` reads matching key files under the user's home directory.
+
+Source: <https://www.openssh.org/txt/release-10.0>
+
+### Multiple revocation files
+Version boundary: Added in 10.3
+
+`RevokedHostKeys` in `ssh_config` and `RevokedKeys` in `sshd_config` accept multiple files in a single directive, for example `RevokedKeys /etc/ssh/local.krl /etc/ssh/site.krl`.
+
+Source: <https://www.openssh.org/txt/release-10.3>
+
+### Disabling authorization files inside Match blocks
+Version boundary: Changed in 10.6
 
 `AuthorizedPrincipalsFile none` now disables the principals file when set in an `sshd_config` `Match` block.
 
-### Forwarding restrictions (10.0-10.3)
+Source: <https://www.openssh.com/releasenotes.html>
 
-In 10.0, `DisableForwarding yes` also blocks agent and X11 forwarding, including on servers configured to permit them.
+## Authentication limits and PAM
 
-### DisableForwarding covers tunnel forwarding (10.4)
+### Invalid-user and fractional source penalties
+Version boundary: Added in 10.3
 
-`DisableForwarding yes` now overrides `PermitTunnel yes`, including where tunnel forwarding was explicitly enabled.
+`PerSourcePenalties` accepts fractional durations and an `invaliduser` penalty for attempts using nonexistent accounts. `invaliduser` defaults to 5 seconds, matching the default for `authfail`.
 
-### Tunnel forwarding with restricted keys (10.6; 2026-10-openssh-release-notes)
+Source: <https://www.openssh.org/txt/release-10.3>
 
-The `restrict` option in `authorized_keys` now blocks tunnel forwarding even when `sshd_config` enables it with `PermitTunnel`.
+### Public-key probes and authentication limits
+Version boundary: Changed in 10.6
 
-## Configuration precedence, dumps, and validation
+`sshd` gives public-key probes their own allowance before charging further probes as failures against `MaxAuthTries`. The default allowance is six, equivalent to `PubkeyAuthOptions max-pk-ok:6` in `sshd_config`.
 
-### Unix socket bind-mask precedence (10.6; 2026-10-openssh-release-notes)
+Source: <https://www.openssh.com/releasenotes.html>
 
-`StreamLocalBindMask` now follows first-match precedence in both client and server configuration. The client also honors the directive inside `Host` and `Match` blocks.
+### PAM service selection in Match blocks
+Version boundary: Changed in 10.6
 
-### Mixed-case server configuration dumps (10.4)
+`sshd_config` accepts `PAMServiceName` inside `Match` blocks again, restoring per-match PAM service selection after a regression in 10.4.
 
-`sshd -G` now emits mixed-case directive names such as `PubkeyAuthentication`. Match directive names case-insensitively in scripts that parse this output.
+Source: <https://www.openssh.com/releasenotes.html>
 
-### Client configuration dump casing (10.6; 2026-10-openssh-release-notes)
+### Password authentication on musl Linux without PAM
+Version boundary: Changed in 10.6p2
 
-10.6 corrects option casing in `ssh -G` output. Match directive names case-insensitively in scripts that parse this output.
+`sshd` includes a critical workaround for a password authentication bypass that affects some musl-based Linux systems when `sshd` is built and run with PAM support disabled.
 
-### Cipher and MAC list validation (10.4)
+Source: <https://www.openssh.com/releasenotes.html>
 
-`ssh` and `sshd` now reject invalid cipher or MAC lists supplied in configuration files or on the command line, catching errors before they cause runtime failures.
+## GSSAPI authentication and credentials
 
-## GSSAPI and PAM authentication
+### Server policy for GSSAPI credential delegation
+Version boundary: Added in 10.3
 
-### Server control of GSSAPI delegation (10.0-10.3)
+`GSSAPIDelegateCredentials` in `sshd_config` controls whether the server accepts delegated credentials offered by the client.
 
-In 10.3, set `GSSAPIDelegateCredentials no` in `sshd_config` to decline delegated credentials offered by clients.
+Source: <https://www.openssh.org/txt/release-10.3>
 
-### GSSAPI acceptor checks on Active Directory (10.4)
+### GSSAPI acceptor checks on Active Directory
+Version boundary: Changed in 10.4
 
-`GSSAPIStrictAcceptorCheck` is ineffective when the SSH server is joined to Windows Active Directory.
+The `sshd` documentation now states that `GSSAPIStrictAcceptorCheck` is ineffective when the server is joined to a Windows Active Directory.
 
-### GSSAPI pre-authentication denial of service (10.4)
+Source: <https://www.openssh.com/txt/release-10.4>
 
-10.4 fixes a pre-authentication denial of service on servers with `GSSAPIAuthentication` enabled. On affected servers, `PerSourcePenalties` can penalize attempts, while `MaxAuthTries` is ineffective against this issue.
+### GSSAPI pre-authentication denial-of-service fix
+Version boundary: Changed in 10.4
 
-### GSSAPI credential storage (10.6; 2026-10-openssh-release-notes)
+`sshd` fixes a potential pre-authentication denial of service when `GSSAPIAuthentication` is enabled (off by default). On affected releases, `PerSourcePenalties` penalized the behavior when enabled, and `MaxAuthTries` did not mitigate the issue.
 
-`sshd` stores GSSAPI credentials only after successful GSSAPI authentication. A later successful login via another authentication method no longer exposes credentials from a failed GSSAPI attempt.
+Source: <https://www.openssh.com/txt/release-10.4>
 
-### PAM account name consistency (10.0-10.3)
+### GSSAPI credential storage
+Version boundary: Changed in 10.6
 
-10.1 checks that PAM leaves the login name unchanged during authentication. 10.3 fixes a 10.2p1 regression that could leave PAM and `sshd` using different account names across authentication requests.
+With `GSSAPIAuthentication` enabled, `sshd` stores GSSAPI credentials only after successful GSSAPI authentication.
 
-### PAM service selection in Match blocks (10.6; 2026-10-openssh-release-notes)
-
-`sshd_config` again accepts `PAMServiceName` in `Match` blocks after the 10.4 regression.
-
-## Server packaging, configuration size, and platform support
-
-### Authentication helper packaging (10.0-10.3)
-
-Server packages for 10.0 must install the new `sshd-auth` binary. Some messages previously logged under `sshd-session` now appear under `sshd-auth`.
-
-### Server configuration size (10.0-10.3)
-
-10.1 raises the supported `sshd` configuration size from 256 KB to 4 MB and reports an error early if the limit is exceeded.
-
-### Fatal Linux sandbox initialization failures (10.4)
-
-On Linux builds with the seccomp sandbox enabled, failure to enable seccomp or `NO_NEW_PRIVS` is now fatal. For targets that lack these facilities, disable the sandbox at configure time.
-
-### File descriptor passing and legacy platforms (10.6; 2026-10-openssh-release-notes)
-
-On platforms that lack file descriptor passing and require root for PTY allocation, such as QNX 6 and SCO OpenServer 5, `sshd` forcibly disables `GatewayPorts` and `StreamLocalForwarding` and will drop support for those platforms in a future release. Portable OpenSSH 10.6 removes the `--disable-fd-passing` configure option.
-
-### macOS SDK sandbox support (10.6; 2026-10-openssh-release-notes)
-
-`sshd` builds against macOS SDK 27 or later lack sandbox support because the SDK removed the sandboxing API OpenSSH used.
+Source: <https://www.openssh.com/releasenotes.html>

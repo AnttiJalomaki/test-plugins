@@ -1,81 +1,135 @@
 # System Services and Operations
 
-## Service replacements and systemd configuration
+## Reboots, sessions, and desktop tools
 
-### Infrastructure service replacements (10.0)
+### Soft reboots
+Version boundary: Added in 10.1
 
-Migrate ISC DHCP servers to Kea and use NetworkManager's internal DHCP client in place of the removed `dhclient`. The `sendmail` and `redis` packages were removed in favor of Postfix and Valkey. The Grafana PCP data source is now named `PCP Valkey`.
+A systemd soft reboot restarts userspace and, in image mode, switches to a staged image update if one exists. It applies certain userspace updates while leaving the running kernel, kpatch state, and firmware initialization untouched. Updated kernel modules can mismatch the running kernel after a soft reboot.
 
-### systemd configuration and cgroup hierarchy (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Packaged systemd defaults are under `/usr/lib/systemd/`. Put local overrides under `/etc`. RHEL 10 uses cgroup v2 even with `systemd.legacy_systemd_cgroup_controller=yes` on the kernel command line, and System V service scripts are deprecated.
+### Login session class for cron jobs
+Version boundary: Added in 10.2
 
-### FTP package deprecations (10.0-update-2)
+Set `XDG_SESSION_CLASS=background-light` in a crontab to launch cron sessions without starting a `systemd --user` manager.
 
-RHEL 10 deprecates `ftp`, `lftp`, and `vsftpd` for removal in a future major release. Migrate file-transfer workflows to OpenSSH `sftp` or to WebDAV.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-## Postfix maps and lookups
+### PPD allowlist for foomatic-rip
+Version boundary: Changed in 10.2
 
-### Postfix database migration (10.0)
+The filter now rejects PPD values absent from the approved hash list. For new installations, scan PPD files with `foomatic-hash` and place approved hashes in `/etc/foomatic/hashes.d/`. For existing installations, review the automatically allowed values in `/var/tmp/foomatic.*`.
 
-Convert Berkeley DB maps such as `hash:` maps to LMDB, the new default backend, before relying on them after an upgrade. The `postfix` system role exports the detected backend as `postfix_default_database_type` for use in configuration values. Ansible 2.9 lacks support for using it in those values.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### Postfix lookup changes (10.0-update-2)
+### vi command selection
+Version boundary: Changed in 10.2
 
-Postfix SMTP and LMTP clients support DNS SRV lookups, and PostgreSQL maps now default to UTF-8. For a lookup that still needs the old encoding, set `encoding = LATIN1` in its PostgreSQL map configuration.
+When both `vim-minimal` and `vim-enhanced` are installed, `vi` launches the minimal editor. Run `vim` to start the enhanced editor.
 
-## Printing and precision time
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### CUPS system crypto policy (10.0)
+### Firefox Flatpak application ID
+Version boundary: Changed in 10.0
 
-`cupsd` and `libcups` now follow the system crypto policy by default. `SSLOptions NoSystem` overrides this behavior in `/etc/cups/cupsd.conf` for the daemon or `/etc/cups/client.conf` for clients.
+The Firefox Flatpak ID changed from `org.mozilla.Firefox` to `org.mozilla.firefox`. Use the lowercase ID for installation and launch.
 
-### Printing with third-party PPD files (10.2)
+```sh
+flatpak install rhel org.mozilla.firefox
+flatpak run org.mozilla.firefox
+```
 
-For new installations using custom PPD values, scan the PPD with `foomatic-hash` and place the approved hashes in `/etc/foomatic/hashes.d/` so `foomatic-rip` accepts them. On existing installations, review automatically allowed values in `/var/tmp/foomatic.*`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-### Running ptp4l as an unprivileged user (10.2)
+## Logging, diagnostics, and metrics
 
-Add `user linuxptp` under `[global]` in `/etc/ptp4l.conf` and point any custom `uds_address` or `uds_ro_address` at sockets under `/run/ptp`. After updating the udev rules, reboot or retrigger udev for the PTP devices so the `clock` group can access them.
+### Rsyslog state files after log moves
+Version boundary: Added in 10.1
 
-## Recovery media
+Enable the `imfile` parameter `deleteStateOnFileMove` to clean up obsolete state files when monitored logs move or rotate. The release notes list both module-level and per-action settings.
 
-### ReaR recovery media defaults (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-Replace deprecated `OUTPUT=IPL` on s390x with `OUTPUT=RAMDISK`. Adjust automation to use `kernel-$RAMDISK_SUFFIX` and `initramfs-$RAMDISK_SUFFIX.img`, where `RAMDISK_SUFFIX` defaults to the hostname. ISO builds now use the volume label `REAR-ISO`, which is configurable as `ISO_VOLID` in `/etc/rear/local.conf`.
+### sos collect archive format
+Version boundary: Changed in 10.1
 
-### ReaR recovery output (10.1)
+With `sos` 4.10, `sos collect` writes an uncompressed `.tar` archive in place of its previous `.tar.xz` or `.tar.bz2` output.
 
-On `s390x`, the deprecated `OUTPUT=IPL` uses `vmlinuz-$kernel_version` and `initrd.cgz` again. On `aarch64`, ReaR supports ISO, USB, and PXE recovery media as a Technology Preview.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-## Logs, metrics, and troubleshooting
+### Per-user SSH data in sos reports
+Version boundary: Changed in 10.1
 
-### Rsyslog input state and rate-limit counters (10.1)
+The `sos` SSH plugin now omits per-user `.ssh` configuration by default. Set `ssh.userconfs=on` to include it.
 
-Enable `deleteStateOnFileMove` at the `imfile` module or per-action level to remove stale state when a monitored file moves. `imuxsock` exposes the `ratelimit.discarded` counter for messages dropped by socket rate limiting.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
 
-### OpenTelemetry with Performance Co-Pilot (10.2)
+### OpenTelemetry metrics in PCP
+Version boundary: Added in 10.2
 
-`pmdaopentelemetry` ingests OTLP JSON from HTTP endpoints, files, or executable scripts, and `pcp2opentelemetry` exports live or archived metrics. Request `/metrics` from `pmproxy` with `Accept: application/json` to receive OpenTelemetry `resourceMetrics` JSON.
+Use `pmdaopentelemetry` to ingest OTLP JSON from HTTP(S) endpoints, files, or executables. It manages the PCP metric namespace dynamically and supports regex rules for filtering metrics and labels.
 
-### sos option migration (10.0)
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-Use hyphens in plugin option names, for example `sos report --plugin-option networking.namespace-pattern=blue`. In `sos collect`, an alternate cluster endpoint can be configured through `--cluster-option ocp.api-url=<url>`.
+### Exporting PCP metrics as OpenTelemetry data
+Version boundary: Added in 10.2
 
-### sos collection defaults (10.1)
+Send `Accept: application/json` to `pmproxy` at `/metrics` for OpenTelemetry `resourceMetrics` JSON. The default remains OpenMetrics text. `pcp2opentelemetry` exports live or archived PCP data in OpenTelemetry format.
 
-`sos collect` now produces uncompressed tar archives, and the SSH plugin omits user-level configuration by default. Use `sos report -k ssh.userconfs=on` to include it.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
 
-### `sos` core dump collection (10.1-update-2)
+## ReaR recovery images
 
-The `coredump` plugin collects the three most recent core dump files by default. Change the limit with `sos report -k coredump.dumps=5` or filter the `EXE` field from `coredumpctl list` with the case-insensitive regex option `coredump.executable`.
+### ReaR recovery image names
+Version boundary: Changed in 10.0
 
-### Model Context Protocol server (10.1-update-2)
+The default `ISO_VOLID` is now `REAR-ISO`. On IBM Z, `OUTPUT=IPL` is deprecated in favor of `OUTPUT=RAMDISK`, which writes `kernel-$RAMDISK_SUFFIX` and `initramfs-$RAMDISK_SUFFIX.img`. Set `RAMDISK_SUFFIX` in `/etc/rear/local.conf` to override its hostname default.
 
-The RHEL MCP server is a Developer Preview. It exposes system troubleshooting context, including logs and performance data, to MCP clients.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
 
-## Cockpit authentication and TLS
+### IBM Z IPL recovery filenames
+Version boundary: Changed in 10.1
 
-### Cockpit authentication and container TLS (10.2)
+With the deprecated ReaR `OUTPUT=IPL` method on IBM Z, recovery scripts can again expect the RHEL 9 filenames `vmlinuz-$kernel_version` and `initrd.cgz`.
 
-Remove `pam_cockpit_cert` from `/etc/pam.d/cockpit` if it is still configured. For containerized deployments, use `cockpit-tls` to terminate TLS and connect to `cockpit-ws`.
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+### ReaR recovery images on ARM
+Version boundary: Added in 10.1
+
+Relax and Recover is available on `aarch64` as a Technology Preview. The preview provides ISO, USB, and PXE outputs.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.1_release_notes/index>
+
+## Mail and file transfer
+
+### Postfix map backend
+Version boundary: Changed in 10.0
+
+Postfix defaults to LMDB, and its previous Berkeley DB backend is unavailable. Convert existing Berkeley DB maps when upgrading.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+### FTP packages
+Version boundary: Deprecated in 10.0
+
+`ftp`, `lftp`, and `vsftpd` are deprecated and will be removed in a future major release. The documented migration options are OpenSSH `sftp` and WebDAV served by Apache httpd.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.0_release_notes/index>
+
+## Time synchronization
+
+### Running ptp4l with reduced privileges
+Version boundary: Added in 10.2
+
+After updating the udev rules, reboot or retrigger udev for `/dev/ptp*` so the devices acquire the `clock` group, then add `user linuxptp` to `[global]` in `/etc/ptp4l.conf`. If you set `uds_address` or `uds_ro_address` explicitly, move those sockets under `/run/ptp`.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>
+
+### Default chrony source on IBM Z
+Version boundary: Changed in 10.2
+
+On `s390x` the default chrony configuration uses the platform's Server Time Protocol reference clock.
+
+Source: <https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/10.2_release_notes/index>

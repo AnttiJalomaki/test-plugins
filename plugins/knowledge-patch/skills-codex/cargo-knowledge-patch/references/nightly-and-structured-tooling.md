@@ -1,317 +1,229 @@
 # Nightly and Structured Tooling
 
-## Removed options and artifact output
+- [Build timings and reports](#build-timings-and-reports)
+- [Unit graphs and build plans](#unit-graphs-and-build-plans)
+- [Cargo metadata and compiler diagnostics](#cargo-metadata-and-compiler-diagnostics)
+- [Cargo libraries and schemas](#cargo-libraries-and-schemas)
+- [Software bills of materials](#software-bills-of-materials)
+- [Rustdoc output and dependency tracking](#rustdoc-output-and-dependency-tracking)
+- [Nightly feature controls](#nightly-feature-controls)
 
-### Build-plan removal
+## Build timings and reports
 
-(1.93.0) Nightly Cargo has removed `cargo build --build-plan`.
+### Timings for individual compilation sections
+Version boundary: Added in 1.91.0
 
-### Removal of `--out-dir`
+Run `cargo +nightly -Zsection-timings build --timings` to include timings for individual rustc compilation sections in the timing report. The extra timings appear in HTML and JSON output.
 
-(1.95.0) Replace the removed unstable `--out-dir` option with `--artifact-dir` to copy final build artifacts to a chosen directory.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```console
-cargo +nightly build -Zunstable-options --artifact-dir dist
-```
+### Build analysis across runs
+Version boundary: Added in 1.91.0
 
-## Timing reports and persistent build analysis
+The unstable `-Zbuild-analysis` flag records build timings and rebuild reasons across Cargo runs. New commands let you query past builds.
 
-### Timing report formats
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.94.0) Cargo removed `--timings=<FMT>`. Use `cargo build --timings` for an HTML report of the current build or nightly `-Zbuild-analysis` logs for machine-readable timing data.
+### Build timing log files
+Version boundary: Changed in 1.93.0
 
-(1.95.0) The HTML report from `cargo build --timings` now uses SVG, so chart text can be selected. The canvas renderer option has been removed.
+With unstable `-Zbuild-analysis`, Cargo writes timing information to JSONL logs under `~/.cargo/log/`, with a unique log file for each invocation.
 
-### Per-section compiler timings
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.91.0) On nightly, add `-Zsection-timings` to include timings for individual rustc compilation sections in the HTML and JSON timing reports.
+### Removal of `--timings=<FMT>`
+Version boundary: Removed in 1.94.0
 
-```console
-cargo +nightly build --timings -Zsection-timings
-```
+Cargo removed the optional `--timings=<FMT>` format values. Logging with unstable `-Zbuild-analysis` is now the recommended way to get machine-readable timing data.
 
-### Recording and querying build sessions
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.91.0) On nightly, use `-Zbuild-analysis` to record timings and rebuild reasons across invocations. Cargo can query the saved data from earlier builds.
+### Reports for recorded build sessions
+Version boundary: Added in 1.94.0
 
-```console
-cargo +nightly build -Zbuild-analysis
-```
+With unstable `-Zbuild-analysis`, `cargo report sessions` lists build session IDs and `cargo report rebuilds` analyzes why past sessions rebuilt artifacts. `cargo report timings` generates an HTML timing report from recorded data.
 
-(1.93.0) Nightly `-Zbuild-analysis` writes timing records as JSON Lines under `~/.cargo/log/`, with a separate log file for each Cargo invocation.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.94.0) With nightly `-Zbuild-analysis`, run `cargo report sessions` to list recorded build session IDs, `cargo report rebuilds` to inspect rebuild reasons, and `cargo report timings` to replay a session as an HTML timing report.
+### Canvas renderer removal from timing reports
+Version boundary: Removed in 1.95.0
 
-(1.95.0) The `BuildStarted` message recorded by nightly `-Zbuild-analysis` now includes a `command` field for the Cargo invocation.
+The HTML timing report no longer offers the canvas renderer option. The report uses SVG and supports selecting chart text.
 
-## Documentation generation
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Rustdoc dependency tracking
+### Command field in build analysis logs
+Version boundary: Added in 1.95.0
 
-(1.88.0) On nightly, `-Zrustdoc-depinfo` uses rustdoc's dependency information to decide when documentation needs to be regenerated.
+With unstable `-Zbuild-analysis`, the `BuildStarted` message now includes a `command` field.
 
-```console
-cargo +nightly doc -Zrustdoc-depinfo
-```
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-### Merging cross-crate documentation
-
-(1.93.0) Run `cargo +nightly doc -Zrustdoc-mergeable-info` to let Cargo run rustdoc in parallel and merge cross-crate data, such as the search index, from separate output directories.
-
-### JSON with `cargo doc`
-
-Unreleased nightly Cargo accepts `--output-format=json` directly on `cargo doc`. Cargo 1.77 introduced the unstable output-format option on `cargo rustdoc`. [#17025](https://github.com/rust-lang/cargo/pull/17025) [#12252](https://github.com/rust-lang/cargo/pull/12252)
-
-```console
-cargo +nightly doc -Zunstable-options --output-format=json
-```
-
-### Stable `rustdoc --emit`
-
-On the unreleased toolchain, pass `--emit` directly to rustdoc. Omit `-Zunstable-options` when it was supplied solely to enable `--emit`. [#17002](https://github.com/rust-lang/cargo/pull/17002)
-
-### Per-target documentation cleanup
-
-(1.93.0) When a rustc version mismatch triggers cleanup, `cargo doc` now clears generated documentation only for the requested targets.
-
-## Metadata, unit graphs, and SBOMs
-
-### Target filtering in metadata
-
-(1.87.0) `cargo metadata` now ignores `CARGO_BUILD_TARGET`.
-
-(1.93.0) Pass `host-tuple` to `cargo metadata --filter-platform` to filter the dependency graph for the current host.
-
-```console
-cargo metadata --format-version 1 --filter-platform host-tuple
-```
-
-### Build directory in metadata
-
-(1.88.0) With nightly `-Zbuild-dir`, `cargo metadata` reports the intermediate build directory in its `build_directory` field.
+## Unit graphs and build plans
 
 ### Package IDs in unit graphs
+Version boundary: Changed in 1.88.0
 
-(1.88.0) The `pkg_id` values in nightly `--unit-graph` JSON now use Cargo's Package ID Specification format.
+The unstable unit graph output now uses Package ID Specification syntax for package IDs.
 
-### Public dependency status in metadata
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-Since Cargo 1.83, nightly `cargo metadata` reports whether dependencies are public or private when run with `-Zpublic-dependency`. [#14504](https://github.com/rust-lang/cargo/pull/14504)
+### Build plan removal
+Version boundary: Removed in 1.93.0
 
-### SBOM precursor output
+Cargo removed the unstable `build-plan` feature entirely.
 
-(1.87.0) With `-Zsbom`, set `build.sbom` to generate an SBOM precursor file alongside each compiled artifact.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-```toml
-[build]
-sbom = true
+## Cargo metadata and compiler diagnostics
+
+### Library-less dependencies in metadata
+Version boundary: Changed in 1.35
+
+`cargo metadata` omits dependencies without a library from `resolve.nodes.deps`. Older output represented them with a null entry.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Build target environment variable in `cargo metadata`
+Version boundary: Changed in 1.87.0
+
+`cargo metadata` now ignores `CARGO_BUILD_TARGET`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Build directory in metadata
+Version boundary: Added in 1.88.0
+
+The JSON output of `cargo metadata` has a `build_directory` field for the intermediate build directory.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Host target filtering in `cargo metadata`
+Version boundary: unversioned, documented as of 2026-01-22
+
+Use `cargo metadata --filter-platform host-tuple` to filter for the host target triple.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Compiler diagnostics in Cargo's JSON output
+Version boundary: unversioned, documented as of 2026-12-20
+
+`--message-format` accepts multiple occurrences and comma-separated values. For JSON messages, `json-diagnostic-short` selects short compiler diagnostics and `json-diagnostic-rendered-ansi` includes ANSI formatting in the rendered diagnostics.
+
+```sh
+cargo build --message-format=json,json-diagnostic-rendered-ansi
 ```
 
-(1.90.0) The package IDs in precursor files generated by `-Zsbom` are fully qualified Cargo package ID specifications and include the package source.
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
 
-(1.94.0) With nightly `-Zsbom`, Cargo leaves `CARGO_SBOM_PATH` unset when there are no SBOM paths. Use `std::env::var_os("CARGO_SBOM_PATH")` to handle the absent value.
-
-## Cargo lints
-
-### Unused dependency declarations
-
-(2026-11-cargo-release-notes) Cargo 1.100 enables `cargo::unused_dependencies` at `warn` by default on stable, with the level configurable in `[lints.cargo]` in `Cargo.toml`. Cargo warns only when the build covers every target that could use the dependency, so `cargo check --bin foo` can miss unused `[dependencies]` in a multi-binary package, and Cargo skips `[dev-dependencies]` entirely. [Release notes](https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/#reporting-unused-dependencies-in-cargo)
-
-(1.96.0) Nightly `-Zcargo-lints` adds the `unused_dependencies` Cargo lint for unused dependency declarations. Enable it at warning level in `Cargo.toml`.
-
-```toml
-[lints.cargo]
-unused_dependencies = "warn"
-```
-
-(1.97.0) With nightly `-Zcargo-lints`, Cargo evaluates `unused_dependencies` independently of the level set for rustc's `unused_crate_dependencies` lint.
-
-In Cargo 1.97, the nightly `unused_dependencies` lint skips an otherwise unused direct dependency when it is also present transitively. [#16935](https://github.com/rust-lang/cargo/pull/16935)
-
-### Lint groups and level precedence
-
-(1.94.0) Nightly `-Zcargo-lints` supports lint groups so a single level setting can apply to multiple Cargo lints.
-
-Unreleased nightly `-Zcargo-lints` adds the `cargo::default` group so a single level setting can configure the default Cargo lints. [#17033](https://github.com/rust-lang/cargo/pull/17033)
-
-(1.97.0) With nightly `-Zcargo-lints`, explicitly configured Cargo lint levels take precedence over defaults.
-
-### MSRV and default Cargo lints
-
-(1.95.0) Nightly `-Zcargo-lints` skips a lint enabled by default when the package's minimum supported Rust version is too old for that lint.
-
-### Text direction lint
-
-Cargo 1.97 adds deny-by-default `text_direction_codepoint` lints under nightly `-Zcargo-lints`. [#16950](https://github.com/rust-lang/cargo/pull/16950)
-
-### Implicit minimum version requirements lint
-
-(1.94.0) Nightly `-Zcargo-lints` now provides the `implicit_minimum_version_req` lint for dependency version requirements.
-
-### Workspace inheritance lints
-
-(1.95.0) Nightly `-Zcargo-lints` adds `missing_lints_inheritance` for workspace members that omit lint inheritance. The `unused_workspace_package_fields` and `unused_workspace_dependencies` lints flag workspace declarations that no member uses.
-
-### Binary, package, and feature naming lints
-
-(1.95.0) Nightly `-Zcargo-lints` adds `non_kebab_case_bins` for binary names and the `non_*_case_features` family for feature names. For package names, choose one of `non_kebab_case_packages` and `non_snake_case_packages`.
-
-### Redundant package metadata lints
-
-(1.95.0) Nightly `-Zcargo-lints` adds `redundant_homepage` and `redundant_readme` checks for package metadata.
-
-### Lint for global use of `hint-mostly-unused`
-
-(1.92.0) With `-Zcargo-lints`, Cargo can flag global settings of `hint-mostly-unused` that apply the profile hint across packages.
-
-### Unused crate lint with a rebuilt standard library
-
-(1.96.0) When Cargo rebuilds the standard library with nightly `-Zbuild-std`, the `unused_crate_dependencies` lint skips implicit standard-library dependencies.
-
-## Unstable build controls
-
-### Building compile-time dependencies
-
-(1.89.0) Nightly `cargo build` has a permanently unstable `--compile-time-deps` mode for building only compile-time dependencies.
-
-```console
-cargo +nightly build -Zunstable-options --compile-time-deps
-```
-
-### Separate compiler metadata files
-
-(1.89.0) On nightly, `-Zno-embed-metadata` stores compiler metadata only in `.rmeta` files. The corresponding `rlib` and `dylib` artifacts omit embedded metadata.
-
-```console
-cargo +nightly build -Zno-embed-metadata
-```
-
-### Building the standard library
-
-(1.85.0) `-Zbuild-std` reads `metadata.std` in the target specification JSON to determine whether the target supports `std`. Set this field to `true` for a custom target that supports the standard library.
-
-(1.86.0) `-Zbuild-std` and `-Zbuild-std-features` both parse their values as comma-separated lists. Use the first to select standard library crates and the second to set build features for the standard library.
-
-```console
-cargo +nightly build --target x86_64-unknown-linux-gnu -Zbuild-std=std,panic_abort -Zbuild-std-features=backtrace,panic-unwind
-```
-
-Since Cargo 1.84, nightly `-Zbuild-std` can use the default build target without an explicit `--target`. [#14317](https://github.com/rust-lang/cargo/pull/14317)
-
-```console
-cargo +nightly build -Zbuild-std
-```
-
-### Custom JSON target specs
-
-(1.95.0) Use nightly `-Zjson-target-spec` when passing a custom JSON target specification to Cargo.
-
-```console
-cargo +nightly build -Zjson-target-spec --target ./custom-target.json
-```
-
-### Procedural macros for host and target
-
-The experimental nightly flag `-Zdual-proc-macros` builds procedural macros for both the host and the selected target. [#6547](https://github.com/rust-lang/cargo/pull/6547)
-
-```console
-cargo +nightly build -Zdual-proc-macros --target aarch64-unknown-linux-gnu
-```
-
-### Artifact dependency behavior
-
-(1.93.0) With nightly `-Zbindeps`, Cargo no longer propagates artifact dependencies to proc macros or build dependencies.
-
-Unreleased nightly Cargo removes compatibility mode for artifacts under `-Zbindeps`. [#17016](https://github.com/rust-lang/cargo/pull/17016)
-
-### Restricting nightly features
-
-Nightly Cargo 1.53 adds `-Zallow-features` to limit which unstable features a build can use. [#9283](https://github.com/rust-lang/cargo/pull/9283)
-
-```console
-cargo +nightly -Zallow-features=public-dependency check
-```
-
-### Working directory for rustc
-
-Cargo 1.84 adds nightly `-Zroot-dir` to configure the directory from which Cargo invokes rustc. The unstable `CARGO_RUSTC_CURRENT_DIR` environment variable was removed in the same release. [#14752](https://github.com/rust-lang/cargo/pull/14752) [#14799](https://github.com/rust-lang/cargo/pull/14799)
-
-### Checksums for rebuild detection
-
-Cargo 1.83 introduces nightly `-Zchecksum-freshness` to detect source changes by checksum on filesystems where modification times are unreliable. [#14137](https://github.com/rust-lang/cargo/pull/14137)
-
-```console
-cargo +nightly build -Zchecksum-freshness
-```
-
-## Diagnostics, JSON messages, and terminal progress
-
-### Unicode diagnostics
-
-(1.93.0) Run `cargo +nightly -Zrustc-unicode check` to render Cargo diagnostics in rustc's Unicode style.
-
-### Unicode terminal output
-
-Cargo 1.78 adds `term.unicode` to override automatic detection of Unicode terminal output. Use `false` for log consumers that need ASCII output. [#13337](https://github.com/rust-lang/cargo/pull/13337)
-
-```toml
-[term]
-unicode = false
-```
-
-### JSON diagnostic rendering
-
-`--message-format` accepts a comma-separated list or repeated flags. In JSON mode, `json-diagnostic-short` requests short rendered diagnostics and `json-diagnostic-rendered-ansi` keeps ANSI styling in the rendered text. [#7214](https://github.com/rust-lang/cargo/pull/7214)
-
-```console
-cargo check --message-format=json,json-diagnostic-rendered-ansi
-```
-
-### End of JSON build messages
-
-Cargo 1.44 emits a `build-finished` JSON message when compilation ends. Tools wrapping `cargo run` or `cargo test` can use it to stop parsing subsequent program output as Cargo build messages. [#8069](https://github.com/rust-lang/cargo/pull/8069)
-
-### Terminal progress integration
-
-(1.87.0) Enable `term.progress.term-integration` to send OSC 9;4 progress updates to compatible terminal emulators, which can display them in places such as the taskbar.
-
-```toml
-[term.progress]
-term-integration = true
-```
-
-(1.92.0) Cargo now sends OSC 9;4 progress updates to Ghostty when `term.progress.term-integration` is enabled.
-
-(1.95.0) With `term.progress.term-integration` enabled, Cargo detects whether iTerm supports OSC 9;4 progress updates.
-
-(1.96.0) With `term.progress.term-integration` enabled, Cargo now detects terminal progress support in Ptyxis.
-
-### Standalone progress width setting
-
-(1.87.0) You can set `CARGO_TERM_PROGRESS_WIDTH` on its own. Cargo uses the default for `term.progress.when` when you leave it unset.
-
-## Embedding Cargo and consuming schemas
-
-### Registry index schema type
-
-(1.90.0) `cargo-util-schemas` now exposes `IndexPackage`, the type that describes a package entry in a registry index.
-
-### Artifact dependency getters
-
-(1.90.0) Code that uses Cargo as a library can now inspect artifact dependency information through public getters.
-
-### Reqwest backend for Cargo as a library
-
-(1.90.0) Applications that embed Cargo can now use gix's reqwest backend for Git operations.
-
-### Sharing Cargo's global context across threads
-
-(1.92.0) Cargo's library type `GlobalContext` now implements `Sync`, so callers can share a reference to it across threads.
-
-### Terminal rendering crate
-
-(1.96.0) The published `cargo-util-terminal` crate provides Cargo's shell output, styling, and diagnostic rendering utilities.
+## Cargo libraries and schemas
 
 ### Experimental manifest schema
+Version boundary: Added in 1.84.0
 
-Since Cargo 1.84, Cargo's source ships an experimental JSON Schema for `Cargo.toml` that editors can use for validation or completion. [manifest.schema.json](https://github.com/rust-lang/cargo/blob/master/crates/cargo-util-schemas/manifest.schema.json)
+Cargo’s source tree includes the experimental `crates/cargo-util-schemas/manifest.schema.json` for tools that validate or autocomplete `Cargo.toml`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Registry index package type
+Version boundary: Added in 1.90.0
+
+`cargo-util-schemas` exposes `IndexPackage`, the type that describes a package in a registry index.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Reqwest Git backend for Cargo as a library
+Version boundary: Added in 1.90.0
+
+Applications that use Cargo as a library can now use `gix` with its `reqwest` backend.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Software bills of materials
+
+### SBOM precursor files
+Version boundary: Added in 1.87.0
+
+With the unstable `-Zsbom` flag, `build.sbom = true` generates an SBOM precursor file alongside each compiled artifact. Run `cargo +nightly -Zsbom --config build.sbom=true build`.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Package IDs in SBOM precursor files
+Version boundary: unversioned, documented as of 2025-09-18
+
+The package IDs emitted by unstable `-Zsbom` are fully qualified package ID specifications.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Empty SBOM path lists
+Version boundary: Changed in 1.94.0
+
+With unstable `-Zsbom`, Cargo leaves `CARGO_SBOM_PATH` unset when the path list is empty.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Rustdoc output and dependency tracking
+
+### Experimental JSON output from `cargo rustdoc`
+Version boundary: Added in 1.77.0
+
+`cargo rustdoc` accepts the unstable `--output-format` option for rustdoc’s experimental JSON output.
+
+```sh
+cargo +nightly rustdoc -Zunstable-options --output-format=json
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Rustdoc dependency tracking
+Version boundary: Added in 1.88.0
+
+Run `cargo +nightly doc -Zrustdoc-depinfo` to opt in to using rustdoc’s dep-info files to decide whether to regenerate documentation.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Existing dependency docs with `--no-deps`
+Version boundary: unversioned, documented as of 2025-10-30
+
+`cargo doc --no-deps` skips generating dependency docs and keeps any previously generated dependency docs.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Documentation cleanup across targets
+Version boundary: Changed in 1.93.0
+
+When the rustc version differs, `cargo doc` clears generated documentation only for the requested targets.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Merging rustdoc indexes from separate outputs
+Version boundary: Added in 1.93.0
+
+Run `cargo +nightly doc -Zrustdoc-mergeable-info` to let Cargo run rustdoc in parallel and merge cross-crate information, such as the search and source-file indexes, from separate output directories.
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+### Cfg-specific rustdoc flags
+Version boundary: Added in 1.96.0
+
+Cargo configuration accepts `target.'cfg(...)'.rustdocflags` to pass flags to rustdoc for matching targets.
+
+```toml
+[target.'cfg(unix)']
+rustdocflags = ["--document-private-items"]
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>
+
+## Nightly feature controls
+
+### Restricting nightly Cargo features
+Version boundary: Added in 1.53.0
+
+Nightly Cargo accepts `-Zallow-features` to restrict which unstable features a command can use.
+
+```sh
+cargo +nightly -Zallow-features=build-std build
+```
+
+Source: <https://doc.rust-lang.org/cargo/CHANGELOG.html>

@@ -1,383 +1,404 @@
 # CLI, Platforms, Bundling, and Tooling
 
-## Installing and inspecting DX
+- [Install the CLI and scaffold a project](#install-the-cli-and-scaffold-a-project)
+- [Serve and configure the development server](#serve-and-configure-the-development-server)
+- [Build targets and Cargo options](#build-targets-and-cargo-options)
+- [Diagnostics and editor tools](#diagnostics-and-editor-tools)
+- [Format and translate RSX](#format-and-translate-rsx)
+- [Mobile development and platform configuration](#mobile-development-and-platform-configuration)
+- [Desktop setup and windows](#desktop-setup-and-windows)
+- [Bundle packages and configure metadata](#bundle-packages-and-configure-metadata)
+- [Signing and platform builds](#signing-and-platform-builds)
+- [Web templates and production builds](#web-templates-and-production-builds)
 
-### CLI installation, destination, and updates
+## Install the CLI and scaffold a project
 
-(0.7.0)
+### Project templates in `dx new`
+Version boundary: Changed in 0.5.0
 
-Install the binary directly with `curl -fsSL https://dioxus.dev/install.sh | bash` and update it with `dx self-update`. The CLI warns when its version is incompatible with the project's Dioxus version.
+`dx new` offers Web, Desktop, Mobile, TUI, and Fullstack templates. The default scaffold includes assets, CSS, and basic deployment configuration.
 
-(0.7.3)
+Source: <https://dioxuslabs.com/blog/release-050#updates-to-the-dioxus-template>
 
-Run the downloaded installer with `sh install.sh`. When `CARGO_HOME` is set, the installer uses it to choose where to install the CLI.
+### Starter choices in `dx new`
+Version boundary: Added in 0.6.0
 
-(0.7.9)
+Run `dx new my-app` and select Bare-Bones for a minimal scaffold, Jumpstart for a basic structure with components and a few pages, or Workspace for separate web, desktop, and mobile crates.
 
-`dx --version` now reports the Git SHA for the build. Installing `dioxus-cli` with `cargo install` now records the CLI version, so `dx self-update` works for those installs. [Release notes](https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.9)
+Source: dioxus-0.6.0-blog.md
 
-### Locked CLI installation
+### Direct CLI installation
+Version boundary: Added in 0.7.0
 
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+Install the CLI binary with `curl -fsSL https://dioxus.dev/install.sh | bash` without first installing `cargo binstall`. The CLI issues a one-time notice when an update is available, and `dx self-update` installs the update.
 
-Use `--locked` when installing this prerelease of `dioxus-cli` from source so Cargo uses the release's dependency lockfile. [Release notes](https://github.com/DioxusLabs/dioxus/tree/v0.8.0-alpha.0)
+Source: <https://dioxuslabs.com/blog/release-070#improved-version-management-experience>
 
-```sh
-cargo install dioxus-cli --version 0.8.0-alpha.0 --locked
-```
+### CLI installer shell and destination
+Version boundary: Changed in 0.7.3
 
-### CLI installation without `--locked`
+`install.sh` can run under `sh` and uses `CARGO_HOME` for installation when the variable is set.
+
+Source: dioxus-0.7.3.md
+
+### CLI version reporting and self-update
+Version boundary: Changed in 0.7.9
+
+`dx --version` now reports an up-to-date Git SHA. A `dioxus-cli` installed with `cargo install` now includes the version information that `self-update` needs.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.9>
+
+### Missing Cargo binary directory
 
 > **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
 
-The `git2` dependency pins allow source installs of `dioxus-cli` without `--locked`. [CLI installation fix](https://github.com/DioxusLabs/dioxus/pull/5575)
+Version boundary: Changed in 0.8.0-alpha.1
 
-```sh
-cargo install dioxus-cli --version 0.8.0-alpha.1
-```
+Dioxus creates Cargo's binary directory if it is missing.
 
-### CLI installation on a fresh setup
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
 
-The 0.8.0-alpha.1 release creates Cargo's `bin` directory if it is missing when installing `dx`. [Installation fix](https://github.com/DioxusLabs/dioxus/pull/5696)
+### Fonts in development templates
 
-### ARM64 CLI downloads
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
 
-For a pinned binary install of DX 0.7.10, download `dx-aarch64-pc-windows-msvc.zip` on ARM64 Windows or `dx-aarch64-unknown-linux-gnu.tar.gz` on ARM64 Linux with glibc. The release includes a matching `.sha256` file for each target. [Release downloads](https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.10)
+Version boundary: Changed in 0.8.0-alpha.1
 
-### Toolchain diagnostics
+Development templates avoid Google Fonts.
 
-Run `dx doctor` to see which tools and target toolchains the CLI detects and which are missing for cross-platform builds.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
 
-### VS Code Insiders detection
-
-(0.7.1)
-
-`dx doctor` recognizes Visual Studio Code Insiders when checking for an installed editor.
-
-### Shell completions
-
-(0.7.6)
-
-Use `dx completions` to generate completion scripts for the CLI. [Shell completions](https://github.com/DioxusLabs/dioxus/pull/5232)
-
-### Inspecting DX build arguments
-
-The `dx print` command exposes structured project information for external tooling, including Cargo and linker arguments that DX sets.
-
-### Raw compiler diagnostics from `dx build`
-
-(0.7.1)
-
-Use `dx build --raw-json-diagnostics` to emit raw compiler diagnostics as JSON for tooling.
-
-### Writing all CLI logs to a file
-
-Run `dx --log-to-file dx.log serve` to save the complete CLI log stream to `dx.log`.
-
-### Lockfile and offline controls
-
-DX accepts `--locked` to require an unchanged `Cargo.lock` and `--offline` to run without network access. Use `dx --frozen build` to apply both constraints.
-
-### CLI telemetry opt-out
-
-(0.7.0)
-
-CLI telemetry is enabled by default. Disable it persistently with `dx config set disable-telemetry true`, for an invocation with `TELEMETRY=false dx serve`, or at compile time with the `disable-telemetry` feature.
-
-### npm registry for esbuild
-
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
-Set `NPM_CONFIG_REGISTRY` to choose the npm registry DX uses when it downloads `esbuild`. [Registry configuration fix](https://github.com/DioxusLabs/dioxus/pull/5558)
-
-```sh
-NPM_CONFIG_REGISTRY=https://registry.example.com dx build
-```
-
-### FreeBSD detection for esbuild
-
-(0.7.6)
-
-The CLI recognizes FreeBSD when selecting an esbuild target. [FreeBSD target detection](https://github.com/DioxusLabs/dioxus/pull/5498)
-
-### WebAssembly optimization on ARM64 Windows
-
-(0.7.5)
-
-The CLI can run `wasm-opt` on ARM64 Windows (`aarch64-pc-windows-msvc`), enabling WebAssembly optimization on that host. [Windows ARM64 support](https://github.com/DioxusLabs/dioxus/pull/5442)
-
-### Linux musl builds
-
-(0.7.2)
-
-Linux musl target builds use vendored `libgit2`.
-
-## Scaffolding and package selection
-
-### Project and workspace templates
-
-(0.5.0)
-
-`dx new` offers templates for web, desktop, mobile, TUI, and fullstack apps. The default scaffold includes starter assets, CSS, and basic deployment configuration.
-
-(0.6.0)
-
-Select **Workspace** in the `dx new` prompts to scaffold separate Cargo crates for web, desktop, and mobile.
-
-### Templates from GitHub
-
-Use `dx new --template gh:owner/repository` to scaffold an app from a GitHub template.
-
-### Scaffolding in an existing directory
-
-Run `dx init` from the directory you want to initialize. It scaffolds in the current directory by default and attempts to preserve the existing project.
-
-### Noninteractive scaffolding and workspace membership
+### Template selection and workspace handling in `dx new`
 
 > **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-In alpha.3, `dx new --yes` selects the first subtemplate by default. Pass `--subtemplate` to select another, and expect `dx new` inside a workspace to leave the outer manifest unchanged when a members glob already covers the new project or the project declares its own `[workspace]`. [Template selection](https://github.com/DioxusLabs/dioxus/pull/5944) · [Workspace globs](https://github.com/DioxusLabs/dioxus/pull/5947) · [Independent workspaces](https://github.com/DioxusLabs/dioxus/pull/5948)
+Version boundary: Changed in 0.8.0-alpha.3
 
-### Workspace default package selection
+`dx new --yes` selects the first sub-template when `--subtemplate` is omitted, and template generation removes hook scripts from the generated project. Inside an existing workspace, `dx new` leaves the root manifest's formatting intact and skips adding projects already matched by a member glob or projects with their own `[workspace]`.
 
-(0.7.1)
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
 
-The CLI skips library-only packages in Cargo's `default-members` when choosing an app package to build.
+### Prebuilt CLI on Linux
 
-### Default app package in a workspace
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-Set `sub_package = "my-app"` under `[application]` in `Dioxus.toml` to select the workspace package DX builds by default.
+Version boundary: Changed in 0.8.0-alpha.4
 
-### Template features when switching platforms
+Static musl builds of `dx` are available again, and GNU builds require glibc 2.35 or later. The installer script automatically selects musl on systems with older glibc.
 
-In a scaffold with `default = ["web"]` and a separate `desktop` feature, `dx serve --desktop` invokes Cargo with `--no-default-features --features desktop`. The app's default web renderer stays disabled for that build.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
 
-### Fullstack serving from a web scaffold
+### Diagnosing missing build tools
+Version boundary: unversioned, documented as of 2026-12-20
 
-Set `default = []` in the app's `[features]` when converting the web scaffold to fullstack. Restart with `dx serve --web` after the feature change to build both the browser client and the server.
+Run `dx doctor` to see which toolchains and platform-specific build tools DX can detect and which are missing.
 
-### Cargo feature flags in DX
+Source: dioxus-docsite-0.7-getting-started.md
 
-(0.7.3)
+### Scaffolding with a GitHub template
+Version boundary: unversioned, documented as of 2026-12-20
 
-`dx build --all-features` forwards `--all-features` to Cargo, and `dx build --no-default-features` keeps the package's default features disabled.
-
-### Fallback features for Cargo packages
-
-(0.7.3)
-
-The CLI adds fallback `dioxus/*` features only when the package being built depends on `dioxus`.
-
-## Serving and development feedback
-
-### Restored platform flag
-
-(0.7.1)
-
-Dioxus CLI 0.7.1 restores `--platform`. If 0.7.0 rejects the flag, install the fixed CLI with `cargo binstall dioxus-cli@0.7.1 --force`.
-
-### Platform shortcuts for `dx serve`
-
-(0.7.8-update-2)
-
-Select a development target with `--web`, `--desktop`, `--ios`, or `--android`. [Quick start](https://docs.rs/dioxus/0.7.8/dioxus/#quick-start)
+Pass a GitHub template as `gh:owner/repository` to `dx new --template`.
 
 ```sh
-dx serve --desktop
+dx new --template gh:dioxuslabs/dioxus-template
 ```
 
-### Running without hot reload
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
 
-Use `dx run` to launch a project without starting hot reload.
+### Cargo defaults when switching starter platforms
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Development reloads and queued edits
+In a scaffolded app with platform features, selecting a platform replaces the default Cargo feature selection. For example, `dx serve --desktop` builds with `--no-default-features --features desktop`, so a starter with `default = ["web"]` can switch to desktop without editing the manifest.
 
-(0.5)
+Source: dioxus-docsite-0.7-tutorial.md
 
-`dx serve` enables hot reloading by default in development mode. When a desktop edit requires recompilation, the development session restores open windows' size and position.
+### CLI support for other Rust projects
+Version boundary: Added in 0.7
 
-(0.7.2)
+Rust projects outside Dioxus can use `dx` to bundle apps for web, desktop, and mobile. The CLI can also extract and optimize assets declared with `asset!()` in those projects.
 
-During `dx serve`, the CLI queues file changes received while a build is running and processes them after the build finishes.
+Source: <https://dioxuslabs.com/blog/release-070>
 
-### Additional rebuild triggers
+### CLI and framework version mismatch warnings
+Version boundary: Added in 0.7
+
+When the installed CLI and the project's Dioxus version are incompatible, the CLI warns and displays instructions for updating.
+
+Source: <https://dioxuslabs.com/blog/release-070>
+
+## Serve and configure the development server
+
+### CLI output directory
+Version boundary: Changed in 0.6
+
+The CLI replaced `outdir` with `target/dx` for its output.
+
+Source: <https://dioxuslabs.com/blog/release-060#interactive-command-line-tools>
+
+### Interactive CLI controls
+Version boundary: Added in 0.6
+
+Press `r` to rebuild, `v` for verbose logs, or `t` for trace logs. The CLI receives WASM panics and tracing logs, and debug symbols let you jump from stack frames to source in your editor.
+
+Source: <https://dioxuslabs.com/blog/release-060>
+
+### Web build feedback during development
+Version boundary: Added in 0.6.0
+
+In development mode, web apps display a loading screen with build progress and show a toast with the build status after a rebuild.
+
+Source: dioxus-0.6.0-blog.md
+
+### File changes during builds
+Version boundary: Changed in 0.7.2
+
+The CLI queues file changes that arrive while a build is in progress.
+
+Source: dioxus-0.7.2.md
+
+### Address shown by `dx serve`
+Version boundary: Changed in 0.7.6
+
+When you specify a serve address, `dx serve` displays that address in its output.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### Development file watching
 
 > **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
 
-DX now rebuilds when files under `[web.watcher].watch_path` change or when files listed in Cargo's dependency information change. Use `watch_path` in `Dioxus.toml` for extra build inputs. [Rebuild triggers](https://github.com/DioxusLabs/dioxus/pull/5042)
+Version boundary: Changed in 0.8.0-alpha.0
 
-```toml
-[web.watcher]
-watch_path = ["templates"]
-```
+The development watcher now reacts to changes in `Cargo.toml` and updates what it watches dynamically. Rebuilds are triggered by changes to paths from both `watch_path` under `[web.watcher]` and Cargo's dependency information.
 
-### CLI build controls and logs
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
 
-(0.6)
-
-In the interactive CLI, press `r` to rebuild, `v` for verbose logs, or `t` for trace logs. The CLI captures WASM tracing and panic output in the terminal, and builds with debug symbols can show source locations in stack traces.
-
-### Web build status in development
-
-(0.6.0)
-
-During `dx serve`, web apps show a loading screen with build progress and display a status toast after a rebuild.
-
-### Debugger attachment
-
-(0.7.0)
-
-Press `d` during `dx serve` to attach the debugger from a VS Code setup. Web debugging opens Chrome and can display Rust symbols with the DWARF extension installed.
-
-### Cursor debugging
-
-(0.7.6)
-
-Dioxus supports Cursor as an editor for CLI debug sessions. [Cursor debug support](https://github.com/DioxusLabs/dioxus/pull/5205)
-
-### Web logs in `dx serve`
+### Forwarded host in the development proxy
 
 > **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-Alpha.3 emits plain-text web app logs at their actual log level. Enable verbose logging to see DEBUG messages. [Web logging](https://github.com/DioxusLabs/dioxus/pull/5921)
+Version boundary: Changed in 0.8.0-alpha.2
 
-### Logger feature and tracing levels
+The development server sets `X-Forwarded-Host` on proxied requests.
 
-(0.7.6-update-2)
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
 
-If you disable Dioxus's default Cargo features, enable `logger` to make its default tracing subscriber available through `dioxus::logger`. [Crate features](https://docs.rs/dioxus/0.7.6/dioxus/#dioxus-crate-features)
+### Web app logs in `dx serve`
 
-```toml
-[dependencies]
-dioxus = { version = "0.7.6", default-features = false, features = ["logger"] }
-```
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-With the logger enabled, `dioxus::launch` sets up tracing at `DEBUG` in development and `INFO` in release. To choose the level yourself, call `dioxus::logger::init(tracing::Level::WARN)?` before launch from a function that can propagate the initialization error.
+Version boundary: Changed in 0.8.0-alpha.3
 
-### Viewing mobile logs
+`dx serve` displays web app logs as plain text at their original log levels. DEBUG messages are hidden unless verbose mode is on.
 
-The Dioxus logger sends Android tracing output to logcat. On a USB-connected device with debugging enabled, read it with `adb -d logcat`. On iOS, the logger sends output to oslog.
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
 
-### Cargo build directories and shared target directories
+### Development server fallback for client routes
+Version boundary: unversioned, documented as of 2026-12-20
 
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-DX now honors Cargo's `build.build-dir` when refreshing build fingerprints. When workspaces or worktrees share a target directory, DX keeps its intermediate files separate for each workspace. [Cargo build directory](https://github.com/DioxusLabs/dioxus/pull/6137) · [Shared target directories](https://github.com/DioxusLabs/dioxus/pull/6140)
-
-### DX environment variables
-
-> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
-
-Set generic DX-to-app environment variables with the `DX_` prefix, such as `DX_DEVSERVER_IP` and `DX_ASSET_ROOT`. The CLI sets both prefixes and apps fall back to the old `DIOXUS_` names. The variables now live in `dx-env` and remain available through `dioxus-cli-config`. [Environment variable names](https://github.com/DioxusLabs/dioxus/pull/6057) · [Environment crate](https://github.com/DioxusLabs/dioxus/pull/6056)
-
-### Separate client and server build arguments
-
-(0.7.0)
-
-Run `dx serve @client --package frontend @server --package backend` to develop a workspace with separate client and server crates.
-
-Scope Cargo options to one build with `@client` and `@server`. The builds can also use distinct profiles, such as `ios-dev` and `server-dev` in development.
-
-```sh
-dx serve @client --ios --features optimizations @server --bin server
-```
-
-## Web server and build configuration
-
-### Mount point in a custom web index
-
-Include `<div id="main"></div>` in the custom `index.html` so the web renderer can mount the app. Hot reload works with the custom template.
-
-### Client-side route fallback during development
-
-Set `index_on_404 = true` so a direct request to a client-side route can load the app shell through `dx serve`. Set `reload_html = true` to regenerate `index.html` on each rebuild.
+When serving an app that uses the router with the Dioxus development server, enable `index_on_404` so requests for client routes receive the root page and the client router can resolve them.
 
 ```toml
 [web.watcher]
 index_on_404 = true
-reload_html = true
 ```
 
-### Development proxy prefixes
+Source: dioxus-docsite-0.7-guides.md
 
-DX uses the path in the backend URL as the request prefix. With this config, a request to `/api/items?page=2` is forwarded to port 8000 with the same path and query.
+### Path prefixes for development proxies
+Version boundary: unversioned, documented as of 2026-12-20
+
+In `[[web.proxy]]`, the path in `backend` selects which requests the dev server forwards. This example forwards requests under `/api/` to port 8000, preserving the request path and query as-is.
 
 ```toml
 [[web.proxy]]
 backend = "http://localhost:8000/api/"
 ```
 
-### Development proxy host header
+Source: dioxus-docsite-0.7-guides.md
 
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+### HTTPS settings for the CLI
+Version boundary: unversioned, documented as of 2026-12-20
 
-Starting in alpha.2, a backend behind the `dx serve` proxy can read the forwarded host from `X-Forwarded-Host`. [Proxy header](https://github.com/DioxusLabs/dioxus/pull/5627)
+Under `web.https`, set `enabled = true` to turn on HTTPS and `mkcert = true` to generate certificates with the `mkcert` CLI. Use `key_path` and `cert_path` to specify the key and certificate files.
 
-### HTTPS certificates for the development server
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
 
-Under `web.https`, set `enabled = true` to serve over HTTPS. Set `mkcert = true` to generate a certificate with mkcert, or supply `key_path` and `cert_path` for an existing key and certificate.
+### Running without hot reload
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Web base-path normalization
+Use `dx run` to run the project with hot reload disabled.
 
-(0.7.2)
+Source: dioxus-docsite-0.7-tutorial.md
 
-Dioxus trims surrounding slashes when resolving the web base path for an app hosted under a URL prefix.
+## Build targets and Cargo options
 
-### Web release asset precompression
+### Separate client and server packages
+Version boundary: Added in 0.7.0
 
-DX precompresses release assets with Brotli by default. To disable it, set `pre_compress = false` under `[web]` in `Dioxus.toml`.
+Serve two workspace packages together with `dx serve @client --package frontend @server --package backend`. Each `--package` selects the crate for the group it follows.
 
-### WebAssembly optimization in release builds
+Source: <https://dioxuslabs.com/blog/release-070#improved-build-and-bundling>
 
-The default `wasm-opt` level is 4 for speed. Set `level = "z"` to optimize aggressively for size or `level = "s"` for less aggressive size optimization, and enable `debug` to keep debug symbols in the release WebAssembly.
+### Server-side WebAssembly target
+Version boundary: Added in 0.7.0
+
+Fullstack apps can target `wasm32` on the server for environments that run server-side WebAssembly, such as Cloudflare Workers.
+
+Source: <https://dioxuslabs.com/blog/release-070#improved-build-and-bundling>
+
+### Cargo profile stripping
+Version boundary: Changed in 0.7.2
+
+The CLI overrides Cargo's `strip` setting even when the selected profile explicitly enables it. The CLI handles stripping with LLVM.
+
+Source: dioxus-0.7.2.md
+
+### Cargo feature selection through `dx`
+Version boundary: Changed in 0.7.3
+
+`dx` forwards `--all-features` to Cargo and honors `--no-default-features` by leaving default features disabled. It adds `dioxus/*` fallback features only for crates that depend on `dioxus`.
+
+Source: dioxus-0.7.3.md
+
+### Cargo features for CLI configuration and developer tools
+Version boundary: unversioned, documented as of 2026-03-28
+
+Enable `cli-config` to import `dioxus::cli_config` and `devtools` to import `dioxus::devtools`.
+
+Source: <https://docs.rs/dioxus/0.7.4/dioxus/>
+
+### Launch timing for native targets
+Version boundary: Changed in 0.7.4
+
+The CLI waits for a native target to finish building before opening it. It retries TCP connections during server startup to avoid showing the loading page.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.4>
+
+### Configuration macro re-export
+Version boundary: unversioned, documented as of 2026-04-06
+
+Use `dioxus::config_macros` to access `dioxus-config-macros` through the main crate without adding a separate dependency or enabling a Cargo feature.
+
+Source: <https://docs.rs/dioxus/0.7.5/dioxus/>
+
+### Environment variables passed from `dx` to apps
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.4
+
+Generic `dx`-to-app environment variables now live in `dx-env`, and `dioxus-cli-config` re-exports them. These variables use the `DX_*` prefix, as in `DX_DEVSERVER_IP` and `DX_ASSET_ROOT`, while `dx` sets both names and apps fall back to the old `DIOXUS_*` names.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+### Cargo build and target directories
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.4
+
+`dx` supports Cargo's newer build directory layout and honors `build.build-dir` when resolving the build directory and invalidating fingerprints. Projects and worktrees that share a Cargo target directory keep their intermediate files separate.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+### Default workspace package and static assets
+Version boundary: unversioned, documented as of 2026-12-20
+
+Under `[application]`, `sub_package` selects the workspace package to build by default. The CLI copies the contents of `asset_dir` into the output directory after a build or serve.
 
 ```toml
-[web.wasm_opt]
-level = "z"
-debug = true
+[application]
+sub_package = "my-crate"
+asset_dir = "public"
 ```
 
-### WebAssembly function names
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
 
-(0.7.4)
+### Inspecting CLI build arguments
+Version boundary: unversioned, documented as of 2026-12-20
 
-The WebAssembly build supports `keep_names` to preserve function names in stack traces. [WebAssembly build change](https://github.com/DioxusLabs/dioxus/pull/5296)
+Run `dx print` to get structured project information for external tools, including the Cargo and linker arguments that the CLI sets.
 
-### Deploying a repository site on GitHub Pages
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
 
-Set `[web.app].base_path` to the repository name and configure Pages to publish the branch's `/docs` folder. Move the bundled static files to that folder's root and copy `index.html` to `404.html` so direct visits to client-side routes load the app.
+## Diagnostics and editor tools
 
-```toml
-[web.app]
-base_path = "my-repo"
-```
+### JSON CLI logs
+Version boundary: Added in 0.6
 
-```bash
-dx bundle --web --out-dir docs
-(
-    shopt -s dotglob
-    mv docs/public/* docs/
-)
-cp docs/index.html docs/404.html
-```
+Pass `--json-output` to a `dx` command, such as `dx bundle --json-output`, to consume its logs as JSON in CI.
 
-## Bundle outputs and resources
+Source: <https://dioxuslabs.com/blog/release-060#json-output-for-ci--cli>
 
-### Build directories and mobile artifacts
+### Rust Analyzer completions in incomplete RSX
+Version boundary: Changed in 0.6.0
 
-(0.6)
+Rust Analyzer can offer completions in incomplete `rsx!` blocks, including Rust expressions used as attribute values. Completing an element name can also insert its braces.
 
-Update scripts that rely on `outdir` to look under `target/dx`. `dx bundle` also supports APKs for Android, APP and IPA bundles for iOS, and a `public` directory for web builds.
+Source: dioxus-0.6.0-blog.md
 
-`dx bundle --ios` produces an `.app` bundle, and `dx bundle --android` produces an `.apk`.
+### Debugger attachment from `dx serve`
+Version boundary: Added in 0.7.0
 
-### JSON bundle output and path extraction
+Press `d` during `dx serve` to attach the debugger on web, desktop, or mobile from a VS Code-based setup. Web debugging launches Chrome with a debugger attached and uses the DWARF symbols extension to show demangled Rust symbols.
 
-(0.6)
+Source: <https://dioxuslabs.com/blog/release-070#integrated-debugger>
 
-Use `dx bundle --json-output` in automation to emit JSON messages that can be parsed for bundle paths.
+### CLI telemetry opt-out
+Version boundary: Added in 0.7.0
 
-In verbose JSON output, the last result line stores the bundle paths in an encoded JSON string under `json`. Decode it before reading `BundleOutput.bundles`.
+The CLI collects anonymized telemetry by default. You can opt out with `dx config set disable-telemetry true`, the `TELEMETRY=false` environment setting, or the `disable-telemetry` Cargo feature when building the CLI.
+
+Source: <https://dioxuslabs.com/blog/release-070#basic-telemetry>
+
+### Raw JSON build diagnostics
+Version boundary: Added in 0.7.1
+
+Run `dx build --raw-json-diagnostics` to emit raw JSON build diagnostics.
+
+Source: dioxus-0.7.1.md
+
+### VS Code Insiders detection
+Version boundary: Added in 0.7.1
+
+`dx doctor` recognizes VS Code Insiders when checking the development environment.
+
+Source: dioxus-0.7.1.md
+
+### Cargo feature for the tracing subscriber
+Version boundary: unversioned, documented as of 2026-03-28
+
+The `logger` feature enables Dioxus's default tracing subscriber and exposes `dioxus::logger`.
+
+Source: <https://docs.rs/dioxus/0.7.4/dioxus/>
+
+### Shell completions
+Version boundary: Added in 0.7.6
+
+Run `dx completions` to generate shell completions for the Dioxus CLI.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### Cursor debug sessions
+Version boundary: Added in 0.7.6
+
+Cursor is available as an editor option for Dioxus CLI debug sessions.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### CLI JSON output types
+Version boundary: unversioned, documented as of 2026-12-20
+
+The wire types emitted in CLI JSON mode are unstable and live in the workspace's `packages/dx-wire-format` crate.
+
+Source: dioxus-docsite-0.7-beyond.md
+
+### Reading bundle paths from JSON output
+Version boundary: unversioned, documented as of 2026-12-20
+
+The last line of CLI JSON output is the command result. For `dx bundle`, decode its string-valued `json` field and read the `BundleOutput.bundles` array to obtain the artifact paths.
 
 ```sh
 dx bundle --desktop --json-output --verbose |
@@ -385,256 +406,131 @@ dx bundle --desktop --json-output --verbose |
   jq -r '.json | fromjson | .BundleOutput.bundles[]'
 ```
 
-### Bundling Rust projects without Dioxus
+Source: dioxus-docsite-0.7-getting-started.md
 
-Use `dx bundle` to package other Rust projects for web, desktop, or mobile. DX can also extract and optimize assets declared with Manganis's `asset!()` macro in those projects. [Release notes](https://dioxuslabs.com/blog/release-070#dx-compatibility-with-any-project)
+### Logger levels at launch
+Version boundary: unversioned, documented as of 2026-12-20
 
-### Desktop package formats
+The logger installed by `dioxus::launch` defaults to DEBUG in development and INFO in release. To initialize it early or choose a level, call `dioxus::logger::init(tracing::Level::INFO)` before launch.
 
-Desktop bundling targets the host OS and architecture. Repeat `--package-types` to generate multiple formats in one invocation, for example an app bundle and disk image on macOS.
+Source: dioxus-docsite-0.7-guides.md
+
+## Format and translate RSX
+
+### Formatter configuration
+Version boundary: Changed in 0.6
+
+`dx fmt` now respects `rustfmt.toml` settings and supports `#[rustfmt::skip]`.
+
+Source: <https://dioxuslabs.com/blog/release-060#smaller-changes>
+
+### Comments in the RSX formatter
+Version boundary: Changed in 0.7.6
+
+The formatter preserves indentation in commented-out RSX blocks and handles comments in more expression types.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### Programmatic RSX formatting
+Version boundary: unversioned, documented as of 2026-12-20
+
+`dioxus-autofmt` provides `try_fmt_file(contents, &parsed_file, options)` for tools that already have a parsed `syn::File`. The formatted blocks carry start and end byte offsets into the original source, so a tool can apply the replacements to the corresponding ranges.
+
+Source: 03-RSX.md
+
+### HTML input and RSX output with dx translate
+Version boundary: unversioned, documented as of 2026-12-20
+
+Pass an HTML file with `--file` or literal HTML with `--raw`. The command writes RSX to stdout by default. Use `--output` to write a file and `--component` to wrap the result in a component.
 
 ```sh
-dx bundle --desktop --package-types macos --package-types dmg
+dx translate --file index.html --component --output index.rs
 ```
 
-### Bundle name in `Dioxus.toml`
+Source: dioxus-docsite-0.7-guides.md
 
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+## Mobile development and platform configuration
 
-In alpha.2, set `application.name` to control the application name used by `dx bundle`. [Bundle application name](https://github.com/DioxusLabs/dioxus/pull/5533)
+### Serving iOS and Android apps
+Version boundary: Added in 0.6
 
-```toml
-[application]
-name = "My App"
-```
+Run `dx serve --platform ios` or `dx serve --platform android` with the iOS Simulator or Android NDK installed, respectively. Mobile apps can now use a normal `fn main() { dioxus::launch(App); }` entry point in place of the 0.5 `cdylib` with its custom `start_app` binding.
 
-### Bundling with downloads disabled
+Source: <https://dioxuslabs.com/blog/release-060#android-and-ios-support-for-dx-serve>
 
-> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+### Mobile manifest and plist settings
+Version boundary: Added in 0.7.0
 
-Alpha.2 makes `dx bundle` honor the CLI's runtime no-downloads setting. [Bundle download controls](https://github.com/DioxusLabs/dioxus/pull/5748)
+Set fields of the generated `AndroidManifest.xml` and `Info.plist` in the Dioxus TOML config, including settings for permissions, entitlements, and URL schemes.
 
-### Bundle publisher
+Source: <https://dioxuslabs.com/blog/release-070#customize-androidmanifestxml-and-infoplist>
 
-Set `publisher` under `[bundle]` in `Dioxus.toml` to supply the publisher name for packaged releases.
+### Hot reload on Android devices
+Version boundary: Added in 0.7.0
 
-### Native library bundling
+`dx serve --platform android` can serve to a physical Android device with markup and asset hot reload and Rust hot-patching. The CLI uses `adb reverse` for the device's connection to the development server.
 
-(0.7.0)
+Source: <https://dioxuslabs.com/blog/release-070#adb-reverse-proxy-for-device-hot-reload>
 
-The CLI bundles native dynamic libraries and Apple frameworks detected from linker arguments such as `-framework`.
+### Android application identity
+Version boundary: Changed in 0.7.0
 
-### Extra files and executables in desktop bundles
+The generated Android `applicationId` now follows `bundle.identifier` in the Dioxus config.
 
-Use `[bundle].resources` to include additional files by path or glob and `[bundle].external_bin` to include companion executables.
+Source: dioxus-0.7.0.md
 
-```toml
-[bundle]
-resources = ["licenses/*.txt", "defaults.toml"]
-external_bin = ["bin/my-helper"]
-```
+### Android minimum SDK
+Version boundary: Changed in 0.7.0
 
-### Resource directories in bundles
+The Android minimum SDK defaults to 28 and can be set with `min_sdk_version` in the Dioxus config.
 
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+Source: dioxus-0.7.0.md
 
-The bundler can copy directories listed in the bundle resources. [Directory resource support](https://github.com/DioxusLabs/dioxus/pull/5619)
+### Full mobile build configuration
+Version boundary: Changed in 0.7.4
 
-```toml
-[bundle]
-resources = ["resources/"]
-```
+`Dioxus.toml` can now customize all aspects of iOS and Android builds, including full `Info.plist` and `AndroidManifest.xml` customization and permission settings. The CLI schema in `packages/cli/schema.json` lists the available fields.
 
-### Target suffixes for bundled sidecars
+Source: dioxus-0.7.4.md
 
-For `external_bin = ["bin/helper"]`, place the input binary at `bin/helper-aarch64-apple-darwin` when bundling for that target. The bundled executable is available at runtime by its base name, `helper`.
+### Native mobile FFI
+Version boundary: Added in 0.7.4
 
-### Bundle icon paths and formats
+Use `manganis::ffi` for native plugins written in Kotlin, Java, or Swift. Dioxus bundles the relevant source files and generates the Rust interfaces.
 
-(0.7.2)
-
-The CLI resolves relative icon paths from the crate being bundled. The same paths work when you invoke the CLI from a workspace root.
-
-List platform icons in the `[bundle].icon` array. Use square icons in ICNS for macOS, ICO for Windows, and 32-bit RGBA PNG for Linux. The Windows tray icon has its own setting, `bundle.windows.icon_path`, which defaults to `./icons/icon.ico`.
-
-### CLI-managed binary stripping
-
-(0.7.2)
-
-The CLI overrides Cargo profile stripping even when the selected profile explicitly enables `strip`. It performs binary stripping itself with LLVM.
-
-## Linux packaging and desktop setup
-
-### Linux desktop dependencies
-
-Declare WebKitGTK and xdotool runtime dependencies when distributing a webview app as an RPM or DEB. For development, install `libxdo-dev` on Ubuntu, `libxdo-devel` on Fedora, or `xdotool` on Arch. The Ubuntu setup also includes `libayatana-appindicator3-dev`, `librsvg2-dev`, and `lld`.
-
-### Desktop development in WSL
-
-The documented WSL 2 setup uses the Linux webview dependencies and `export DISPLAY=:0` in the shell startup file. Install `zenity` for file dialogs.
-
-### Debian package files and maintainer scripts
-
-In `[bundle.deb.files]`, map each destination in the package to a source path relative to the bundler's working directory. Under `[bundle.deb]`, set `pre_install_script` or `post_install_script` to run scripts before or after unpacking, and `pre_remove_script` or `post_remove_script` to run scripts around removal.
-
-```toml
-[bundle.deb]
-post_install_script = "packaging/postinst"
-
-[bundle.deb.files]
-"/usr/share/my-app/defaults.toml" = "packaging/defaults.toml"
-```
-
-### Debian package metadata and desktop entries
-
-Under `[bundle.deb]`, set package relationships with `depends`, `provides`, `conflicts`, and `replaces`, and set `changelog` to an uncompressed file that the bundler installs as `/usr/share/doc/<package>/changelog.gz`. Set `desktop_template` to a Handlebars file with access to `categories`, `exec`, `icon`, `name`, and an optional `comment`.
-
-### Bundling on ARM64 Alpine Linux
-
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
-DX can now bundle applications on `aarch64` Alpine Linux. [Alpine bundling fix](https://github.com/DioxusLabs/dioxus/pull/5524)
-
-## Apple packaging
-
-### macOS bundle content and signing
-
-Use `[bundle.macos]` to set `frameworks`, `minimum_system_version`, `info_plist_path`, and signing settings such as `signing_identity`, `entitlements`, and `hardened_runtime`. In `[bundle.macos.files]`, keys are destinations relative to the app's `Contents/` directory and values are source paths relative to the bundler's working directory.
-
-```toml
-[bundle.macos]
-minimum_system_version = "12.0"
-
-[bundle.macos.files]
-"Resources/defaults.toml" = "packaging/defaults.toml"
-```
-
-### macOS license and exception domain
-
-Under `[bundle.macos]`, set `license` to the license file path, `provider_short_name` to the provider's short name, and `exception_domain` to a lowercase host with no scheme or port. The minimum macOS version defaults to `10.13`.
-
-### macOS signing, server binaries, and notarization
-
-(0.7.2)
-
-The CLI code-signs macOS apps during bundling.
-
-(0.7.3)
-
-The CLI can code-sign server backend binaries on macOS.
-
-(0.7.8)
-
-DX 0.7.8 fixes macOS bundle signing and notarization. Update the CLI to 0.7.8 if your macOS packaging workflow is affected. [Signing and notarization fix](https://github.com/DioxusLabs/dioxus/pull/5528)
-
-### iOS widget bundling
-
-(0.7.4)
-
-DX can bundle iOS widgets alongside the app, enabling features such as Live Activities.
-
-## Windows packaging
-
-### Windows application icons
-
-(0.7.6)
-
-On Windows, both `dx serve` and `dx bundle` include the configured application icon. [Windows app icons](https://github.com/DioxusLabs/dioxus/pull/3753)
-
-### Windows WebView2 installation modes
-
-Set `bundle.windows.webview_install_mode` to `Skip`, `DownloadBootstrapper`, `EmbedBootstrapper`, `OfflineInstaller`, or `FixedRuntime`. The two bootstrapper modes and the offline installer accept `silent`, and a fixed runtime takes a `path`.
-
-```toml
-[bundle.windows]
-tsp = false
-allow_downgrades = false
-webview_install_mode = { OfflineInstaller = { silent = true } }
-```
-
-### Custom Windows signing commands
-
-Supply the executable as `cmd` and its argument list as `args` under `[bundle.windows.sign_command]`. DX replaces `%1` with the binary path when it invokes the command, so you can select a signing tool available on your build host.
-
-```toml
-[bundle.windows.sign_command]
-cmd = "sign-cli"
-args = ["--arg1", "--arg2", "%1"]
-```
-
-### Windows signing certificate and timestamp
-
-Under `[bundle.windows]`, use `certificate_thumbprint` for the signing certificate's SHA-1 thumbprint and `digest_algorithm` for the file digest. Set `timestamp_url` to the timestamp server and `tsp = true` to use the Time-Stamp Protocol.
-
-### WiX installer upgrade identity and version
-
-Keep `bundle.windows.wix.upgrade_code` set to the same GUID across releases so Windows treats a new MSI as an upgrade. WiX derives the MSI version from the package version by default, and `bundle.windows.wix.version` overrides it with `major.minor.patch` or `major.minor.patch.build`, with the first two fields capped at 255 and the last two at 65,535.
-
-### NSIS install scope and WebView2 minimum
-
-Under `[bundle.windows.nsis]`, set `install_mode` to `"CurrentUser"`, `"PerMachine"`, or `"Both"` to select the available install scopes. Set `installer_hooks` to a hook file or `minimum_webview2_version` to have the installer attempt an update when the installed WebView2 is older.
-
-### Windows MSI bundling in FIPS mode
-
-(0.7.5)
-
-Windows MSI bundling passes the FIPS compliance flag to WiX's `candle.exe`, allowing installer builds on systems that enforce FIPS mode. [Bundling change](https://github.com/DioxusLabs/dioxus/pull/5439)
-
-## Mobile toolchains and serving
-
-### Android toolchain discovery
-
-Set `JAVA_HOME`, `ANDROID_HOME`, and `NDK_HOME`, and make the Android SDK's `emulator` command available on `PATH`. Install the Rust targets for the devices and emulators you plan to use.
-
-```sh
-rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-```
-
-### Android SDK packages
-
-In Android Studio's SDK Manager, install the SDK, SDK Command-line Tools, NDK (Side by side), and CMake. Add the SDK's `platform-tools` directory to `PATH` for device tooling.
-
-### iOS device and simulator toolchains
-
-Install Xcode with the iOS SDK and command-line tools. Install `aarch64-apple-ios` for devices and `aarch64-apple-ios-sim` for ARM simulators.
-
-```sh
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-```
-
-### Mobile serving from `main.rs`
-
-(0.6)
-
-Use `dx serve --platform ios` or `dx serve --platform android` with the iOS Simulator or Android NDK installed. The CLI runs the same `main.rs` and `dioxus::launch(App)` entry point as on desktop, with RSX and asset hot reloading on mobile.
-
-### Mobile device serving
-
-(0.7.0)
-
-`dx serve --platform android` uses `adb reverse` to enable asset and markup reloads and Rust hot-patching on a connected device. The CLI starts simulators automatically when serving mobile targets, and `dx serve --platform ios` adapts to an open iPad simulator.
+Source: dioxus-0.7.4.md
 
 ### iOS Simulator on Intel Macs
+Version boundary: Changed in 0.7.4
 
-(0.7.4-update-2)
+Dioxus apps can use the iOS Simulator on Intel Macs.
 
-You can use `dx serve --platform ios` to run a Dioxus app in the iOS Simulator on an Intel Mac. [Intel simulator fix](https://github.com/DioxusLabs/dioxus/pull/5268)
+Source: dioxus-0.7.4.md
 
-### Android library alignment
+### Current Android activity
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.3
+
+`manganis::android::with_activity` tracks the current activity and returns `None` if no activity has been set. Changes to settings such as dark mode, font scale, and density preserve the activity and webview.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+### Android library page alignment
 
 > **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-DX now links the Android libraries it builds with 16 KB page alignment. Rebuild with the new CLI to pick up the linker change. [Android library alignment](https://github.com/DioxusLabs/dioxus/pull/6051)
+Version boundary: Changed in 0.8.0-alpha.4
 
-## Mobile plugins and manifests
+`dx` links Android libraries with 16 KB page alignment.
 
-### Native mobile plugins and extern blocks
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
 
-(0.7.4)
+### Native plugin extern blocks
+Version boundary: unversioned, documented as of 2026-12-20
 
-Use `manganis::ffi` to write plugins in Kotlin, Java, or Swift. The build bundles the native source files into the app and generates Rust interfaces for calling the plugin.
-
-The FFI design places `#[manganis::ffi("/src/ios")]` on an `extern "Swift"` block, or uses `extern "Kotlin"` with the Android source path. Declare plugin object types with `pub type` and use pointer-like or convertible values in signatures. Calls resolve at runtime through Objective-C or JNI, and native compilation runs after Rust compilation, so generated native headers are unavailable to that Rust build.
+The native plugin design puts the source directory on an `extern "Swift"` or `extern "Kotlin"` block and uses `type` to declare foreign objects. Arguments must be pointer-like or convertible between the languages, and Rust cannot use headers or other outputs produced by the later native compilation step.
 
 ```rust
 #[manganis::ffi("/src/ios")]
@@ -644,34 +540,30 @@ extern "Swift" {
 }
 ```
 
-### Mobile bundle configuration
+Source: 11-NATIVE-PLUGIN-FFI.md
 
-(0.7.0)
+### Unified permissions in Dioxus.toml
+Version boundary: unversioned, documented as of 2026-12-20
 
-Use `Dioxus.toml` to customize the generated `AndroidManifest.xml` and Apple `Info.plist` files, including permissions, entitlements, and URL schemes. Android now uses `bundle.identifier` as the application ID and defaults to API level 28, which you can override with `bundle.android.min_sdk_version`.
-
-(0.7.4)
-
-Configure the full iOS or Android build in `Dioxus.toml`. The CLI schema lists the available fields. [CLI configuration schema](https://github.com/DioxusLabs/dioxus/blob/main/packages/cli/schema.json)
-
-### Unified permission declarations
-
-Migrate `manganis::permission!()` calls to `[permissions]` in the app’s `Dioxus.toml`. Plugin libraries document their requirements so the app developer can declare them there. `location.precision` selects fine or coarse access on Android and maps either choice to the when-in-use usage description on Apple platforms. `background_location` has its own mapping to background access, and `notifications` adds `POST_NOTIFICATIONS` on Android while remaining a runtime permission on Apple platforms.
+Replace the removed `permission!()` macro with entries in the app's `[permissions]` table, and document native plugin requirements so app developers can declare them there. The CLI maps these entries to each platform's permission identifiers and usage descriptions, with notifications handled only at runtime on iOS and macOS.
 
 ```toml
 [permissions]
 location = { precision = "fine", description = "Track your runs" }
-camera = { description = "Take photos for your profile" }
+notifications = { description = "Send alerts when you arrive" }
 ```
 
-### Deep links and platform additions
+Source: 12-MANIFEST-SYSTEM.md
 
-`[deep_links]` accepts custom `schemes`, universal-link or App Links `hosts`, and optional `paths` patterns. An empty path list matches all paths. Platform URL schemes and Android intent filters extend the shared settings. An Android filter with `auto_verify = true` requires `assetlinks.json`.
+### Unified deep links and platform additions
+Version boundary: unversioned, documented as of 2026-12-20
+
+Set custom schemes and Universal Link or Android App Link hosts under `[deep_links]`, where an empty `paths` list matches all paths. Platform settings extend those entries, and verified Android App Links require `assetlinks.json`.
 
 ```toml
 [deep_links]
 schemes = ["myapp"]
-hosts = ["example.com", "*.example.com"]
+hosts = ["example.com"]
 paths = ["/app/*"]
 
 [ios]
@@ -688,9 +580,12 @@ host = "example.com"
 path_prefix = "/app"
 ```
 
-### Background capabilities
+Source: 12-MANIFEST-SYSTEM.md
 
-Use Boolean keys under `[background]` to declare shared background capabilities. The keys include `location`, `audio`, `fetch`, `remote-notifications`, `voip`, `bluetooth`, and `processing`. Add iOS-specific modes with `ios.background_modes` and Android foreground service types with `android.foreground_service_types`.
+### Background execution settings
+Version boundary: unversioned, documented as of 2026-12-20
+
+The `[background]` table takes boolean flags for `location`, `audio`, `fetch`, `remote-notifications`, `voip`, `bluetooth`, and `processing`. Declare additional iOS background modes and Android foreground service types under their platform tables.
 
 ```toml
 [background]
@@ -704,65 +599,649 @@ background_modes = ["external-accessory"]
 foreground_service_types = ["location", "mediaPlayback"]
 ```
 
-### Apple manifest entries and document types
+Source: 12-MANIFEST-SYSTEM.md
 
-Use `[ios.plist]` and `[macos.plist]` for typed `Info.plist` values and `[ios.entitlements]` and `[macos.entitlements]` for entitlements. Declare supported file extensions with `[[ios.document_types]]` or `[[macos.document_types]]`. For raw XML entries, use `ios.raw.info_plist` or `macos.raw.info_plist`.
+### Apple plist, entitlement, and document type tables
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `[ios.plist]` and `[macos.plist]` for plist keys, the corresponding `[ios.entitlements]` and `[macos.entitlements]` tables for entitlements, and `ios.raw.info_plist` or `macos.raw.info_plist` for raw XML. Openable formats use `[[ios.document_types]]` or `[[macos.document_types]]`, with `name` and `extensions`.
 
 ```toml
+[ios]
+deployment_target = "15.0"
+
 [[ios.document_types]]
 name = "My Document"
 extensions = ["mydoc"]
 role = "Editor"
 
-[ios.plist]
-ITSAppUsesNonExemptEncryption = false
+[macos]
+minimum_system_version = "11.0"
+category = "public.app-category.productivity"
+frameworks = ["CoreLocation.framework"]
 
-[ios.entitlements]
-"aps-environment" = "development"
+[macos.plist]
+LSUIElement = true
+
+[macos.entitlements]
+"com.apple.security.app-sandbox" = true
 ```
 
-### Additional Android manifest entries
+Source: 12-MANIFEST-SYSTEM.md
 
-Set `android.features` for hardware features and `android.queries.packages` for package visibility. Use fully qualified Android permission names under `[android.permissions]` and put additional XML in `android.raw.manifest`.
+### Android manifest additions
+Version boundary: unversioned, documented as of 2026-12-20
+
+The `[android]` table accepts `target_sdk` and `features`. Use `android.queries.packages` for Android 11+ package visibility, `[android.permissions]` for extra permissions beyond the unified table, and `android.raw.manifest` for raw XML.
 
 ```toml
-[android]
-features = ["android.hardware.location.gps"]
-
 [android.queries]
 packages = ["com.other.app"]
 
 [android.permissions]
 "android.permission.FOREGROUND_SERVICE" = { description = "Run background service" }
-
-[android.raw]
-manifest = """
-<uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-"""
 ```
 
-## RSX formatting and translation
+Source: 12-MANIFEST-SYSTEM.md
 
-### RSX formatting controls
+### iOS simulator toolchain on Arm Macs
+Version boundary: unversioned, documented as of 2026-12-20
 
-(0.6)
-
-`dx fmt` respects `rustfmt.toml` and `#[rustfmt::skip]`, so you can share formatting settings with Rust code or skip individual items.
-
-### Comments in formatted RSX
-
-(0.7.6)
-
-The formatter handles comments in more Rust expressions and preserves indentation in commented-out RSX blocks. [Expression comments](https://github.com/DioxusLabs/dioxus/pull/5461) · [RSX comment indentation](https://github.com/DioxusLabs/dioxus/pull/5464)
-
-### Formatting RSX from Rust
-
-Pass the original Rust source, its parsed `syn::File`, and `IndentOptions` to `dioxus_autofmt::try_fmt_file` to obtain replacement text with byte ranges in the original source. For an isolated RSX block, use `dioxus_autofmt::fmt_block(block, indent_level, options)`.
-
-### Translating HTML into an RSX component
-
-Use `dx translate --file index.html` or pass inline HTML with `--raw`. DX writes RSX to stdout by default. Use `--component` to wrap it in a component and `--output` to write the result to a file.
+Install Xcode, an iOS SDK and simulator, and the Arm64 Rust targets for the device and simulator.
 
 ```sh
-dx translate --file index.html --component --output generated.rs
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 ```
+
+Source: dioxus-docsite-0.7-getting-started.md
+
+### Android emulator toolchain
+Version boundary: unversioned, documented as of 2026-12-20
+
+For Android emulator development, set `JAVA_HOME`, `ANDROID_HOME`, and `NDK_HOME`, and make the `emulator` tool available on `PATH`. Install the Android SDK, NDK, and an emulator, then add the Rust targets listed by the guide.
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+```
+
+Source: dioxus-docsite-0.7-getting-started.md
+
+### Mobile rendering options
+Version boundary: unversioned, documented as of 2026-12-20
+
+Mobile apps can use the platform WebView or the experimental WGPU renderer. Native Android animations and widgets are currently unsupported, and the WebView supports CSS animations and styling.
+
+Source: dioxus-docsite-0.7-guides-platforms.md
+
+### Additional Android SDK tools
+Version boundary: unversioned, documented as of 2026-12-20
+
+The Android setup also calls for SDK Command-line Tools and CMake. Install both from the SDK Tools tab in Android Studio’s SDK Manager.
+
+Source: dioxus-docsite-0.7-guides-platforms.md
+
+### Viewing mobile app logs
+Version boundary: unversioned, documented as of 2026-12-20
+
+Dioxus sends Android logs to logcat and iOS logs to oslog. To view logs from a physical Android device, enable developer options and USB debugging on the device and run `adb -d logcat`.
+
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
+
+### Automatic mobile simulator launch
+Version boundary: Changed in 0.7
+
+When you launch a mobile app for simulation, `dx` opens the iOS Simulator or Android emulator automatically.
+
+Source: <https://dioxuslabs.com/blog/release-070>
+
+### iPad simulator support
+Version boundary: Changed in 0.7
+
+Run `dx serve --platform ios` with an iPad simulator open. The app scales and adapts to the iPadOS environment.
+
+Source: <https://dioxuslabs.com/blog/release-070>
+
+## Desktop setup and windows
+
+### Desktop custom asset handlers
+Version boundary: Added in 0.5
+
+Custom asset handlers can stream bytes directly from Rust to the Desktop webview without going through JavaScript.
+
+Source: <https://dioxuslabs.com/blog/release-050>
+
+### Desktop file-drop events
+Version boundary: Changed in 0.5
+
+Desktop file drops now go through the Dioxus event system, so components can handle them as events.
+
+Source: <https://dioxuslabs.com/blog/release-050>
+
+### Desktop window geometry after rebuilds
+Version boundary: Changed in 0.5.0
+
+When Desktop development under `dx serve` requires a full recompile, open windows resume at their previous size and position.
+
+Source: <https://dioxuslabs.com/blog/release-050#hot-reloading-by-default-and-develop-mode-for-desktop>
+
+### Desktop integration with existing windows
+Version boundary: Added in 0.6
+
+Dioxus Desktop can use a child window to overlay UI on an existing WGPU or OpenGL window. You can also supply your own event loop when integrating with existing windows.
+
+Source: <https://dioxuslabs.com/blog/release-060>
+
+### Asynchronous desktop window creation
+Version boundary: Changed in 0.7.0
+
+Await the result of Desktop's `new_window` call when opening an additional window.
+
+Source: dioxus-0.7.0.md
+
+### Desktop window setup before webview creation
+Version boundary: Added in 0.7.1
+
+Register a `with_on_window_ready` callback to modify the native Desktop window before its webview is created.
+
+Source: dioxus-0.7.1.md
+
+### Asynchronous Desktop file dialogs
+Version boundary: Changed in 0.7.1
+
+Desktop file dialogs run asynchronously when using Tokio.
+
+Source: dioxus-0.7.1.md
+
+### Closing the last Desktop window
+Version boundary: Changed in 0.7.2
+
+Desktop now honors `exit_on_last_window_close` when the last window closes through `UserWindowEvent::CloseWindow`.
+
+Source: dioxus-0.7.2.md
+
+### Full paths in file-drop handlers
+Version boundary: Changed in 0.7.3
+
+File-drop handlers now receive the full paths of dropped files.
+
+Source: dioxus-0.7.3.md
+
+### Showing the main window from the tray
+Version boundary: Added in 0.7.4
+
+Desktop apps can configure whether clicking the tray icon shows the main app window.
+
+Source: dioxus-0.7.4.md
+
+### Non-bubbling desktop events
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.0
+
+Dioxus Desktop now preserves forwarding for non-bubbling events.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+### Linux desktop editing menu items
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.2
+
+On Linux, Dioxus Desktop links `libxdo` only when `linux-libxdo` is enabled. If your app uses the predefined Copy, Cut, Paste, or Select All menu items, enable the feature through a direct dependency on `dioxus-desktop`. The feature is available only through that crate.
+
+```toml
+[dependencies]
+dioxus-desktop = { version = "=0.8.0-alpha.2", features = ["linux-libxdo"] }
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
+
+### Linux desktop libxdo dependency
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Removed in 0.8.0-alpha.3
+
+Remove `linux-libxdo` from the `dioxus-desktop` feature list. Linux builds can also drop the `libxdo-dev` system package.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+### Desktop window features and events
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.3
+
+Wry always enables transparency and fullscreen, leaving the `dioxus-desktop` Cargo features `transparent` and `fullscreen` as no-ops. In the re-exported tao, handle `Suspended` and `Resumed` on `WindowEvent` after their move from `Event`. Tao and wry use `windows` 0.62, which drops Windows 7 support.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.3>
+
+### Linux WebView dependencies
+Version boundary: unversioned, documented as of 2026-12-20
+
+Linux WebView apps require WebKitGTK and xdotool, which should be included as dependencies of distributed `.deb` and `.rpm` packages. The Ubuntu setup uses `libwebkit2gtk-4.1-dev` and `libxdo-dev`, Arch uses `webkit2gtk-4.1` and `xdotool`, and Fedora needs `libxdo-devel` in addition to the Linux prerequisites for Tauri.
+
+Source: dioxus-docsite-0.7-getting-started.md
+
+### Desktop setup on WSL
+Version boundary: unversioned, documented as of 2026-12-20
+
+For the documented WSL 2 setup, install the Linux dependencies and set `export DISPLAY=:0` in your shell startup file. File dialogs need a fallback such as `zenity`, and some desktop functionality may still be unavailable.
+
+Source: dioxus-docsite-0.7-getting-started.md
+
+### Wry version in Dioxus Desktop
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.0
+
+Dioxus Desktop updates its Wry dependency from `0.53.5` to `0.54.4`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases>
+
+## Bundle packages and configure metadata
+
+### Bundling for web and mobile
+Version boundary: Added in 0.6
+
+`dx bundle` now supports web, iOS, and Android targets. The release lists a `/public` folder for web, `.ipa` and `.app` for iOS, and `.apk` for Android.
+
+Source: <https://dioxuslabs.com/blog/release-060#web-ios-and-android-bundle-support>
+
+### Frameworks in app bundles
+Version boundary: Changed in 0.7.0
+
+The CLI picks up linker `-framework` flags and bundles the linked frameworks automatically.
+
+Source: <https://dioxuslabs.com/blog/release-070#improved-build-and-bundling>
+
+### Crate-relative icon paths
+Version boundary: Changed in 0.7.2
+
+The CLI always resolves icon paths relative to the crate, regardless of the directory where you run `dx`.
+
+Source: dioxus-0.7.2.md
+
+### iOS widget bundling
+Version boundary: Added in 0.7.4
+
+Dioxus can bundle iOS widgets, enabling features such as Live Activities.
+
+Source: dioxus-0.7.4.md
+
+### Windows app icons
+Version boundary: Added in 0.7.6
+
+Both `dx serve` and `dx bundle` bundle the app icon on Windows.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### Bundling on AArch64 Alpine Linux
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.0
+
+Bundling now works on AArch64 Alpine Linux.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+### Resource directories in bundles
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Version boundary: Added in 0.8.0-alpha.1
+
+The bundler can copy directories as resources.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.1>
+
+### Bundle application name
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.2
+
+The CLI reads the bundle's application name from `application.name` in `Dioxus.toml`.
+
+```toml
+[application]
+name = "My App"
+```
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
+
+### No-downloads setting during bundling
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.2
+
+Bundling now honors the runtime no-downloads setting.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.2>
+
+### Desktop package formats
+Version boundary: unversioned, documented as of 2026-12-20
+
+`dx bundle` builds desktop packages for the host platform and architecture. Repeat `--package-types` to request multiple formats, as in `dx bundle --desktop --package-types macos --package-types dmg` on macOS. Linux supports AppImage, RPM, and DEB, and Windows supports MSI and EXE.
+
+Source: dioxus-docsite-0.7-getting-started.md
+
+### Bundle publisher and icons
+Version boundary: unversioned, documented as of 2026-12-20
+
+Set the publisher and the list of icon paths under `[bundle]` in `Dioxus.toml`.
+
+```toml
+[bundle]
+publisher = "Example"
+icon = ["assets/icon.png"]
+```
+
+Source: dioxus-docsite-0.7-getting-started.md
+
+### Extra resources and binaries
+Version boundary: unversioned, documented as of 2026-12-20
+
+List extra files or globs in `[bundle].resources` and extra binaries, such as helper tools, in `[bundle].external_bin`.
+
+```toml
+[bundle]
+resources = ["main.css", "header.svg", "**/*.png"]
+external_bin = ["tools/helper"]
+```
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### Debian package files and launcher template
+Version boundary: unversioned, documented as of 2026-12-20
+
+`[bundle.deb.files]` maps destinations in the Debian package to source paths relative to the current working directory. The optional `desktop_template` is a Handlebars file with `categories`, optional `comment`, `exec`, `icon`, and `name` available.
+
+```toml
+[bundle.deb]
+desktop_template = "packaging/app.desktop.hbs"
+
+[bundle.deb.files]
+"/usr/share/example/example.conf" = "packaging/example.conf"
+```
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### Debian package relationships and scripts
+Version boundary: unversioned, documented as of 2026-12-20
+
+Use `[bundle.deb]` for the `depends`, `provides`, `conflicts`, and `replaces` lists and for the `pre_install_script`, `post_install_script`, `pre_remove_script`, and `post_remove_script` paths. The `priority` field defaults to `optional`.
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### WiX upgrade identity and MSI version
+Version boundary: unversioned, documented as of 2026-12-20
+
+Under `[bundle.windows.wix]`, an `upgrade_code` GUID must stay the same across updates so Windows recognizes them as the same app. The bundler derives the MSI version from the package version unless you set `version`, for example `version = "1.2.3.4"`, with an optional fourth field, a maximum of 255 for each of the first two fields, and a maximum of 65,535 for each remaining field.
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### Windows WebView installation modes
+Version boundary: unversioned, documented as of 2026-12-20
+
+Set `webview_install_mode` under `[bundle.windows]` to `Skip`, `DownloadBootstrapper`, `EmbedBootstrapper`, `OfflineInstaller`, or `FixedRuntime`. The two bootstrapper modes and the offline installer take a `silent` boolean, as in `webview_install_mode = { EmbedBootstrapper = { silent = true } }`, and `FixedRuntime` takes a `path`.
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### NSIS install scope and WebView2 updates
+Version boundary: unversioned, documented as of 2026-12-20
+
+Select NSIS with `dx bundle --package-types nsis`, and set `install_mode` under `[bundle.windows.nsis]` to `CurrentUser`, `PerMachine`, or `Both`. If you set `minimum_webview2_version` there and the installed WebView2 is older, the installer tries to trigger a WebView2 update.
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### Bundle icon formats
+Version boundary: unversioned, documented as of 2026-12-20
+
+Bundle icons must be square. Include an `.icns` icon for macOS, an `.ico` icon for Windows, and a 32-bit RGBA `.png` icon for Linux.
+
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
+
+### Target suffixes for sidecar binaries
+Version boundary: unversioned, documented as of 2026-12-20
+
+For `external_bin = ["tools/helper"]` under `[bundle]`, the bundler looks for a file with the target triple appended, such as `tools/helper-aarch64-apple-darwin`. The app can access the bundled binary by its unsuffixed name, `helper`.
+
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
+
+## Signing and platform builds
+
+### macOS app signing
+Version boundary: Changed in 0.7.2
+
+Dioxus now code-signs macOS apps.
+
+Source: dioxus-0.7.2.md
+
+### Linux musl builds
+Version boundary: Changed in 0.7.2
+
+Dioxus can build for Linux musl targets using vendored `libgit2`.
+
+Source: dioxus-0.7.2.md
+
+### Server backend signing on macOS
+Version boundary: Changed in 0.7.3
+
+On macOS, the CLI can code-sign any server backend.
+
+Source: dioxus-0.7.3.md
+
+### FIPS flag for Windows installer builds
+Version boundary: Changed in 0.7.5
+
+When building Windows installers with WiX, Dioxus passes the FIPS compliance flag to `candle.exe`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.5>
+
+### macOS signing and notarization
+Version boundary: Changed in 0.7.8
+
+This release fixes macOS code signing and notarization for app distribution.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.8>
+
+### Custom linker on Windows
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+Version boundary: Removed in 0.8.0-alpha.0
+
+Dioxus removed `rust-lld` as a custom linker on Windows.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+### macOS bundle files and signing
+Version boundary: unversioned, documented as of 2026-12-20
+
+`[bundle.macos.files]` maps destinations within the app's `Contents` directory to source paths relative to the current working directory. Under `[bundle.macos]`, set `info_plist_path` to supply a plist, and use `hardened_runtime = false` if you need a less strict ad-hoc signature.
+
+```toml
+[bundle.macos]
+info_plist_path = "packaging/Info.plist"
+hardened_runtime = true
+
+[bundle.macos.files]
+"Resources/example.conf" = "packaging/example.conf"
+```
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### Custom Windows signing command
+Version boundary: unversioned, documented as of 2026-12-20
+
+Windows bundle signing defaults to the Windows-only `signtool.exe`. To use another signer, set `cmd` and `args` under `[bundle.windows.sign_command]` and include `%1` where Dioxus should substitute the path of the binary being signed.
+
+```toml
+[bundle.windows.sign_command]
+cmd = "sign-cli"
+args = ["--arg1", "--arg2", "%1"]
+```
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### macOS deployment target and signing inputs
+Version boundary: unversioned, documented as of 2026-12-20
+
+Under `[bundle.macos]`, `minimum_system_version` defaults to `"10.13"`, and an `exception_domain` must be lowercase with no port or protocol. Set `signing_identity` to the keychain identity name, `provider_short_name` to the provider's short name, and `entitlements` to the path of the entitlements file.
+
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
+
+### Windows signing certificate and timestamping
+Version boundary: unversioned, documented as of 2026-12-20
+
+Under `[bundle.windows]`, `certificate_thumbprint` takes the signing certificate's SHA-1 thumbprint, and `digest_algorithm` selects the file digest used for signing. Set `timestamp_url` to the timestamp server and `tsp = true` to use the Time-Stamp Protocol.
+
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
+
+## Web templates and production builds
+
+### Slashes in web base paths
+Version boundary: Changed in 0.7.2
+
+Dioxus trims surrounding slashes when resolving a web base path.
+
+Source: dioxus-0.7.2.md
+
+### Name retention in WASM builds
+Version boundary: Added in 0.7.4
+
+The build pipeline can pass `keep_names` through to the WASM build.
+
+Source: dioxus-0.7.4.md
+
+### WebAssembly optimization on Windows ARM64
+Version boundary: Added in 0.7.5
+
+The Dioxus CLI supports running `wasm_opt` on AArch64 Windows hosts.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.5>
+
+### Filenames when bundling with WASM splitting
+Version boundary: Changed in 0.7.6
+
+Bundling with `wasm_split` uses content-hash-based filenames.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### FreeBSD detection for esbuild
+Version boundary: Added in 0.7.6
+
+The CLI detects FreeBSD as an `esbuild` target.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.6>
+
+### JavaScript module detection in the CLI
+Version boundary: Changed in 0.7.7
+
+The CLI detects whether a JavaScript snippet is an ES module (ESM), CommonJS (CJS), UMD, or plain JavaScript and selects the corresponding `esbuild` flags. Only ESM snippets are bundled.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.7>
+
+### npm registry for esbuild downloads
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.0
+
+The CLI respects `NPM_CONFIG_REGISTRY` when downloading `esbuild`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.0>
+
+### Devtools dependency in web builds
+
+> **Prerelease (`2026-11-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Version boundary: Changed in 0.8.0-alpha.4
+
+The `dioxus-web` dependency on `dioxus-devtools` is now optional.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases/tag/v0.8.0-alpha.4>
+
+### GitHub Pages under a repository path
+Version boundary: unversioned, documented as of 2026-12-20
+
+For a GitHub Pages project site, set `[web.app].base_path` to the repository name and configure Pages to publish `docs/`. Bundle into `docs/`, move the contents of `docs/public/` up one level, and copy `index.html` to `404.html` so the client router can handle direct visits to nested routes.
+
+```toml
+[web.app]
+base_path = "your_repo"
+```
+
+```sh
+dx bundle --out-dir docs
+mv docs/public/* docs/
+cp docs/index.html docs/404.html
+```
+
+Source: dioxus-docsite-0.7-guides-deploy-depth.md
+
+### Custom web index template
+Version boundary: unversioned, documented as of 2026-12-20
+
+A custom web `index.html` must include `<div id="main"></div>` as the app mount point. Hot reload still works with a custom template.
+
+Source: dioxus-docsite-0.7-guides-platforms.md
+
+### Styles and scripts for development builds
+Version boundary: unversioned, documented as of 2026-12-20
+
+Put development-only `style` and `script` entries under `[web.resource.dev]`. The dev server loads these entries with `dx serve` and skips them with `dx serve --release`.
+
+```toml
+[web.resource.dev]
+script = ["./public/debug.js"]
+```
+
+Source: dioxus-docsite-0.7-guides.md
+
+### Brotli precompression of web assets
+Version boundary: unversioned, documented as of 2026-12-20
+
+The CLI precompresses web assets with Brotli by default in release mode. Set `pre_compress = false` under `[web]` in `Dioxus.toml` to disable it.
+
+Source: dioxus-docsite-0.7-guides.md
+
+### WebAssembly optimization settings
+Version boundary: unversioned, documented as of 2026-12-20
+
+For release builds, `[web.wasm_opt]` defaults to level `"4"` for aggressive speed optimization. Use `"z"` for aggressive size optimization or `"s"` for size optimization, and set `debug = true` to retain debug symbols in the WASM file.
+
+```toml
+[web.wasm_opt]
+level = "z"
+debug = true
+```
+
+Source: dioxus-docsite-0.7-guides.md
+
+### Regenerating the web index on rebuild
+Version boundary: unversioned, documented as of 2026-12-20
+
+Set `reload_html = true` under `[web.watcher]` to regenerate `index.html` every time the application rebuilds.
+
+Source: dioxus-docsite-0.7-guides-tools-utilities.md
+
+### Release web bundle path for container builds
+Version boundary: unversioned, documented as of 2026-12-20
+
+For the tutorial's `hot_dog` app, the release web bundle is at `target/dx/hot_dog/release/web/`. Use that directory as the source for the Docker copy from the build stage.
+
+Source: dioxus-docsite-0.7-tutorial.md
+
+### JavaScript bundler
+Version boundary: Changed in 0.7.4
+
+`dx` switched its JavaScript bundler from SWC to `esbuild`.
+
+Source: <https://github.com/DioxusLabs/dioxus/releases>
